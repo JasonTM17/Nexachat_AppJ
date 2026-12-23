@@ -5,8 +5,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import com.nexachat.R;
 import java.text.DateFormat;
+import java.text.SimpleDateFormat;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Locale;
 
 /** Localized reminder labels and failure copy. */
 final class ReminderText {
@@ -24,6 +26,13 @@ final class ReminderText {
     @NonNull
     static String dateOnly(@NonNull Context context, @NonNull Instant instant) {
         return android.text.format.DateFormat.getMediumDateFormat(context).format(Date.from(instant));
+    }
+
+    @NonNull
+    static String compactDate(@NonNull Context context, @NonNull Instant instant) {
+        Locale locale = context.getResources().getConfiguration().getLocales().get(0);
+        String pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "yyyyMd");
+        return new SimpleDateFormat(pattern, locale).format(Date.from(instant));
     }
 
     @NonNull

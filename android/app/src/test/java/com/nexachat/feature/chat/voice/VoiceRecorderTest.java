@@ -110,6 +110,7 @@ public class VoiceRecorderTest {
         assertFalse(recorder.start());
         assertFalse(recorder.isRecording());
         assertNull(recorder.getOutputFile());
+        verify(mockMediaRecorder).release();
     }
 
     @Test
@@ -127,5 +128,35 @@ public class VoiceRecorderTest {
         assertNull(result);
         assertFalse(recorder.isRecording());
         assertFalse(outputFile.exists());
+    }
+
+    @Test
+    public void recordingWritesInsideTransientAttachmentDirectory() {
+        VoiceRecorder recorder = new VoiceRecorder(mockContext, mockFactory);
+        assertTrue(recorder.start());
+        File outputFile = recorder.getOutputFile();
+        assertNotNull(outputFile);
+        File expectedParent = com.nexachat.core.media.MediaCacheConfig
+                .transientAttachmentDirectory(cacheDir);
+        assertEquals(expectedParent, outputFile.getParentFile());
+    }
+
+    @Test
+    public void stopTransfersFileOwnershipSoSubsequentCancelOrStartDoesNotDeleteIt() throws IOException {
+        VoiceRecorder recorder = new VoiceRecorder(mockContext, mockFactory);
+        assertTrue(recorder.start());
+        File firstFile = recorder.getOutputFile();
+        assertNotNull(firstFile);
+        assertTrue(firstFile.createNewFile());
+
+        File stoppedFile = recorder.stop();
+        assertEquals(firstFile, stoppedFile);
+        assertNull(recorder.getOutputFile());
+
+        // Subsequent cancel or second recording must not delete the completed file.
+        recorder.cancel();
+        assertTrue(firstFile.exists());
+        assertTrue(recorder.start());
+        assertTrue(firstFile.exists());
     }
 }

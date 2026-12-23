@@ -121,7 +121,7 @@ class BotHumanRelationshipGuardTest {
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(apiFailure(() -> service.updateDisplayName(botId, "Hijacked")).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
-        assertThat(apiFailure(() -> service.removePhone(botId)).getCode())
+        assertThat(apiFailure(() -> service.removePhone(botId, "pw")).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(apiFailure(() -> service.linkPhone(botId, "+84912345678", null)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
@@ -161,7 +161,7 @@ class BotHumanRelationshipGuardTest {
         User bot = bot(botId, "Lan Bot");
         when(users.searchByDisplayNamePrefix(eq("Lan"), eq(humanCaller), any(Pageable.class)))
                 .thenReturn(List.of(bot, human));
-        when(contacts.findContactUserIdsAmong(eq(humanCaller), any())).thenReturn(List.of());
+        when(contacts.findMutualContactUserIdsAmong(eq(humanCaller), any())).thenReturn(List.of());
         when(blocks.findRelatedIdsEitherDirection(eq(humanCaller), any())).thenReturn(List.of());
 
         List<UserResponse> matches = service.search(humanCaller, null, null, "Lan");
@@ -249,7 +249,7 @@ class BotHumanRelationshipGuardTest {
         UUID humanId = UUID.randomUUID();
         UserBlockRepository blocks = mock(UserBlockRepository.class);
         UserRepository users = mock(UserRepository.class);
-        UserBlockService service = new UserBlockService(blocks, users);
+        UserBlockService service = new UserBlockService(blocks, users, org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
 
         when(users.findAccountKindById(botId)).thenReturn(Optional.of(User.AccountKind.BOT));
         when(users.findAccountKindById(humanId)).thenReturn(Optional.of(User.AccountKind.HUMAN));
@@ -275,7 +275,7 @@ class BotHumanRelationshipGuardTest {
         UUID targetId = UUID.randomUUID();
         UserBlockRepository blocks = mock(UserBlockRepository.class);
         UserRepository users = mock(UserRepository.class);
-        UserBlockService service = new UserBlockService(blocks, users);
+        UserBlockService service = new UserBlockService(blocks, users, org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class));
         User suspended = suspendedHuman(targetId, "Suspended Target");
         when(users.findAccountKindById(callerId)).thenReturn(Optional.of(User.AccountKind.HUMAN));
         when(users.findAccountKindById(targetId)).thenReturn(Optional.of(User.AccountKind.HUMAN));

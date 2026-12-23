@@ -8,16 +8,17 @@ import java.util.Objects;
  * envelope ({@code {"error":{"code":…}}}). UI maps each variant to a string
  * resource and never parses {@code message}.
  *
- * <p>The three codeless variants are singletons. {@link #equals} for those is
- * type-based so each codeless variant retains singleton-style equality.
+ * <p>Codeless variants have type-based equality.
  */
 public sealed interface ApiError
         permits ApiError.InvalidCredentials,
                 ApiError.WrongPassword,
+                ApiError.ReauthRequired,
                 ApiError.PhoneExists,
                 ApiError.InvalidOrExpiredCode,
                 ApiError.RateLimited,
                 ApiError.Network,
+                ApiError.Timeout,
                 ApiError.MailUnavailable,
                 ApiError.EmailAlreadyInUse,
                 ApiError.RecoveryEmailInvalid,
@@ -67,6 +68,32 @@ public sealed interface ApiError
         @Override
         public String toString() {
             return "InvalidCredentials";
+        }
+    }
+
+    /**
+     * 401/403 {@code REAUTH_REQUIRED} or {@code PASSWORD_REQUIRED}: the account
+     * must re-authenticate with its current password before a sensitive change.
+     */
+    final class ReauthRequired implements ApiError {
+        public static final ReauthRequired INSTANCE = new ReauthRequired();
+
+        private ReauthRequired() {
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof ReauthRequired;
+        }
+
+        @Override
+        public int hashCode() {
+            return ReauthRequired.class.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "ReauthRequired";
         }
     }
 
@@ -231,6 +258,11 @@ public sealed interface ApiError
         }
     }
 
+    /** The request reached its transport time limit. */
+    record Timeout() implements ApiError {
+        public static final Timeout INSTANCE = new Timeout();
+    }
+
     /** Transport failure — no HTTP response at all. */
     final class Network implements ApiError {
         @Nullable private final String message;
@@ -320,6 +352,11 @@ public sealed interface ApiError
         }
         if ("WRONG_PASSWORD".equals(serverCode)) {
             return WrongPassword.INSTANCE;
+        }
+        if ("REAUTH_REQUIRED".equals(serverCode)
+                || "PASSWORD_REQUIRED".equals(serverCode)
+                || "REAUTHENTICATION_REQUIRED".equals(serverCode)) {
+            return ReauthRequired.INSTANCE;
         }
         if ("PHONE_EXISTS".equals(serverCode)) {
             return PhoneExists.INSTANCE;

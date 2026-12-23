@@ -67,7 +67,7 @@ public sealed interface ChatActionEvent
 
     /** A successful caller-scoped conversation preference change. */
     final class PreferenceChanged implements ChatActionEvent {
-        public enum Kind { MUTED, UNMUTED, ARCHIVED, UNARCHIVED }
+        public enum Kind { MUTED, UNMUTED, ARCHIVED, UNARCHIVED, AVATAR_UPDATED }
 
         private final Kind kind;
         @Nullable private final Runnable undo;

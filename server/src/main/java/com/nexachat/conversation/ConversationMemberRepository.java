@@ -3,8 +3,10 @@ package com.nexachat.conversation;
 import com.nexachat.conversation.dto.ConversationMemberView;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxMemberView;
+import com.nexachat.conversation.dto.MemberAdmissionRow;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.conversation.dto.MemberResponse;
+import com.nexachat.conversation.dto.PushRecipientRow;
 import com.nexachat.conversation.dto.UnreadCountRow;
 import com.nexachat.presence.DirectPeerPresenceRow;
 import jakarta.persistence.LockModeType;
@@ -30,7 +32,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
      */
     @Query("""
             SELECT new com.nexachat.conversation.dto.ConversationMemberView(
-                       u.id, u.displayName, u.phone, u.deletedAt IS NOT NULL)
+                       u.id, u.displayName, u.deletedAt IS NOT NULL)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id = :conversationId
             ORDER BY u.id
@@ -67,6 +69,53 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                              @Param("userId") UUID userId,
                              @Param("seq") long seq);
 
+    /**
+     * Writes only the archive flag so an overlapping read/delivery receipt (or
+     * another preference) cannot be reverted by a stale membership snapshot.
+     *
+     * @return 1 for an existing member (including an identical replay), 0 otherwise
+     */
+    @Modifying
+    @Query("""
+            UPDATE ConversationMember m SET m.archived = :archived
+            WHERE m.conversation.id = :conversationId AND m.user.id = :userId
+            """)
+    int updateArchived(@Param("conversationId") UUID conversationId,
+                       @Param("userId") UUID userId,
+                       @Param("archived") boolean archived);
+
+    /**
+     * Mute state is a pair: update both fields together without touching
+     * receipts or other member preferences.
+     */
+    @Modifying
+    @Query("""
+            UPDATE ConversationMember m SET m.muted = :muted, m.mutedUntil = :until
+            WHERE m.conversation.id = :conversationId AND m.user.id = :userId
+            """)
+    int updateMute(@Param("conversationId") UUID conversationId,
+                   @Param("userId") UUID userId,
+                   @Param("muted") boolean muted,
+                   @Param("until") Instant until);
+
+    /**
+     * Mark only the current latest fully-read message unread. Using the
+     * persisted sequence pointer and exact equality guard, rather than a
+     * managed entity snapshot, avoids rewinding newer reads or conversations
+     * that already have unread messages. Delivery receipts stay monotonic.
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE conversation_members m
+            SET last_read_seq = c.last_message_seq - 1
+            FROM conversations c
+            WHERE c.id = :conversationId AND m.conversation_id = c.id
+              AND m.user_id = :userId AND c.last_message_seq > 0
+              AND m.last_read_seq = c.last_message_seq
+            """, nativeQuery = true)
+    int markLatestUnread(@Param("conversationId") UUID conversationId,
+                         @Param("userId") UUID userId);
+
     /** Read back the persisted monotonic watermark for the post-commit event. */
     @Query("SELECT m.lastReadSeq FROM ConversationMember m "
             + "WHERE m.conversation.id = :conversationId AND m.user.id = :userId")
@@ -102,11 +151,45 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     boolean existsAdmittedAt(@Param("conversationId") UUID conversationId,
                              @Param("userId") UUID userId, @Param("at") java.time.Instant at);
 
+    /**
+     * True when the caller is a current member of a GROUP conversation whose
+     * avatar references the given storage key — the read grant that keeps a
+     * group avatar visible to members who joined after the source message.
+     */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM conversation_members cm
+                JOIN conversations c ON c.id = cm.conversation_id
+                WHERE cm.user_id = :userId
+                  AND c.type = 'GROUP'
+                  AND (
+                      c.avatar_url = '/api/v1/files/' || :storageKey
+                      OR left(c.avatar_url, length('/api/v1/files/' || :storageKey) + 1)
+                          IN ('/api/v1/files/' || :storageKey || '?',
+                              '/api/v1/files/' || :storageKey || '#')
+                  )
+            )
+            """, nativeQuery = true)
+    boolean isGroupAvatarReferenceForMember(@Param("storageKey") String storageKey,
+                                            @Param("userId") UUID userId);
+
     /** Members who may read content created at {@code at} (joined no later than that instant). */
     @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId"
             + " AND m.joinedAt <= :at")
     List<UUID> findAdmittedUserIds(@Param("conversationId") UUID conversationId,
                                    @Param("at") java.time.Instant at);
+
+    /** Alias for Phase 3 batched STOMP admission checks. */
+    @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId"
+            + " AND m.joinedAt <= :at")
+    List<UUID> findAdmittedMemberIds(@Param("conversationId") UUID conversationId,
+                                     @Param("at") java.time.Instant at);
+
+    /** Batch projection of all member ids and admission timestamps for one conversation frame. */
+    @Query("SELECT new com.nexachat.conversation.dto.MemberAdmissionRow(m.user.id, m.joinedAt)"
+            + " FROM ConversationMember m WHERE m.conversation.id = :conversationId")
+    List<MemberAdmissionRow> findMemberAdmissionRows(@Param("conversationId") UUID conversationId);
 
     /** Member id list for broadcast fan-out (inbox pushes). */
     @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId")
@@ -137,20 +220,19 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
             """)
     List<UUID> findDirectPeerUserIdsByUserId(@Param("userId") UUID userId);
 
-    /**
-     * Members whose mute is currently effective: {@code muted = true} and either
-     * forever ({@code mutedUntil IS NULL}) or not yet expired. Used by push
-     * dispatch so an expired mute starts notifying again without a cleanup job.
-     */
+    /** Current members admitted when the message was created, with effective mutes. */
     @Query("""
-            SELECT m.user.id
+            SELECT new com.nexachat.conversation.dto.PushRecipientRow(
+                       m.user.id, CASE WHEN m.muted = true
+                           AND (m.mutedUntil IS NULL OR m.mutedUntil > :now)
+                           THEN true ELSE false END)
             FROM ConversationMember m
             WHERE m.conversation.id = :conversationId
-              AND m.muted = true
-              AND (m.mutedUntil IS NULL OR m.mutedUntil > :now)
+              AND m.joinedAt <= :createdAt
             """)
-    List<UUID> findMutedMemberIds(@Param("conversationId") UUID conversationId,
-                                  @Param("now") Instant now);
+    List<PushRecipientRow> findPushRecipients(@Param("conversationId") UUID conversationId,
+                                             @Param("createdAt") Instant createdAt,
+                                             @Param("now") Instant now);
 
     /**
      * The caller's own mute/archive/pin flags for a set of conversations,
@@ -235,7 +317,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
      */
     @Query("""
             SELECT new com.nexachat.conversation.dto.MemberResponse(
-                       u.id, u.displayName, u.phone, u.avatarUrl, m.role, m.joinedAt)
+                       u.id, u.displayName, u.avatarUrl, m.role, m.joinedAt)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id = :conversationId
             ORDER BY u.id
@@ -267,7 +349,8 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.id, c.type, c.title, c.avatarUrl, c.lastMessageId,
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
-                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds)
+                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId AND m.archived = :archived
             ORDER BY m.pinned DESC, COALESCE(c.lastMessageSeq, 0) DESC,
@@ -282,7 +365,8 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.id, c.type, c.title, c.avatarUrl, c.lastMessageId,
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
-                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds)
+                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId AND m.archived = :archived
               AND EXISTS (SELECT a.id FROM ConversationLabelAssignment a
@@ -307,7 +391,8 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.id, c.type, c.title, c.avatarUrl, c.lastMessageId,
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
-                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds)
+                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId
               AND m.archived = :archived
@@ -338,7 +423,8 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.id, c.type, c.title, c.avatarUrl, c.lastMessageId,
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
-                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds)
+                       c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId
               AND m.archived = :archived
@@ -370,7 +456,8 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     /** Batch member fetch for the inbox — one IN query, no N+1. */
     @Query("""
             SELECT new com.nexachat.conversation.dto.InboxMemberView(
-                       m.conversation.id, u.id, u.displayName, u.phone, u.avatarUrl, m.role)
+                       m.conversation.id, u.id, u.displayName, u.avatarUrl, m.role,
+                       m.lastReadSeq, m.lastDeliveredSeq, u.showSeen)
             FROM ConversationMember m JOIN m.user u
             WHERE m.conversation.id IN :conversationIds
             ORDER BY u.id

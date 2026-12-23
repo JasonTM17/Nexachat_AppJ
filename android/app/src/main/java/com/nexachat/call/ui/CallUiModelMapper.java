@@ -43,7 +43,7 @@ public final class CallUiModelMapper {
         boolean video = session.getMediaType() == CallMediaType.VIDEO;
         switch (session.getState()) {
             case OUTGOING_RINGING:
-                return model(R.string.call_state_calling, 0,
+                return model(video ? R.string.call_state_calling_video : R.string.call_state_calling, 0,
                         R.string.call_cancel, false, false, false, true);
             case INCOMING_RINGING:
                 return model(video ? R.string.call_state_incoming_video
@@ -55,6 +55,12 @@ public final class CallUiModelMapper {
             case ACTIVE:
                 return model(video ? R.string.call_state_connected_video
                                 : R.string.call_state_connected, 0,
+                        R.string.call_hang_up, true, true, true, true);
+            case RECONNECTING_NETWORK:
+                // The media path is P2P and usually still live — this is a
+                // transient transport state, never a terminal one. Controls
+                // (above all hang up) must stay available.
+                return model(R.string.call_state_reconnecting, 0,
                         R.string.call_hang_up, true, true, true, true);
             case ENDED:
                 return ended(titleFor(session.getEndReason()));

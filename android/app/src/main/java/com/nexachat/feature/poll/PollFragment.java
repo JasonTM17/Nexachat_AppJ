@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.databinding.FragmentPollBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -41,6 +42,7 @@ public final class PollFragment extends Fragment {
     private FragmentPollBinding binding;
     private PollViewModel viewModel;
     private PollAdapter adapter;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private PollRepository.Failure lastRefreshSnackbarError;
 
     public PollFragment() {
@@ -120,6 +122,10 @@ public final class PollFragment extends Fragment {
     @Override
     public void onDestroyView() {
         handler.removeCallbacks(refreshTask);
+        dialogTracker.dismissAll();
+        if (binding != null) {
+            binding.pollList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();
@@ -150,11 +156,11 @@ public final class PollFragment extends Fragment {
         binding.pollList.setVisibility(hasRows ? View.VISIBLE : View.GONE);
         binding.pollLoading.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.pollError.setVisibility(showError ? View.VISIBLE : View.GONE);
-        binding.pollEmpty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        binding.pollEmptyScroll.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.pollNextPageProgress.setVisibility(
                 state.isLoadingMore() ? View.VISIBLE : View.GONE);
-        binding.pollAdd.setVisibility(
-                viewModel.isGroup() && !blocked ? View.VISIBLE : View.GONE);
+        boolean canAdd = viewModel.isGroup() && !blocked;
+        binding.pollAdd.setVisibility(canAdd && !showEmpty ? View.VISIBLE : View.GONE);
         if (showError) {
             binding.pollError.setMessage(getString(PollText.loadError(loadError)));
             binding.pollError.setOnRetry(BoardListRenderRules.offersRetry(loadError)
@@ -166,6 +172,11 @@ public final class PollFragment extends Fragment {
         if (showEmpty) {
             binding.pollEmpty.setTitle(getString(R.string.poll_empty));
             binding.pollEmpty.setMessage(getString(R.string.poll_empty_hint));
+            if (canAdd) {
+                binding.pollEmpty.setAction(R.string.poll_add, this::openCreateSheet);
+            } else {
+                binding.pollEmpty.clearAction();
+            }
         }
 
         PollRepository.Failure refreshError = state.getRefreshError();
@@ -224,7 +235,7 @@ public final class PollFragment extends Fragment {
     }
 
     private void confirmClose(@NonNull Poll poll) {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.poll_close_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.poll_close, (dialog, which) -> {
@@ -232,11 +243,11 @@ public final class PollFragment extends Fragment {
                         viewModel.closePoll(poll.getId());
                     }
                 })
-                .show();
+                .show());
     }
 
     private void confirmDelete(@NonNull Poll poll) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.poll_delete_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_delete, (dialog, which) -> {
@@ -244,7 +255,7 @@ public final class PollFragment extends Fragment {
                         viewModel.deletePoll(poll.getId());
                     }
                 })
-                .show());
+                .show()));
     }
 
     /** Empty, error, and dead-end access failures for the poll board list. */

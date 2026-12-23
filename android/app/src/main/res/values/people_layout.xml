@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="people_filter_height">40dp</dimen>
+    <style name="Widget.NexaChat.Chip.PeopleFilter" parent="Widget.NexaChat.Chip.Filter">
+        <item name="checkedIconVisible">false</item>
+        <item name="chipStrokeWidth">0dp</item>
+        <item name="chipStartPadding">10dp</item>
+        <item name="chipEndPadding">10dp</item>
+    </style>
+    <style name="PeopleHeaderLayout">
+        <item name="android:orientation">vertical</item>
+    </style>
+    <style name="PeopleToolbarLayout">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+    <style name="PeopleSearchLayout">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_marginTop">@dimen/space_sm</item>
+    </style>
+    <style name="PeopleCardLayout">
+        <item name="android:orientation">vertical</item>
+        <item name="android:paddingVertical">@dimen/space_inset</item>
+    </style>
+    <style name="PeopleIdentityLayout">
+        <item name="android:layout_width">match_parent</item>
+    </style>
+    <style name="PeopleActionsLayout">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_marginTop">@dimen/space_inset</item>
+    </style>
+</resources>

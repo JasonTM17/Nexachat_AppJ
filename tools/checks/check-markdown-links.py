@@ -18,7 +18,7 @@ from pathlib import Path
 LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 REF_DEF_RE = re.compile(r"^\s{0,3}\[[^\]]+\]:\s*(\S+)", re.MULTILINE)
 SKIP_PREFIXES = ("http://", "https://", "mailto:", "tel:", "data:", "//")
-SKIP_DIRS = frozenset({"node_modules", ".git"})
+SKIP_DIRS = frozenset({"node_modules", ".git", ".tmp", "target", "build", ".claude", ".pytest_cache"})
 
 
 def iter_markdown_files(paths: list[Path]) -> list[Path]:

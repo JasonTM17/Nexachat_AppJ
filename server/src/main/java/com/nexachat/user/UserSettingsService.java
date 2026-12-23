@@ -7,10 +7,13 @@ import com.nexachat.presence.PresenceSessionState;
 import com.nexachat.presence.UserPresenceChangedEvent;
 import com.nexachat.streak.StreakService;
 import com.nexachat.user.dto.UserSettingsResponse;
+import com.nexachat.ws.StompFrameAuthContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.UUID;
 
@@ -24,6 +27,7 @@ public class UserSettingsService {
     private final ApplicationEventPublisher eventPublisher;
     /** Optional: absent in database-less test profiles and legacy unit-test wiring. */
     private StreakService streakService;
+    private StompFrameAuthContext stompFrameAuthContext;
 
     public UserSettingsService(UserRepository userRepository,
                                ConversationMemberRepository memberRepository,
@@ -40,6 +44,11 @@ public class UserSettingsService {
     @Autowired(required = false)
     void setStreakService(StreakService streakService) {
         this.streakService = streakService;
+    }
+
+    @Autowired(required = false)
+    void setStompFrameAuthContext(StompFrameAuthContext stompFrameAuthContext) {
+        this.stompFrameAuthContext = stompFrameAuthContext;
     }
 
     @Transactional(readOnly = true)
@@ -80,6 +89,19 @@ public class UserSettingsService {
             Boolean aiSummaryConsent,
             String translateTargetLang,
             Boolean streakReminders) {
+        return updateSettings(userId, showPresence, showSeen, aiSummaryConsent,
+                translateTargetLang, streakReminders, null);
+    }
+
+    @Transactional
+    public UserSettingsResponse updateSettings(
+            UUID userId,
+            Boolean showPresence,
+            Boolean showSeen,
+            Boolean aiSummaryConsent,
+            String translateTargetLang,
+            Boolean streakReminders,
+            Boolean socialNotifications) {
         User user = findUserForUpdate(userId);
         if (showPresence != null) {
             boolean changed = user.isShowPresence() != showPresence;
@@ -105,6 +127,18 @@ public class UserSettingsService {
         }
         if (showSeen != null) {
             user.changeShowSeen(showSeen);
+            if (stompFrameAuthContext != null) {
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            stompFrameAuthContext.evictAll();
+                        }
+                    });
+                } else {
+                    stompFrameAuthContext.evictAll();
+                }
+            }
         }
         if (aiSummaryConsent != null) {
             user.changeAiSummaryConsent(aiSummaryConsent);
@@ -123,6 +157,9 @@ public class UserSettingsService {
         if (streakReminders != null && streakService != null) {
             streakService.setReminderEnabled(userId, streakReminders);
         }
+        if (socialNotifications != null) {
+            user.changeSocialNotificationsEnabled(socialNotifications);
+        }
         return toResponse(user);
     }
 
@@ -140,6 +177,7 @@ public class UserSettingsService {
         boolean streakReminders = streakService != null
                 && streakService.reminderEnabled(user.getId());
         return new UserSettingsResponse(user.isShowPresence(), user.isShowSeen(),
-                user.isAiSummaryConsent(), user.getTranslateTargetLang(), streakReminders);
+                user.isAiSummaryConsent(), user.getTranslateTargetLang(), streakReminders,
+                user.isSocialNotificationsEnabled());
     }
 }

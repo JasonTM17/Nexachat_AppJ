@@ -6,6 +6,8 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.SettingsRepository;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
@@ -64,6 +66,174 @@ public final class InboxViewModelTest {
     @After
     public void tearDown() {
         RxJavaPlugins.reset();
+    }
+
+    @Test
+    public void refreshIfStaleThrottlesResumeRefreshesAgainstInjectedClock() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(2_000_000L);
+        ConversationRepository throttledRepository = mock(ConversationRepository.class);
+        when(throttledRepository.inboxFlow()).thenReturn(BehaviorProcessor.createDefault(List.of()));
+        when(throttledRepository.selfRemovals()).thenReturn(Flowable.never());
+        when(throttledRepository.refreshInboxPage(false)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        InboxViewModel throttled = new InboxViewModel(
+                throttledRepository, new SavedStateHandle(), clock::get);
+        // The constructor's startup refresh counts as the last refresh.
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        clock.addAndGet(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS - 1L);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(1)).refreshInboxPage(false);
+
+        clock.addAndGet(1L);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(false);
+
+        // Immediate repeat (e.g. fragment resume right after) is throttled again.
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(false);
+
+        clock.addAndGet(InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(3)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void refreshIfStaleUsesSelectedArchivedVariantAfterInterval() {
+        java.util.concurrent.atomic.AtomicLong clock =
+                new java.util.concurrent.atomic.AtomicLong(3_000_000L);
+        ConversationRepository throttledRepository = mock(ConversationRepository.class);
+        when(throttledRepository.inboxFlow()).thenReturn(BehaviorProcessor.createDefault(List.of()));
+        when(throttledRepository.selfRemovals()).thenReturn(Flowable.never());
+        when(throttledRepository.refreshInboxPage(false)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        when(throttledRepository.refreshInboxPage(true)).thenReturn(Single.just(
+                new Result.Success<Boolean>(Boolean.TRUE)));
+        InboxViewModel throttled = new InboxViewModel(
+                throttledRepository, new SavedStateHandle(), clock::get);
+        throttled.selectFilter(InboxFilter.ARCHIVED);
+        verify(throttledRepository, times(1)).refreshInboxPage(true);
+
+        clock.addAndGet(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        throttled.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        verify(throttledRepository, times(2)).refreshInboxPage(true);
+    }
+
+    @Test
+    public void firstViewAttachmentReusesCompletedStartupRefresh() {
+        viewModel.refreshOnViewAttachment();
+
+        verify(repository, times(1)).refreshInboxPage(false);
+
+        viewModel.refreshOnViewAttachment();
+
+        verify(repository, times(2)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void firstViewAttachmentDoesNotQueueAnotherRefreshWhileStartupIsRunning() {
+        SingleSubject<Result<Boolean>> startup = SingleSubject.create();
+        when(repository.refreshInboxPage(false)).thenReturn(startup);
+        clearInvocations(repository);
+        InboxViewModel opening = new InboxViewModel(repository, new SavedStateHandle());
+
+        opening.refreshOnViewAttachment();
+        startup.onSuccess(new Result.Success<>(true));
+
+        verify(repository, times(1)).refreshInboxPage(false);
+    }
+
+    // --- #337: cold restart must not wipe the Room-cached inbox rows -------
+
+    @Test
+    public void frozenIdentityDecisionKeepsRowsOnColdStart() {
+        // In-process account switch with both ids known always drops.
+        assertTrue(InboxViewModel.mustDropRowsForIdentity("u-1", "u-2", "u-1"));
+        // Same-id refresh keeps the list.
+        assertFalse(InboxViewModel.mustDropRowsForIdentity("u-1", "u-1", null));
+        // Cold start with a matching persisted owner claim keeps the on-disk
+        // rows (#337): the token read resolves after the cached emission.
+        assertFalse(InboxViewModel.mustDropRowsForIdentity(null, "u-1", "u-1"));
+        assertFalse(InboxViewModel.mustDropRowsForIdentity(null, "u-1", null));
+        // Cold start with a different persisted claim drops the stale rows.
+        assertTrue(InboxViewModel.mustDropRowsForIdentity(null, "u-2", "u-1"));
+        // An unresolved identity must never wipe.
+        assertFalse(InboxViewModel.mustDropRowsForIdentity(null, null, "u-1"));
+    }
+
+    @Test
+    public void identityResolutionKeepsCachedRowsWhenRoomEmitsFirst() {
+        com.squareup.moshi.Moshi moshi = new com.squareup.moshi.Moshi.Builder().build();
+        com.nexachat.core.storage.TokenStore tokenStore =
+                mock(com.nexachat.core.storage.TokenStore.class);
+        when(tokenStore.readTokens()).thenReturn(io.reactivex.rxjava3.core.Maybe
+                .just(accessTokenFor("u-1")));
+        // The previous session claimed the on-disk cache for the same user.
+        when(tokenStore.readInboxOwnerUserId()).thenReturn(io.reactivex.rxjava3.core.Maybe
+                .just("u-1"));
+        when(tokenStore.writeInboxOwnerUserId("u-1"))
+                .thenReturn(io.reactivex.rxjava3.core.Completable.complete());
+
+        // The room cache emits the stored row BEFORE the token read resolves,
+        // exactly like the device-verified #337 trace (emission then wipe).
+        inboxFlow.onNext(List.of(conversation("c-1", 2)));
+
+        InboxViewModel coldViewModel = new InboxViewModel(
+                savedStateHandle, repository, tokenStore, moshi, null, null);
+
+        InboxUiState state = coldViewModel.getUiState().getValue();
+        assertEquals("u-1", state.getCurrentUserId());
+        assertEquals("the cached row must survive the identity resolution (issue #337)",
+                1, state.getConversations().size());
+        assertFalse(state.isLoading());
+        verify(tokenStore).writeInboxOwnerUserId("u-1");
+    }
+
+    @Test
+    public void accountSwitchStillDropsThePreviousUsersRows() {
+        String firstUser = "u-1";
+        com.squareup.moshi.Moshi moshi = new com.squareup.moshi.Moshi.Builder().build();
+        io.reactivex.rxjava3.subjects.MaybeSubject<com.nexachat.core.storage.Tokens> tokens =
+                io.reactivex.rxjava3.subjects.MaybeSubject.create();
+        com.nexachat.core.storage.TokenStore tokenStore =
+                mock(com.nexachat.core.storage.TokenStore.class);
+        when(tokenStore.readTokens()).thenReturn(tokens);
+        when(tokenStore.readInboxOwnerUserId()).thenReturn(
+                io.reactivex.rxjava3.core.Maybe.just(firstUser));
+        when(tokenStore.writeInboxOwnerUserId(any()))
+                .thenReturn(io.reactivex.rxjava3.core.Completable.complete());
+
+        InboxViewModel viewModel = new InboxViewModel(
+                savedStateHandle, repository, tokenStore, moshi, null, null);
+        tokens.onSuccess(accessTokenFor(firstUser));
+        inboxFlow.onNext(List.of(conversation("c-1", 2)));
+        assertEquals(1, viewModel.getUiState().getValue().getConversations().size());
+
+        // A genuine in-process switch to another user id must drop the rows.
+        io.reactivex.rxjava3.subjects.MaybeSubject<com.nexachat.core.storage.Tokens> switchTokens =
+                io.reactivex.rxjava3.subjects.MaybeSubject.create();
+        when(tokenStore.readTokens()).thenReturn(switchTokens);
+        viewModel.startUnderTest();
+        switchTokens.onSuccess(accessTokenFor("u-2"));
+
+        InboxUiState state = viewModel.getUiState().getValue();
+        assertEquals("u-2", state.getCurrentUserId());
+        assertEquals("a real account switch must still drop the previous user rows",
+                0, state.getConversations().size());
+        verify(tokenStore).writeInboxOwnerUserId("u-2");
+    }
+
+    private static com.nexachat.core.storage.Tokens accessTokenFor(String userId) {
+        String payload = "{\"sub\":\"" + userId + "\"}";
+        String accessToken = "e30." + java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + ".sig";
+        return new com.nexachat.core.storage.Tokens(accessToken,
+                System.currentTimeMillis() + 60_000L, "refresh");
     }
 
     @Test
@@ -432,6 +602,86 @@ public final class InboxViewModelTest {
         assertNotNull(event);
         assertTrue(event instanceof InboxGroupRemovalEvent);
         assertEquals("Late Group", ((InboxGroupRemovalEvent) event).getGroupTitle());
+    }
+
+    @Test
+    public void resolvingNewIdentityDropsStaleConversationsFromPriorAccount() {
+        // After a partial wipe, Room can still emit the previous account's rows
+        // before the token Maybe resolves; the launcher publish must never pair
+        // them with the new user id.
+        com.nexachat.core.storage.TokenStore tokenStore =
+                org.mockito.Mockito.mock(com.nexachat.core.storage.TokenStore.class);
+        com.nexachat.feature.shortcut.ConversationShortcuts shortcuts =
+                org.mockito.Mockito.mock(com.nexachat.feature.shortcut.ConversationShortcuts.class);
+        com.squareup.moshi.Moshi moshi = new com.squareup.moshi.Moshi.Builder().build();
+        io.reactivex.rxjava3.subjects.MaybeSubject<com.nexachat.core.storage.Tokens> tokens =
+                io.reactivex.rxjava3.subjects.MaybeSubject.create();
+        when(tokenStore.readTokens()).thenReturn(tokens);
+        // The stale rows still on disk were claimed by the prior account, so
+        // the incoming identity must not adopt them.
+        when(tokenStore.readInboxOwnerUserId()).thenReturn(
+                io.reactivex.rxjava3.core.Maybe.just("user-a"));
+        when(tokenStore.writeInboxOwnerUserId(any()))
+                .thenReturn(io.reactivex.rxjava3.core.Completable.complete());
+
+        viewModel = new InboxViewModel(savedStateHandle, repository,
+                tokenStore, moshi, null, shortcuts, org.mockito.Mockito.mock(SettingsRepository.class));
+        inboxFlow.onNext(List.of(conversation("stale-a", 4)));
+
+        tokens.onSuccess(new com.nexachat.core.storage.Tokens(
+                jwt("user-b"), System.currentTimeMillis() + 60_000L, "refresh"));
+
+        assertTrue(viewModel.getUiState().getValue().getConversations().isEmpty());
+        org.mockito.Mockito.verify(shortcuts).publish(
+                eq("user-b"), eq(java.util.List.of()));
+
+        // Same-id re-resolution must not clear the repopulated list.
+        inboxFlow.onNext(List.of(conversation("b-row", 1)));
+        assertEquals(1, viewModel.getUiState().getValue().getConversations().size());
+    }
+
+    @Test
+    public void localInboxHidingIsAppliedInStateAndHideUpdatesRenderedRows() {
+        SettingsRepository settings = mock(SettingsRepository.class);
+        com.nexachat.core.storage.TokenStore tokenStore =
+                mock(com.nexachat.core.storage.TokenStore.class);
+        com.nexachat.feature.shortcut.ConversationShortcuts shortcuts =
+                mock(com.nexachat.feature.shortcut.ConversationShortcuts.class);
+        com.squareup.moshi.Moshi moshi = new com.squareup.moshi.Moshi.Builder().build();
+        io.reactivex.rxjava3.subjects.MaybeSubject<com.nexachat.core.storage.Tokens> tokens =
+                io.reactivex.rxjava3.subjects.MaybeSubject.create();
+        when(tokenStore.readTokens()).thenReturn(tokens);
+        when(tokenStore.readInboxOwnerUserId()).thenReturn(
+                io.reactivex.rxjava3.core.Maybe.just("user-a"));
+        when(tokenStore.writeInboxOwnerUserId(any())).thenReturn(Completable.complete());
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("hidden"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("visible"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(false);
+
+        InboxViewModel hiding = new InboxViewModel(savedStateHandle, repository,
+                tokenStore, moshi, null, shortcuts, settings);
+        tokens.onSuccess(new com.nexachat.core.storage.Tokens(
+                jwt("user-a"), System.currentTimeMillis() + 60_000L, "refresh"));
+        inboxFlow.onNext(List.of(conversation("hidden", 1), conversation("visible", 2)));
+
+        assertEquals(List.of("visible"),
+                hiding.getUiState().getValue().getConversations().stream()
+                        .map(ConversationSummary::getId).toList());
+
+        when(settings.hiddenFromLocalInbox(eq("user-a"), eq("visible"),
+                org.mockito.ArgumentMatchers.anyLong())).thenReturn(true);
+        hiding.hideConversationFromLocalInbox("visible", 42L);
+
+        verify(settings).removeFromLocalInbox("user-a", "visible", 42L);
+        assertTrue(hiding.getUiState().getValue().getConversations().isEmpty());
+    }
+
+    private static String jwt(String userId) {
+        String payload = "{\"sub\":\"" + userId + "\"}";
+        return "e30." + java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + ".signature";
     }
 
     @Test

@@ -75,6 +75,7 @@ final class Media3VoicePlayer implements VoicePlaybackController.Player {
 
     @Override public void play() { exoPlayer.play(); }
     @Override public void pause() { exoPlayer.pause(); }
+    @Override public void setPlaybackSpeed(float speed) { exoPlayer.setPlaybackSpeed(speed); }
     @Override public void seekTo(long positionMs) { exoPlayer.seekTo(Math.max(0L, positionMs)); }
     @Override public long positionMs() { return Math.max(0L, exoPlayer.getCurrentPosition()); }
 

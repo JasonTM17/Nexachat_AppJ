@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -273,6 +274,176 @@ public final class MagicBytes {
         }
         TrackKind kind = scanTracks(prefix, 0, prefix.length);
         return kind == TrackKind.NONE || kind == TrackKind.AMBIGUOUS;
+    }
+
+    /**
+     * Reports whether {@code data} is a complete ISO-BMFF file whose box tree
+     * contains at least one video track.
+     *
+     * <p>This is <em>structural</em> identification, not a codec scan: it proves
+     * the container declares a {@code vide} handler in a complete {@code moov}
+     * box, so an audio-only recording or a bare {@code ftyp} brand without a
+     * parseable movie box is rejected. It says nothing about whether the
+     * compressed streams are H.264, AAC, or playable on any device — a file
+     * can pass this check and still hold an unsupported codec.</p>
+     *
+     * @param data the whole file; may be {@code null}
+     * @return {@code true} only when a complete {@code moov} box with a video
+     *         track was found
+     */
+    public static boolean hasMp4VideoTrack(byte[] data) {
+        return data != null && data.length >= 12 && matchesAscii(data, 4, "ftyp")
+                && scanTracks(data, 0, data.length) == TrackKind.VIDEO;
+    }
+
+    /** Returns the longest movie/video sample timeline of a complete non-fragmented MP4. */
+    public static OptionalLong mp4VideoDurationMs(byte[] data) {
+        if (data == null || data.length < 12 || !matchesAscii(data, 4, "ftyp")) {
+            return OptionalLong.empty();
+        }
+        int position = 0;
+        boolean hasMedia = false;
+        OptionalLong duration = OptionalLong.empty();
+        for (int boxes = 0; position < data.length && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, data.length);
+            if (size < 0 || matchesAscii(data, position + 4, "moof")) {
+                return OptionalLong.empty();
+            }
+            int start = position + boxHeaderSize(data, position, data.length);
+            int end = position + (int) size;
+            if (matchesAscii(data, position + 4, "mdat")) {
+                hasMedia |= start < end;
+            }
+            if (matchesAscii(data, position + 4, "moov")) {
+                if (duration.isPresent() || scanMoov(data, start, end) != TrackKind.VIDEO) {
+                    return OptionalLong.empty();
+                }
+                duration = movieDurationMs(data, start, end);
+                if (duration.isEmpty()) {
+                    return duration;
+                }
+            }
+            position = end;
+        }
+        return position == data.length && hasMedia ? duration : OptionalLong.empty();
+    }
+
+    private static OptionalLong movieDurationMs(byte[] data, int position, int end) {
+        OptionalLong duration = OptionalLong.empty();
+        long longestVideo = 0;
+        for (int boxes = 0; position < end && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, end);
+            if (size < 0 || matchesAscii(data, position + 4, "mvex")) {
+                return OptionalLong.empty();
+            }
+            int next = position + (int) size;
+            if (matchesAscii(data, position + 4, "mvhd")) {
+                if (duration.isPresent()) {
+                    return OptionalLong.empty();
+                }
+                duration = timedHeaderDurationMs(data, position + boxHeaderSize(data, position, end), next);
+                if (duration.isEmpty()) {
+                    return duration;
+                }
+            }
+            if (matchesAscii(data, position + 4, "trak")) {
+                int start = position + boxHeaderSize(data, position, end);
+                int kind = scanTrak(data, start, next);
+                if (kind == TRACK_MALFORMED) return OptionalLong.empty();
+                if (kind == TRACK_VIDEO) {
+                    OptionalLong track = videoTrackDurationMs(data, start, next);
+                    if (track.isEmpty()) return track;
+                    longestVideo = Math.max(longestVideo, track.getAsLong());
+                }
+            }
+            position = next;
+        }
+        return position == end && duration.isPresent() && longestVideo > 0
+                ? OptionalLong.of(Math.max(duration.getAsLong(), longestVideo)) : OptionalLong.empty();
+    }
+
+    private record BoxPayload(int start, int end) { }
+
+    private static BoxPayload childBox(byte[] data, BoxPayload parent, String type) {
+        if (parent == null) return null;
+        BoxPayload result = null;
+        int position = parent.start();
+        int end = parent.end();
+        for (int boxes = 0; position < end && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, end);
+            if (size < 0) return null;
+            int next = position + (int) size;
+            if (matchesAscii(data, position + 4, type)) {
+                if (result != null) return null;
+                result = new BoxPayload(position + boxHeaderSize(data, position, end), next);
+            }
+            position = next;
+        }
+        return position == end ? result : null;
+    }
+
+    private static OptionalLong videoTrackDurationMs(byte[] data, int start, int end) {
+        BoxPayload media = childBox(data, new BoxPayload(start, end), "mdia");
+        BoxPayload header = childBox(data, media, "mdhd");
+        BoxPayload sampleTable = childBox(data, childBox(data, media, "minf"), "stbl");
+        BoxPayload timing = childBox(data, sampleTable, "stts");
+        BoxPayload lengths = childBox(data, sampleTable, "stsz");
+        if (header == null || timing == null || lengths == null) return OptionalLong.empty();
+        OptionalLong declared = timedHeaderDurationMs(data, header.start(), header.end());
+        if (declared.isEmpty()) return declared;
+        long scale = readUnsignedInt(data, header.start() + ((data[header.start()] & 0xff) == 0 ? 12 : 20));
+        int timingStart = timing.start();
+        int lengthsStart = lengths.start();
+        if (timing.end() - timingStart < 16 || lengths.end() - lengthsStart < 12
+                || data[timingStart] != 0 || data[lengthsStart] != 0) return OptionalLong.empty();
+        long entries = readUnsignedInt(data, timingStart + 4);
+        long sampleSize = readUnsignedInt(data, lengthsStart + 4);
+        long sampleCount = readUnsignedInt(data, lengthsStart + 8);
+        if (entries == 0 || timing.end() - timingStart != 8 + entries * 8
+                || sampleCount == 0 || lengths.end() - lengthsStart != 12 + (sampleSize == 0 ? sampleCount * 4 : 0)) {
+            return OptionalLong.empty();
+        }
+        long ticks = 0;
+        long counted = 0;
+        for (int pos = timingStart + 8; pos < timing.end(); pos += 8) {
+            long count = readUnsignedInt(data, pos);
+            long delta = readUnsignedInt(data, pos + 4);
+            if (count == 0 || delta == 0 || count > sampleCount - counted
+                    || count > (Long.MAX_VALUE - ticks) / delta) return OptionalLong.empty();
+            counted += count;
+            ticks += count * delta;
+        }
+        if (counted != sampleCount) return OptionalLong.empty();
+        OptionalLong samples = roundedMilliseconds(ticks, scale);
+        return samples.isPresent() ? OptionalLong.of(Math.max(declared.getAsLong(), samples.getAsLong())) : samples;
+    }
+
+    private static OptionalLong timedHeaderDurationMs(byte[] data, int start, int end) {
+        if (start >= end) {
+            return OptionalLong.empty();
+        }
+        int version = data[start] & 0xff;
+        int scaleOffset = version == 0 ? 12 : 20;
+        int durationWidth = version == 0 ? 4 : 8;
+        if (version > 1 || end - start < scaleOffset + 4 + durationWidth) {
+            return OptionalLong.empty();
+        }
+        long scale = readUnsignedInt(data, start + scaleOffset);
+        long ticks = version == 0 ? readUnsignedInt(data, start + scaleOffset + 4)
+                : readUnsignedLong(data, start + scaleOffset + 4);
+        if (scale == 0 || ticks <= 0 || (version == 0 && ticks == 0xffff_ffffL)) {
+            return OptionalLong.empty();
+        }
+        return roundedMilliseconds(ticks, scale);
+    }
+
+    private static OptionalLong roundedMilliseconds(long ticks, long scale) {
+        long seconds = ticks / scale;
+        if (seconds > (Long.MAX_VALUE - 1000) / 1000) {
+            return OptionalLong.empty();
+        }
+        long remainderMs = ((ticks % scale) * 1000 + scale - 1) / scale;
+        return OptionalLong.of(seconds * 1000 + remainderMs);
     }
 
     private static String isoBmffMime(byte[] prefix, byte[] suffix) {
@@ -559,5 +730,57 @@ public final class MagicBytes {
             }
         }
         return true;
+    }
+
+    /** Metadata for one ISO-BMFF top-level box header parsed from a small byte window. */
+    public record TopLevelBox(String type, int headerSize, long totalSize) {
+    }
+
+    /**
+     * Parses a single ISO-BMFF box header at offset 0 of {@code headerBytes}
+     * against a file of known total length, without loading the box payload.
+     */
+    public static TopLevelBox parseTopLevelBoxHeader(byte[] headerBytes, long totalFileSize, long boxOffset) {
+        if (headerBytes == null || headerBytes.length < 8 || boxOffset < 0 || boxOffset + 8 > totalFileSize) {
+            return null;
+        }
+        long rawSize = readUnsignedInt(headerBytes, 0);
+        int headerSize = 8;
+        long size = rawSize;
+        if (rawSize == 1L) {
+            if (headerBytes.length < 16 || boxOffset + 16 > totalFileSize) {
+                return null;
+            }
+            headerSize = 16;
+            size = readUnsignedLong(headerBytes, 8);
+            if (size < 16L) {
+                return null;
+            }
+        } else if (rawSize == 0L) {
+            size = totalFileSize - boxOffset;
+        } else if (rawSize < 8L) {
+            return null;
+        }
+        if (size > totalFileSize - boxOffset) {
+            return null;
+        }
+        return new TopLevelBox(ascii(headerBytes, 4, 4), headerSize, size);
+    }
+
+    /** Verifies whether an extracted {@code moov} box body contains at least one video track. */
+    public static boolean hasMoovVideoTrack(byte[] moovPayload) {
+        if (moovPayload == null || moovPayload.length == 0) {
+            return false;
+        }
+        return scanMoov(moovPayload, 0, moovPayload.length) == TrackKind.VIDEO;
+    }
+
+    /** Extracts longest movie/video duration (ms) from a complete {@code moov} box payload. */
+    public static OptionalLong mp4MoovVideoDurationMs(byte[] moovPayload) {
+        if (moovPayload == null || moovPayload.length == 0
+                || scanMoov(moovPayload, 0, moovPayload.length) != TrackKind.VIDEO) {
+            return OptionalLong.empty();
+        }
+        return movieDurationMs(moovPayload, 0, moovPayload.length);
     }
 }

@@ -62,6 +62,13 @@ bash tools/domain/check-domain.sh
 bash tools/domain/check-domain.sh --self-test
 ```
 
+The default expected fingerprint is the release signing key
+(`E7:41:9A:48:A4:9D:20:4E:55:70:60:6E:B8:33:96:8D:CD:A7:28:E2:AC:99:D7:24:3B:2C:FE:8C:15:8A:39:DF`).
+The checker parses the assetlinks JSON and requires the release package and
+fingerprint in the first statement (not just a substring match); Python 3 is
+required for this structural validation. Pass `--expected-fingerprint` only when
+verifying another documented signing key intentionally.
+
 ---
 
 ## 4. Testing Android App Links on Device
@@ -108,7 +115,7 @@ adb shell am start -a android.intent.action.VIEW -d "https://nexachat.io.vn/join
 | **Redirect on `assetlinks.json`** | Android OS requires HTTP 200 without any HTTP redirects for `/.well-known/assetlinks.json`. A 301/302 redirect causes immediate verification failure. | Ensure apex domain serves `assetlinks.json` directly. `site/vercel.json` ensures zero redirects for the apex assetlinks path. |
 | **Wrong `Content-Type`** | Served as `text/plain` or `text/html` instead of `application/json`. | `site/vercel.json` explicitly headers `/.well-known/assetlinks.json` with `Content-Type: application/json`. |
 | **WWW vs Apex Mismatch** | Manifest specifies `android:host="nexachat.io.vn"`. User visits `www.nexachat.io.vn`. | `www` domain redirects to apex `nexachat.io.vn`. Asset links verification strictly checks the host declared in `AndroidManifest.xml` (`nexachat.io.vn`). |
-| **Fingerprint Mismatch (GitHub APK)** | `assetlinks.json` must list the certificate that signs the published APK. The release workflow refuses to publish when entry 0 differs from the APK signer. | Keep the release signing key (`E7:41:9A:…:39:DF`) as entry 0; `python site/check.py` enforces it. |
+| **Fingerprint Mismatch (GitHub APK)** | `assetlinks.json` must list the certificate that signs the published APK. The release workflow fails validation when entry 0 differs from the APK signer. | Keep the release signing key (`E7:41:9A:…:39:DF`) as entry 0; `python site/check.py` enforces it. |
 | **Fingerprint Mismatch (Play Store)** | Google Play App Signing re-signs the APK with a distinct key on store publishing. If only the upload key is present, store installs fail verification. | Add both the upload key and Play App Signing key fingerprints to `assetlinks.json`. |
 | **Cached Failed Verification** | Android caches failed verification states indefinitely or across reboots. | Run `adb shell pm verify-app-links --re-verify com.nexachat` or uninstall and reinstall the app. |
 

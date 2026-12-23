@@ -256,10 +256,10 @@ public final class GoogleSignInFlowTest {
         GoogleSignInFlow flow = new GoogleSignInFlow(repository, client);
 
         flow.prefetchSignInNonce();
-        flow.signIn(null).blockingGet();
+        flow.signIn(null).ignoreElement().blockingAwait();
         assertEquals("nonce-1", client.lastNonce);
 
-        flow.signIn(null).blockingGet();
+        flow.signIn(null).ignoreElement().blockingAwait();
 
         assertEquals("nonce-2", client.lastNonce);
         verify(repository).googleSignIn("id-token", "nonce-2");
@@ -282,7 +282,7 @@ public final class GoogleSignInFlowTest {
         // 190 s idle on the login screen leaves 110 s of a 300 s TTL: not
         // enough for the sheet plus the exchange round trip.
         clock.addAndGet(190_000L);
-        flow.signIn(null).blockingGet();
+        flow.signIn(null).ignoreElement().blockingAwait();
 
         verify(repository).googleSignIn("id-token", "nonce-3");
     }

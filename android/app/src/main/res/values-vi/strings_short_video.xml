@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_video_title">Video ngắn</string>
+    <string name="short_video_player">Trình phát video ngắn</string>
+    <string name="short_video_previous">Video trước</string>
+    <string name="short_video_next">Video tiếp theo</string>
+    <string name="short_video_swipe_hint">Vuốt lên hoặc xuống để đổi video</string>
+    <string name="short_video_swipe_next">Vuốt lên để xem video tiếp theo</string>
+    <string name="short_video_swipe_previous">Vuốt xuống để xem video trước</string>
+    <string name="short_video_send_chat">Gửi vào chat</string>
+    <string name="short_video_original">Bài đăng gốc</string>
+    <string name="short_video_loading">Đang tải video ngắn…</string>
+    <string name="short_video_load_failed">Không phát được video này.</string>
+    <string name="short_video_empty">Chưa có video ngắn.</string>
+    <string name="short_video_end">Bạn đã xem đến cuối danh sách.</string>
+    <string name="short_video_paging_failed">Chưa tải được thêm video.</string>
+    <string name="short_video_unavailable">Video này không còn khả dụng.</string>
+    <string name="short_video_sign_in">Đăng nhập để xem video này.</string>
+    <string name="short_video_no_chats">Chưa có cuộc trò chuyện. Bạn có thể sao chép liên kết để chia sẻ sau.</string>
+    <string name="short_video_copy_link">Sao chép liên kết</string>
+    <string name="short_video_link_copied">Đã sao chép liên kết video.</string>
+    <string name="short_video_keep_draft">Bản nháp chat vẫn ở đây. Bạn có thể sao chép và tự dán liên kết.</string>
+    <string name="short_video_open_from_chat">Mở video ngắn trong NexaChat</string>
+    <string name="short_video_show_more">Xem thêm</string>
+    <string name="short_video_show_less">Thu gọn</string>
+    <string name="short_video_share_label">Chia sẻ</string>
+    <string name="short_video_original_label">Bài gốc</string>
+    <string name="short_video_like_cd">Thích video</string>
+    <string name="short_video_unlike_cd">Bỏ thích video</string>
+    <string name="short_video_comments_title">Bình luận</string>
+    <string name="short_video_comments_close_cd">Đóng bình luận</string>
+    <string name="short_video_comments_load_more">Tải thêm bình luận</string>
+    <string name="short_video_comments_loading_more">Đang tải thêm bình luận…</string>
+    <string name="short_video_comments_load_failed">Không tải được bình luận</string>
+    <string name="short_video_feed_tabs">Nguồn video ngắn</string>
+    <string name="short_video_tab_following">Đang theo dõi</string>
+    <string name="short_video_tab_for_you">Dành cho bạn</string>
+    <string name="short_video_empty_following">Chưa có video ngắn từ người bạn đang theo dõi.</string>
+    <string name="short_video_empty_following_action">Xem Dành cho bạn</string>
+    <string name="short_video_rate_limited">Quá nhiều yêu cầu. Hãy thử lại sau.</string>
+</resources>

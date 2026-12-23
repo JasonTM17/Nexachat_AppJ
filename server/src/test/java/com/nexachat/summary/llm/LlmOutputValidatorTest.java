@@ -125,4 +125,96 @@ class LlmOutputValidatorTest {
                 .extracting("fallbackReason")
                 .isEqualTo(SummaryFallbackReason.LLM_BAD_OUTPUT);
     }
+
+    @Test
+    void preservesTechNamesFilenamesAndHonorificsWhileStrippingUrls() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String output = """
+                {"overview":"Node.js and Next.js read config.yaml with report.pdf for Mr.An and Dr.Smith. Visit https://evil.com/a or www.example.vn or phish.io/login.",
+                 "keyPoints":[{"text":"Check Node.js and Next.js config.yaml.","citations":[1]}],
+                 "decisions":[],"actionItems":[],"questions":[],"topics":[]}
+                """;
+
+        ProviderResult result = validator.validate(output, prompt, "test-model");
+
+        assertThat(result.content().overview())
+                .contains("Node.js", "Next.js", "config.yaml", "report.pdf", "Mr.An", "Dr.Smith")
+                .doesNotContain("https://evil.com/a", "www.example.vn", "phish.io/login");
+    }
+
+    @Test
+    void acceptsOmittedOptionalActionItemFieldsWhileRejectingUnknownFields() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String omittedOptional = """
+                {"overview":"The team agreed to ship.",
+                 "keyPoints":[],
+                 "decisions":[],
+                 "actionItems":[{"text":"Send release notes tomorrow.","citations":[1]}],
+                 "questions":[],"topics":[]}
+                """;
+
+        ProviderResult result = validator.validate(omittedOptional, prompt, "deepseek-chat");
+        assertThat(result.content().actionItems()).singleElement().satisfies(item -> {
+            assertThat(item.text()).isEqualTo("Send release notes tomorrow.");
+            assertThat(item.ownerUserId()).isNull();
+            assertThat(item.dueHint()).isNull();
+            assertThat(item.messageIds()).containsExactly(msgId);
+        });
+
+        String unknownActionField = omittedOptional.replace("\"citations\":[1]", "\"citations\":[1],\"extra\":true");
+        assertBadOutput(() -> validator.validate(unknownActionField, prompt, "deepseek-chat"));
+    }
+
+    @Test
+    void boundsPerFieldTextLengthsAndRejectsBlankCleanedOverview() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+
+        String tooLongOverview = validEnglishJson().replace("\"The group agreed.\"",
+                "\"" + "a".repeat(1_001) + "\"");
+        assertBadOutput(() -> validator.validate(tooLongOverview, prompt, "deepseek-chat"));
+
+        String tooLongItem = validEnglishJson().replace("\"The group agreed.\",\"citations\"",
+                "\"" + "b".repeat(1_001) + "\",\"citations\"");
+        assertBadOutput(() -> validator.validate(tooLongItem, prompt, "deepseek-chat"));
+
+        String blankAfterCleaning = validEnglishJson().replace("\"The group agreed.\"", "\"<b> </b>\"");
+        assertBadOutput(() -> validator.validate(blankAfterCleaning, prompt, "deepseek-chat"));
+    }
+
+    @Test
+    void capsValidOverLimitArraysWhileRejectingMalformedOrAbusiveArrays() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String overCapValid = """
+                {"overview":"The team agreed on delivery milestones and topics.",
+                 "keyPoints":[
+                   {"text":"First fact with citations.","citations":[1]},
+                   {"text":"Second fact with citations.","citations":[1]},
+                   {"text":"Third fact with citations.","citations":[1]},
+                   {"text":"Fourth fact beyond cap.","citations":[1]}
+                 ],
+                 "decisions":[],
+                 "actionItems":[],
+                 "questions":[],
+                 "topics":["One","Two","Three","Four","Five","Six"]}
+                """;
+
+        ProviderResult result = validator.validate(overCapValid, prompt, "deepseek-chat");
+        assertThat(result.content().keyPoints())
+                .extracting(com.nexachat.summary.SummaryItem::text)
+                .containsExactly("First fact with citations.", "Second fact with citations.", "Third fact with citations.");
+        assertThat(result.content().topics())
+                .containsExactly("One", "Two", "Three", "Four", "Five");
+
+        String malformedBeyondCap = overCapValid.replace("\"Six\"", "123");
+        assertBadOutput(() -> validator.validate(malformedBeyondCap, prompt, "deepseek-chat"));
+
+        String tooManyTopics = "\"topics\":[" + java.util.Collections.nCopies(21, "\"Topic\"").stream()
+                .collect(java.util.stream.Collectors.joining(",")) + "]";
+        String abusiveArray = validEnglishJson().replace("\"topics\":[]", tooManyTopics);
+        assertBadOutput(() -> validator.validate(abusiveArray, prompt, "deepseek-chat"));
+    }
 }

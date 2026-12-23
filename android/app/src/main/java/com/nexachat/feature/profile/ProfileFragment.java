@@ -21,6 +21,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.appcompat.app.AlertDialog;
@@ -35,11 +36,14 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.ui.AppPalette;
+import com.nexachat.core.ui.components.SwitchRowAccessibility;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.databinding.FragmentProfileBinding;
 import com.nexachat.feature.auth.ApiErrorText;
 import com.nexachat.feature.auth.AuthFieldValidators;
+import com.nexachat.feature.notices.NoticesBadgeViewModel;
 import com.nexachat.feature.ui.FormDialogs;
 import com.nexachat.feature.streak.StreakDto;
 import com.nexachat.feature.streak.StreakMilestoneSheet;
@@ -47,12 +51,15 @@ import com.nexachat.feature.streak.StreakSettingsViewModel;
 import com.nexachat.feature.streak.StreakViewModel;
 import com.nexachat.summary.AiConsentRepository;
 import dagger.hilt.android.AndroidEntryPoint;
+import java.util.Objects;
+import java.util.function.Consumer;
 import javax.inject.Inject;
 
 @AndroidEntryPoint
 public final class ProfileFragment extends Fragment {
 
     private static final String STATE_GOOGLE_PASSWORD_DIALOG = "googlePasswordDialogShowing";
+    private static final String STATE_COVER_PICKING_FOR = "profile_cover_picking_for";
     /** Swatch cell ids in {@link ChatColor} declaration order. */
     private static final int[] CHAT_COLOR_CELLS = {
             R.id.chatColorSwatchPlum, R.id.chatColorSwatchIndigo, R.id.chatColorSwatchBlue,
@@ -64,18 +71,28 @@ public final class ProfileFragment extends Fragment {
 
     private FragmentProfileBinding binding;
     private ProfileViewModel viewModel;
+    @Nullable private UserDto renderedUser;
+    private boolean identityRendered;
     private LinkedAccountsViewModel linkedAccountsViewModel;
     private AppSettingsViewModel settingsViewModel;
     private StreakViewModel streakViewModel;
     private StreakSettingsViewModel streakSettingsViewModel;
+    private NoticesBadgeViewModel noticesBadgeViewModel;
     /** True while the reminder switch shows a stored value, so it is not saved back. */
     private boolean syncingStreakReminders;
+    private boolean syncingSocialNotifications;
     private ActivityResultLauncher<String> avatarPicker;
+    private final ActivityResultLauncher<String> coverPicker;
+    private ProfileCoverEditor coverEditor;
     private ActivityResultLauncher<String> notificationPermissionRequest;
 
     private boolean syncingAiConsent;
+    @Nullable private android.os.CancellationSignal googleLinkCancelSignal;
+    @Nullable private AiConsentRepository.SessionScope consentSession;
+    @Nullable private AlertDialog aiConsentDialog;
     /** True while a switch shows a stored value, so the change is not saved back as a user edit. */
     private boolean syncingPrivacy;
+    private boolean syncingAmoled;
     @Nullable private AlertDialog passwordDialog;
     @Nullable private TextView passwordDialogError;
     @Nullable private AlertDialog googleDialog;
@@ -84,8 +101,15 @@ public final class ProfileFragment extends Fragment {
     @Nullable private TextView phoneDialogError;
     @Nullable private TextInputLayout phoneDialogInputLayout;
     @Nullable private TextInputLayout phoneDialogPasswordLayout;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
 
     public ProfileFragment() {
+        coverPicker = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+            if (binding != null && coverEditor != null) {
+                coverEditor.selected(requireContext(), uri, getViewLifecycleOwner().getLifecycle());
+            }
+        });
         avatarPicker = registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> { if (uri != null && viewModel != null) viewModel.uploadAvatar(uri); });
         notificationPermissionRequest = registerForActivityResult(
                 new ActivityResultContracts.RequestPermission(),
@@ -109,21 +133,68 @@ public final class ProfileFragment extends Fragment {
         settingsViewModel = new ViewModelProvider(requireActivity()).get(AppSettingsViewModel.class);
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         streakSettingsViewModel = new ViewModelProvider(this).get(StreakSettingsViewModel.class);
+        noticesBadgeViewModel = new ViewModelProvider(this).get(NoticesBadgeViewModel.class);
         binding.profileToolbar.setTitle(R.string.profile_title);
-        binding.profileToolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        if (!com.nexachat.core.ui.BottomNavPolicy.shouldShowToolbarUpNavigation(
+                R.id.profileFragment, false)) {
+            binding.profileToolbar.setNavigationIcon(null);
+            binding.profileToolbar.setNavigationContentDescription(null);
+        } else {
+            binding.profileToolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        }
         // The settings column is a label-free scroll surface: its rows are the
         // focus targets, so the NestedScrollView's constructor-set focusability
         // only surfaces an unlabeled node to the a11y sweep's flat dump (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.profileScroll);
-        binding.profileAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
-        if (binding.cameraBadge != null) {
-            binding.cameraBadge.setOnClickListener(v -> avatarPicker.launch("image/*"));
+        coverEditor = new ProfileCoverEditor(dialogTracker, viewModel);
+        if (state != null) {
+            coverEditor.restorePendingOwner(state.getString(STATE_COVER_PICKING_FOR));
         }
-        binding.editName.setOnClickListener(v -> viewModel.startEditName());
+        binding.editProfile.setOnClickListener(v -> {
+            var manager = getChildFragmentManager();
+            if (!manager.isStateSaved() && manager.findFragmentByTag(ProfileEditSheet.TAG) == null) {
+                new ProfileEditSheet().show(manager, ProfileEditSheet.TAG);
+            }
+        });
+        getChildFragmentManager().setFragmentResultListener(
+                ProfileEditSheet.PICK_PHOTO, getViewLifecycleOwner(), (key, result) -> {
+            if (result.getBoolean(ProfileEditSheet.AVATAR)) {
+                launchAvatarPicker();
+                return;
+            }
+            UserDto owner = renderedUser;
+            if (owner == null) return;
+            coverEditor.menu(requireContext(), owner.getId(), owner.getCoverUrl() != null, () -> {
+                try {
+                    coverPicker.launch("image/*");
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    Snackbar.make(binding.getRoot(), R.string.error_attachment_open, Snackbar.LENGTH_SHORT).show();
+                }
+            });
+        });
+        binding.profileAvatar.setOnClickListener(v -> launchAvatarPicker());
+        if (binding.cameraBadge != null) {
+            binding.cameraBadge.setOnClickListener(v -> launchAvatarPicker());
+        }
         binding.nameInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onNameInputChange(s)));
         binding.saveName.setOnClickListener(v -> viewModel.saveDisplayName());
         binding.cancelName.setOnClickListener(v -> viewModel.cancelEditName());
+        binding.myQrButton.setOnClickListener(v -> {
+            ProfileViewModel.UiState current = viewModel.getUiState().getValue();
+            UserDto me = current == null ? null : current.getUser();
+            if (me != null && isAdded() && !getChildFragmentManager().isStateSaved()
+                    && getChildFragmentManager().findFragmentByTag(
+                            com.nexachat.feature.contacts.QrFriendSheetFragment.TAG) == null) {
+                com.nexachat.feature.contacts.QrFriendSheetFragment
+                        .newInstance(me.getId(), me.getDisplayName(), false)
+                        .show(getChildFragmentManager(),
+                                com.nexachat.feature.contacts.QrFriendSheetFragment.TAG);
+            }
+        });
+        binding.saveBio.setOnClickListener(v -> viewModel.saveBio());
+        binding.cancelBio.setOnClickListener(v -> viewModel.cancelEditBio());
+        binding.bioInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onBioInputChange(s)));
         binding.changePassword.setTitle(getString(R.string.profile_change_password));
         binding.changePassword.setLeadingIcon(R.drawable.ic_lock);
         binding.changePassword.setOnClickListener(v -> {
@@ -148,8 +219,7 @@ public final class ProfileFragment extends Fragment {
                 .navigate(R.id.myBotsFragment));
         binding.recoveryEmailRow.setTitle(getString(R.string.recovery_email_title));
         binding.recoveryEmailRow.setLeadingIcon(R.drawable.ic_email);
-        binding.recoveryEmailRow.setOnClickListener(v -> NavHostFragment.findNavController(this)
-                .navigate(R.id.action_profile_to_recoveryEmailManage));
+        binding.recoveryEmailRow.setOnClickListener(v -> safeNavigate(R.id.action_profile_to_recoveryEmailManage));
         getParentFragmentManager().setFragmentResultListener(
                 RecoveryEmailManageViewModel.RESULT_PROFILE_RELOAD,
                 getViewLifecycleOwner(),
@@ -160,7 +230,7 @@ public final class ProfileFragment extends Fragment {
                 });
         binding.languageRow.setTitle(getString(R.string.settings_language));
         binding.languageRow.setLeadingIcon(R.drawable.ic_language);
-        binding.languageRow.setOnClickListener(v -> NavHostFragment.findNavController(this).navigate(R.id.languageSettingsFragment));
+        binding.languageRow.setOnClickListener(v -> safeNavigate(R.id.languageSettingsFragment));
         binding.languageRow.setTrailingValue(getString(LanguageLabels.label(
                 com.nexachat.core.common.AppLocaleManager.current(requireContext()))));
         binding.themeRow.setTitle(getString(R.string.settings_theme_title));
@@ -181,6 +251,22 @@ public final class ProfileFragment extends Fragment {
         binding.themeChipSystem.setOnClickListener(onThemeChipClick);
         binding.themeChipLight.setOnClickListener(onThemeChipClick);
         binding.themeChipDark.setOnClickListener(onThemeChipClick);
+        binding.amoledBlackSwitch.setSaveEnabled(false);
+        binding.amoledBlackRow.setOnClickListener(v -> binding.amoledBlackSwitch.toggle());
+        SwitchRowAccessibility.describe(binding.amoledBlackRow, amoledBlackRowLabel(),
+                binding.amoledBlackSwitch.isChecked());
+        binding.amoledBlackSwitch.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.amoledBlackRow, amoledBlackRowLabel(), checked);
+            if (!syncingAmoled) {
+                settingsViewModel.setAmoledBlack(checked);
+            }
+        });
+        binding.appColorRow.setTitle(getString(R.string.settings_app_color));
+        binding.appColorRow.setLeadingIcon(R.drawable.ic_palette);
+        binding.appColorRow.setOnClickListener(v -> showAppColorDialog());
+        settingsViewModel.getAppColor().observe(getViewLifecycleOwner(), color -> {
+            if (color != null) binding.appColorRow.setTrailingValue(getString(AppPalette.label(color)));
+        });
         binding.chatColorRow.setTitle(getString(R.string.settings_chat_color));
         binding.chatColorRow.setLeadingIcon(R.drawable.ic_palette);
         binding.chatColorRow.setShowChevron(false);
@@ -191,52 +277,60 @@ public final class ProfileFragment extends Fragment {
         binding.aiSummaryConsent.setSaveEnabled(false);
         // Save every user change, including TalkBack, keyboard and Switch Access toggles that never
         // press the view; only values pushed in from storage are skipped.
-        binding.showPresence.setOnCheckedChangeListener((button, checked) -> {
-            if (!syncingPrivacy) viewModel.setShowPresence(checked);
-        });
+        bindPrivacySaving(binding.showPresenceRow, binding.showPresence, binding.showPresenceStatus,
+                binding.showPresenceRetry, R.string.privacy_show_presence,
+                viewModel.getPresenceSave(), viewModel::setShowPresence);
         binding.starredMessagesRow.setTitle(getString(R.string.starred_messages_title));
         binding.starredMessagesRow.setLeadingIcon(R.drawable.ic_star_outline);
-        binding.starredMessagesRow.setOnClickListener(v ->
-                NavHostFragment.findNavController(this).navigate(R.id.starredMessagesFragment));
+        binding.starredMessagesRow.setOnClickListener(v -> safeNavigate(R.id.starredMessagesFragment));
         binding.blockedUsersRow.setTitle(getString(R.string.blocked_users_title));
         binding.blockedUsersRow.setLeadingIcon(R.drawable.ic_block);
-        binding.blockedUsersRow.setOnClickListener(v ->
-                NavHostFragment.findNavController(this).navigate(R.id.blockedUsersFragment));
-        binding.showPresenceRow.setOnClickListener(v -> binding.showPresence.toggle());
-        binding.showSeen.setOnCheckedChangeListener((button, checked) -> {
-            if (!syncingPrivacy) viewModel.setShowSeen(checked);
-        });
-        binding.showSeenRow.setOnClickListener(v -> binding.showSeen.toggle());
+        binding.blockedUsersRow.setOnClickListener(v -> safeNavigate(R.id.blockedUsersFragment));
+        binding.noticesRow.setTitle(getString(R.string.notices_title));
+        binding.noticesRow.setLeadingIcon(R.drawable.ic_warning);
+        binding.noticesRow.setShowChevron(true);
+        binding.noticesRow.setOnClickListener(v -> safeNavigate(R.id.noticesFragment));
+        noticesBadgeViewModel.getUnreadCount().observe(
+                getViewLifecycleOwner(), this::renderNoticesRow);
+        bindPrivacySaving(binding.showSeenRow, binding.showSeen, binding.showSeenStatus,
+                binding.showSeenRetry, R.string.privacy_show_seen,
+                viewModel.getSeenSave(), viewModel::setShowSeen);
         binding.notificationRow.setTitle(getString(R.string.settings_notifications));
-        binding.notificationRow.setLeadingIcon(R.drawable.ic_chat_bubble_outline);
-        binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
+        binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
+        binding.notificationRow.setOnClickListener(v -> showNotificationReliabilityDialog());
         bindStreak();
-        consentRepository.refresh();
+        consentSession = consentRepository.currentSession();
+        consentRepository.refresh(consentSession);
         consentRepository.aiSummaryConsent().observe(getViewLifecycleOwner(), enabled -> {
+            if (!consentRepository.isCurrent(consentSession) && aiConsentDialog != null) {
+                aiConsentDialog.dismiss();
+            }
             syncingAiConsent = true;
-            binding.aiSummaryConsent.setChecked(Boolean.TRUE.equals(enabled));
+            binding.aiSummaryConsent.setChecked(consentRepository.visibleConsent(consentSession));
             syncingAiConsent = false;
         });
-        consentRepository.error().observe(getViewLifecycleOwner(), error -> {
-            if (error != null) {
+        consentRepository.updateError().observe(getViewLifecycleOwner(), ignored -> {
+            if (consentRepository.visibleUpdateError(consentSession) != null) {
+                consentRepository.clearUpdateError(consentSession);
                 Snackbar.make(binding.getRoot(),
                         R.string.settings_consent_update_failed, Snackbar.LENGTH_SHORT).show();
             }
         });
         binding.aiConsentRow.setOnClickListener(v -> binding.aiSummaryConsent.toggle());
+        SwitchRowAccessibility.describe(binding.aiConsentRow,
+                R.string.settings_ai_summary_consent_title, binding.aiSummaryConsent.isChecked());
         binding.aiSummaryConsent.setOnCheckedChangeListener(this::onAiConsentToggled);
         binding.logoutRow.setTitle(getString(R.string.action_logout));
         binding.logoutRow.setLeadingIcon(R.drawable.ic_logout);
-        binding.logoutRow.setOnClickListener(v -> FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout).setMessage(R.string.action_logout_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout, (d, w) -> viewModel.logout()).show()));
+        binding.logoutRow.setOnClickListener(v -> dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout).setMessage(R.string.action_logout_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout, (d, w) -> viewModel.logout()).show())));
         binding.logoutAllRow.setTitle(getString(R.string.action_logout_all));
-        binding.logoutAllRow.setLeadingIcon(R.drawable.ic_logout);
-        binding.logoutAllRow.setOnClickListener(v -> FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout_all).setMessage(R.string.profile_logout_all_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout_all, (d, w) -> viewModel.logoutAll()).show()));
+        binding.logoutAllRow.setLeadingIcon(R.drawable.ic_logout_all);
+        binding.logoutAllRow.setOnClickListener(v -> dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout_all).setMessage(R.string.profile_logout_all_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout_all, (d, w) -> viewModel.logoutAll()).show())));
         binding.deleteAccountRow.setTitle(getString(R.string.action_delete_account));
         binding.deleteAccountRow.setLeadingIcon(R.drawable.ic_delete);
         binding.deleteAccountRow.setDestructive(true);
         binding.deleteAccountRow.setContentDescription(getString(R.string.action_delete_account));
-        binding.deleteAccountRow.setOnClickListener(v ->
-                NavHostFragment.findNavController(this).navigate(R.id.deleteAccountFragment));
+        binding.deleteAccountRow.setOnClickListener(v -> safeNavigate(R.id.deleteAccountFragment));
         binding.googleAccountRow.setTitle(getString(R.string.sign_in_method_google));
         binding.googleAccountRow.setLeadingIconUntinted(R.drawable.ic_google_g);
         binding.googleAccountRow.setShowChevron(false);
@@ -247,9 +341,25 @@ public final class ProfileFragment extends Fragment {
             viewModel.openPhoneDialog();
             showPhoneDialog();
         });
-        binding.errorState.setOnRetry(() -> viewModel.load());
         binding.profileLoadRetry.setOnClickListener(v -> viewModel.load());
         linkedAccountsViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderLinkedAccounts);
+        linkedAccountsViewModel.getLinkNonceReady().observe(getViewLifecycleOwner(), pending -> {
+            if (pending == null || !isAdded()) {
+                return;
+            }
+            LinkedAccountsViewModel.PendingGoogleLink consumed =
+                    linkedAccountsViewModel.consumePendingLink();
+            if (consumed == null) {
+                return;
+            }
+            cancelGoogleLinkSignal();
+            googleLinkCancelSignal = new android.os.CancellationSignal();
+            linkedAccountsViewModel.completeLink(
+                    requireActivity(),
+                    consumed.nonce(),
+                    consumed.password(),
+                    googleLinkCancelSignal);
+        });
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.getShowPresence().observe(getViewLifecycleOwner(), value -> {
             syncingPrivacy = true;
@@ -262,7 +372,7 @@ public final class ProfileFragment extends Fragment {
             syncingPrivacy = false;
         });
         settingsViewModel.getThemeMode().observe(getViewLifecycleOwner(), mode -> {
-            ThemeMode active = mode != null ? mode : ThemeMode.SYSTEM;
+            ThemeMode active = mode != null ? mode : ThemeMode.DEFAULT;
             binding.themeRow.setTrailingValue(ProfileThemeUiRules.resolveThemeRowTrailingValue(
                     active,
                     getString(R.string.theme_system),
@@ -275,6 +385,11 @@ public final class ProfileFragment extends Fragment {
         });
         settingsViewModel.getChatColor().observe(getViewLifecycleOwner(),
                 this::renderChatColorSelection);
+        settingsViewModel.getAmoledBlack().observe(getViewLifecycleOwner(), enabled -> {
+            syncingAmoled = true;
+            binding.amoledBlackSwitch.setChecked(Boolean.TRUE.equals(enabled));
+            syncingAmoled = false;
+        });
         if (state != null && state.getBoolean(STATE_GOOGLE_PASSWORD_DIALOG, false)) {
             // The Google password prompt is stateless (its secret never leaves
             // the field); the click path re-derives link vs unlink from the
@@ -286,6 +401,10 @@ public final class ProfileFragment extends Fragment {
     @Override public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putBoolean(STATE_GOOGLE_PASSWORD_DIALOG, googlePasswordDialogShowing);
+        if (coverEditor != null) {
+            String owner = coverEditor.pendingOwner();
+            if (owner != null) outState.putString(STATE_COVER_PICKING_FOR, owner);
+        }
     }
 
     private void bindStreak() {
@@ -295,7 +414,11 @@ public final class ProfileFragment extends Fragment {
         renderStreakRow(null);
         binding.streakReminders.setSaveEnabled(false);
         binding.streakRemindersRow.setOnClickListener(v -> binding.streakReminders.toggle());
+        SwitchRowAccessibility.describe(binding.streakRemindersRow,
+                R.string.streak_reminders_title, binding.streakReminders.isChecked());
         binding.streakReminders.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.streakRemindersRow,
+                    R.string.streak_reminders_title, checked);
             if (!syncingStreakReminders) streakSettingsViewModel.setReminders(checked);
         });
         StreakMilestoneSheet.bind(this, streakViewModel);
@@ -307,6 +430,20 @@ public final class ProfileFragment extends Fragment {
             binding.streakReminders.setChecked(Boolean.TRUE.equals(value));
             syncingStreakReminders = false;
         });
+        binding.socialNotifications.setSaveEnabled(false);
+        binding.socialNotificationsRow.setOnClickListener(v -> binding.socialNotifications.toggle());
+        SwitchRowAccessibility.describe(binding.socialNotificationsRow,
+                R.string.social_notifications_title, binding.socialNotifications.isChecked());
+        binding.socialNotifications.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(binding.socialNotificationsRow,
+                    R.string.social_notifications_title, checked);
+            if (!syncingSocialNotifications) streakSettingsViewModel.setSocialNotifications(checked);
+        });
+        streakSettingsViewModel.getSocialNotifications().observe(getViewLifecycleOwner(), value -> {
+            syncingSocialNotifications = true;
+            binding.socialNotifications.setChecked(Boolean.TRUE.equals(value));
+            syncingSocialNotifications = false;
+        });
         streakSettingsViewModel.getUpdateFailed().observe(getViewLifecycleOwner(), failed -> {
             if (Boolean.TRUE.equals(failed)) {
                 Snackbar.make(binding.getRoot(),
@@ -314,6 +451,19 @@ public final class ProfileFragment extends Fragment {
                 streakSettingsViewModel.onUpdateFailureShown();
             }
         });
+    }
+
+    private void renderNoticesRow(@Nullable Integer unreadCount) {
+        if (binding == null) return;
+        int count = unreadCount == null ? 0 : Math.max(0, unreadCount);
+        if (count > 0) {
+            binding.noticesRow.setTrailingValue(getResources()
+                    .getQuantityString(R.plurals.notices_unread_badge, count, count));
+            binding.noticesRow.setTrailingEmphasis(true);
+        } else {
+            binding.noticesRow.setTrailingValue(null);
+            binding.noticesRow.setTrailingEmphasis(false);
+        }
     }
 
     private void renderStreakRow(@Nullable StreakDto loaded) {
@@ -343,89 +493,173 @@ public final class ProfileFragment extends Fragment {
         binding.streakRow.setContentDescription(description);
     }
 
+    /**
+     * Shows every OS toggle that decides whether messages and incoming calls
+     * reach the device while NexaChat is closed, with a direct fix path per row.
+     */
+    private void showNotificationReliabilityDialog() {
+        android.content.Context ctx = requireContext();
+        boolean notifications = com.nexachat.notification.NotificationReliability
+                .notificationsEnabled(ctx);
+        boolean fullScreen = com.nexachat.notification.NotificationReliability
+                .fullScreenIntentAllowed(ctx);
+        boolean battery = com.nexachat.notification.NotificationReliability
+                .batteryOptimizationOff(ctx);
+        boolean channels = com.nexachat.notification.NotificationReliability
+                .channelsHealthy(ctx);
+        String ok = getString(R.string.notification_health_ok);
+        String fix = getString(R.string.notification_health_fix);
+
+        java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.List<Intent> actions = new java.util.ArrayList<>();
+        items.add(getString(R.string.notification_health_app_alerts,
+                notifications ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .appNotificationSettingsIntent(ctx));
+        if (Build.VERSION.SDK_INT >= 34) {
+            items.add(getString(R.string.notification_health_fullscreen_calls,
+                    fullScreen ? ok : fix));
+            actions.add(com.nexachat.notification.NotificationReliability
+                    .fullScreenIntentSettingsIntent(ctx));
+        }
+        items.add(getString(R.string.notification_health_battery, battery ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .batteryOptimizationSettingsIntent());
+        items.add(getString(R.string.notification_health_channels, channels ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .appNotificationSettingsIntent(ctx));
+
+        dialogTracker.track(new MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.notification_health_title)
+                .setItems(items.toArray(new CharSequence[0]), (dialog, which) -> {
+                    Intent target = actions.get(which);
+                    try {
+                        startActivity(target);
+                    } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                        openNotificationSettings();
+                    }
+                })
+                .setPositiveButton(R.string.notification_health_open_settings,
+                        (dialog, which) -> openNotificationSettings())
+                .setNegativeButton(R.string.call_permission_cancel, null)
+                .show());
+    }
+
     private void openNotificationSettings() {
+        // Share the same 3-day prompt ledger as the Inbox entry so a denial in
+        // either screen silences the runtime dialog in the other one; after a
+        // prompt (or an earlier denial) this row goes straight to settings.
         if (Build.VERSION.SDK_INT >= 33
                 && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            boolean requested = requireContext().getSharedPreferences(
-                    "notification_settings", android.content.Context.MODE_PRIVATE)
-                    .getBoolean("permission_requested", false);
-            if (!requested) {
-                requireContext().getSharedPreferences(
-                        "notification_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("permission_requested", true).apply();
-                notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
-                return;
-            }
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && viewModel != null
+                && viewModel.consumeNotificationPermissionPrompt()) {
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
+            return;
         }
         Intent settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, requireContext().getPackageName());
         try {
             startActivity(settings);
         } catch (android.content.ActivityNotFoundException unavailable) {
-            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:" + requireContext().getPackageName())));
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + requireContext().getPackageName())));
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // Settings screen is unavailable on this device/profile.
+            }
         }
+    }
+
+    private void bindPrivacySaving(View row, CompoundButton control, TextView status, View retry,
+            @StringRes int labelRes,
+            androidx.lifecycle.LiveData<ProfileViewModel.PrivacySaveState> saveState, Consumer<Boolean> save) {
+        Consumer<Boolean> requestSave = checked -> {
+            row.setEnabled(false);
+            control.setEnabled(false);
+            retry.setEnabled(false);
+            save.accept(checked);
+        };
+        row.setOnClickListener(view -> {
+            if (control.isEnabled()) control.toggle();
+        });
+        SwitchRowAccessibility.describe(row, labelRes, control.isChecked());
+        control.setOnCheckedChangeListener((button, checked) -> {
+            SwitchRowAccessibility.describe(row, labelRes, checked);
+            if (!syncingPrivacy && button.isEnabled()) requestSave.accept(checked);
+        });
+        retry.setOnClickListener(view -> {
+            ProfileViewModel.PrivacySaveState state = saveState.getValue();
+            if (state != null && state.retryValue() != null) requestSave.accept(state.retryValue());
+        });
+        saveState.observe(getViewLifecycleOwner(), state -> {
+            row.setEnabled(!state.saving());
+            control.setEnabled(!state.saving());
+            retry.setEnabled(!state.saving());
+            status.setVisibility(state.saving() || state.error() != null ? View.VISIBLE : View.GONE);
+            if (state.saving()) {
+                status.setText(R.string.privacy_setting_saving);
+                status.setTextColor(MaterialColors.getColor(status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            } else if (state.error() != null) {
+                status.setText(R.string.privacy_setting_save_failed);
+                status.setTextColor(MaterialColors.getColor(status, androidx.appcompat.R.attr.colorError));
+            }
+            retry.setVisibility(state.retryValue() == null ? View.GONE : View.VISIBLE);
+        });
     }
 
     private void render(ProfileViewModel.UiState state) {
         binding.changePassword.setVisibility(state.canChangePassword() ? View.VISIBLE : View.GONE);
         ApiError loadError = state.getError();
         UserDto user = state.getUser();
-        boolean noUser = user == null;
-        boolean showInitialLoading = state.isLoading() && noUser;
-        boolean showInitialError = loadError != null && noUser;
-        boolean showCachedLoadError = loadError != null && !noUser;
-        binding.loadingState.setVisibility(showInitialLoading ? View.VISIBLE : View.GONE);
-        binding.errorState.setVisibility(showInitialError ? View.VISIBLE : View.GONE);
-        if (showInitialError && loadError != null) {
-            binding.errorState.setMessage(ApiErrorText.text(requireContext(), loadError));
-        }
-        binding.profileLoadError.setVisibility(showCachedLoadError ? View.VISIBLE : View.GONE);
-        binding.profileLoadRetry.setVisibility(showCachedLoadError ? View.VISIBLE : View.GONE);
+        boolean showLoadError = loadError != null;
+        binding.profileLoadProgress.setVisibility(state.isLoading() ? View.VISIBLE : View.GONE);
+        binding.profileLoadError.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
+        binding.profileLoadRetry.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
         binding.profileLoadRetry.setEnabled(!state.isLoading());
-        if (showCachedLoadError && loadError != null) {
+        if (showLoadError) {
             binding.profileLoadError.setText(ApiErrorText.text(requireContext(), loadError));
         }
-        if (user != null) {
-            binding.profileAvatar.setName(user.getDisplayName());
-            binding.profileAvatar.setAvatarUrl(user.getAvatarUrl());
-            binding.profileName.setText(user.getDisplayName());
-            String headerIdentity = user.getPhone();
-            if (headerIdentity == null || headerIdentity.isBlank()) {
-                headerIdentity = user.hasVerifiedRecoveryEmail() ? user.getEmail() : null;
-            }
-            if (headerIdentity == null || headerIdentity.isBlank()) {
-                binding.profilePhone.setVisibility(View.GONE);
-            } else {
-                binding.profilePhone.setVisibility(View.VISIBLE);
-                binding.profilePhone.setText(headerIdentity);
-            }
-            if (user.hasVerifiedRecoveryEmail()) {
-                binding.recoveryEmailRow.setTrailingValue(user.getEmail());
-                binding.recoveryEmailRow.setContentDescription(
-                        getString(R.string.recovery_email_title) + ", " + user.getEmail());
-            } else {
-                binding.recoveryEmailRow.setTrailingValue(getString(R.string.recovery_email_add));
-                binding.recoveryEmailRow.setContentDescription(
-                        getString(R.string.recovery_email_title) + ", "
-                                + getString(R.string.recovery_email_add));
-            }
+        // A failed remote identity read must not cover local appearance/privacy controls.
+        binding.profileIdentity.setVisibility(user == null ? View.GONE : View.VISIBLE);
+        if (!identityRendered || !Objects.equals(renderedUser, user)) {
+            renderIdentity(user);
+            renderedUser = user;
+            identityRendered = true;
         }
+        boolean photoSaving = state.isPhotoSaving();
         binding.profileAvatar.setContentDescription(getString(R.string.profile_change_avatar));
-        binding.profileAvatar.setEnabled(!state.isAvatarUploading());
+        binding.profileAvatar.setEnabled(!photoSaving);
         if (binding.cameraBadge != null) {
-            binding.cameraBadge.setEnabled(!state.isAvatarUploading());
-            binding.cameraBadge.setAlpha(state.isAvatarUploading() ? 0.5f : 1f);
+            binding.cameraBadge.setEnabled(!photoSaving);
+            binding.cameraBadge.setAlpha(photoSaving ? 0.5f : 1f);
         }
         binding.nameLayout.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);
         binding.nameActions.setVisibility(state.isEditingName() ? View.VISIBLE : View.GONE);
-        binding.editName.setVisibility(state.isEditingName() ? View.GONE : View.VISIBLE);
+        binding.editProfile.setVisibility(state.isEditingName() || state.isEditingBio() ? View.GONE : View.VISIBLE);
         if (!binding.nameInput.getText().toString().equals(state.getNameInput())) binding.nameInput.setText(state.getNameInput());
         binding.saveName.setEnabled(!state.isSaving() && !state.getNameInput().trim().isEmpty());
-        ApiError error = state.getSaveError() != null ? state.getSaveError() : state.getPasswordError() != null ? state.getPasswordError() : state.getAvatarError();
+        boolean editingBio = state.isEditingBio();
+        binding.bioLayout.setVisibility(editingBio ? View.VISIBLE : View.GONE);
+        binding.bioActions.setVisibility(editingBio ? View.VISIBLE : View.GONE);
+        binding.myQrButton.setVisibility(user == null ? View.GONE : View.VISIBLE);
+        if (!binding.bioInput.getText().toString().equals(state.getBioInput())) binding.bioInput.setText(state.getBioInput());
+        String bio = user == null ? null : user.getBio();
+        binding.profileBio.setVisibility(!editingBio && bio != null ? View.VISIBLE : View.GONE);
+        if (bio != null) binding.profileBio.setText(bio);
+        CharSequence saveErrorText = state.getSaveError() == null ? null
+                : ApiErrorText.text(requireContext(), state.getSaveError());
+        binding.nameLayout.setError(state.isEditingName() ? saveErrorText : null);
+        binding.bioLayout.setError(editingBio ? saveErrorText : null);
+        ApiError error = state.getPasswordError();
         binding.profileError.setVisibility(error == null ? View.GONE : View.VISIBLE);
         if (error != null) binding.profileError.setText(ApiErrorText.text(requireContext(), error));
+        if (state.getAvatarError() != null) {
+            ApiError avatarError = state.getAvatarError();
+            viewModel.consumeAvatarError();
+            Snackbar.make(binding.getRoot(), ApiErrorText.text(requireContext(), avatarError),
+                    Snackbar.LENGTH_LONG).show();
+        }
         if (state.isShowPasswordDialog() && passwordDialog == null) {
             showPasswordDialog();
         } else if (passwordDialog != null && !state.isShowPasswordDialog()) {
@@ -480,14 +714,40 @@ public final class ProfileFragment extends Fragment {
                 removeButton.setEnabled(!state.isPhoneSaving());
             }
         }
-        if (state.isPasswordChanged()) { viewModel.consumePasswordChanged(); new MaterialAlertDialogBuilder(requireContext()).setMessage(R.string.profile_password_changed).setPositiveButton(android.R.string.ok, null).show(); }
-        if (state.getAvatarError() != null) viewModel.consumeAvatarError();
+        if (state.isPasswordChanged()) { viewModel.consumePasswordChanged(); dialogTracker.track(new MaterialAlertDialogBuilder(requireContext()).setMessage(R.string.profile_password_changed).setPositiveButton(R.string.action_ok, null).show()); }
         // Sign-in rows combine linked-account config with the loaded profile; re-render
         // so the phone row appears when the user arrives after the linked-accounts state.
         LinkedAccountsViewModel.UiState linked = linkedAccountsViewModel.getUiState().getValue();
         if (linked != null) {
             renderLinkedAccounts(linked);
         }
+    }
+
+    private void renderIdentity(@Nullable UserDto user) {
+        binding.profileCover.bind(user == null ? null : user.getCoverUrl());
+        if (user == null) {
+            binding.profileAvatar.setName(null);
+            binding.profileAvatar.setAvatarUrl(null);
+            binding.profileName.setText("");
+            binding.profilePhone.setText("");
+            binding.profilePhone.setVisibility(View.GONE);
+        } else {
+            binding.profileAvatar.setName(user.getDisplayName());
+            binding.profileAvatar.setAvatarUrl(user.getAvatarUrl());
+            binding.profileName.setText(user.getDisplayName());
+            String headerIdentity = user.getPhone();
+            if (headerIdentity == null || headerIdentity.isBlank()) {
+                headerIdentity = user.hasVerifiedRecoveryEmail() ? user.getEmail() : null;
+            }
+            binding.profilePhone.setText(headerIdentity);
+            binding.profilePhone.setVisibility(
+                    headerIdentity == null || headerIdentity.isBlank() ? View.GONE : View.VISIBLE);
+        }
+        String recoveryIdentity = user != null && user.hasVerifiedRecoveryEmail()
+                ? user.getEmail() : getString(R.string.recovery_email_add);
+        binding.recoveryEmailRow.setTrailingValue(recoveryIdentity);
+        binding.recoveryEmailRow.setContentDescription(
+                getString(R.string.recovery_email_title) + ", " + recoveryIdentity);
     }
 
     private void renderLinkedAccounts(LinkedAccountsViewModel.UiState state) {
@@ -546,19 +806,39 @@ public final class ProfileFragment extends Fragment {
             linkedAccountsViewModel.consumeInlineError();
             UserDto me = viewModel.getUiState().getValue() != null
                     ? viewModel.getUiState().getValue().getUser() : null;
-            boolean hasPhone = me != null && me.getPhone() != null && !me.getPhone().isBlank();
-            if (hasPhone) {
+            boolean requiresPassword = me != null && me.isPasswordSet();
+            if (requiresPassword) {
                 showGooglePasswordDialog(R.string.action_unlink_google,
                         R.string.google_unlink_confirm,
                         password -> linkedAccountsViewModel.unlink(password));
             } else {
-                linkedAccountsViewModel.unlinkWithoutPassword();
+                showPasswordlessGoogleUnlinkConfirmDialog();
             }
         } else {
             showGooglePasswordDialog(R.string.action_link_google,
                     R.string.google_link_password_prompt,
-                    password -> linkedAccountsViewModel.link(requireActivity(), password));
+                    password -> linkedAccountsViewModel.requestLink(password));
         }
+    }
+
+    private void showPasswordlessGoogleUnlinkConfirmDialog() {
+        if (googleDialog != null) {
+            googleDialog.dismiss();
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.action_unlink_google)
+                .setMessage(R.string.google_unlink_passwordless_confirm)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_unlink_google,
+                        (d, w) -> linkedAccountsViewModel.unlinkWithoutPassword())
+                .create();
+        googleDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (googleDialog == d) {
+                googleDialog = null;
+            }
+        });
+        dialog.show();
     }
 
     private void showGooglePasswordDialog(int titleRes, int messageRes,
@@ -627,7 +907,7 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void renderChatColorSelection(@Nullable ChatColor selected) {
-        ChatColor active = selected != null ? selected : ChatColor.PLUM;
+        ChatColor active = selected != null ? selected : ChatColor.DEFAULT;
         ChatColor[] colors = ChatColor.values();
         for (int i = 0; i < CHAT_COLOR_CELLS.length; i++) {
             View cell = requireView().findViewById(CHAT_COLOR_CELLS[i]);
@@ -645,11 +925,29 @@ public final class ProfileFragment extends Fragment {
         }
     }
 
+    private void showAppColorDialog() {
+        ChatColor[] colors = ChatColor.values();
+        ChatColor current = settingsViewModel.getAppColor().getValue();
+        CharSequence[] labels = new CharSequence[colors.length];
+        boolean night = (getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        for (ChatColor color : colors) {
+            labels[color.ordinal()] = AppPalette.preview(color, getString(AppPalette.label(color)), night);
+        }
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.settings_app_color)
+                .setSingleChoiceItems(labels, current == null ? 0 : current.ordinal(), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (current != colors[which]) settingsViewModel.setAppColor(colors[which]);
+                })
+                .setNegativeButton(R.string.action_cancel, null).show());
+    }
+
     private void showThemeDialog() {
         ThemeMode[] modes = ThemeMode.values(); String[] labels = { getString(R.string.theme_system), getString(R.string.theme_light), getString(R.string.theme_dark) };
         ThemeMode current = settingsViewModel.getThemeMode().getValue();
-        int selected = current != null ? current.ordinal() : ThemeMode.SYSTEM.ordinal();
-        new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.settings_theme_title).setSingleChoiceItems(labels, selected, (dialog, which) -> { settingsViewModel.setThemeMode(modes[which]); dialog.dismiss(); }).setNegativeButton(R.string.action_cancel, null).show();
+        int selected = current != null ? current.ordinal() : ThemeMode.DEFAULT.ordinal();
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.settings_theme_title).setSingleChoiceItems(labels, selected, (dialog, which) -> { settingsViewModel.setThemeMode(modes[which]); dialog.dismiss(); }).setNegativeButton(R.string.action_cancel, null).show());
     }
 
     private void showPasswordDialog() {
@@ -689,8 +987,9 @@ public final class ProfileFragment extends Fragment {
         int inset = getResources().getDimensionPixelSize(R.dimen.space_inset);
         errorLine.setPadding(inset, inset, inset, inset);
         errorLine.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_error_outline, 0, 0, 0);
-        errorLine.setCompoundDrawableTintList(ColorStateList.valueOf(MaterialColors.getColor(
-                errorLine, com.google.android.material.R.attr.colorError)));
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(errorLine,
+                ColorStateList.valueOf(MaterialColors.getColor(
+                        errorLine, androidx.appcompat.R.attr.colorError)));
         errorLine.setCompoundDrawablePadding(spaceSm);
         errorLine.setTextColor(MaterialColors.getColor(
                 errorLine, com.google.android.material.R.attr.colorOnErrorContainer));
@@ -822,7 +1121,7 @@ public final class ProfileFragment extends Fragment {
         errorLine.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_error_outline, 0, 0, 0);
         androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(
                 errorLine, ColorStateList.valueOf(MaterialColors.getColor(
-                        errorLine, com.google.android.material.R.attr.colorError)));
+                        errorLine, androidx.appcompat.R.attr.colorError)));
         errorLine.setCompoundDrawablePadding(spaceSm);
         errorLine.setTextColor(MaterialColors.getColor(
                 errorLine, com.google.android.material.R.attr.colorOnErrorContainer));
@@ -906,11 +1205,56 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void showRemovePhoneConfirm() {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        ProfileViewModel.UiState current = viewModel.getUiState().getValue();
+        UserDto me = current == null ? null : current.getUser();
+        if (me != null && me.isPasswordSet()) {
+            TextInputLayout layout = passwordInputLayout(R.string.auth_current_password_label);
+            TextInputEditText input = (TextInputEditText) layout.getEditText();
+            int pad = getResources().getDimensionPixelSize(R.dimen.space_md);
+            layout.setPadding(pad, getResources().getDimensionPixelSize(R.dimen.space_sm), pad, 0);
+            if (input != null && current.getPhonePassword() != null && !current.getPhonePassword().isEmpty()) {
+                input.setText(current.getPhonePassword());
+            }
+            AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                    .setMessage(R.string.profile_phone_remove_confirm)
+                    .setView(layout)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.action_remove, null)
+                    .create();
+            dialog.setOnShowListener(ignored -> {
+                FormDialogs.resizeAboveIme(dialog);
+                FormDialogs.markDestructive(dialog);
+                android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                positive.setOnClickListener(v -> {
+                    String value = input == null || input.getText() == null
+                            ? "" : input.getText().toString();
+                    if (value.isBlank()) {
+                        layout.setError(getString(R.string.error_current_password_required));
+                        return;
+                    }
+                    layout.setError(null);
+                    dialog.dismiss();
+                    viewModel.removePhone(value);
+                });
+                if (input != null) {
+                    input.setOnEditorActionListener((v, actionId, event) -> {
+                        if (actionId == EditorInfo.IME_ACTION_DONE) {
+                            positive.performClick();
+                            return true;
+                        }
+                        return false;
+                    });
+                }
+            });
+            dialogTracker.track(dialog);
+            dialog.show();
+            return;
+        }
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.profile_phone_remove_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_remove, (d, w) -> viewModel.removePhone())
-                .show());
+                .show()));
     }
 
     /**
@@ -931,8 +1275,21 @@ public final class ProfileFragment extends Fragment {
         return ApiErrorText.text(requireContext(), error);
     }
 
+    private CharSequence amoledBlackRowLabel() {
+        return getString(R.string.settings_amoled_black_title) + ", "
+                + getString(R.string.settings_amoled_black_summary);
+    }
+
     private void onAiConsentToggled(CompoundButton button, boolean checked) {
+        SwitchRowAccessibility.describe(binding.aiConsentRow,
+                R.string.settings_ai_summary_consent_title, checked);
         if (syncingAiConsent) {
+            return;
+        }
+        if (!consentRepository.isCurrent(consentSession)) {
+            syncingAiConsent = true;
+            button.setChecked(false);
+            syncingAiConsent = false;
             return;
         }
         if (checked) {
@@ -941,17 +1298,21 @@ public final class ProfileFragment extends Fragment {
             syncingAiConsent = false;
             showAiConsentDialog();
         } else {
-            consentRepository.setConsent(false);
+            consentRepository.setConsent(consentSession, false, null);
         }
     }
 
     private void showAiConsentDialog() {
-        new MaterialAlertDialogBuilder(requireContext())
+        if (aiConsentDialog != null) return;
+        AiConsentRepository.SessionScope origin = consentSession;
+        aiConsentDialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.dialog_ai_consent_title)
                 .setMessage(R.string.dialog_ai_consent_message)
                 .setNegativeButton(R.string.dialog_ai_consent_dismiss, null)
-                .setPositiveButton(R.string.dialog_ai_consent_confirm, (d, w) -> consentRepository.setConsent(true))
+                .setPositiveButton(R.string.dialog_ai_consent_confirm,
+                        (d, w) -> consentRepository.setConsent(origin, true, null))
                 .show();
+        aiConsentDialog.setOnDismissListener(dialog -> aiConsentDialog = null);
     }
 
     private TextInputLayout passwordInputLayout(int hint) {
@@ -979,6 +1340,37 @@ public final class ProfileFragment extends Fragment {
         return layout;
     }
 
+    private void safeNavigate(int actionOrDestId) {
+        if (!isAdded()) return;
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.profileFragment, actionOrDestId);
+    }
+
+    private void launchAvatarPicker() {
+        try {
+            avatarPicker.launch("image/*");
+        } catch (android.content.ActivityNotFoundException ignored) {
+            if (binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                        Snackbar.LENGTH_SHORT).show();
+            }
+        }
+    }
+
+    private void cancelGoogleLinkSignal() {
+        if (googleLinkCancelSignal != null) {
+            googleLinkCancelSignal.cancel();
+            googleLinkCancelSignal = null;
+        }
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (noticesBadgeViewModel != null) {
+            noticesBadgeViewModel.refresh();
+        }
+    }
+
     @Override public void onPause() {
         if (streakViewModel != null) {
             streakViewModel.onScreenHidden();
@@ -986,7 +1378,20 @@ public final class ProfileFragment extends Fragment {
         super.onPause();
     }
 
+    @Override public void onStop() {
+        cancelGoogleLinkSignal();
+        super.onStop();
+    }
+
     @Override public void onDestroyView() {
+        cancelGoogleLinkSignal();
+        consentSession = null;
+        if (coverEditor != null) coverEditor.dispose();
+        coverEditor = null;
+        dialogTracker.dismissAll();
+        if (aiConsentDialog != null) {
+            aiConsentDialog.dismiss();
+        }
         if (passwordDialog != null) {
             passwordDialog.dismiss();
         }
@@ -996,6 +1401,8 @@ public final class ProfileFragment extends Fragment {
         if (phoneDialog != null) {
             phoneDialog.dismiss();
         }
+        renderedUser = null;
+        identityRendered = false;
         binding = null;
         super.onDestroyView();
     }

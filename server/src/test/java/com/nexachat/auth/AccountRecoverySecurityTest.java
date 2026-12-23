@@ -1,6 +1,9 @@
 package com.nexachat.auth;
 
 import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.user.User;
+import com.nexachat.user.UserRepository;
+import com.nexachat.ws.StompRevocationFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,12 +20,14 @@ import org.awaitility.Awaitility;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -43,6 +48,15 @@ class AccountRecoverySecurityTest extends SecurityITBase {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private StompRevocationFence revocationFence;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private JwtService jwtService;
 
     @DynamicPropertySource
     static void recoveryMailTestProperties(DynamicPropertyRegistry registry) {
@@ -99,12 +113,109 @@ class AccountRecoverySecurityTest extends SecurityITBase {
 
         mockMvc.perform(delete("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+
+        mockMvc.perform(delete("/api/v1/users/me/email")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("password", "secret123"))))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/v1/users/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.email").value((Object) null))
                 .andExpect(jsonPath("$.emailVerified").value(false));
+    }
+
+    @Test
+    void emailChangeRequiresCurrentPasswordAndOldAddressSurvivesUntilVerification() throws Exception {
+        String phone = "+84905552021";
+        Registered user = registerWithVerifiedEmail(phone, "old-recovery@example.com");
+        String newEmail = "new-recovery@example.com";
+
+        // A stolen access token alone, an empty password, and a wrong password all
+        // get the same refusal: no OTP is issued, no mail is sent and the stored
+        // address is unchanged. They are refused before the resend cooldown is consulted.
+        putEmail(user, newEmail, null)
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+        putEmail(user, newEmail, "")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+        putEmail(user, newEmail, "not-the-password")
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT email = 'old-recovery@example.com' AND email_verified_at IS NOT NULL"
+                        + " FROM users WHERE id = ?", Boolean.class, user.userId())).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM email_otps WHERE user_id = ? AND consumed_at IS NULL",
+                Integer.class, user.userId())).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM email_otps WHERE user_id = ? AND email = ?",
+                Integer.class, user.userId(), newEmail)).isZero();
+        assertThat(mailSender.messages()).isEmpty();
+
+        // The verification that established the old address started the 60s resend
+        // cooldown; wrong guesses did not extend it, so a legitimate request now works.
+        ageLatestOtp(user.userId(), OtpPurpose.VERIFY_EMAIL);
+        putEmail(user, newEmail, "secret123").andExpect(status().isAccepted());
+        AccountRecoveryFlowTest.SentOtp verification = mailSender.take();
+        assertThat(verification).isNotNull();
+        assertThat(verification.recipient()).isEqualTo(newEmail);
+        assertThat(verification.purpose()).isEqualTo(OtpPurpose.VERIFY_EMAIL);
+
+        // The old verified address stays in place until the new code is confirmed.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT email = 'old-recovery@example.com' AND email_verified_at IS NOT NULL"
+                        + " FROM users WHERE id = ?", Boolean.class, user.userId())).isTrue();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM email_otps
+                WHERE user_id = ? AND purpose = 'VERIFY_EMAIL' AND email = ? AND consumed_at IS NULL
+                """, Integer.class, user.userId(), newEmail)).isEqualTo(1);
+
+        // A reset code is purpose-bound and cannot verify the new address.
+        requestPasswordReset(phone);
+        AccountRecoveryFlowTest.SentOtp reset = mailSender.take();
+        assertThat(reset.purpose()).isEqualTo(OtpPurpose.RESET_PASSWORD);
+        verifyEmail(user, reset.code())
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("INVALID_OR_EXPIRED_CODE"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT email = 'old-recovery@example.com' AND email_verified_at IS NOT NULL"
+                        + " FROM users WHERE id = ?", Boolean.class, user.userId())).isTrue();
+
+        verifyEmail(user, verification.code())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value(newEmail))
+                .andExpect(jsonPath("$.verified").value(true));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT email = ? AND email_verified_at IS NOT NULL FROM users WHERE id = ?",
+                Boolean.class, newEmail, user.userId())).isTrue();
+    }
+
+    @Test
+    void passwordlessAccountCannotChangeRecoveryEmailWithAccessTokenAlone() throws Exception {
+        User googleOnly = userRepository.saveAndFlush(
+                User.createGoogleOnly("Google User", "google-only@example.com", Instant.now()));
+        String accessToken = jwtService.generateAccessToken(googleOnly);
+        String attackerEmail = "attacker@example.com";
+
+        putEmail(accessToken, attackerEmail, null)
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        putEmail(accessToken, attackerEmail, "anything123")
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT email = 'google-only@example.com' AND email_verified_at IS NOT NULL"
+                        + " FROM users WHERE id = ?", Boolean.class, googleOnly.getId())).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM email_otps WHERE user_id = ?", Integer.class, googleOnly.getId())).isZero();
+        assertThat(mailSender.messages()).isEmpty();
     }
 
     @Test
@@ -634,6 +745,146 @@ class AccountRecoverySecurityTest extends SecurityITBase {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void passwordResetRejectsWeakOrOversizedPasswordsWithoutConsumingTheCode() throws Exception {
+        String phone = "+84905552031";
+        Registered user = registerWithVerifiedEmail(phone, "reset-policy@example.com");
+        requestPasswordReset(phone);
+        AccountRecoveryFlowTest.SentOtp reset = mailSender.take();
+        assertThat(reset).isNotNull();
+
+        for (String rejected : java.util.List.of("a", "1234567", "é".repeat(40), "secret12\u0000")) {
+            confirmPasswordReset(phone, reset.code(), rejected)
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+
+        // Rejected passwords never consume the code or change the stored hash.
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM email_otps
+                WHERE user_id = ? AND purpose = 'RESET_PASSWORD' AND consumed_at IS NULL
+                """, Integer.class, user.userId())).isEqualTo(1);
+        postJson("/api/v1/auth/login", Map.of("phone", phone, "password", "secret123"))
+                .andExpect(status().isOk());
+
+        confirmPasswordReset(phone, reset.code(), "12345678").andExpect(status().isNoContent());
+        postJson("/api/v1/auth/login", Map.of("phone", phone, "password", "secret123"))
+                .andExpect(status().isUnauthorized());
+        postJson("/api/v1/auth/login", Map.of("phone", phone, "password", "12345678"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void confirmPasswordResetSeesCommittedPhoneUnlinkBeforeRowLock() throws Exception {
+        String phone = "+84905552930";
+        Registered user = registerWithVerifiedEmail(phone, "detach-reset@example.com");
+        requestPasswordReset(phone);
+        AccountRecoveryFlowTest.SentOtp reset = mailSender.take();
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> workerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = executor.submit(() -> {
+                workerThread.set(Thread.currentThread());
+                return confirmPasswordReset(phone, reset.code(), "new-secret123")
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = workerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            // Initial lookup already cached the User entity in the worker's L1 cache;
+            // unlink the phone before releasing the fence so detach + findByIdForUpdate
+            // must observe the committed row state.
+            jdbcTemplate.update("UPDATE users SET phone = NULL WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(400);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM email_otps
+                WHERE user_id = ? AND purpose = 'RESET_PASSWORD' AND consumed_at IS NULL
+                """, Integer.class, user.userId())).isEqualTo(1);
+        postJson("/api/v1/auth/login", Map.of("identifier", "detach-reset@example.com", "password", "secret123"))
+                .andExpect(status().isOk());
+        postJson("/api/v1/auth/login", Map.of("identifier", "detach-reset@example.com", "password", "new-secret123"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void confirmAccountDeletionSeesCommittedMutationBeforeRowLock() throws Exception {
+        String phone = "+84905552931";
+        Registered user = registerWithVerifiedEmail(phone, "detach-delete@example.com");
+        requestCode(phone);
+        AccountRecoveryFlowTest.SentOtp deletion = mailSender.take();
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> workerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = executor.submit(() -> {
+                workerThread.set(Thread.currentThread());
+                return confirmDeletion(phone, deletion.code())
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = workerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            // Unlink the phone after initial lookup and before detach + findByIdForUpdate.
+            jdbcTemplate.update("UPDATE users SET phone = NULL WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(400);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NULL FROM users WHERE id = ?", Boolean.class, user.userId()))
+                .isTrue();
+
+        // Restore phone and also prove concurrent sole-admin promotion is observed under lock.
+        jdbcTemplate.update("UPDATE users SET phone = ? WHERE id = ?", phone, user.userId());
+        ExecutorService adminExecutor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> adminWorkerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = adminExecutor.submit(() -> {
+                adminWorkerThread.set(Thread.currentThread());
+                return confirmDeletion(phone, deletion.code())
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = adminWorkerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(409);
+        } finally {
+            adminExecutor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NULL FROM users WHERE id = ?", Boolean.class, user.userId()))
+                .isTrue();
+    }
+
     private Registered registerWithVerifiedEmail(String phone, String email)
             throws Exception {
         Registered user = register(phone);
@@ -645,10 +896,25 @@ class AccountRecoverySecurityTest extends SecurityITBase {
 
     private org.springframework.test.web.servlet.ResultActions putEmail(Registered user, String email)
             throws Exception {
+        return putEmail(user, email, "secret123");
+    }
+
+    private org.springframework.test.web.servlet.ResultActions putEmail(
+            Registered user, String email, String password) throws Exception {
+        return putEmail(user.accessToken(), email, password);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions putEmail(
+            String accessToken, String email, String password) throws Exception {
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("email", email);
+        if (password != null) {
+            body.put("password", password);
+        }
         return mockMvc.perform(put("/api/v1/users/me/email")
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("email", email))));
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     private org.springframework.test.web.servlet.ResultActions verifyEmail(Registered user, String code)

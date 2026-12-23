@@ -34,6 +34,9 @@ public class AlertScanListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onMessageCreated(MessageCreatedEvent event) {
+        if (event.peerSuppressedSenderId() != null) {
+            return;
+        }
         MessageResponse message = event.message();
         if (eligible(message)) {
             queue.enqueue(new AlertScanQueue.ScanTask(

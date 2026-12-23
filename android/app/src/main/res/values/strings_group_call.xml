@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="one">Group call in progress · %1$d person</item>
+        <item quantity="other">Group call in progress · %1$d people</item>
+    </plurals>
+    <string name="group_call_join_audio">Join voice</string>
+    <string name="group_call_join_video">Join video</string>
+    <string name="group_call_loading">Joining group call…</string>
+    <string name="group_call_failed">Could not open the group call. Please try again.</string>
+    <string name="group_call_mic_permission_settings">Microphone access is blocked. Allow it in Settings to join the call.</string>
+    <string name="group_call_notification_channel">Group calls</string>
+    <string name="group_call_notification_channel_description">Ongoing group calls</string>
+    <string name="group_call_notification_title_audio">Group voice call in progress</string>
+    <string name="group_call_notification_title_video">Group video call in progress</string>
+    <string name="group_call_notification_text">Tap to return to the call</string>
+    <string name="group_call_notification_leave">Leave call</string>
+    <string name="group_call_notification_short_critical">Call</string>
+    <string name="group_call_incoming_channel">Incoming group calls</string>
+    <string name="group_call_incoming_channel_description">Alerts when a group call starts</string>
+    <string name="group_call_incoming_title_audio">Group voice call · %1$s</string>
+    <string name="group_call_incoming_title_video">Group video call · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s started a voice call</string>
+    <string name="group_call_incoming_body_video">%1$s started a video call</string>
+    <string name="group_call_incoming_default_group">Group</string>
+    <string name="group_call_incoming_default_starter">Someone</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="one">In call · %1$d</item>
+        <item quantity="other">In call · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="one">Voice call in progress, %1$d person</item>
+        <item quantity="other">Voice call in progress, %1$d people</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="one">Video call in progress, %1$d person</item>
+        <item quantity="other">Video call in progress, %1$d people</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">Dismiss</string>
+    <string name="group_call_leave_confirm_title">Leave group call?</string>
+    <string name="group_call_leave_confirm_message">You will be disconnected from the current group call.</string>
+</resources>

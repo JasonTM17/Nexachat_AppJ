@@ -4,7 +4,7 @@ import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
-import org.springframework.boot.autoconfigure.validation.ValidationAutoConfiguration;
+import org.springframework.boot.validation.autoconfigure.ValidationAutoConfiguration;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -63,6 +63,42 @@ class RetentionPropertiesTest {
                 .getValidator()
                 .validate(properties);
         assertThat(violations).isNotEmpty();
+    }
+
+    @Test
+    void presignedUploadsRejectZeroGraceEvenWhenCleanupIsEnabled() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.presigned-uploads.enabled=true",
+                "nexachat.retention.jobs.presigned-uploads.grace-hours=0")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void translationRetentionPropertiesBindTogglesAndLimitWindows() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.translation-cache.enabled=true",
+                "nexachat.retention.jobs.translation-limits.enabled=true",
+                "nexachat.retention.jobs.translation-limits.minute-retention-days=2",
+                "nexachat.retention.jobs.translation-limits.day-retention-days=5")
+                .run(context -> {
+                    RetentionProperties props = context.getBean(RetentionProperties.class);
+                    assertThat(props.isJobEnabled(RetentionJobRunner.Job.TRANSLATION_CACHE)).isTrue();
+                    assertThat(props.isJobEnabled(RetentionJobRunner.Job.TRANSLATION_LIMITS)).isTrue();
+                    assertThat(props.getJobs().getTranslationLimits().getMinuteRetentionDays()).isEqualTo(2);
+                    assertThat(props.getJobs().getTranslationLimits().getDayRetentionDays()).isEqualTo(5);
+                });
+    }
+
+    @Test
+    void presignedUploadsPropertiesBindGraceHoursAndJobToggle() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.presigned-uploads.enabled=true",
+                "nexachat.retention.jobs.presigned-uploads.grace-hours=3")
+                .run(context -> {
+                    RetentionProperties props = context.getBean(RetentionProperties.class);
+                    assertThat(props.getJobs().getPresignedUploads().isEnabled()).isTrue();
+                    assertThat(props.getJobs().getPresignedUploads().getGraceHours()).isEqualTo(3);
+                });
     }
 
     @Configuration(proxyBeanMethods = false)

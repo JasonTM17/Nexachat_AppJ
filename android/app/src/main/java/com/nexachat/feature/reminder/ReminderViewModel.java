@@ -375,7 +375,6 @@ public final class ReminderViewModel extends ViewModel {
             activeMutation = null;
         }
         disposables.clear();
-        super.onCleared();
     }
 
     private static final class CancellableTracker {

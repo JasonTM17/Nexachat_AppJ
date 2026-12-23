@@ -10,9 +10,11 @@ import org.springframework.stereotype.Component;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Purges public feed rows that are already invisible — soft-deleted by their
@@ -22,12 +24,12 @@ import java.util.UUID;
  * the image delete.
  *
  * <p>Deleting a post cascades to its comments and reactions. The post's image
- * row is removed only when no other post references it. Stored objects are
- * deleted before their rows, and a row whose object delete failed is kept so
- * the next run retries; an object that is already missing still lets the row
- * go, but only an object the storage actually removed counts as a deleted
- * file. Each image is handled at most once per run, so one failed object
- * delete reports exactly one error.</p>
+ * row is removed only when no other post references it. Each image row delete
+ * commits together with a durable storage-delete queue entry; the stored object
+ * is removed only after that commit, so a rollback cannot leave a row whose
+ * file is gone. A failed object delete stays queued for the next run. Each
+ * image is handled at most once per run, so one failed object delete reports
+ * exactly one error.</p>
  */
 @Component
 @Profile("!test")
@@ -45,10 +47,15 @@ class RetentionFeedCleaner {
             OR (c.hidden_at IS NOT NULL AND c.hidden_at <= ?)
             """;
 
+    private static final String UNREFERENCED_IMAGE_PREDICATE = """
+            NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM public_post_images pi WHERE pi.image_id = i.id)
+            """;
+
     private static final String SWEEP_IMAGE_PREDICATE = """
             i.created_at <= ?
-            AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
-            """;
+            AND %s
+            """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private static final String SELECT_POSTS = """
             SELECT p.id, p.image_id
@@ -84,31 +91,34 @@ class RetentionFeedCleaner {
             SELECT count(*) FROM deleted
             """.formatted(COMMENT_PREDICATE);
 
-    private static final String SELECT_IMAGE_KEY_IF_UNREFERENCED = """
-            SELECT i.storage_key FROM public_images i
-            WHERE i.id = ?
-              AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
-            """;
-
     private static final String DELETE_IMAGE_IF_UNREFERENCED = """
             DELETE FROM public_images i
             WHERE i.id = ?
-              AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
-            """;
+              AND %s
+            """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private final JdbcTemplate jdbcTemplate;
-    private final StorageService storageService;
+    private final RetentionStorageDeleteQueue storageDeleteQueue;
     private final RetentionProperties properties;
 
     RetentionFeedCleaner(JdbcTemplate jdbcTemplate,
                          StorageService storageService,
                          RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageService = storageService;
+        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
         this.properties = properties;
     }
 
     RetentionJobRunner.JobRunResult run(boolean dryRun) {
+        return run(dryRun, null, 0L);
+    }
+
+    RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs) {
+        return run(false, transactionTemplate, statementTimeoutMs);
+    }
+
+    private RetentionJobRunner.JobRunResult run(
+            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         RetentionProperties.PublicFeed config = properties.getJobs().getPublicFeed();
         OffsetDateTime purgeCutoff = now.minusDays(config.getRetentionDays());
@@ -147,41 +157,114 @@ class RetentionFeedCleaner {
         int rows = 0;
         int files = 0;
         int errors = 0;
-        // Image ids already handled by the purge phase in this run: the sweep
-        // must not attempt them again, so one failed object delete counts as
-        // one error per image per run.
         Set<UUID> handledImages = new HashSet<>();
+        int[] retried = storageDeleteQueue.drain("feed/", batchSize);
+        files += retried[0];
+        errors += retried[1];
 
-        Integer comments = jdbcTemplate.queryForObject(DELETE_COMMENTS, Integer.class,
-                purgeCutoff, purgeCutoff, batchSize);
+        Integer comments = transactionTemplate != null
+                ? transactionTemplate.execute(status -> {
+                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                    return jdbcTemplate.queryForObject(DELETE_COMMENTS, Integer.class,
+                            purgeCutoff, purgeCutoff, batchSize);
+                })
+                : jdbcTemplate.queryForObject(DELETE_COMMENTS, Integer.class,
+                        purgeCutoff, purgeCutoff, batchSize);
         rows += count(comments);
 
-        List<PostRow> posts = jdbcTemplate.query(SELECT_POSTS,
+        String selectPostsSql = transactionTemplate == null
+                ? SELECT_POSTS
+                : """
+                    SELECT p.id, p.image_id
+                    FROM public_posts p
+                    WHERE %s
+                    ORDER BY COALESCE(p.deleted_at, p.hidden_at), p.id
+                    LIMIT ?
+                    """.formatted(POST_PREDICATE);
+        List<PostRow> posts = jdbcTemplate.query(selectPostsSql,
                 (rs, rowNum) -> new PostRow(
                         rs.getObject("id", UUID.class),
                         rs.getObject("image_id", UUID.class)),
                 purgeCutoff, purgeCutoff, batchSize);
         for (PostRow post : posts) {
             try {
-                rows += jdbcTemplate.update("DELETE FROM public_posts WHERE id = ?", post.id());
-                if (post.imageId() != null) {
-                    handledImages.add(post.imageId());
-                    List<String> keys = jdbcTemplate.queryForList(
-                            SELECT_IMAGE_KEY_IF_UNREFERENCED, String.class, post.imageId());
-                    for (String key : keys) {
-                        Boolean removed = deleteObject(key);
-                        if (removed == null) {
-                            // The row stays so the next run retries the object delete.
-                            errors++;
-                        } else {
-                            if (removed) {
-                                files++;
-                            }
-                            rows += jdbcTemplate.update(DELETE_IMAGE_IF_UNREFERENCED,
-                                    post.imageId());
+                // Canonical lock order matching AccountDeletionJdbcSupport.softDeleteFeedContent:
+                // lock/delete child public_comments (ORDER BY id FOR UPDATE) BEFORE locking/deleting
+                // parent public_posts, avoiding ON DELETE CASCADE lock-order reversals.
+                String selectPostImagesSql = """
+                        SELECT pi.image_id
+                        FROM public_post_images pi
+                        WHERE pi.post_id = ?
+                        ORDER BY pi.position
+                        """;
+                String deleteChildCommentsSql = """
+                        WITH target_comments AS (
+                            SELECT c.id
+                            FROM public_comments c
+                            JOIN public_posts p ON p.id = c.post_id
+                            WHERE c.post_id = ?
+                              AND (%s)
+                            ORDER BY c.id
+                            FOR UPDATE OF c
+                        )
+                        DELETE FROM public_comments c
+                        USING target_comments t
+                        WHERE c.id = t.id
+                        """.formatted(POST_PREDICATE);
+                String deletePostSql = """
+                        WITH target AS (
+                            SELECT p.ctid
+                            FROM public_posts p
+                            WHERE p.id = ?
+                              AND (%s)
+                            FOR UPDATE OF p SKIP LOCKED
+                        )
+                        DELETE FROM public_posts p
+                        USING target t
+                        WHERE p.ctid = t.ctid
+                        """.formatted(POST_PREDICATE);
+                PostPurgeOutcome outcome = transactionTemplate != null
+                        ? transactionTemplate.execute(status -> {
+                            jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                            return purgeCommentsAndPostDirect(
+                                    selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
+                                    post.id(), purgeCutoff);
+                        })
+                        : purgeCommentsAndPostDirect(
+                                selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
+                                post.id(), purgeCutoff);
+                int deletedPostCount = outcome == null ? 0 : outcome.deletedPosts();
+                rows += deletedPostCount;
+                if (deletedPostCount > 0) {
+                    Set<UUID> postImageIds = new LinkedHashSet<>();
+                    if (post.imageId() != null) {
+                        postImageIds.add(post.imageId());
+                    }
+                    if (outcome.carouselImageIds() != null) {
+                        postImageIds.addAll(outcome.carouselImageIds());
+                    }
+                    for (UUID imageId : postImageIds) {
+                        if (imageId == null || !handledImages.add(imageId)) {
+                            continue;
                         }
+                        ImageSweep sweep = transactionTemplate != null
+                                ? transactionTemplate.execute(status -> {
+                                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                                    return sweepUnreferencedImageInTransaction(imageId);
+                                })
+                                : sweepUnreferencedImageInTransaction(imageId);
+                        int[] imageCounts = finishImageSweep(sweep);
+                        rows += imageCounts[0];
+                        files += imageCounts[1];
+                        errors += imageCounts[2];
                     }
                 }
+            } catch (PostPurgeSkippedException skipped) {
+                // Benign race: the post was unhidden/locked after the candidate
+                // scan. The batch transaction already rolled back the child
+                // comment deletes; this is not a failure.
+                log.info("Retention feed cleanup skipped post {} because it is no longer eligible",
+                        post.id());
             } catch (RuntimeException failure) {
                 errors++;
                 log.warn("Retention feed cleanup skipped one post ({})",
@@ -189,31 +272,35 @@ class RetentionFeedCleaner {
             }
         }
 
-        List<FileRow> images = jdbcTemplate.query(SELECT_SWEEP_IMAGES,
+        String selectSweepSql = transactionTemplate == null
+                ? SELECT_SWEEP_IMAGES
+                : """
+                    SELECT i.id, i.storage_key
+                    FROM public_images i
+                    WHERE %s
+                    ORDER BY i.created_at, i.id
+                    LIMIT ?
+                    """.formatted(SWEEP_IMAGE_PREDICATE);
+        List<FileRow> images = jdbcTemplate.query(selectSweepSql,
                 (rs, rowNum) -> new FileRow(
                         rs.getObject("id", UUID.class),
                         rs.getString("storage_key")),
                 unboundCutoff, batchSize);
         for (FileRow image : images) {
             if (!handledImages.add(image.id())) {
-                // Already handled by the purge phase in this run.
                 continue;
             }
             try {
-                Boolean removed = deleteObject(image.storageKey());
-                if (removed == null) {
-                    // The row stays so the next run retries the object delete.
-                    errors++;
-                } else {
-                    if (removed) {
-                        files++;
-                    }
-                    // Same guard as the purge path: a post that bound the
-                    // image in the meantime keeps its row.
-                    if (jdbcTemplate.update(DELETE_IMAGE_IF_UNREFERENCED, image.id()) == 1) {
-                        rows++;
-                    }
-                }
+                ImageSweep sweep = transactionTemplate != null
+                        ? transactionTemplate.execute(status -> {
+                            jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                            return sweepUnreferencedImageInTransaction(image.id());
+                        })
+                        : sweepUnreferencedImageInTransaction(image.id());
+                int[] counts = finishImageSweep(sweep);
+                rows += counts[0];
+                files += counts[1];
+                errors += counts[2];
             } catch (RuntimeException failure) {
                 errors++;
                 log.warn("Retention feed cleanup skipped one image ({})",
@@ -224,20 +311,55 @@ class RetentionFeedCleaner {
         return new RetentionJobRunner.JobRunResult(rows, files, errors);
     }
 
-    /**
-     * Deletes the stored object and reports what happened: {@code true} when
-     * an object was actually removed, {@code false} when it was already
-     * absent (a retry can then finish the row), and {@code null} on failure
-     * (the row must stay so the next run retries).
-     */
-    private Boolean deleteObject(String storageKey) {
-        try {
-            return storageService.deleteIfExists(storageKey);
-        } catch (RuntimeException failure) {
-            log.warn("Retention feed cleanup could not delete one object ({})",
-                    failure.getClass().getSimpleName());
-            return null;
+    private PostPurgeOutcome purgeCommentsAndPostDirect(String selectPostImagesSql,
+                                                    String deleteChildCommentsSql,
+                                                    String deletePostSql,
+                                                    UUID postId,
+                                                    OffsetDateTime purgeCutoff) {
+        List<UUID> carouselImageIds = jdbcTemplate.query(
+                selectPostImagesSql, (rs, rowNum) -> rs.getObject(1, UUID.class), postId);
+        jdbcTemplate.update(deleteChildCommentsSql, postId, purgeCutoff, purgeCutoff);
+        int deletedPosts = jdbcTemplate.update(deletePostSql, postId, purgeCutoff, purgeCutoff);
+        if (deletedPosts != 1) {
+            // The post was unhidden/resurrected (or another worker holds its
+            // lock) after the predicate scan. Abort the transaction so the
+            // child-comment deletes above roll back instead of committing
+            // comments for a post that survives.
+            throw new PostPurgeSkippedException(postId);
         }
+        return new PostPurgeOutcome(deletedPosts, carouselImageIds);
+    }
+
+    private ImageSweep sweepUnreferencedImageInTransaction(UUID imageId) {
+        List<String> keys = jdbcTemplate.query("""
+                SELECT i.storage_key
+                FROM public_images i
+                WHERE i.id = ?
+                  AND %s
+                FOR UPDATE OF i SKIP LOCKED
+                """.formatted(UNREFERENCED_IMAGE_PREDICATE), (rs, n) -> rs.getString(1), imageId);
+        if (keys.isEmpty()) {
+            return ImageSweep.NONE;
+        }
+        String storageKey = keys.get(0);
+        int deleted = jdbcTemplate.update(DELETE_IMAGE_IF_UNREFERENCED, imageId);
+        if (deleted != 1) {
+            return ImageSweep.NONE;
+        }
+        storageDeleteQueue.enqueue(storageKey);
+        return new ImageSweep(deleted, storageKey);
+    }
+
+    private int[] finishImageSweep(ImageSweep sweep) {
+        if (sweep == null || sweep.deletedRows() <= 0) {
+            return new int[] {0, 0, 0};
+        }
+        boolean fileDeleted = storageDeleteQueue.deletePending(sweep.storageKey());
+        return new int[] {
+                sweep.deletedRows(),
+                fileDeleted ? 1 : 0,
+                fileDeleted ? 0 : 1
+        };
     }
 
     private static int count(Integer value) {
@@ -247,6 +369,20 @@ class RetentionFeedCleaner {
     private record PostRow(UUID id, UUID imageId) {
     }
 
+    private record PostPurgeOutcome(int deletedPosts, List<UUID> carouselImageIds) {
+    }
+
     private record FileRow(UUID id, String storageKey) {
+    }
+
+    private record ImageSweep(int deletedRows, String storageKey) {
+        private static final ImageSweep NONE = new ImageSweep(0, null);
+    }
+
+    /** Internal signal that the post row was not deleted; rolls back the batch. */
+    private static final class PostPurgeSkippedException extends RuntimeException {
+        private PostPurgeSkippedException(UUID postId) {
+            super("Retention feed post purge skipped " + postId);
+        }
     }
 }

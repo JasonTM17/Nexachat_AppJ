@@ -321,6 +321,19 @@ describe('presence', () => {
     await assertFails(read('alice', 'alice-a1', 'calls/call-ab'));
   });
 
+  test('non-boolean adminDisabled markers fail closed', async () => {
+    await adminSet('control/enabled', true);
+    for (const marker of ['true', 1, { enabled: true }, ['true']]) {
+      await adminSet('control/adminDisabled', marker);
+      await assertFails(read('alice', 'alice-a1', 'presence/bob'));
+      await assertFails(write('alice', 'alice-a1', 'presence/alice/alice-a1', onlinePresence()));
+      await assertFails(read('alice', 'alice-a1', 'typing/direct-ab/bob'));
+      await assertFails(read('alice', 'alice-a1', 'calls/call-ab'));
+    }
+    await adminSet('control/adminDisabled', false);
+    await assertSucceeds(read('alice', 'alice-a1', 'presence/bob'));
+  });
+
   test('denies an online lease beyond the session or already expired', async () => {
     await assertFails(write('alice', 'alice-a1', 'presence/alice/alice-a1', onlinePresence(leaseUntil + 1)));
     await assertFails(write('alice', 'alice-a1', 'presence/alice/alice-a1', onlinePresence(Date.now() - 1_000)));

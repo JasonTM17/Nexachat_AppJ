@@ -25,12 +25,30 @@ DOCUMENTED_APP_SETTINGS: dict[str, str | None] = {
     "NEXACHAT_STORAGE_S3_SOCKET_TIMEOUT": "30s",
     "NEXACHAT_MULTIPART_TEMP_DIR": None,
     "NEXACHAT_CORS_ALLOWED_ORIGINS": None,
+    "NEXACHAT_ADMIN_ALLOWED_ORIGINS": None,
+    "NEXACHAT_ADMIN_PHONES": None,
+    "NEXACHAT_ADMIN_EMAILS": None,
+    "NEXACHAT_MAX_JSON_BODY_BYTES": "1048576",
+    "NEXACHAT_VALIDITY_CACHE_TTL_SECONDS": "60",
+    "NEXACHAT_TRUSTED_PROXY_CIDRS": None,
+    "NEXACHAT_CLIENT_IP_HEADER": "X-Forwarded-For",
+    "NEXACHAT_VERCEL_ORIGIN_SECRET": None,
+    "NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES": "10",
+    "NEXACHAT_AUTH_SIGN_IN_BUDGET_WINDOW_SECONDS": "900",
     "NEXACHAT_GOOGLE_SIGNIN_ENABLED": "false",
     "NEXACHAT_GOOGLE_SIGNUP_ENABLED": "false",
+    "NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED": "false",
     "NEXACHAT_GOOGLE_WEB_CLIENT_ID": None,
     "NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS": None,
+    "NEXACHAT_GOOGLE_SIGNIN_ISSUER": "accounts.google.com,https://accounts.google.com",
     "NEXACHAT_GOOGLE_JWKS_URI": "https://www.googleapis.com/oauth2/v3/certs",
     "NEXACHAT_GOOGLE_NONCE_TTL_SECONDS": "300",
+    "NEXACHAT_E2EE_V1_ACTIVATION_ENABLED": "false",
+    "NEXACHAT_RAG_ENABLED": "true",
+    "MANAGEMENT_SERVER_PORT": None,
+    "MANAGEMENT_SERVER_ADDRESS": None,
+    "MANAGEMENT_EXPOSURE": "health",
+    "MANAGEMENT_DISK_THRESHOLD": "1GB",
 }
 
 INTERP_DEFAULT = re.compile(
@@ -125,6 +143,18 @@ class ComposeEnvContractTests(unittest.TestCase):
                 failures.append(f"{name}: got {actual!r}, expected {expected!r}")
 
         self.assertEqual(failures, [])
+
+    def test_compose_binds_ports_to_loopback_by_default(self) -> None:
+        compose_text = COMPOSE_PATH.read_text(encoding="utf-8")
+        self.assertIn('"127.0.0.1:5433:5432"', compose_text)
+        self.assertIn('"${APP_BIND_ADDR:-127.0.0.1}:8080:8080"', compose_text)
+
+    def test_lan_up_exposes_loopback_default_app_for_lan_phones(self) -> None:
+        script = (REPO_ROOT / "demo" / "lan-up.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            'APP_BIND_ADDR="${APP_BIND_ADDR:-0.0.0.0}" docker compose up -d db app',
+            script,
+        )
 
 
 if __name__ == "__main__":

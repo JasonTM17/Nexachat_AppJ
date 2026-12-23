@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="a11y_inbox_filter_unread_count" translatable="false">%1$s (%2$d)</string>
-    <string name="a11y_contact_found_lines" translatable="false">%1$s\n%2$s</string>
-    <string name="a11y_attachment_pending_progress" translatable="false">%1$s %2$d%%</string>
-    <string name="a11y_attachment_pending_failed" translatable="false">%1$s — %2$s</string>
-    <string name="a11y_reaction_chip" translatable="false">%1$s %2$d</string>
-    <string name="a11y_summary_topic_chip" translatable="false">#%1$s</string>
-    <string name="summary_citation_seq" translatable="false">#%1$d</string>
-    <string name="ui_remove_symbol" translatable="false">×</string>
-    <string name="ui_retry_symbol" translatable="false">↻</string>
-    <string name="time_duration_mm_ss" translatable="false">%02d:%02d</string>
+    <string name="cd_sending">Sending</string>
 </resources>

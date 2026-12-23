@@ -48,7 +48,7 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
         binding.addMemberList.setAdapter(adapter);
         binding.addMemberConfirm.setOnClickListener(v -> viewModel.addSelectedMembers());
         binding.addMemberInviteLink.setOnClickListener(v -> {
-            dismiss();
+            safeDismiss();
             ((GroupDetailFragment) parent).openInviteManager();
         });
         applySheetInsets(binding.getRoot());
@@ -67,10 +67,20 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         if (!state.isShowAddPicker()) {
-            dismiss();
+            safeDismiss();
             return;
         }
         adapter.submit(state.getAddableContacts(), state.getSelectedAddIds());
+        boolean contactsLoading = !state.isAddableContactsLoaded();
+        binding.addMemberLoading.setVisibility(
+                contactsLoading ? View.VISIBLE : View.GONE);
+        com.nexachat.core.common.ApiError error = state.getError();
+        if (error != null) {
+            binding.addMemberError.setText(GroupErrorText.resource(error));
+            binding.addMemberError.setVisibility(View.VISIBLE);
+        } else {
+            binding.addMemberError.setVisibility(View.GONE);
+        }
         boolean noAddable = GroupDetailListRules.showAddMemberEmptyState(
                 state.isAddableContactsLoaded(), state.getAddableContacts().isEmpty());
         binding.addMemberList.setVisibility(noAddable ? View.GONE : View.VISIBLE);
@@ -90,8 +100,22 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
         super.onDismiss(dialog);
     }
 
+    private void safeDismiss() {
+        if (!isAdded()) {
+            return;
+        }
+        if (isStateSaved()) {
+            dismissAllowingStateLoss();
+        } else {
+            dismiss();
+        }
+    }
+
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.addMemberList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();

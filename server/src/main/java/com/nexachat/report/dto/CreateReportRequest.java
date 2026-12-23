@@ -27,6 +27,12 @@ public record CreateReportRequest(
         String details,
 
         @Size(max = 500, message = "messageSnapshot must be at most 500 characters")
-        String messageSnapshot
+        String messageSnapshot,
+
+        UUID expectedNoteVersion
 ) {
+    public CreateReportRequest(Report.TargetType targetType, UUID targetId, Report.Reason reason,
+                               String details, String messageSnapshot) {
+        this(targetType, targetId, reason, details, messageSnapshot, null);
+    }
 }

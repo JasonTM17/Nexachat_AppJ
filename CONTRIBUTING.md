@@ -1,6 +1,6 @@
 # Contributing to NexaChat
 
-NexaChat is a real-time messaging platform monorepo: a Spring Boot 3.5.16 server
+The NexaChat monorepo contains a Spring Boot 4 server
 (`server/`) and a Java 21 LTS Android app (`android/`). This document covers
 environment setup, running and testing the project, and contribution standards.
 For supported versions and private vulnerability reporting, see
@@ -12,9 +12,9 @@ For supported versions and private vulnerability reporting, see
 |---|---|---|
 | JDK | 21 LTS (target) | `server/pom.xml` → `java.version=21`; Gradle `compileOptions` Java 21 (`VERSION_21`); CI uses Temurin 21. Use JDK 21 for the supported build configuration. |
 | Maven | 3.9+ | Verified: Apache Maven 3.9.12. There is **no** `server/mvnw` wrapper — use the system `mvn`. |
-| Android SDK | compileSdk/targetSdk 36, minSdk 26 | `ANDROID_HOME` / `ANDROID_SDK_ROOT` set; `android/local.properties` carries `sdk.dir` (gitignored). |
-| Gradle | 8.14.3 wrapper | `android/gradlew` (wrapper jar committed). AGP 8.9.3, Java 21 LTS, Hilt 2.52 (`annotationProcessor`), Room 2.6.1 (`room-rxjava3`), RxJava 3.1.9 (see `android/gradle/libs.versions.toml`). |
-| Android Studio | current stable | Must support AGP 8.9.3 (Hedgehog and older are too old). |
+| Android SDK | compileSdk 37, targetSdk 36, minSdk 26 | `ANDROID_HOME` / `ANDROID_SDK_ROOT` set; `android/local.properties` carries `sdk.dir` (gitignored). |
+| Gradle | 9.9.4 wrapper | `android/gradlew` (wrapper jar committed). AGP 9.5.3, Java 21 LTS, Hilt 2.61 (`annotationProcessor`), Room 2.8.5 (`room-rxjava3`), RxJava 3.1.12 (see `android/gradle/libs.versions.toml`). |
+| Android Studio | current stable | Must support AGP 9.5.3 (older releases are too old). |
 | Docker Desktop | recent | Verified: Docker Compose v5.6.0. PostgreSQL 16 runs on host port 5433. |
 | Python | 3.x | Used by `tools/checks/check-markdown-links.py` and E2E test utilities. |
 | `adb` | Android SDK platform-tools | For installing the app on a device/emulator. |
@@ -42,7 +42,7 @@ cd android
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`demo/lan-up.sh` (Git Bash) or `demo/lan-up.ps1` (PowerShell) performs steps
+`demo/lan-up.sh` (Git Bash on Windows, or Bash on macOS/Linux) performs steps
 1–2, detects the LAN IP, and prints the URLs and demo accounts. See
 [docs/operations/operations.md](docs/operations/operations.md) for deployment and runtime configuration details.
 
@@ -59,8 +59,8 @@ API_BASE_URL=http://<LAN-IP>:8080
 # Server: unit + PostgreSQL integration tests (*IT via failsafe)
 cd server && mvn -B verify
 
-# Android: JVM unit tests + lint
-cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug
+# Android: JVM unit tests + lint for both distribution flavors
+cd android && ./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug
 ```
 
 Integration tests (`*IT`) need a real PostgreSQL. Locally they default to the
@@ -71,7 +71,7 @@ Instrumented migration test (requires an emulator/device, not run in CI):
 
 ```bash
 cd android
-./gradlew :app:connectedDebugAndroidTest \
+./gradlew :app:connectedDirectDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=com.nexachat.core.database.RoomMigrationTest
 ```
 
@@ -87,7 +87,7 @@ android/app/src/main/java/com/nexachat/
   di/                         Hilt modules (`annotationProcessor`)
   feature/{auth,chat,contacts,group,inbox,archive,ask,invite,label,poll,reminder,groupboard,media,profile,splash,summary,encryption,ui}/
   summary/                    Java summary ViewModel + repository layer
-server/src/main/resources/db/migration/   Flyway V1–V20, V22, V24–V35 (no V21/V23)
+server/src/main/resources/db/migration/   Flyway V1–V82 (V21/V23 reserved)
 android/gradle/libs.versions.toml         dependency version catalog
 docs/                                     architecture · operations · release · quality · archive (see docs/README.md)
 demo/                                     seed.sql + LAN bootstrap scripts
@@ -108,19 +108,22 @@ tools/                                    release signing, link checks, E2E and 
 - Applied Flyway migrations are immutable: never edit a `V*.sql` file that has
   been merged. Ship schema changes as a new forward migration — `repo-hygiene`
   enforces this in CI (`tools/checks/check-migrations-immutable.py`).
-- Commit authorship is the repository owner only: do **not** add
-  `Co-authored-by`, `Generated with`, or any AI-tool attribution trailers.
-  Tool/bot co-author lines make the bot appear in GitHub Contributors and
-  cannot be removed later without rewriting history.
+- Maintainer commits use the repository owner identity. A reviewed commit
+  from an approved collaborator keeps its original author and is merged using
+  GitHub **Rebase and merge**. CI checks GitHub's account association for
+  each commit in the PR. Do **not** add `Co-authored-by`, `Generated with`,
+  or any AI-tool attribution trailers.
 
 ## Pull requests
 
 - Target `main`; require at least one cross-review and green required checks:
   `server-test`, `repo-hygiene`, `site-js-test`, `firebase-rules`, `secret-scan`,
-  `android-test` (see `.github/workflows/ci.yml`).
+  `android-test`, `admin-web` (see `.github/workflows/ci.yml`). CI also runs
+  `desktop-test` and `dependency-audit`; add both to the branch-protection
+  required status checks in repository settings so they gate merges.
 - Fill in `.github/pull_request_template.md`.
 - Checklist:
-  - [ ] Tests run and green (`mvn -B verify`, `./gradlew :app:testDebugUnitTest :app:lintDebug`).
+  - [ ] Tests run and green (`mvn -B verify`, `./gradlew :app:testDirectDebugUnitTest :app:testPlayDebugUnitTest :app:lintDirectDebug :app:lintPlayDebug`).
   - [ ] New user-facing strings have matching EN/VI resource names in paired files under `values/` and `values-vi/` (`strings.xml`, `strings_call.xml`, `strings_summary.xml`).
   - [ ] No secrets, keystores, `.env*`, `local.properties`, `release/` or `server/data` in the diff.
   - [ ] Documentation updated when behaviour or contracts change (`docs/`).

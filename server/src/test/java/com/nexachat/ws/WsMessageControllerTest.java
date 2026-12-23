@@ -6,7 +6,7 @@ import com.nexachat.ws.dto.WsErrorResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.support.MessageBuilder;
@@ -29,7 +29,7 @@ class WsMessageControllerTest {
                 .setHeader(MessageHeaders.CONTENT_TYPE, MimeTypeUtils.APPLICATION_JSON)
                 .build();
         MessageConversionException conversion = assertThrows(MessageConversionException.class,
-                () -> new MappingJackson2MessageConverter().fromMessage(json, SendMessageRequest.class));
+                () -> new JacksonJsonMessageConverter().fromMessage(json, SendMessageRequest.class));
 
         WsMessageController controller = new WsMessageController(
                 mock(MessageService.class), mock(SimpMessagingTemplate.class));

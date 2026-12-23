@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Keep the inherited 48dp minimum touch target even on compact phones. -->
+    <style name="Widget.NexaChat.Chip.Filter.Inbox" parent="Widget.NexaChat.Chip.Filter">
+        <item name="chipMinHeight">30dp</item>
+        <item name="checkedIconVisible">false</item>
+        <item name="chipStartPadding">@dimen/space_xs</item>
+        <item name="textStartPadding">@dimen/space_xs</item>
+        <item name="textEndPadding">@dimen/space_xs</item>
+        <item name="chipEndPadding">@dimen/space_xs</item>
+    </style>
+</resources>

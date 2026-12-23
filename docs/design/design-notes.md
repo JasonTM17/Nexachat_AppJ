@@ -47,10 +47,9 @@ Strict 8pt grid baseline:
 
 ### 2.3 Shapes (dimens + bubble drawables)
 Corner scale (`dimens_nexachat.xml`): `corner_xs` `2dp`, `corner_sm` `4dp`, `corner_md` `8dp`, `corner_lg` `12dp`, `corner_xl` `16dp`, `corner_full` `999dp`.
-- Buttons and FABs: fully rounded pills (`corner_full`) via `ShapeAppearance.NexaChat.Button` on every `Widget.NexaChat.Button*` style (owner decision after review: the earlier square buttons read as rough next to mainstream messengers; the Stitch reference's 12dp buttons are superseded); layouts must not set `app:cornerRadius` on a `MaterialButton` (pinned by `ButtonShapeContractTest`; `CornerRadiusTokenContractTest` bans literal radii in drawables and layouts).
-- Cards, list bands and grouped surfaces: `corner_xl` (`16dp`); sheets and dialogs: `corner_xl`; filter, reaction and role chips: `corner_full`; text inputs: `corner_lg` (`12dp`) on all four corners; overflow menus: `corner_lg`; selection checks and swatches: circles.
-- Chat input field: `corner_full` pill (`bg_composer_field`); recording overlay: `corner_xl` (`bg_composer_pill`).
-- Search bar: `corner_full` pill (`bg_search_pill`).
+- Buttons and FABs use `corner_md` (8dp) through `ShapeAppearance.NexaChat.Button`. Layouts use the shared style and leave `app:cornerRadius` unset on `MaterialButton`. `ButtonShapeContractTest` and `CornerRadiusTokenContractTest` cover these rules.
+- Grouped cards and sheets use `corner_xl` (16dp). Alert dialogs, overflow menus and the sign-in mode track use `corner_lg` (12dp). Filled text inputs and search fields in Inbox, Social and Contacts use `corner_md` (8dp).
+- The chat text field uses `corner_md` (8dp) through `bg_composer_field`. The check, recording, reaction and role affordances retain their circular or capsule shapes.
 - Avatars: circular (`GradientDrawable.OVAL` in `AvatarView`).
 - Message bubbles: `corner_xl` (`16dp`) main corners with a `corner_xs` (`2dp`) tail on single/last rows; the tail follows sender direction and layout RTL.
 
@@ -77,14 +76,27 @@ Animations stay restrained (roughly 150ms fades/slides) and respect the system a
 | Screen | Fragment & Implementation | Key Changes in Feature 1 |
 |---|---|---|
 | **Inbox** | `feature/inbox/InboxFragment.java` | Distinct People vs Account icons, relative times (`ChatUiRules.resolveRelativeTimeLabel`), unread pill badge, vector empty state illustration `ic_empty_chat`, `@dimen/max_content_width` tablet centering. |
-| **Chat** | `feature/chat/ChatFragment.java`, `ChatInteractionsViews.java` | Consecutive message grouping, asymmetric bubble shapes (`ChatUiRules` / `ChatBubbleRules`), localized date separators ("Hôm nay", "Hôm qua", "dd/MM"), pill-shaped input field, animated send affordance, scroll-to-bottom FAB. |
+| **Chat** | `feature/chat/ChatFragment.java`, `ChatInteractionsViews.java` | Consecutive message grouping, asymmetric bubble shapes (`ChatUiRules` / `ChatBubbleRules`), localized date separators ("Hôm nay", "Hôm qua", "dd/MM"), 8dp input field corners, animated send affordance, scroll-to-bottom FAB. |
+| **Ask** | `feature/ask/AskBottomSheetFragment.java`, `AskCitationAdapter.java`, `res/layout/bottom_sheet_ask_chat.xml` | The sheet keeps the question and answer thread. The Chat timeline resolves the numbered source by message ID and moves focus once the row is laid out. |
 | **Contacts** | `feature/contacts/ContactsFragment.java` | Distinct deterministic avatars, clean user rows, add-by-phone bottom sheet, contact details sheet with alias editing. |
 | **Group Detail** | `feature/group/GroupDetailFragment.java` | Calm tonal Admin role chip (`colorSecondaryContainer`), neutral member remove icon, red destructive leave action, `@dimen/max_content_width` centered width. |
 | **Profile** | `feature/profile/ProfileFragment.java` | Grouped settings sections ("Account", "Session"), 80dp avatar with edit badge, `SettingsRowView` with leading icons and chevrons, destructive sign-out rows. Account card: recovery email plus a two-row sign-in methods card (Google email with link/unlink, phone row hidden when null); inline error for `LAST_SIGN_IN_METHOD` / wrong password only. |
 | **Login & Register** | `feature/auth/LoginFragment.java`, `RegisterFragment.java` | Brand vertical gradient background, password visibility toggle (`@drawable/ic_visibility` / `ic_visibility_off`), `android:windowSoftInputMode` / IME-friendly layout, `@dimen/auth_form_max_width` centering. |
 | **Complete profile (Google signup)** | `feature/auth/CompleteProfileFragment.java`, `CompleteProfileViewModel.java`, `res/layout/fragment_complete_profile.xml` | One-time screen after `POST /auth/google` returns `201` / `newAccount:true`: `ic_logo_mark` hero, 96dp `AvatarView` initials, editable display name (1–60, patch only when changed), read-only verified email row with Google chip, filled Continue to inbox; back also lands in inbox. Login/Register place the outlined Google button above the `hoặc` divider; `GOOGLE_EMAIL_IN_USE` uses the two-line inline error container with `accessibilityLiveRegion="polite"`. |
-| **Search** | `feature/contacts/UserSearchFragment.java` | Search bar with pill shape, RxJava-debounced search results with deterministic avatars. |
-| **Language Settings** | `feature/profile/LanguageSettingsFragment.java` | Radio selection for System Default, Tiếng Việt, and English, instant locale updating via `LocaleManager`. |
+| **Search** | `feature/contacts/UserSearchFragment.java` | Search field with 8dp corners, RxJava-debounced search results with deterministic avatars. |
+| **Short videos** | `feature/feed/ShortVideoFragment.java`, `ShortVideoStage.java` | Swipe up or down on the player to change clips. The player exposes the available directions to accessibility services and supports keyboard navigation. Long descriptions scroll independently and the selected video is rechecked after rotation. |
+| **Language Settings** | `feature/profile/LanguageSettingsFragment.java` | Radio selection for System Default, Tiếng Việt, and English, instant locale updating via `LocaleManager`. On short displays, all choices scroll beneath the fixed toolbar. |
+
+### File ownership for Inbox, Chat and Ask
+
+| Area | Current location | Placement for related changes |
+| --- | --- | --- |
+| Android UI and navigation | `android/app/src/main/java/com/nexachat/feature/{inbox,chat,ask}/` and `android/app/src/main/res/` | Keep Inbox rendering and recovery under `inbox`, the question thread under `ask`, and history, source navigation and focus under `chat`. Add Android strings in both `values` and `values-vi`. Put checks in the matching feature package under `src/test` or `src/androidTest`. |
+| Inbox read API | `server/src/main/java/com/nexachat/conversation/` | Keep the four read paths and their shared `InboxService.toEntries` mapping in `conversation`. Controller and service characterization belong under `server/src/test/java/com/nexachat/conversation/`. |
+| Ask and retrieval evaluation | `server/src/main/java/com/nexachat/rag/` | Keep evaluation code under `server/src/test/java/com/nexachat/rag/`. Put versioned fixtures in `server/src/test/resources/rag/eval/{dev,holdout}/`. |
+| Tools and evidence | `tools/checks/`, `tools/e2e/` and `tools/rag-eval/` | Keep reusable checks in their existing directories. Store run output, device captures, local configuration and task plans outside the application checkout. |
+
+The first pass adds tests and fixtures in their owning directories. Characterize behavior before moving an existing file. Move one file at a time, then run the owning feature's checks and the Markdown link check. [Accessibility checks](../quality/a11y-critical-screens.md) · [RAG evaluation](../../tools/rag-eval/README.md)
 
 ---
 
@@ -138,7 +150,7 @@ Presentation rules and helpers are pure Java throughout: `PresenceFormatter`, `S
 
 ## 10. Chat Screen Refresh Wave
 
-The refreshed chat screen uses the v2 semantic roles and the bundled Inter type styles. Normal bubbles are capped at `min(280dp, 80% of the row)`; at font scale 1.5 or larger the cap becomes `min(480dp, row width - 32dp)`. Bubbles use `corner_xl` (16dp) corners, with a `corner_xs` (2dp) lower-directional tail only on a single message or the last message of a run. Grouped row edges contribute 2dp each (4dp between messages); separate turns contribute 4dp each. Media timestamps use the opaque media-meta pair. Reply quotes sit on the primary container. The composer field uses the `corner_full` pill and a six-line input. Send and microphone actions cross-fade over 150ms with the standard easing and follow the system reduced-motion setting. Search, group info, and summary stay in the existing overflow menu; call stays on the bar for direct chats.
+The refreshed chat screen uses the v2 semantic roles and the bundled Inter type styles. Normal bubbles are capped at `min(280dp, 80% of the row)`; at font scale 1.5 or larger the cap becomes `min(480dp, row width - 32dp)`. Bubbles use `corner_xl` (16dp) corners, with a `corner_xs` (2dp) lower-directional tail only on a single message or the last message of a run. Grouped row edges contribute 2dp each (4dp between messages); separate turns contribute 4dp each. Media timestamps use the opaque media-meta pair. Reply quotes sit on the primary container. The composer field uses `corner_md` (8dp) and a six-line input. Send and microphone actions cross-fade over 150ms with the standard easing and follow the system reduced-motion setting. Search, group info, and summary stay in the existing overflow menu; call stays on the bar for direct chats.
 
 ---
 
@@ -155,16 +167,18 @@ The refreshed chat screen uses the v2 semantic roles and the bundled Inter type 
 
 ## 9. Current visual system
 
-The shipped Android palette is the v2 semantic system in `android/app/src/main/res/values/colors_nexachat.xml` and `values-night/colors_nexachat.xml`. Night mode is a color overlay on `Theme.NexaChat.Views`; there is no separate night theme, type, or shape file. Historical Midnight Obsidian / Electric Violet hex values are not the current palette.
+Android uses the semantic colors in `android/app/src/main/res/values/colors_nexachat.xml` and `values-night/colors_nexachat.xml`. With no saved preference, Android starts in `LIGHT` with a white canvas and plum accents even on a dark device. `NexaChatApp` applies the saved mode before the first activity opens. Only an explicit `SYSTEM` selection follows the device. Mobile Social uses the same white default up to 860 CSS pixels and respects saved themes, custom accents and chat wallpapers.
 
 Inbox keeps its filter chips, the active-now strip, and the new-chat action. There is no four-tab bottom navigation bar. Directory search stays “Find people” / “Tìm người”. In-chat search, conversation info, and summary are overflow actions on the chat toolbar. The chat header avatar is 36dp and hides only at font scale 1.5. On widths under 360dp the inbox brand bar stays pinned, filter chips wrap, and video call moves into the chat overflow.
 
 Copy, Share, and Regenerate on the summary sheet sit in a footer outside the scrolling body. Settings rows and group member names grow with large type. The add-member sheet adds `max(IME, system bars)` once on top of its base padding.
 
-P1 surfaces that received layout changes are inbox, chat and composer, settings rows, group detail and add-member, and the summary sheet. Other screens inherit the tokens. The launcher and in-app mark are the Note monogram: `#733F68` in light and `#DDA7CC` in dark. The adaptive plate stays `#733F68`.
+The Android launcher and system splash share `ic_launcher_foreground`, a white Note monogram on a plum speech bubble. The adaptive icon uses a fixed `#FCF8FC` plate and a monochrome layer for themed icons. The in-app splash pairs `ic_logo_mark` with `bg_brand_logo` at 128dp and uses the selected app accent.
+
+Feed posts keep a visible Like action beside the comment control. Tap once to like a post or remove your current reaction. Hold to choose another reaction. On the web, hover over Like or focus it and press Down Arrow. Message reactions remain contextual.
 
 Inter is the only bundled typeface. API 26–27 type styles use the AppCompat line height and a bold fallback for weights 600 and 700. API 28 and newer set `android:lineHeight` and `android:textFontWeight` from `values-v28/type.xml`. Contrast pairs are checked on the JVM from `design-v2-contrast-pairs.json` against the resource XML. That check does not measure a device, TalkBack, or a font cmap.
 
-Chat color is a device-level outgoing-bubble accent picked in Profile > Appearance (PLUM, INDIGO, BLUE, TEAL, GREEN, AMBER, ROSE, SLATE). `com.nexachat.data.ChatColor` carries a day and a night variant per swatch — each keeps outgoing white text at WCAG >= 4.5:1, verified in `ChatColorTest` — and `SettingsRepository` persists the stable enum name. `ChatBubbleColors` resolves the fill from selection plus live night mode, and `MessageBubbleBinder` tints only the MINE role: every outgoing `bubbleContainer` (text, audio, file, image, video) and its embedded reply quote, whose container/accent/text tones are derived from the fill (85%-white block in day, slightly lifted block at night). Incoming, error, tombstone, and system rows, the composer send button (`brand_fill`), reaction chips, and inbox previews keep their fixed roles.
+Chat color is a device-level outgoing-bubble accent picked in Profile > Appearance (PLUM, INDIGO, BLUE, TEAL, GREEN, AMBER, ROSE, SLATE). `com.nexachat.data.ChatColor` carries a day and a night variant per swatch — each keeps outgoing white text at WCAG >= 4.5:1, verified in `ChatColorTest` — and `SettingsRepository` persists the stable enum name. `ChatBubbleColors` resolves the fill from selection plus live night mode, and `MessageBubbleBinder` tints only the MINE role: every outgoing `bubbleContainer` (text, audio, file, image, video) and its embedded reply quote, whose container/accent/text tones are derived from the fill (85%-white block in day, slightly lifted block at night). The bubble color follows the app accent until the user picks a separate chat color. The composer send button still uses the app accent (`?attr/nexaAccentFill`). Incoming, error, tombstone and system rows, reaction chips and inbox previews keep their own roles.
 
 Maintained notes for this system live in this file. Token names and roles are the Android resources above, not an external research checkout.

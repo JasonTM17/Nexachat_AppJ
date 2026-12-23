@@ -29,7 +29,7 @@ import java.util.UUID;
 public class Report {
 
     public enum TargetType {
-        USER, MESSAGE, CONVERSATION, POST, COMMENT
+        USER, MESSAGE, CONVERSATION, POST, COMMENT, NOTE
     }
 
     public enum Reason {
@@ -62,11 +62,17 @@ public class Report {
     @Column(name = "details", length = 500)
     private String details;
 
-    @Column(name = "message_snapshot", length = 500)
+    @Column(name = "message_snapshot", length = 1024)
     private String messageSnapshot;
 
     @Column(name = "snapshot_reporter_provided", nullable = false)
     private boolean snapshotReporterProvided;
+
+    @Column(name = "note_author_id", updatable = false)
+    private UUID noteAuthorId;
+
+    @Column(name = "note_revision", updatable = false)
+    private Integer noteRevision;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 9)
@@ -82,6 +88,14 @@ public class Report {
     public static Report create(User reporter, TargetType targetType, UUID targetId,
                                 Reason reason, String details, String messageSnapshot,
                                 boolean snapshotReporterProvided, Instant createdAt) {
+        return create(reporter, targetType, targetId, reason, details, messageSnapshot,
+                snapshotReporterProvided, createdAt, null, null);
+    }
+
+    public static Report create(User reporter, TargetType targetType, UUID targetId,
+                                Reason reason, String details, String messageSnapshot,
+                                boolean snapshotReporterProvided, Instant createdAt,
+                                UUID noteAuthorId, Integer noteRevision) {
         Report report = new Report();
         report.id = UUID.randomUUID();
         report.reporter = reporter;
@@ -91,6 +105,8 @@ public class Report {
         report.details = details;
         report.messageSnapshot = messageSnapshot;
         report.snapshotReporterProvided = snapshotReporterProvided;
+        report.noteAuthorId = noteAuthorId;
+        report.noteRevision = noteRevision;
         report.status = Status.OPEN;
         report.createdAt = createdAt;
         return report;

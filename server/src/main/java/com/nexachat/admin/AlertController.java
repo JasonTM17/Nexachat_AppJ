@@ -1,10 +1,14 @@
 package com.nexachat.admin;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -25,24 +29,41 @@ import java.util.UUID;
 
 /**
  * Alert queue and analyst workflow ({@code /api/v1/admin/alerts**}). The
- * reveal endpoint is the only place plaintext content can leave the server
- * for an operator, and it is rate-limited, reason-required and audited both
- * ways.
+ * alert reveal endpoint is separate from per-account investigations.
+ * It is rate-limited, reason-required and audited both ways.
  */
 @RestController
 @RequestMapping("/api/v1/admin/alerts")
 public class AlertController {
 
     private final AlertService alertService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
+    private final AdminProperties properties;
 
-    public AlertController(AlertService alertService, ClientIpResolver clientIpResolver) {
+    private final SafetySignalRepository signals;
+    private final ContentSafetySignalRepository contentSignals;
+
+    public AlertController(AlertService alertService, AdminStepUpService stepUpService,
+                           ClientIpResolver clientIpResolver,
+                           SafetySignalRepository signals,
+                           ContentSafetySignalRepository contentSignals,
+                           AdminProperties properties) {
+        this.signals = signals;
+        this.contentSignals = contentSignals;
         this.alertService = alertService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
+        this.properties = properties;
     }
 
     public record UpdateRequest(String status, UUID assigneeId,
                                 @Size(max = 500) String reason) {
+    }
+
+    public record AssignmentRequest(@JsonProperty(required = true) UUID assigneeId,
+                                    @NotNull @PositiveOrZero Long expectedRevision,
+                                    @Size(max = 500) String reason) {
     }
 
     public record NoteRequest(@NotBlank @Size(max = 1000) String body) {
@@ -52,15 +73,20 @@ public class AlertController {
                                 @NotBlank @Size(max = 500) String reason) {
     }
 
-    public record BulkDismissRequest(List<UUID> ids,
+    public record BulkDismissRequest(@NotEmpty @Size(max = 200) List<@NotNull UUID> ids,
                                      @NotBlank @Size(max = 500) String reason) {
     }
 
     public record RevealRequest(@NotBlank @Size(max = 500) String reason) {
     }
 
+    public record AlertPage(List<AlertService.AlertSummary> items, int page, int size, long total,
+                            boolean hasMore, List<SafetySignalRepository.Signal> safetySignals,
+                            List<ContentSafetySignalRepository.ContentSignal> contentSignals,
+                            boolean legacyRevealEnabled) {}
+
     @GetMapping
-    public AdminAuditService.Page<AlertService.AlertSummary> list(
+    public AlertPage list(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String severity,
             @RequestParam(required = false) String category,
@@ -69,7 +95,18 @@ public class AlertController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         AdminGuard.requireStaff();
-        return alertService.list(status, severity, category, from, to, page, size);
+        var history = alertService.list(status, severity, category, from, to, page, size);
+        boolean admin = AdminGuard.role() == com.nexachat.user.User.Role.ADMIN;
+        return new AlertPage(history.items(), history.page(), history.size(), history.total(),
+                history.hasMore(), admin ? signals.recent() : List.of(),
+                admin ? contentSignals.recent() : List.of(),
+                !properties.alerts().referenceOnly());
+    }
+
+    @GetMapping("/assignees")
+    public List<AlertService.Assignee> assignees() {
+        AdminGuard.requireStaff();
+        return alertService.assignees();
     }
 
     @GetMapping("/{alertId}")
@@ -82,9 +119,19 @@ public class AlertController {
     public AlertService.AlertDetail update(@PathVariable UUID alertId,
                                            @Valid @RequestBody UpdateRequest body,
                                            HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         return alertService.update(alertId, body.status(), body.assigneeId(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
+    }
+
+    @PatchMapping("/{alertId}/assignment")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void assign(@PathVariable UUID alertId,
+                       @Valid @RequestBody AssignmentRequest body,
+                       HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        alertService.assign(alertId, body.assigneeId(), body.expectedRevision(),
+                body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @PostMapping("/{alertId}/notes")
@@ -101,7 +148,7 @@ public class AlertController {
     public AlertService.AlertDetail action(@PathVariable UUID alertId,
                                            @Valid @RequestBody ActionRequest body,
                                            HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         return alertService.action(alertId, body.action(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -110,7 +157,16 @@ public class AlertController {
     public AlertService.RevealResult reveal(@PathVariable UUID alertId,
                                             @Valid @RequestBody RevealRequest body,
                                             HttpServletRequest request) {
+        // Plaintext reveal is ADMIN-only, matching message monitoring and
+        // login/activity investigation. The service enforces the live ADMIN
+        // check and audits not-admin refusals, so a moderator's 403 leaves an
+        // ALERT_REVEAL denial row instead of being rejected silently here.
+        // A request-scoped ADMIN authority must also present a fresh step-up
+        // token; non-admin callers fall through to the audited NOT_ADMIN denial.
         JwtPrincipal actor = AdminGuard.requireStaff();
+        if (AdminGuard.role() == com.nexachat.user.User.Role.ADMIN) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
+        }
         return alertService.reveal(alertId, body.reason(), actor.userId(), AdminGuard.role(),
                 clientIp(request));
     }
@@ -118,7 +174,7 @@ public class AlertController {
     @PostMapping("/bulk-dismiss")
     public Map<String, Integer> bulkDismiss(@Valid @RequestBody BulkDismissRequest body,
                                             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         int dismissed = alertService.bulkDismiss(body.ids(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
         return Map.of("dismissed", dismissed);

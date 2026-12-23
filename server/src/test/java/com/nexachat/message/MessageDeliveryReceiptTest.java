@@ -81,13 +81,13 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markDeliveredAdvancesWatermarkAndPublishesEvent() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
 
         messageService.markDelivered(conversationId, userId, 42L);
 
+        verify(messageRepository).findMaxSeqByConversationId(conversationId, userId);
         verify(memberRepository).advanceDeliveredWatermark(conversationId, userId, 42L);
         ArgumentCaptor<MessageDeliveredEvent> captor = ArgumentCaptor.forClass(MessageDeliveredEvent.class);
         verify(eventPublisher).publishEvent(captor.capture());
@@ -107,9 +107,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markDeliveredRejectsSeqExceedingMaxSeq() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
         assertThatThrownBy(() -> messageService.markDelivered(conversationId, userId, 99L))
                 .isInstanceOf(ApiException.class)
@@ -145,9 +144,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void restEndpointMarkDeliveredReturnsNoContent() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
         ResponseEntity<Void> response = messageController.markDelivered(
                 jwtPrincipal, conversationId, new DeliveryRequest(25L));
@@ -158,9 +156,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesScopedDeliveredMapping() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
         wsController.delivered(conversationId, new DeliveryRequest(30L), stompPrincipal);
 
@@ -169,9 +166,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesGlobalChatDeliveryAck() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
         wsController.chatDeliveryAck(new DeliveryRequest(conversationId, 35L), stompPrincipal);
 
@@ -180,9 +176,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void wsControllerHandlesGlobalChatReadAck() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(50L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
         wsController.chatReadAck(new ChatAckRequest(conversationId, 40L), stompPrincipal);
 
@@ -191,9 +186,8 @@ class MessageDeliveryReceiptTest {
 
     @Test
     void markReadAdvancesDeliveredWatermarkToo() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         messageService.markRead(userId, conversationId, new ReadRequest(80L));
 

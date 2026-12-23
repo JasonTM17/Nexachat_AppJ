@@ -22,6 +22,7 @@ import android.net.Uri;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.database.ComposerDraftDao;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.ConversationWatermark;
@@ -76,6 +77,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.Headers;
 import okhttp3.MultipartBody;
 import okhttp3.Request;
@@ -94,7 +96,7 @@ public final class ConversationRepositoryTest {
 
     private static final String MY_ID = "me-1";
     /** Watermarks the server evaluates per sync request before it ignores the rest. */
-    private static final int SERVER_WATERMARK_BOUND = 100;
+    private static final int SERVER_WATERMARK_BOUND = 50;
 
     private final MessageApi messageApi = org.mockito.Mockito.mock(MessageApi.class);
     private final GroupApi groupApi = org.mockito.Mockito.mock(GroupApi.class);
@@ -126,6 +128,89 @@ public final class ConversationRepositoryTest {
     private ConversationRepository repository;
     /** Stand-in for the engine's probe when a test exercises drain suppression. */
     private SyncDrainProbe probe;
+
+    @Test
+    public void clearForSessionBoundaryWipesEveryInMemoryAccountStructure() throws Exception {
+        buildRepository();
+        // Seed the in-memory, per-account state the way a live session would.
+        setOf("announcedRemovalIds").add("c-removed");
+        setOf("voluntaryExitIds").add("c-left");
+        setOf("locallyCreatedIds").add("c-new");
+        setOf("seenInboxCursors").add("cursor-1");
+        setOf("inboxWalkIds").add("c-walked");
+        mapOf("inboxPresenceObservers").put("peer-1", "me-1");
+        setField("nextInboxCursor", "cursor-1");
+        setField("hasMoreInboxPages", true);
+        setField("inboxWalkStartedAtFirstPage", true);
+        setField("oldestInboxSequence", 42L);
+        setField("inFlightNextInboxPage", Single.just(new Result.Success<>(Boolean.TRUE)));
+        Object pending = Class.forName(
+                "com.nexachat.data.ConversationRepository$SelfRemovalNotice")
+                .getConstructor(String.class, String.class)
+                .newInstance("c-removed", "Group");
+        setField("pendingSelfRemoval", pending);
+        long generationBefore = (Long) field("inboxPageGeneration").get(repository);
+        // A preference write still in flight for the old account.
+        Object preferences = field("preferences").get(repository);
+        java.lang.reflect.Field lanesField = ConversationPreferences.class.getDeclaredField("preferenceLanes");
+        java.lang.reflect.Field networkField = ConversationPreferences.class.getDeclaredField("preferenceNetwork");
+        lanesField.setAccessible(true);
+        networkField.setAccessible(true);
+        ConversationPreferenceLanes lanes = (ConversationPreferenceLanes) lanesField.get(preferences);
+        ConversationPreferenceNetworkQueue network =
+                (ConversationPreferenceNetworkQueue) networkField.get(preferences);
+        lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        network.seedArchiveIfUnknown("c-1", true);
+        assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        assertTrue(queueConfirmed(network, "c-1"));
+        lastSenderStore().recordLive("c-1", 7L, "peer-1");
+        assertEquals("peer-1", lastSenderStore().senderIdFor("c-1", 7L));
+
+        repository.clearForSessionBoundary();
+
+        assertTrue(setOf("announcedRemovalIds").isEmpty());
+        assertTrue(setOf("voluntaryExitIds").isEmpty());
+        assertTrue(setOf("locallyCreatedIds").isEmpty());
+        assertTrue(setOf("seenInboxCursors").isEmpty());
+        assertTrue(setOf("inboxWalkIds").isEmpty());
+        assertTrue(mapOf("inboxPresenceObservers").isEmpty());
+        assertNull(field("nextInboxCursor").get(repository));
+        assertEquals(Boolean.FALSE, field("hasMoreInboxPages").get(repository));
+        assertEquals(Boolean.FALSE, field("inboxWalkStartedAtFirstPage").get(repository));
+        assertEquals(Long.MAX_VALUE, field("oldestInboxSequence").get(repository));
+        assertNull(field("inFlightNextInboxPage").get(repository));
+        assertNull(field("pendingSelfRemoval").get(repository));
+        assertTrue((Long) field("inboxPageGeneration").get(repository) > generationBefore);
+        // Preference lanes and the network queue belong to the old account too.
+        assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        assertFalse(queueConfirmed(network, "c-1"));
+        assertNull("the last-sender sidecar must be wiped at the session boundary",
+                lastSenderStore().senderIdFor("c-1", 7L));
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Set<String> setOf(String name) throws Exception {
+        return (java.util.Set<String>) field(name).get(repository);
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, String> mapOf(String name) throws Exception {
+        return (java.util.Map<String, String>) field(name).get(repository);
+    }
+
+    private java.lang.reflect.Field field(String name) throws Exception {
+        java.lang.reflect.Field declared = ConversationRepository.class.getDeclaredField(name);
+        declared.setAccessible(true);
+        return declared;
+    }
+
+    private void setField(String name, Object value) throws Exception {
+        field(name).set(repository, value);
+    }
+
+    private static boolean queueConfirmed(ConversationPreferenceNetworkQueue network, String id) {
+        return network.confirmedArchived(id);
+    }
 
     @Before
     public void setUp() throws Exception {
@@ -198,6 +283,31 @@ public final class ConversationRepositoryTest {
 
     private <T> Call<T> asCall(Response<T> response) {
         return new ImmediateCall<>(response);
+    }
+
+    /** A call whose execution first runs {@code race}, simulating a concurrent local write. */
+    private <T> Call<T> racingCall(Response<T> response, Runnable race) {
+        Call<T> delegate = asCall(response);
+        return new Call<>() {
+            @Override
+            public Response<T> execute() throws java.io.IOException {
+                race.run();
+                return delegate.execute();
+            }
+
+            @Override
+            public void enqueue(Callback<T> callback) {
+                race.run();
+                delegate.enqueue(callback);
+            }
+
+            @Override public boolean isExecuted() { return delegate.isExecuted(); }
+            @Override public void cancel() { delegate.cancel(); }
+            @Override public boolean isCanceled() { return delegate.isCanceled(); }
+            @Override public Call<T> clone() { return this; }
+            @Override public Request request() { return delegate.request(); }
+            @Override public Timeout timeout() { return delegate.timeout(); }
+        };
     }
 
     private void stubInbox(List<ConversationInboxDto> items) throws Exception {
@@ -305,7 +415,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -320,7 +430,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -340,7 +450,7 @@ public final class ConversationRepositoryTest {
                 "2026-11-08T10:00:00Z");
         when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-page2"), dao().rows.keySet());
     }
@@ -360,7 +470,7 @@ public final class ConversationRepositoryTest {
                 "2026-11-08T10:00:00Z");
         when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-moved", "conv-page2"), dao().rows.keySet());
     }
@@ -374,7 +484,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.isEmpty());
     }
@@ -386,7 +496,7 @@ public final class ConversationRepositoryTest {
                 "conv-g", "GROUP", "Team",
                 List.of(member(MY_ID, "ADMIN"), member("u-other", "MEMBER")))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals("ADMIN", dao().rows.get("conv-g").getMyRole());
     }
@@ -397,7 +507,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(withPeerReadAndRole(conversation("conv-a"), 42L, "MEMBER")).blockingAwait();
         stubInbox(List.of(inboxDto("conv-a", "GROUP", "T", Collections.emptyList())));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-a");
         assertEquals(42L, row.getPeerReadSeq());
@@ -418,7 +528,7 @@ public final class ConversationRepositoryTest {
                 null, null, null, null, null, null, List.of(), Boolean.TRUE, Boolean.TRUE);
         stubInbox(List.of(dto));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-e2ee");
         assertTrue(row.isE2eeEnabled());
@@ -439,7 +549,7 @@ public final class ConversationRepositoryTest {
                 null, null, null, null, null, null, List.of(), Boolean.TRUE, null);
         stubInbox(List.of(dto));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ConversationEntity row = dao().rows.get("conv-sys");
         assertEquals("SYSTEM", row.getLastMessageType());
@@ -452,8 +562,8 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(new ConversationDto("conv-new", "GROUP"))));
         stubInbox(List.of(inboxDto("conv-old")));
 
-        repository.createGroup("New group", List.of("u-1")).blockingGet();
-        repository.refreshInbox().blockingGet();
+        repository.createGroup("New group", List.of("u-1")).ignoreElement().blockingAwait();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-old", "conv-new"), dao().rows.keySet());
         // A locally created row is not even a suspect, so the delta endpoint
@@ -466,16 +576,16 @@ public final class ConversationRepositoryTest {
         buildRepository();
         when(groupApi.createGroup(any())).thenReturn(
                 asCall(Response.success(new ConversationDto("conv-new", "GROUP"))));
-        repository.createGroup("New group", List.of("u-1")).blockingGet();
+        repository.createGroup("New group", List.of("u-1")).ignoreElement().blockingAwait();
 
         stubInbox(List.of(inboxDto("conv-old", 20), inboxDto("conv-new")));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         dao().upsert(conversation("conv-new", 2)).blockingAwait();
         stubInbox(List.of(inboxDto("conv-old", 20)));
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-old"), dao().rows.keySet());
     }
@@ -485,7 +595,7 @@ public final class ConversationRepositoryTest {
         buildRepository();
         stubInbox(List.of(inboxDto("conv-a")));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         verify(messageApi, times(1)).getConversations(eq(30), isNull());
     }
@@ -524,13 +634,15 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
-    public void completeWalkPrunesOnlyRowsOlderThanItsOldestFetchedSequence() throws Exception {
+    public void completeWalkKeepsEveryOmittedRowWhenConfirmationFails() throws Exception {
         buildRepository();
         dao().upsertAll(List.of(
                 conversation("local-old", 10), conversation("local-newer", 120),
                 conversation("local-empty", 0)))
                 .blockingAwait();
         stubInboxPage(null, "cursor-page-2", inboxJson("server-new", 100));
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.error(
+                500, ResponseBody.create(okhttp3.MediaType.parse("text/plain"), "sync down"))));
 
         Result<Boolean> first = repository.refreshInboxPage().blockingGet();
         assertTrue(((Result.Success<Boolean>) first).getValue());
@@ -540,8 +652,93 @@ public final class ConversationRepositoryTest {
         Result<Boolean> last = repository.loadNextInboxPage().blockingGet();
 
         assertFalse(((Result.Success<Boolean>) last).getValue());
+        assertTrue("confirmation failure must keep the lower sequence row",
+                dao().rows.containsKey("local-old"));
         assertEquals(java.util.Set.of(
-                "local-newer", "local-empty", "server-new", "server-old"), dao().rows.keySet());
+                "local-old", "local-newer", "local-empty", "server-new", "server-old"),
+                dao().rows.keySet());
+        verify(messageDao, never()).deleteForConversationInTransaction(any());
+        verify(outboxDao, never()).deleteForConversationInTransaction(any(), any());
+    }
+
+    @Test
+    public void completedWalkPreservesMovedConversationAndPrunesConfirmedLoss() throws Exception {
+        buildRepository();
+        dao().upsertAll(List.of(conversation("conv-moved", 3), conversation("conv-gone", 2)))
+                .blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+
+        // A complete first page has sequences 33..4. Both cached rows lie below
+        // its cursor. A new message moves conv-moved to seq 5 before page two;
+        // conv-gone loses membership. Neither is returned by the final page.
+        Object[] firstPage = new Object[60];
+        for (int i = 0; i < 30; i++) {
+            firstPage[i * 2] = "first-" + i;
+            firstPage[i * 2 + 1] = 33L - i;
+        }
+        stubInboxPage(null, "cursor-at-4", inboxJson(firstPage));
+        assertTrue(((Result.Success<Boolean>) repository.refreshInboxPage().blockingGet())
+                .getValue());
+        verify(messageApi, never()).syncDeltas(any(SyncRequest.class));
+
+        stubInboxPage("cursor-at-4", null, "[]");
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(
+                new SyncResponse(List.of(new SyncResponse.ConversationDeltaDto(
+                        "conv-moved", List.of(), List.of(), List.of(), List.of(), 5L, false)),
+                        "2026-11-08T10:00:00Z"))));
+
+        assertFalse(((Result.Success<Boolean>) repository.loadNextInboxPage().blockingGet())
+                .getValue());
+        assertTrue("moved conversation must survive a completed walk",
+                dao().rows.containsKey("conv-moved"));
+        assertFalse(dao().rows.containsKey("conv-gone"));
+        assertEquals(31, dao().rows.size());
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-moved");
+        verify(draftDao, never()).deleteInTransaction("conv-moved");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-moved", MY_ID);
+        verify(messageDao).deleteForConversationInTransaction("conv-gone");
+        verify(draftDao).deleteInTransaction("conv-gone");
+        verify(outboxDao).deleteForConversationInTransaction("conv-gone", MY_ID);
+        ArgumentCaptor<SyncRequest> confirm = ArgumentCaptor.forClass(SyncRequest.class);
+        verify(messageApi).syncDeltas(confirm.capture());
+        assertEquals(java.util.Set.of("conv-moved", "conv-gone"),
+                confirm.getValue().getWatermarks().stream()
+                        .map(SyncRequest.Watermark::getConversationId)
+                        .collect(java.util.stream.Collectors.toSet()));
+        notices.assertValueCount(1);
+        assertEquals("conv-gone", notices.values().get(0).conversationId());
+    }
+
+    @Test
+    public void supersededConfirmationCannotPruneLocalRows() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-kept", 3)).blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+        stubInboxPage(null, null, inboxJson("conv-top", 10));
+        AtomicReference<Single<Result<Boolean>>> nextRefresh = new AtomicReference<>();
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(racingCall(
+                Response.success(new SyncResponse(List.of(), "2026-11-08T10:00:00Z")),
+                () -> nextRefresh.set(repository.refreshInboxPage())));
+
+        Result<Boolean> superseded = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(superseded instanceof Result.Failure<?>);
+        assertTrue("superseded confirmation must not delete its local row",
+                dao().rows.containsKey("conv-kept"));
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-kept");
+        verify(draftDao, never()).deleteInTransaction("conv-kept");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-kept", MY_ID);
+        notices.assertNoValues();
+
+        stubInboxPage(null, null, inboxJson("conv-top", 10, "conv-kept", 5));
+        assertTrue(nextRefresh.get().blockingGet() instanceof Result.Success<?>);
+        assertTrue(dao().rows.containsKey("conv-kept"));
     }
 
     @Test
@@ -558,11 +755,11 @@ public final class ConversationRepositoryTest {
         assertTrue(dao().rows.isEmpty());
 
         stubInboxPage(null, null, inboxJson("only", 2));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         assertEquals(java.util.Set.of("only"), dao().rows.keySet());
 
         stubInboxPage(null, null, inboxJsonWithCount(30));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         assertEquals(30, dao().rows.size());
         verify(messageApi, times(3)).getConversations(eq(30), isNull());
     }
@@ -571,7 +768,7 @@ public final class ConversationRepositoryTest {
     public void exhaustedPageStopsFurtherRequests() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-page-2", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-page-2", null, inboxJson("conv-b", 10));
 
         Result<Boolean> last = repository.loadNextInboxPage().blockingGet();
@@ -586,7 +783,7 @@ public final class ConversationRepositoryTest {
     public void concurrentLoadNextInboxPageSharesOneNetworkRequest() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-shared", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
@@ -668,7 +865,7 @@ public final class ConversationRepositoryTest {
     public void failedPageCanBeRetriedAtTheSameCursor() throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-retry", inboxJson("conv-a", 20));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         when(messageApi.getConversations(eq(30), eq("cursor-retry")))
                 .thenReturn(asCall(Response.error(503, ResponseBody.create(
                         okhttp3.MediaType.parse("application/json"), "{}"))))
@@ -755,14 +952,77 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void supersededPageCannotPersistOrSeedReadWatermark() throws Exception {
+        buildRepository();
+        java.util.concurrent.atomic.AtomicReference<Single<Result<Boolean>>> latest =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        racePageBeforeWrite(() -> latest.set(repository.refreshInboxPage()));
+
+        stubInboxPage(null, null, "[{\"id\":\"old-only\",\"type\":\"GROUP\","
+                + "\"title\":\"Old\",\"members\":[],\"lastReadSeq\":20}]");
+        Result<Boolean> old = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(latest.get() != null);
+        assertTrue(old instanceof Result.Failure<?>);
+        assertFalse("superseded page must not write its stale rows", dao().rows.containsKey("old-only"));
+        assertEquals(0L, repository.peekMyLastReadSeq("old-only"));
+        verify(messageRepository, never()).adoptInboxReadSeqFromCache(eq("old-only"), org.mockito.ArgumentMatchers.anyLong());
+        verify(messageRepository, never()).onInboxPagePersistCompleted();
+
+        stubInboxPage(null, null, "[{\"id\":\"new-only\",\"type\":\"GROUP\","
+                + "\"title\":\"New\",\"members\":[],\"lastReadSeq\":30}]");
+        assertTrue(latest.get().blockingGet() instanceof Result.Success<?>);
+        assertEquals(java.util.Set.of("new-only"), dao().rows.keySet());
+        assertEquals(30L, repository.peekMyLastReadSeq("new-only"));
+        verify(messageRepository).onInboxPagePersistCompleted();
+    }
+
+    @Test
+    public void pageMergePreservesLocalActivityAndReceiptWhileWaitingForWriter() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-a", 20)).blockingAwait();
+        racePageBeforeWrite(() -> {
+            dao().updateLastMessage("conv-a", 60L, "local-newer", "peer", 60L,
+                    false, "TEXT").blockingAwait();
+            dao().bumpPeerReadSeq("conv-a", 40L).blockingAwait();
+        });
+        stubInboxPage(null, null, inboxJson("conv-a", 30));
+
+        assertTrue(repository.refreshInboxPage().blockingGet() instanceof Result.Success<?>);
+
+        ConversationEntity row = dao().rows.get("conv-a");
+        assertEquals("page must not overwrite a newer local activity", 60L, row.getLastMessageSeq());
+        assertEquals("local-newer", row.getLastMessageContent());
+        assertEquals(40L, row.getPeerReadSeq());
+    }
+
+    /** Same race at either old async snapshot or new writer acquisition boundary. */
+    private void racePageBeforeWrite(Runnable race) {
+        AtomicBoolean once = new AtomicBoolean();
+        Runnable runOnce = () -> {
+            if (once.compareAndSet(false, true)) race.run();
+        };
+        // Old path: Room's asynchronous read has snapshotted existing rows.
+        dao().beforeNextByIdsResult = runOnce;
+        // Transactional path: a writer was queued and the race happened before
+        // its callback acquired the writer (no lock or DB transaction held yet).
+        doAnswer(invocation -> {
+            runOnce.run();
+            Runnable transaction = invocation.getArgument(0);
+            transaction.run();
+            return null;
+        }).when(appDatabase).runInTransaction(any(Runnable.class));
+    }
+
+    @Test
     public void duplicateConversationAcrossPagesIsUpsertedOnceWithoutActivityRegression()
             throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-duplicate", inboxJson("shared", 80, "top", 100));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-duplicate", null, inboxJson("shared", 70, "older", 50));
 
-        repository.loadNextInboxPage().blockingGet();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("shared", "top", "older"), dao().rows.keySet());
         assertEquals(80L, dao().rows.get("shared").getLastMessageSeq());
@@ -773,13 +1033,13 @@ public final class ConversationRepositoryTest {
             throws Exception {
         buildRepository();
         stubInboxPage(null, "cursor-before-message", inboxJson("top-a", 100, "top-b", 90));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         // This conversation was below page one, then its new message moved it to the top.
         stubInboxPage(null, "cursor-after-message", inboxJson("moved", 110, "top-a", 100));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
         stubInboxPage("cursor-after-message", null, inboxJson("top-b", 90, "older", 80));
-        repository.loadNextInboxPage().blockingGet();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         List<ConversationEntity> ordered = dao().inboxFlow().blockingFirst();
         assertEquals(List.of("moved", "top-a", "top-b", "older"), ordered.stream()
@@ -827,6 +1087,32 @@ public final class ConversationRepositoryTest {
         assertEquals(1, detail.getMembers().size());
         assertEquals("An", detail.getMembers().get(0).getDisplayName());
         verify(messageApi, never()).getConversations(any(), any());
+    }
+
+    @Test
+    public void groupDetailMapsPerMemberReadWatermarksAndKeepsHiddenNulls() throws Exception {
+        buildRepository();
+        String page = "[{\"id\":\"conv-target\",\"type\":\"GROUP\",\"title\":\"Receipts\","
+                + "\"members\":["
+                + "{\"userId\":\"u-1\",\"displayName\":\"An\",\"role\":\"MEMBER\","
+                + "\"lastReadSeq\":12,\"lastDeliveredSeq\":15},"
+                + "{\"userId\":\"u-2\",\"displayName\":\"Binh\",\"role\":\"MEMBER\","
+                + "\"lastReadSeq\":0,\"lastDeliveredSeq\":null},"
+                + "{\"userId\":\"u-3\",\"displayName\":\"Chi\",\"role\":\"MEMBER\"}]}]";
+        when(messageApi.getConversations(eq(100), isNull())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), page))));
+
+        Result<GroupDetail> result = repository.groupDetail("conv-target").blockingGet();
+
+        assertTrue(result instanceof Result.Success<?>);
+        GroupDetail detail = ((Result.Success<GroupDetail>) result).getValue();
+        assertEquals(3, detail.getMembers().size());
+        assertEquals(Long.valueOf(12L), detail.getMembers().get(0).getLastReadSeq());
+        assertEquals(Long.valueOf(15L), detail.getMembers().get(0).getLastDeliveredSeq());
+        assertEquals(Long.valueOf(0L), detail.getMembers().get(1).getLastReadSeq());
+        assertNull(detail.getMembers().get(1).getLastDeliveredSeq());
+        assertNull(detail.getMembers().get(2).getLastReadSeq());
+        assertNull(detail.getMembers().get(2).getLastDeliveredSeq());
     }
 
     @Test
@@ -916,6 +1202,46 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void groupAvatarUploadStripsXmpLocationMetadataBeforeSending() throws Exception {
+        buildRepository();
+        Uri uri = org.mockito.Mockito.mock(Uri.class);
+        when(uri.getLastPathSegment()).thenReturn("team.jpg");
+        byte[] prefix = "http://ns.adobe.com/xap/1.0/\0".getBytes(StandardCharsets.US_ASCII);
+        byte[] gps = "exif:GPSLatitude=47.6 exif:GPSLongitude=-122.3"
+                .getBytes(StandardCharsets.US_ASCII);
+        java.io.ByteArrayOutputStream payload = new java.io.ByteArrayOutputStream();
+        payload.write(prefix);
+        payload.write(gps);
+        int segLen = payload.size() + 2;
+        java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+        jpeg.write(new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xe1,
+                (byte) (segLen >>> 8), (byte) segLen});
+        payload.writeTo(jpeg);
+        jpeg.write(new byte[] {(byte) 0xff, (byte) 0xda, 0, 2, 1, 2, 3});
+        byte[] original = jpeg.toByteArray();
+
+        ContentResolver resolver = org.mockito.Mockito.mock(ContentResolver.class);
+        when(context.getContentResolver()).thenReturn(resolver);
+        when(resolver.getType(uri)).thenReturn("image/jpeg");
+        when(resolver.openInputStream(uri)).thenReturn(new java.io.ByteArrayInputStream(original));
+        when(groupApi.uploadAvatar(eq("conv-g"), any(MultipartBody.Part.class)))
+                .thenReturn(asCall(Response.success(
+                        new com.nexachat.core.network.dto.AvatarResponse("/avatars/g.jpg"))));
+
+        Result<Void> result = repository.setGroupAvatar("conv-g", uri).blockingGet();
+
+        assertTrue(result instanceof Result.Success<?>);
+        ArgumentCaptor<MultipartBody.Part> partCaptor =
+                ArgumentCaptor.forClass(MultipartBody.Part.class);
+        verify(groupApi).uploadAvatar(eq("conv-g"), partCaptor.capture());
+        okio.Buffer uploaded = new okio.Buffer();
+        partCaptor.getValue().body().writeTo(uploaded);
+        String uploadedAscii = new String(uploaded.readByteArray(), StandardCharsets.US_ASCII);
+        assertFalse(uploadedAscii.contains("GPSLatitude"));
+        assertFalse(uploadedAscii.contains("http://ns.adobe.com/xap/1.0/"));
+    }
+
+    @Test
     public void directRowSeedsPeerPresenceAndExposesItOnTheSummary() throws Exception {
         buildRepository();
         String json = "[{\"id\":\"conv-d\",\"type\":\"DIRECT\","
@@ -924,7 +1250,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         presenceFlow.onNext(Map.of("u-peer", new PeerPresence(true, null)));
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
@@ -942,11 +1268,67 @@ public final class ConversationRepositoryTest {
         when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
 
         assertEquals(true, summary.getLastMessageDeleted());
         assertEquals(null, summary.getLastMessageContent());
+    }
+
+    @Test
+    public void refreshInboxExposesLastMessageSenderIdOnSummariesForOwnPrefix() throws Exception {
+        buildRepository();
+        when(context.getString(eq(com.nexachat.R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        String createdAt = "2026-11-03T11:00:00Z";
+        String json = "[{\"id\":\"conv-own\",\"type\":\"DIRECT\",\"lastMessageSeq\":7,"
+                + "\"lastMessage\":{\"seq\":7,\"type\":\"TEXT\",\"content\":\"hello\","
+                + "\"senderId\":\"" + MY_ID + "\",\"createdAt\":\"" + createdAt + "\"}}]";
+        when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
+
+        repository.refreshInbox().ignoreElement().blockingAwait();
+        ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
+
+        assertEquals(MY_ID, summary.getLastMessageSenderId());
+        assertEquals("You: hello",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, MY_ID));
+    }
+
+    @Test
+    public void authoritativeInboxPullRewindsLastSenderAfterDeleteWithoutStalePrefix() throws Exception {
+        buildRepository();
+        when(context.getString(eq(com.nexachat.R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        InboxLastSenderStore store = lastSenderStore();
+        // The newest message observed live was seq 11 from peer B.
+        store.recordLive("conv-rewind", 11L, "peer-b");
+        assertEquals("peer-b", store.senderIdFor("conv-rewind", 11L));
+        dao().upsert(directConversation("conv-rewind", 10)).blockingAwait();
+
+        // Message 11 was deleted/expired; the authoritative inbox row is seq 10 from the caller.
+        String json = "[{\"id\":\"conv-rewind\",\"type\":\"DIRECT\",\"lastMessageSeq\":10,"
+                + "\"lastMessage\":{\"seq\":10,\"type\":\"TEXT\",\"content\":\"from A\","
+                + "\"senderId\":\"" + MY_ID + "\",\"createdAt\":\"2026-11-03T11:00:00Z\"}}]";
+        when(messageApi.getConversations(any(), any())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), json))));
+
+        repository.refreshInbox().ignoreElement().blockingAwait();
+        ConversationSummary summary = repository.inboxFlow().blockingFirst().get(0);
+
+        assertEquals("authoritative row must rewind to seq 10", 10L, summary.getLastMessageSeq());
+        assertEquals("sender identity must resolve to the authoritative row",
+                MY_ID, summary.getLastMessageSenderId());
+        assertNull("deleted seq 11 must not keep a stale identity",
+                store.senderIdFor("conv-rewind", 11L));
+        assertEquals("You: from A",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, MY_ID));
+        assertEquals("a stale sender must never receive an own prefix",
+                "from A",
+                com.nexachat.feature.inbox.adapter.ConversationPreviewHelper.previewText(
+                        context, summary, "peer-b"));
     }
 
     @Test
@@ -965,7 +1347,7 @@ public final class ConversationRepositoryTest {
                         "[{\"id\":\"conv-d\",\"type\":\"DIRECT\","
                                 + "\"otherUser\":{\"userId\":\"u-peer\"}}]"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue("stale peer presence remained visible", presenceFlow.getValue().isEmpty());
         verify(presenceRepository).clear("u-peer");
@@ -996,6 +1378,19 @@ public final class ConversationRepositoryTest {
 
         assertEquals("one-shot removal subscriptions must not be retained",
                 baseline, repository.subscriptionCount());
+    }
+
+    @Test
+    public void wallpaperUpdatedPushPatchesRoomImmediately() {
+        buildRepository();
+        dao().upsert(conversation("conv-wp", 100)).blockingAwait();
+
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-wp", "WALLPAPER_UPDATED", List.of(), null, null, null,
+                "photo:abc123def456", 40));
+
+        assertEquals("photo:abc123def456", dao().rows.get("conv-wp").getWallpaperKey());
+        assertEquals(40, dao().rows.get("conv-wp").getWallpaperDim());
     }
 
     @Test
@@ -1173,20 +1568,42 @@ public final class ConversationRepositoryTest {
     public void markUnreadDoesNotBumpWhenAlreadyUnread() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
-        dao().incrementUnread("conv-u", 2).blockingAwait();
+        dao().incrementUnread("conv-u", 3).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 2L);
+        // The server only rewinds an exactly fully-read conversation. This
+        // 204 was an idempotent no-op: messages 3, 4 and 5 are still unread.
         when(settingsApi.markUnread("conv-u"))
                 .thenReturn(asCall(Response.<Void>success(204, null)));
 
         Result<Void> result = repository.markUnread("conv-u").blockingGet();
 
         assertTrue(result instanceof Result.Success<?>);
-        assertEquals(2, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(3, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must preserve the existing bookmark",
+                2L, inboxReadWatermarkCache.peek("conv-u"));
+        verify(settingsApi).markUnread("conv-u");
+    }
+
+    @Test
+    public void markUnreadDoesNotInventBookmarkForAnAlreadyUnreadRow() {
+        buildRepository();
+        dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        dao().incrementUnread("conv-u", 5).blockingAwait();
+        when(settingsApi.markUnread("conv-u"))
+                .thenReturn(asCall(Response.<Void>success(204, null)));
+
+        assertTrue(repository.markUnread("conv-u").blockingGet() instanceof Result.Success<?>);
+
+        assertEquals(5, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must not invent a read watermark",
+                0L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
     public void failedMarkUnreadRollsTheLocalBadgeBack() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 5L);
         when(settingsApi.markUnread("conv-u")).thenReturn(asCall(Response.error(403,
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"),
                         "{\"error\":{\"code\":\"NOT_MEMBER\"}}"))));
@@ -1195,6 +1612,7 @@ public final class ConversationRepositoryTest {
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(0, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(5L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
@@ -1211,6 +1629,44 @@ public final class ConversationRepositoryTest {
         assertEquals(0, dao().rows.get("conv-u").getUnreadCount());
         assertEquals(5L, inboxReadWatermarkCache.peek("conv-u"));
         verify(messageApi).markRead(eq("conv-u"), eq(new ReadRequest(5)));
+    }
+
+    @Test
+    public void failedMarkUnreadRollbackNeverDrivesBadgeBelowZero() {
+        buildRepository();
+        dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        // A concurrent markRead clears the badge between the local bump and the
+        // API failure; the rollback must not decrement past zero.
+        when(settingsApi.markUnread("conv-u")).thenReturn(racingCall(
+                Response.error(500,
+                        ResponseBody.create(okhttp3.MediaType.parse("application/json"),
+                                "{\"error\":{\"code\":\"INTERNAL_ERROR\"}}")),
+                () -> dao().clearUnread("conv-u").blockingAwait()));
+
+        Result<Void> result = repository.markUnread("conv-u").blockingGet();
+
+        assertTrue(result instanceof Result.Failure<?>);
+        assertEquals(0, dao().rows.get("conv-u").getUnreadCount());
+    }
+
+    @Test
+    public void failedMarkReadRollbackKeepsConcurrentArrivals() {
+        buildRepository();
+        dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        dao().incrementUnread("conv-u", 3).blockingAwait();
+        // New messages arrive after the local clear, before the rollback runs;
+        // the rollback must not overwrite the newer, larger count additively.
+        when(messageApi.markRead(eq("conv-u"), eq(new ReadRequest(5))))
+                .thenReturn(racingCall(
+                        Response.error(500,
+                                ResponseBody.create(okhttp3.MediaType.parse("application/json"),
+                                        "{\"error\":{\"code\":\"INTERNAL_ERROR\"}}")),
+                        () -> dao().incrementUnread("conv-u", 5).blockingAwait()));
+
+        Result<Void> result = repository.markReadUpToLatest("conv-u").blockingGet();
+
+        assertTrue(result instanceof Result.Failure<?>);
+        assertEquals(5, dao().rows.get("conv-u").getUnreadCount());
     }
 
     @Test
@@ -1295,8 +1751,8 @@ public final class ConversationRepositoryTest {
                 "coalesce-flight");
         archiveThread.start();
         heldArchive.awaitExecuteReached();
-        repository.setConversationArchived("conv-coalesce", false).blockingGet();
-        repository.setConversationArchived("conv-coalesce", true).blockingGet();
+        repository.setConversationArchived("conv-coalesce", false).ignoreElement().blockingAwait();
+        repository.setConversationArchived("conv-coalesce", true).ignoreElement().blockingAwait();
 
         heldArchive.completeSuccess();
         archiveThread.join(5_000);
@@ -1364,7 +1820,7 @@ public final class ConversationRepositoryTest {
         when(settingsApi.unarchive("conv-rollback")).thenReturn(asCall(Response.error(503,
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), "{}"))));
 
-        repository.setConversationArchived("conv-rollback", true).blockingGet();
+        repository.setConversationArchived("conv-rollback", true).ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-rollback").isArchived());
 
         Result<Void> undo = repository.setConversationArchived("conv-rollback", false).blockingGet();
@@ -1386,11 +1842,11 @@ public final class ConversationRepositoryTest {
                 "sync-lane");
         archiveThread.start();
         heldArchive.awaitExecuteReached();
-        repository.setConversationArchived("conv-sync", false).blockingGet();
+        repository.setConversationArchived("conv-sync", false).ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-sync").isArchived());
 
         stubInboxPage(null, null, inboxJson(false, new Object[] {"conv-sync", 1}));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertFalse("sync must not flip row while lane still in flight",
                 dao().rows.get("conv-sync").isArchived());
 
@@ -1462,7 +1918,7 @@ public final class ConversationRepositoryTest {
         archiveThread.start();
         heldArchive.awaitExecuteReached();
         assertTrue(dao().rows.get("conv-fail").isArchived());
-        repository.setConversationArchived("conv-fail", false).blockingGet();
+        repository.setConversationArchived("conv-fail", false).ignoreElement().blockingAwait();
 
         heldArchive.completeError(503);
         assertTrue(firstCompleted.await(5, java.util.concurrent.TimeUnit.SECONDS));
@@ -1480,10 +1936,10 @@ public final class ConversationRepositoryTest {
         when(settingsApi.unarchive("conv-a"))
                 .thenReturn(asCall(Response.<Void>success(204, null)));
 
-        repository.setConversationArchived("conv-a", true).blockingGet();
+        repository.setConversationArchived("conv-a", true).ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-a").isArchived());
 
-        repository.setConversationArchived("conv-a", false).blockingGet();
+        repository.setConversationArchived("conv-a", false).ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-a").isArchived());
     }
 
@@ -1515,14 +1971,14 @@ public final class ConversationRepositoryTest {
                 "[{\"id\":\"conv-a\",\"type\":\"GROUP\",\"title\":\"A\","
                         + "\"members\":[],\"aiOptOut\":true}]");
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertTrue(dao().rows.get("conv-a").isAiOptOut());
 
         stubInboxPage(null, null,
                 "[{\"id\":\"conv-a\",\"type\":\"GROUP\",\"title\":\"A\","
                         + "\"members\":[],\"aiOptOut\":false}]");
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertFalse(dao().rows.get("conv-a").isAiOptOut());
     }
 
@@ -1568,14 +2024,14 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInboxPage(false).blockingGet();
+        repository.refreshInboxPage(false).ignoreElement().blockingAwait();
 
         assertFalse("default walk must not delete archived rows",
                 dao().rows.containsKey("conv-inbox"));
         assertTrue(dao().rows.containsKey("conv-arch"));
 
         stubArchivedInbox("[]");
-        repository.refreshInboxPage(true).blockingGet();
+        repository.refreshInboxPage(true).ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.isEmpty());
     }
@@ -1597,7 +2053,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-arch"), dao().rows.keySet());
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -1626,7 +2082,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInboxPage(true).blockingGet();
+        repository.refreshInboxPage(true).ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-arch-a", "conv-inbox"), dao().rows.keySet());
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -1644,7 +2100,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-a"));
         verify(messageDao).deleteForConversationInTransaction("conv-a");
@@ -1662,7 +2118,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-a", notices.values().get(0).conversationId());
@@ -1678,7 +2134,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_LEFT", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertNoValues();
         assertFalse(dao().rows.containsKey("conv-a"));
@@ -1693,7 +2149,7 @@ public final class ConversationRepositoryTest {
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of(MY_ID), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         notices.assertNoValues();
         assertTrue(dao().rows.containsKey("conv-a"));
@@ -1707,7 +2163,7 @@ public final class ConversationRepositoryTest {
         // Nobody listens yet — the notice must be held, not dropped.
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-a", "MEMBER_REMOVED", List.of("other-member"), null, "NexaChat Team"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         TestSubscriber<ConversationRepository.SelfRemovalNotice> late =
                 repository.selfRemovals().test();
@@ -1721,7 +2177,7 @@ public final class ConversationRepositoryTest {
         buildRepository();
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         repository.selfRemovals().test().assertValueCount(1);
 
@@ -1735,10 +2191,10 @@ public final class ConversationRepositoryTest {
         dao().upsertAll(List.of(conversation("conv-a", 200), conversation("conv-b", 201)))
                 .blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-a", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
                 "conv-b", "MEMBER_REMOVED", List.of("other-member"), null, "Team B"))
-                .blockingGet();
+                .ignoreElement().blockingAwait();
 
         TestSubscriber<ConversationRepository.SelfRemovalNotice> late =
                 repository.selfRemovals().test();
@@ -1765,7 +2221,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-removed", notices.values().get(0).conversationId());
@@ -1786,8 +2242,8 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInboxPage().blockingGet();
-        repository.loadNextInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
+        repository.loadNextInboxPage().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-removed", notices.values().get(0).conversationId());
@@ -1808,7 +2264,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-gone", notices.values().get(0).conversationId());
@@ -1835,7 +2291,7 @@ public final class ConversationRepositoryTest {
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(deltaResponse)));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a", "conv-arch"), dao().rows.keySet());
         notices.assertNoValues();
@@ -1855,14 +2311,14 @@ public final class ConversationRepositoryTest {
                                 List.of(), List.of(), List.of(), List.of(), 25L, false)),
                         "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         assertTrue(dao().rows.containsKey("conv-gone"));
 
         stubInbox(List.of(inboxDto("conv-a", 20)));
         when(messageApi.syncDeltas(any(SyncRequest.class)))
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertEquals(java.util.Set.of("conv-a"), dao().rows.keySet());
     }
@@ -1880,7 +2336,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-direct"));
         notices.assertNoValues();
@@ -1896,7 +2352,7 @@ public final class ConversationRepositoryTest {
         when(groupApi.leaveGroup("conv-left")).thenReturn(asCall(Response.success(
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"), "{}"))));
 
-        repository.leaveGroup("conv-left").blockingGet();
+        repository.leaveGroup("conv-left").ignoreElement().blockingAwait();
         assertFalse(dao().rows.containsKey("conv-left"));
 
         // A stale row image that still carries the left conversation — the
@@ -1908,7 +2364,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-left"));
         notices.assertNoValues();
@@ -1967,7 +2423,7 @@ public final class ConversationRepositoryTest {
             return asCall(Response.success(new SyncResponse(List.of(), "2026-11-08T10:00:00Z")));
         });
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertTrue("the confirm approved the prune, but the drain window defers it",
                 dao().rows.containsKey("conv-gone"));
@@ -2001,9 +2457,9 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-gone", "MEMBER_REMOVED", List.of("other-member"))).blockingGet();
+                "conv-gone", "MEMBER_REMOVED", List.of("other-member"))).ignoreElement().blockingAwait();
 
         notices.assertValueCount(1);
         assertEquals("conv-gone", notices.values().get(0).conversationId());
@@ -2021,17 +2477,17 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
         notices.assertValueCount(1);
 
         // Re-added: an inbox page lists the group again, so the old removal
         // mark no longer suppresses a new confirmed removal.
         dao().upsert(conversation("conv-g", 130)).blockingAwait();
         stubInbox(List.of(inboxDto("conv-a", 100), inboxDto("conv-g", 130)));
-        repository.refreshInboxPage().blockingGet();
+        repository.refreshInboxPage().ignoreElement().blockingAwait();
 
         stubInbox(List.of(inboxDto("conv-a", 100)));
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         notices.assertValueCount(2);
         assertEquals("conv-g", notices.values().get(1).conversationId());
@@ -2060,10 +2516,10 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(
                         deltaResponseFor(invocation.getArgument(0), accessible))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
-        verify(messageApi, times(3)).syncDeltas(captor.capture());
+        verify(messageApi, times(5)).syncDeltas(captor.capture());
         List<Integer> requestSizes = new ArrayList<>();
         java.util.Set<String> asked = new java.util.HashSet<>();
         for (SyncRequest request : captor.getAllValues()) {
@@ -2072,7 +2528,7 @@ public final class ConversationRepositoryTest {
                 asked.add(watermark.getConversationId());
             }
         }
-        assertEquals(List.of(100, 100, 50), requestSizes);
+        assertEquals(List.of(50, 50, 50, 50, 50), requestSizes);
         assertEquals(suspectIds, asked);
         assertEquals(
                 java.util.Set.of("conv-a", "conv-1150", "conv-1249"), dao().rows.keySet());
@@ -2137,10 +2593,10 @@ public final class ConversationRepositoryTest {
                 asCall(Response.success(
                         deltaResponseFor(invocation.getArgument(0), accessible))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
-        verify(messageApi, times(2)).syncDeltas(captor.capture());
+        verify(messageApi, times(4)).syncDeltas(captor.capture());
         java.util.Set<String> asked = new java.util.HashSet<>();
         for (SyncRequest request : captor.getAllValues()) {
             assertEquals(SERVER_WATERMARK_BOUND, request.getWatermarks().size());
@@ -2164,7 +2620,7 @@ public final class ConversationRepositoryTest {
                 .thenReturn(asCall(Response.success(
                         new SyncResponse(List.of(), "2026-11-08T10:00:00Z"))));
 
-        repository.refreshInbox().blockingGet();
+        repository.refreshInbox().ignoreElement().blockingAwait();
 
         assertFalse(dao().rows.containsKey("conv-direct"));
         ArgumentCaptor<SyncRequest> captor = ArgumentCaptor.forClass(SyncRequest.class);
@@ -2182,7 +2638,7 @@ public final class ConversationRepositoryTest {
         dao().upsert(conversation("conv-a", 200)).blockingAwait();
 
         repository.handleConversationUpdate(new ChatEvent.ConversationUpdated(
-                "conv-a", "MEMBER_LEFT", List.of(MY_ID, "other-member"))).blockingGet();
+                "conv-a", "MEMBER_LEFT", List.of(MY_ID, "other-member"))).ignoreElement().blockingAwait();
 
         assertTrue(dao().rows.containsKey("conv-a"));
         verify(messageDao, never()).deleteForConversation(any());
@@ -2318,8 +2774,43 @@ public final class ConversationRepositoryTest {
         assertTrue(result instanceof Result.Success<?>);
     }
 
+    @Test
+    public void realtimeEditDeleteReadAndSettingsEventsSyncImmediately() throws Exception {
+        TestScheduler clock = virtualClock();
+        buildRepository();
+        dao().upsert(conversation("conv-1", 10)).blockingAwait();
+
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-1", "UPDATED", List.of(), Boolean.TRUE, "Group", 86400, null, null));
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-1", "WALLPAPER_UPDATED", List.of(), null, null, null, "sunset", 30));
+        clock.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+        assertEquals(86400, dao().rows.get("conv-1").getDisappearingSeconds());
+        assertEquals("sunset", dao().rows.get("conv-1").getWallpaperKey());
+        assertEquals(30, dao().rows.get("conv-1").getWallpaperDim());
+
+        stubInboxPage(null, null,
+                "[{\"id\":\"conv-1\",\"type\":\"DIRECT\",\"lastMessageSeq\":10,"
+                        + "\"peerReadSeq\":10,\"peerDeliveredSeq\":10,\"members\":[]}]");
+        chatEvents.onNext(new ChatEvent.MessageUpdated(
+                new MessageDto("m-10", 10L, "conv-1", "u-other", "TEXT", "edited", "2026-11-03T09:12:04Z"),
+                "conv-1", null));
+        clock.advanceTimeBy(450, TimeUnit.MILLISECONDS);
+        assertEquals(10L, dao().rows.get("conv-1").getPeerReadSeq());
+        assertEquals(10L, dao().rows.get("conv-1").getPeerDeliveredSeq());
+
+        chatEvents.onNext(new ChatEvent.MessageDeleted("conv-1", "m-10", "2026-11-03T09:13:04Z"));
+        chatEvents.onNext(new ChatEvent.MessageRead("conv-1", MY_ID, 10L));
+        clock.advanceTimeBy(450, TimeUnit.MILLISECONDS);
+        verify(messageApi, times(2)).getConversations(eq(30), isNull());
+    }
+
     private FakeConversationDao dao() {
         return (FakeConversationDao) conversationDao;
+    }
+
+    private InboxLastSenderStore lastSenderStore() throws Exception {
+        return (InboxLastSenderStore) field("lastSenderStore").get(repository);
     }
 
     /**
@@ -2421,6 +2912,7 @@ public final class ConversationRepositoryTest {
 
     private final class FakeConversationDao implements ConversationDao {
         private final Map<String, ConversationEntity> rows = new LinkedHashMap<>();
+        private Runnable beforeNextByIdsResult;
         private final BehaviorProcessor<List<ConversationEntity>> inbox =
                 BehaviorProcessor.createDefault(Collections.emptyList());
 
@@ -2434,10 +2926,19 @@ public final class ConversationRepositoryTest {
 
         @Override
         public Completable upsertAll(List<ConversationEntity> conversations) {
-            return Completable.fromAction(() -> {
-                for (ConversationEntity row : conversations) rows.put(row.getId(), row);
-                publish();
-            });
+            return Completable.fromAction(() -> upsertAllInTransaction(conversations));
+        }
+
+        @Override
+        public void upsertAllInTransaction(List<ConversationEntity> conversations) {
+            for (ConversationEntity row : conversations) rows.put(row.getId(), row);
+            publish();
+        }
+
+        @Override
+        public Flowable<Integer> observeUnreadMessages() {
+            return inbox.map(rows -> rows.stream().filter(row -> !row.isArchived())
+                    .mapToInt(row -> Math.max(0, row.getUnreadCount())).sum());
         }
 
         @Override
@@ -2470,13 +2971,22 @@ public final class ConversationRepositoryTest {
         @Override
         public Single<List<ConversationEntity>> byIds(List<String> ids) {
             return Single.fromCallable(() -> {
-                List<ConversationEntity> found = new ArrayList<>();
-                for (String id : ids) {
-                    ConversationEntity row = rows.get(id);
-                    if (row != null) found.add(row);
-                }
+                List<ConversationEntity> found = byIdsSync(ids);
+                Runnable race = beforeNextByIdsResult;
+                beforeNextByIdsResult = null;
+                if (race != null) race.run();
                 return found;
             });
+        }
+
+        @Override
+        public List<ConversationEntity> byIdsSync(List<String> ids) {
+            List<ConversationEntity> found = new ArrayList<>();
+            for (String id : ids) {
+                ConversationEntity row = rows.get(id);
+                if (row != null) found.add(row);
+            }
+            return found;
         }
 
         @Override
@@ -2494,6 +3004,17 @@ public final class ConversationRepositoryTest {
             return Completable.fromAction(() -> {
                 ConversationEntity row = rows.get(conversationId);
                 if (row != null) rows.put(conversationId, withUnread(row, 0));
+                publish();
+            });
+        }
+
+        @Override
+        public Completable clearUnreadIfReadUpTo(String conversationId, long seq) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null && row.getUnreadCount() > 0 && row.getLastMessageSeq() <= seq) {
+                    rows.put(conversationId, withUnread(row, 0));
+                }
                 publish();
             });
         }
@@ -2545,8 +3066,32 @@ public final class ConversationRepositoryTest {
         public Completable incrementUnread(String conversationId, int delta) {
             return Completable.fromAction(() -> {
                 ConversationEntity row = rows.get(conversationId);
+                // Mirrors raw SQL: no clamp — callers must guard the badge.
                 if (row != null) rows.put(conversationId, withUnread(row,
-                        Math.max(0, row.getUnreadCount() + delta)));
+                        row.getUnreadCount() + delta));
+                publish();
+            });
+        }
+
+        @Override
+        public Completable decrementUnread(String conversationId) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null && row.getUnreadCount() > 0) {
+                    rows.put(conversationId, withUnread(row, row.getUnreadCount() - 1));
+                }
+                publish();
+            });
+        }
+
+        @Override
+        public Completable restoreUnreadAtLeast(String conversationId, int previousUnread) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null) {
+                    rows.put(conversationId, withUnread(row,
+                            Math.max(row.getUnreadCount(), previousUnread)));
+                }
                 publish();
             });
         }
@@ -2583,6 +3128,18 @@ public final class ConversationRepositoryTest {
                 if (row != null) {
                     rows.put(conversationId, withPreferences(
                             row, row.isMuted(), row.getMutedUntilEpochMs(), row.isArchived(), aiOptOut));
+                }
+                publish();
+            });
+        }
+
+        @Override
+        public Completable updateWallpaper(
+                String conversationId, String wallpaperKey, int wallpaperDim) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null) {
+                    rows.put(conversationId, row.withWallpaper(wallpaperKey, wallpaperDim));
                 }
                 publish();
             });

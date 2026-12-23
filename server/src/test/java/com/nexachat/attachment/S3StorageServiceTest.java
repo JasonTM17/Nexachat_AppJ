@@ -17,6 +17,14 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CopyObjectResponse;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import java.net.URI;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -24,6 +32,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,6 +50,48 @@ class S3StorageServiceTest {
     private static final S3StorageProperties PROPERTIES = new S3StorageProperties(
             "http://localhost:9000", "auto", BUCKET, "test-access", "test-secret",
             null, null, null, null);
+
+    @Test
+    void copyTimeoutMustNotResendToTheSameDestination() throws IOException {
+        var attempts = new java.util.concurrent.atomic.AtomicInteger();
+        var endpoint = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        endpoint.createContext("/", exchange -> {
+            try (exchange) {
+                if (exchange.getRequestMethod().equals("HEAD")) {
+                    exchange.getResponseHeaders().set("Content-Length", "16");
+                    exchange.sendResponseHeaders(200, -1);
+                } else if (exchange.getRequestHeaders().containsKey("x-amz-copy-source")) {
+                    attempts.incrementAndGet();
+                    try {
+                        Thread.sleep(650);
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                    exchange.sendResponseHeaders(503, -1);
+                } else {
+                    exchange.sendResponseHeaders(400, -1);
+                }
+            }
+        });
+        endpoint.start();
+        var config = new S3StorageConfiguration();
+        var properties = new S3StorageProperties("http://127.0.0.1:" + endpoint.getAddress().getPort(),
+                "us-east-1", BUCKET, "test-access", "test-secret", Duration.ofSeconds(6),
+                Duration.ofSeconds(2), Duration.ofSeconds(1), Duration.ofMillis(300));
+        try (var client = config.s3StorageClient(properties);
+             var copyClient = config.s3CopyClient(properties)) {
+            var service = new S3StorageService(client, properties,
+                    (org.springframework.beans.factory.ObjectProvider<S3Presigner>) null, copyClient);
+            String stage = StorageContentPolicy.newStorageKey("feed", "image/png");
+            String destination = StorageContentPolicy.newStorageKey("feed", "image/png");
+            var failure = catchThrowableOfType(ApiException.class,
+                    () -> service.copyStoredObjectTo(stage, destination, "image/png"));
+            assertThat(failure.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
+            assertThat(attempts.get()).isOne();
+        } finally {
+            endpoint.stop(0);
+        }
+    }
 
     @Test
     void avatarSweepListsObjectsAcrossListObjectsV2Pages() {
@@ -78,34 +129,19 @@ class S3StorageServiceTest {
     }
 
     @Test
-    void deleteIfExistsPurgesAnExistingObject() {
+    void deleteIfExistsUsesOneIdempotentDeleteWithoutAHeadObjectProbe() {
         S3Client client = mock(S3Client.class);
-        when(client.headObject(any(HeadObjectRequest.class)))
-                .thenReturn(HeadObjectResponse.builder().contentLength(4L).build());
         when(client.deleteObject(any(DeleteObjectRequest.class)))
                 .thenReturn(DeleteObjectResponse.builder().build());
 
-        boolean deleted = new S3StorageService(client, PROPERTIES)
-                .deleteIfExists("avatars/removed.png");
+        new S3StorageService(client, PROPERTIES).deleteIfExists("avatars/removed.png");
+        new S3StorageService(client, PROPERTIES).deleteIfExists("avatars/removed.png");
 
-        assertThat(deleted).isTrue();
         ArgumentCaptor<DeleteObjectRequest> request = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(client).deleteObject(request.capture());
+        verify(client, times(2)).deleteObject(request.capture());
         assertThat(request.getValue().bucket()).isEqualTo(BUCKET);
         assertThat(request.getValue().key()).isEqualTo("avatars/removed.png");
-    }
-
-    @Test
-    void deleteIfExistsDoesNotIssueDeleteForAnAbsentObject() {
-        S3Client client = mock(S3Client.class);
-        when(client.headObject(any(HeadObjectRequest.class))).thenThrow(
-                S3Exception.builder().statusCode(404).build());
-
-        boolean deleted = new S3StorageService(client, PROPERTIES)
-                .deleteIfExists("avatars/already-removed.png");
-
-        assertThat(deleted).isFalse();
-        verify(client, never()).deleteObject(any(DeleteObjectRequest.class));
+        verify(client, never()).headObject(any(HeadObjectRequest.class));
     }
 
     // ------------------------------------------------- bounded range reads
@@ -320,6 +356,54 @@ class S3StorageServiceTest {
                         "key", "secret", Duration.ofSeconds(1), Duration.ofSeconds(2),
                         Duration.ofSeconds(1), Duration.ofSeconds(1))))
                 .isNotNull();
+    }
+
+    @Test
+    void presignedPutGeneratesSignedUrlAndValidatesHeadAndCopy() {
+        S3Client client = mock(S3Client.class);
+        try (S3Presigner presigner = S3Presigner.builder()
+                .endpointOverride(URI.create("http://localhost:9000"))
+                .region(Region.of("us-east-1"))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create("test-access", "test-secret")))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+                .build()) {
+            S3StorageService service = new S3StorageService(client, PROPERTIES, presigner);
+            assertThat(service.supportsDirectPresignedPut()).isTrue();
+
+            StorageService.PresignedPutUrl put = service.createPresignedPutUrl(
+                    "attachments", "video/mp4", 1024L, Duration.ofMinutes(5));
+            assertThat(put.storageKey()).startsWith("attachments/").endsWith(".mp4");
+            assertThat(put.method()).isEqualTo("PUT");
+            assertThat(put.requiredHeaders()).containsEntry("Content-Type", "video/mp4");
+            assertThat(put.uploadUrl()).contains(BUCKET + "/" + put.storageKey())
+                    .contains("X-Amz-Signature=");
+
+            when(client.headObject(any(HeadObjectRequest.class)))
+                    .thenReturn(HeadObjectResponse.builder().contentLength(1024L).contentType("video/mp4").build());
+            StorageService.ObjectMetadata meta = service.headObject(put.storageKey());
+            assertThat(meta.contentLength()).isEqualTo(1024L);
+            assertThat(meta.contentType()).isEqualTo("video/mp4");
+
+            when(client.copyObject(any(CopyObjectRequest.class)))
+                    .thenReturn(CopyObjectResponse.builder().build());
+            StorageService.StoredFile copied = service.copyStoredObject(
+                    put.storageKey(), "attachments", "video/mp4");
+            assertThat(copied.storageKey()).startsWith("attachments/").endsWith(".mp4")
+                    .isNotEqualTo(put.storageKey());
+            assertThat(copied.sizeBytes()).isEqualTo(1024L);
+            assertThat(copied.mimeType()).isEqualTo("video/mp4");
+
+            String finalKey = StorageContentPolicy.newStorageKey("attachments", "video/mp4");
+            StorageService.StoredFile immutable = service.copyStoredObjectTo(
+                    put.storageKey(), finalKey, "video/mp4");
+            assertThat(immutable.storageKey()).isEqualTo(finalKey);
+            ArgumentCaptor<CopyObjectRequest> copies = ArgumentCaptor.forClass(CopyObjectRequest.class);
+            verify(client, times(2)).copyObject(copies.capture());
+            CopyObjectRequest exactCopy = copies.getAllValues().get(1);
+            assertThat(exactCopy.sourceKey()).isEqualTo(put.storageKey());
+            assertThat(exactCopy.destinationKey()).isEqualTo(finalKey);
+        }
     }
 
     private static ResponseInputStream<GetObjectResponse> response(

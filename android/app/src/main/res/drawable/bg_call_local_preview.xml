@@ -3,4 +3,7 @@
     android:shape="rectangle">
     <solid android:color="@color/call_preview_background" />
     <corners android:radius="@dimen/corner_xl" />
+    <stroke
+        android:width="@dimen/control_stroke_width"
+        android:color="@color/call_preview_stroke" />
 </shape>

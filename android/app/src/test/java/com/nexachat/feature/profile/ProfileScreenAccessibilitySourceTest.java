@@ -1,6 +1,9 @@
 package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -46,6 +49,36 @@ public final class ProfileScreenAccessibilitySourceTest {
         assertTrue("fragment_profile.xml must carry @+id/profileScroll", found);
     }
 
+    @Test
+    public void loadFailureAndProgressAreInlineInsteadOfCoveringSettings() throws Exception {
+        Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(locateLayout().toFile());
+        NodeList views = doc.getElementsByTagName("*");
+        Element column = null;
+        for (int i = 0; i < views.getLength(); i++) {
+            Element view = (Element) views.item(i);
+            if (view.getAttribute("android:id").endsWith("/profileColumn")) {
+                column = view;
+            }
+            assertFalse("Full-surface status view overlays local settings",
+                    view.getTagName().endsWith(".ErrorStateView")
+                            || view.getTagName().endsWith(".LoadingStateView"));
+        }
+        assertNotNull(column);
+        for (String id : new String[]{"profileLoadError", "profileLoadRetry",
+                "profileLoadProgress", "profileIdentity"}) {
+            Element match = null;
+            for (int i = 0; i < views.getLength(); i++) {
+                Element view = (Element) views.item(i);
+                if (view.getAttribute("android:id").endsWith("/" + id)) match = view;
+            }
+            assertNotNull("Missing " + id, match);
+            assertEquals("Status and identity must flow with local settings", column,
+                    match.getParentNode());
+            assertEquals("gone", match.getAttribute("android:visibility"));
+        }
+    }
+
     private static Path locateLayout() {
         for (String relative : new String[] {
                 "src/main/res/layout/fragment_profile.xml",
@@ -63,7 +96,8 @@ public final class ProfileScreenAccessibilitySourceTest {
         for (String prefix : new String[] {"", "android/app/", "app/"}) {
             Path path = Path.of(prefix + relative);
             if (Files.isRegularFile(path)) {
-                return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+                return new String(Files.readAllBytes(path), StandardCharsets.UTF_8)
+                        .replace("\r\n", "\n");
             }
         }
         throw new AssertionError("Could not locate " + relative);

@@ -59,16 +59,26 @@ public class SignInFailureBudget {
 
     private static final int KEY_REF_HEX_CHARS = 16;
 
-    private final RateLimitService rateLimitService;
+    private final LockoutStore lockoutStore;
     private final long maxFailures;
     private final Duration window;
 
     public SignInFailureBudget(RateLimitService rateLimitService, SignInBudgetProperties properties) {
+        this(new LockoutStore(rateLimitService.timeMeter()), rateLimitService, properties);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SignInFailureBudget(LockoutStore lockoutStore,
+                               RateLimitService rateLimitService,
+                               SignInBudgetProperties properties) {
         if (properties.getMaxFailures() < 1 || properties.getWindowSeconds() < 1) {
             throw new IllegalArgumentException(
                     "nexachat.auth.sign-in-budget max-failures and window-seconds must be positive");
         }
-        this.rateLimitService = rateLimitService;
+        this.lockoutStore = lockoutStore;
+        if (rateLimitService != null) {
+            rateLimitService.addResetHook(lockoutStore::reset);
+        }
         this.maxFailures = properties.getMaxFailures();
         this.window = Duration.ofSeconds(properties.getWindowSeconds());
     }
@@ -85,7 +95,7 @@ public class SignInFailureBudget {
      */
     public void chargeAttempt(String accountKey) {
         RateLimitService.Consumption consumption =
-                rateLimitService.tryConsume(BUCKET_PREFIX + accountKey, maxFailures, window);
+                lockoutStore.tryConsume(BUCKET_PREFIX + accountKey, maxFailures, window);
         if (!consumption.allowed()) {
             log.warn("Sign-in budget exhausted (accountKeyRef={}, retryAfterSeconds={})",
                     keyRef(accountKey), consumption.retryAfterSeconds());
@@ -98,7 +108,7 @@ public class SignInFailureBudget {
 
     /** A successful sign-in resets the account's budget to a full window. */
     public void onSuccessfulSignIn(String accountKey) {
-        rateLimitService.resetBucket(BUCKET_PREFIX + accountKey);
+        lockoutStore.resetBucket(BUCKET_PREFIX + accountKey);
     }
 
     /**

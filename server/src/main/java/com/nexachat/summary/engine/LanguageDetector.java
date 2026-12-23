@@ -2,12 +2,26 @@ package com.nexachat.summary.engine;
 
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 public final class LanguageDetector {
+
+    private static final Set<String> UNACCENTED_VI_HINTS = Set.of(
+            "khong", "cua", "la", "duoc", "nhung", "may", "gio", "ngay", "tuan", "o",
+            "dau", "voi", "gi", "nhom", "minh", "nhe", "chua", "nao", "sao", "roi",
+            "viec", "nay", "cho", "trong", "va", "co", "den", "tu", "ve", "ai", "hop",
+            "phong", "biet", "bao", "luc", "chung", "buoc", "tiep", "quyet", "dinh",
+            "tham", "gia", "dien", "ra", "chao", "hoi", "giup", "tim");
+
     private LanguageDetector() {
     }
 
     public static SummaryLanguage detect(SummaryWindow window) {
+        return detect(window, null);
+    }
+
+    public static SummaryLanguage detect(SummaryWindow window, Locale localeHint) {
         int vietnameseScore = 0;
         int englishScore = 0;
         int vietnameseMarks = 0;
@@ -29,6 +43,8 @@ public final class LanguageDetector {
             for (String token : tokens) {
                 if (StopWords.vietnamese().contains(token)) {
                     vietnameseScore += 2;
+                } else if (UNACCENTED_VI_HINTS.contains(token)) {
+                    vietnameseScore += "o".equals(token) ? 1 : 3;
                 }
                 if (StopWords.english().contains(token)) {
                     englishScore += 2;
@@ -38,11 +54,21 @@ public final class LanguageDetector {
 
         vietnameseScore += vietnameseMarks * 2;
         if (vietnameseScore == 0 && englishScore == 0) {
-            return vietnameseMarks > 0 ? SummaryLanguage.VI : SummaryLanguage.EN;
+            if (vietnameseMarks > 0) {
+                return SummaryLanguage.VI;
+            }
+            return isVietnameseLocale(localeHint) ? SummaryLanguage.VI : SummaryLanguage.EN;
         }
         if (vietnameseScore == englishScore) {
-            return vietnameseMarks > 0 ? SummaryLanguage.VI : SummaryLanguage.EN;
+            if (vietnameseMarks > 0) {
+                return SummaryLanguage.VI;
+            }
+            return isVietnameseLocale(localeHint) ? SummaryLanguage.VI : SummaryLanguage.EN;
         }
         return vietnameseScore > englishScore ? SummaryLanguage.VI : SummaryLanguage.EN;
+    }
+
+    private static boolean isVietnameseLocale(Locale localeHint) {
+        return localeHint != null && "vi".equalsIgnoreCase(localeHint.getLanguage());
     }
 }

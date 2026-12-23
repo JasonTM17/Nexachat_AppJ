@@ -284,7 +284,7 @@ public final class BotCreateBottomSheetFragment extends NexaBottomSheetFragment 
         }
         binding.botCreateMessage.setText(messageRes);
         binding.botCreateMessage.setTextColor(MaterialColors.getColor(binding.botCreateMessage,
-                messageIsError ? com.google.android.material.R.attr.colorError
+                messageIsError ? androidx.appcompat.R.attr.colorError
                         : com.google.android.material.R.attr.colorOnSurfaceVariant));
         binding.botCreateMessage.setVisibility(View.VISIBLE);
     }

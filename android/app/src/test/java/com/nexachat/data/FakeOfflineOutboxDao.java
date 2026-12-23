@@ -171,7 +171,7 @@ public final class FakeOfflineOutboxDao implements OfflineOutboxDao {
     @Override public Completable markSent(String id, long now) {
         return Completable.fromAction(() -> {
             OfflineOutboxEntity row = rowById(id);
-            if (row != null) {
+            if (row != null && "IN_PROGRESS".equals(row.getState())) {
                 rows.set(rows.indexOf(row), row.withStateAndAttempt("SENT", row.getRetryCount(), now));
             }
         });
@@ -187,7 +187,7 @@ public final class FakeOfflineOutboxDao implements OfflineOutboxDao {
     @Override public Completable markFailed(String id, long now) {
         return Completable.fromAction(() -> {
             OfflineOutboxEntity row = rowById(id);
-            if (row != null) {
+            if (row != null && "IN_PROGRESS".equals(row.getState())) {
                 rows.set(rows.indexOf(row), row.withStateAndAttempt("FAILED", row.getRetryCount(), now));
             }
         });
@@ -289,6 +289,36 @@ public final class FakeOfflineOutboxDao implements OfflineOutboxDao {
             }
             return count;
         });
+    }
+
+    @Override public long maxCreatedAtBlocking() {
+        long max = 0L;
+        for (OfflineOutboxEntity row : rows) {
+            if (row.getCreatedAtEpochMs() > max) {
+                max = row.getCreatedAtEpochMs();
+            }
+        }
+        return max;
+    }
+
+    @Override public List<OfflineOutboxEntity> getActiveInteractionsBlocking() {
+        List<OfflineOutboxEntity> active = new ArrayList<>();
+        for (OfflineOutboxEntity row : sorted(rows)) {
+            String s = row.getState();
+            String a = row.getActionType();
+            if (("PENDING".equals(s) || "SENDING".equals(s) || "IN_PROGRESS".equals(s))
+                    && ("REACTION_ADD".equals(a) || "REACTION_REMOVE".equals(a)
+                    || "PIN".equals(a) || "UNPIN".equals(a))) {
+                active.add(row);
+            }
+        }
+        return active;
+    }
+
+    @Override public Completable deleteTerminalBefore(long cutoffEpochMs) {
+        return Completable.fromAction(() -> rows.removeIf(row ->
+                ("SENT".equals(row.getState()) || "FAILED".equals(row.getState()))
+                        && row.getLastAttemptEpochMs() < cutoffEpochMs));
     }
 
     @Override public Completable clear() {

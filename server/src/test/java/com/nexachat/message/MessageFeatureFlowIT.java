@@ -15,7 +15,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -189,6 +189,10 @@ class MessageFeatureFlowIT {
         UUID messageId = send(conversationId, alice, "too old to recall");
         jdbcTemplate.update("UPDATE messages SET created_at = created_at - INTERVAL '25 hours' WHERE id = ?",
                 messageId);
+        // Keep the pre-join mutation fence (B-H3) satisfied: members joined before the message.
+        jdbcTemplate.update(
+                "UPDATE conversation_members SET joined_at = joined_at - INTERVAL '26 hours' WHERE conversation_id = ?",
+                conversationId);
 
         assertError("NOT_MESSAGE_AUTHOR", 403,
                 mockMvc.perform(delete("/api/v1/conversations/{c}/messages/{m}", conversationId, messageId)
@@ -423,6 +427,10 @@ class MessageFeatureFlowIT {
         UUID bobFormerMemberMessage = send(groupId, bob, "former-member message");
         jdbcTemplate.update("UPDATE messages SET created_at = created_at - INTERVAL '25 hours' WHERE id IN (?, ?)",
                 bobMessage, bobFormerMemberMessage);
+        // Keep the pre-join mutation fence (B-H3) satisfied: members joined before those messages.
+        jdbcTemplate.update(
+                "UPDATE conversation_members SET joined_at = joined_at - INTERVAL '26 hours' WHERE conversation_id = ?",
+                groupId);
 
         assertError("RECALL_WINDOW_EXPIRED", 409,
                 mockMvc.perform(delete("/api/v1/conversations/{c}/messages/{m}", groupId, bobMessage)

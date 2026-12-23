@@ -101,6 +101,15 @@ public final class CallActivityLaunchPolicyTest {
         assertFalse(CallActivityLaunchPolicy.isStaleEnded(null, endedSession("call-1")));
     }
 
+    @Test
+    public void shouldFinishOnIdleDetectsTeardownFromActiveOrEndedSessionOnly() {
+        assertFalse(CallActivityLaunchPolicy.shouldFinishOnIdle(null, CallSession.idle()));
+        assertFalse(CallActivityLaunchPolicy.shouldFinishOnIdle(CallSession.idle(), CallSession.idle()));
+        assertTrue(CallActivityLaunchPolicy.shouldFinishOnIdle(liveSession(), CallSession.idle()));
+        assertTrue(CallActivityLaunchPolicy.shouldFinishOnIdle(endedSession("call-1"), CallSession.idle()));
+        assertFalse(CallActivityLaunchPolicy.shouldFinishOnIdle(endedSession("call-1"), liveSession()));
+    }
+
     private static CallSession endedSession(String callId) {
         return new CallSession(callId, "conversation-1", "peer-1", "Peer",
                 CallSession.Direction.OUTGOING, CallState.ENDED, CallEndReason.MISSED,

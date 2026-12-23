@@ -46,8 +46,15 @@ public final class ConversationPreviewHelper {
             return context.getString(R.string.e2ee_message_placeholder);
         }
         String raw = conversation.getLastMessageContent();
-        if (raw == null || raw.isEmpty()) {
-            return "";
+        InboxPreviewKind typeKind = kindFromType(conversation.getLastMessageType());
+        if (raw == null || raw.isBlank()) {
+            // Media uploaded by older/third-party clients can arrive without
+            // a caption or filename. The persisted type is still actionable;
+            // hiding the preview would also make the unread badge float over
+            // the timestamp because the row's preview line is GONE.
+            String typedPreview = previewLabel(context, typeKind);
+            return typedPreview.isEmpty()
+                    ? "" : withSenderPrefix(context, conversation, typedPreview, currentUserId);
         }
         InboxPreviewKind kind = InboxPreviewKind.fromContent(raw);
         if (kind == InboxPreviewKind.CALL) {
@@ -55,32 +62,41 @@ public final class ConversationPreviewHelper {
                     raw,
                     CallPreviewDirection.isOutgoing(raw, currentUserId)
             );
-            return withGroupSender(
+            return withSenderPrefix(
+                    context,
                     conversation,
-                    context.getString(callLog.getResourceId(), callLog.getArguments()));
+                    context.getString(callLog.getResourceId(), callLog.getArguments()),
+                    currentUserId);
         }
         if ("SYSTEM".equals(conversation.getLastMessageType())) {
             // Server event lines arrive in English; localize them instead of
             // showing raw text or a redundant "Sender: Sender did X" prefix.
             return SystemEventFormatter.format(context, raw, false).toString();
         }
-        InboxPreviewKind typeKind = kindFromType(conversation.getLastMessageType());
         if (typeKind != null) {
             kind = typeKind;
         }
-        String preview;
-        if (kind == InboxPreviewKind.PHOTO) {
-            preview = context.getString(R.string.inbox_preview_photo);
-        } else if (kind == InboxPreviewKind.VOICE) {
-            preview = context.getString(R.string.inbox_preview_voice);
-        } else if (kind == InboxPreviewKind.FILE) {
-            preview = context.getString(R.string.inbox_preview_file);
-        } else {
+        String preview = previewLabel(context, kind);
+        if (preview.isEmpty()) {
             // Shared location/contact arrive as text tokens; the row shows
             // their localized summary, never the wire format.
             preview = SharedContentUi.previewText(context, raw);
         }
-        return withGroupSender(conversation, preview);
+        return withSenderPrefix(context, conversation, preview, currentUserId);
+    }
+
+    @NonNull
+    private static String previewLabel(@NonNull Context context, @Nullable InboxPreviewKind kind) {
+        if (kind == InboxPreviewKind.PHOTO) {
+            return context.getString(R.string.inbox_preview_photo);
+        }
+        if (kind == InboxPreviewKind.VOICE) {
+            return context.getString(R.string.inbox_preview_voice);
+        }
+        if (kind == InboxPreviewKind.FILE) {
+            return context.getString(R.string.inbox_preview_file);
+        }
+        return "";
     }
 
     /** True when the conversation's last message is a missed-call log line. */
@@ -150,6 +166,36 @@ public final class ConversationPreviewHelper {
             return preview;
         }
         return sender + ": " + preview;
+    }
+
+    /**
+     * Applies the caller's own {@code You:}/{@code Bạn:} prefix (matching Web)
+     * when the last message is theirs, otherwise keeps the group sender label
+     * for other members. Direct peers stay unprefixed like Web.
+     */
+    @NonNull
+    private static String withSenderPrefix(
+            @NonNull Context context,
+            @NonNull ConversationSummary conversation,
+            @NonNull String preview,
+            @Nullable String currentUserId) {
+        if (preview.isBlank()) {
+            return preview;
+        }
+        if (isOwnLastMessage(conversation, currentUserId)) {
+            return context.getString(R.string.inbox_preview_you, preview);
+        }
+        return withGroupSender(conversation, preview);
+    }
+
+    private static boolean isOwnLastMessage(
+            @NonNull ConversationSummary conversation,
+            @Nullable String currentUserId) {
+        if (currentUserId == null || currentUserId.isBlank()) {
+            return false;
+        }
+        String senderId = conversation.getLastMessageSenderId();
+        return senderId != null && currentUserId.equals(senderId);
     }
 
     @NonNull

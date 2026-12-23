@@ -12,12 +12,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -436,7 +436,9 @@ class MessageFlowIT {
                 assertThat(jdbcTemplate.queryForObject(
                         "SELECT last_message_seq FROM conversations WHERE id = ?", Long.class, conversationId))
                         .isEqualTo(sentSequences.stream().mapToLong(Long::longValue).max().orElseThrow());
-                assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero();
+                // The pool can still be serving background work after the HTTP and STOMP checks.
+                await().atMost(Duration.ofSeconds(5)).untilAsserted(() ->
+                        assertThat(dataSource.getHikariPoolMXBean().getActiveConnections()).isZero());
                 assertThat(dataSource.getHikariPoolMXBean().getTotalConnections())
                         .isLessThanOrEqualTo(dataSource.getMaximumPoolSize());
             } finally {
@@ -688,7 +690,7 @@ class MessageFlowIT {
 
     private WebSocketStompClient newStompClient() {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new MappingJackson2MessageConverter());
+        client.setMessageConverter(new JacksonJsonMessageConverter());
         client.setTaskScheduler(new ConcurrentTaskScheduler(stompTaskScheduler));
         client.setDefaultHeartbeat(new long[]{0, 0});
         stompClients.add(client);

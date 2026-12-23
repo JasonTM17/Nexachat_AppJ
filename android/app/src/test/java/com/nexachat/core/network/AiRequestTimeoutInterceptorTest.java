@@ -12,7 +12,13 @@ public final class AiRequestTimeoutInterceptorTest {
         assertTrue(AiRequestTimeoutInterceptor.isAiRequest("POST",
                 "/api/v1/conversations/7b0c1f5e-1111-2222-3333-444455556666/summary"));
         assertTrue(AiRequestTimeoutInterceptor.isAiRequest("POST",
+                "/api/v1/conversations/7b0c1f5e-1111-2222-3333-444455556666/summary/local"));
+        assertTrue(AiRequestTimeoutInterceptor.isAiRequest("POST",
                 "/api/v1/conversations/7b0c1f5e-1111-2222-3333-444455556666/ask"));
+        assertTrue(AiRequestTimeoutInterceptor.isAiRequest("POST",
+                "/api/v1/conversations/7b0c1f5e-1111-2222-3333-444455556666/translate-batch"));
+        assertTrue(AiRequestTimeoutInterceptor.isAiRequest("POST",
+                "/api/v1/messages/7b0c1f5e-1111-2222-3333-444455556666/translate"));
     }
 
     @Test

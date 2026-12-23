@@ -95,9 +95,87 @@ class SummaryProviderSelectorTest {
         assertThat(prepared.provider().id()).isEqualTo("LLM");
     }
 
+    @Test
+    void requestedLanguageDifferentFromDetectedEscalatesRoutineWindowToLlm() {
+        StubProvider local = new StubProvider("LOCAL");
+        StubProvider llm = new StubProvider("LLM");
+        SummaryProviderSelector selector = selector(local, llm, true, "test-only-key");
+
+        PreparedSummaryProvider prepared =
+                selector.prepare(true, vietnameseWindow(), false, SummaryLanguage.EN);
+
+        assertThat(prepared.provider().id()).isEqualTo("LLM");
+    }
+
+    @Test
+    void autoOrMatchingRequestedLanguageKeepsRoutineWindowLocal() {
+        StubProvider local = new StubProvider("LOCAL");
+        StubProvider llm = new StubProvider("LLM");
+        SummaryProviderSelector selector = selector(local, llm, true, "test-only-key");
+
+        assertThat(selector.prepare(true, vietnameseWindow(), false, SummaryLanguage.AUTO)
+                .provider().id()).isEqualTo("LOCAL");
+        assertThat(selector.prepare(true, vietnameseWindow(), false, SummaryLanguage.VI)
+                .provider().id()).isEqualTo("LOCAL");
+        assertThat(llm.calls).isZero();
+    }
+
+    @Test
+    void validatesOverviewBoundaryAndRejectsForeignOwnerWithLocalFallback() {
+        StubProvider local = new StubProvider("LOCAL");
+        SummaryWindow window = window();
+        UUID cited = window.messages().get(0).id();
+        SummaryContent exactOverview = new SummaryContent("a".repeat(400),
+                List.of(new SummaryItem("A key point.", List.of(cited))),
+                List.of(), List.of(), List.of(), List.of(), List.of());
+
+        SummaryProviderSelector acceptedSelector = new SummaryProviderSelector(
+                List.of(local, fixedProvider("LLM", exactOverview)), "auto", true, "test-only-key");
+        SummaryGeneration accepted = acceptedSelector.generate(
+                acceptedSelector.prepare(true), window, SummaryLanguage.EN);
+        assertThat(accepted.generatedBy()).isEqualTo("LLM");
+
+        SummaryContent overflowOverview = new SummaryContent("a".repeat(401),
+                List.of(new SummaryItem("A key point.", List.of(cited))),
+                List.of(), List.of(), List.of(), List.of(), List.of());
+        SummaryProviderSelector overflowSelector = new SummaryProviderSelector(
+                List.of(local, fixedProvider("LLM", overflowOverview)), "auto", true, "test-only-key");
+        SummaryGeneration overflowed = overflowSelector.generate(
+                overflowSelector.prepare(true), window, SummaryLanguage.EN);
+        assertThat(overflowed.generatedBy()).isEqualTo("LOCAL");
+        assertThat(overflowed.fallbackReason()).isEqualTo(SummaryFallbackReason.LLM_BAD_OUTPUT);
+
+        SummaryContent foreignOwner = new SummaryContent("Valid overview.",
+                List.of(), List.of(),
+                List.of(new SummaryActionItem("Send notes", UUID.randomUUID(), null, List.of(cited))),
+                List.of(), List.of(), List.of());
+        SummaryProviderSelector ownerSelector = new SummaryProviderSelector(
+                List.of(local, fixedProvider("LLM", foreignOwner)), "auto", true, "test-only-key");
+        SummaryGeneration ownerDegraded = ownerSelector.generate(
+                ownerSelector.prepare(true), window, SummaryLanguage.EN);
+        assertThat(ownerDegraded.generatedBy()).isEqualTo("LOCAL");
+        assertThat(ownerDegraded.fallbackReason()).isEqualTo(SummaryFallbackReason.LLM_BAD_OUTPUT);
+    }
+
     private static SummaryProviderSelector selector(
             StubProvider local, StubProvider llm, boolean enabled, String apiKey) {
         return new SummaryProviderSelector(List.of(local, llm), "auto", enabled, apiKey);
+    }
+
+    private static SummaryWindow vietnameseWindow() {
+        UUID conversationId = UUID.randomUUID();
+        UUID senderId = UUID.randomUUID();
+        return new SummaryWindow(conversationId, 0, 0, List.of(
+                new SummaryMessage(UUID.randomUUID(), 1, senderId, "Người gửi",
+                        "Chốt lịch họp vào 9 giờ sáng thứ Năm tại phòng 402 nhé.", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 2, senderId, "Người gửi",
+                        "Hạn nộp báo cáo tổng kết là ngày 20/12.", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 3, senderId, "Người gửi",
+                        "Nhớ gửi qua email cho chị Hương.", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 4, senderId, "Người gửi",
+                        "Máy chiếu phòng họp đang hỏng rồi.", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 5, senderId, "Người gửi",
+                        "Mình đã báo anh Tuấn bên IT.", Instant.EPOCH, null)));
     }
 
     private static SummaryWindow window() {
@@ -140,5 +218,19 @@ class SummaryProviderSelectorTest {
         public String id() {
             return id;
         }
+    }
+
+    private static SummaryProvider fixedProvider(String id, SummaryContent content) {
+        return new SummaryProvider() {
+            @Override
+            public ProviderResult summarize(SummaryWindow window, SummaryLanguage language) {
+                return new ProviderResult(content, SummaryLanguage.EN, null);
+            }
+
+            @Override
+            public String id() {
+                return id;
+            }
+        };
     }
 }

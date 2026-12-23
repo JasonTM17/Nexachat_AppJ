@@ -1,11 +1,14 @@
 package com.nexachat.retention;
 
+import com.nexachat.attachment.PendingPresignStore;
+import com.nexachat.attachment.StorageService;
 import com.nexachat.message.SyncProperties;
 import com.nexachat.ops.ScheduledAdvisoryLock;
 import com.nexachat.ops.ScheduledLockIds;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -16,8 +19,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 /** Runs one bounded, skip-locked batch for each enabled retention job. */
@@ -42,6 +47,8 @@ public class RetentionJobRunner {
     private final MeterRegistry meterRegistry;
     private final TransactionTemplate transactionTemplate;
     private final ScheduledAdvisoryLock advisoryLock;
+    private final ObjectProvider<StorageService> storageServiceProvider;
+    private final ObjectProvider<PendingPresignStore> pendingPresignStoreProvider;
 
     public RetentionJobRunner(JdbcTemplate jdbcTemplate,
                               RetentionProperties properties,
@@ -51,7 +58,9 @@ public class RetentionJobRunner {
                               RetentionFeedCleaner feedCleaner,
                               MeterRegistry meterRegistry,
                               PlatformTransactionManager transactionManager,
-                              ScheduledAdvisoryLock advisoryLock) {
+                              ScheduledAdvisoryLock advisoryLock,
+                              ObjectProvider<StorageService> storageServiceProvider,
+                              ObjectProvider<PendingPresignStore> pendingPresignStoreProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
         this.syncProperties = syncProperties;
@@ -60,6 +69,8 @@ public class RetentionJobRunner {
         this.feedCleaner = feedCleaner;
         this.meterRegistry = meterRegistry;
         this.advisoryLock = advisoryLock;
+        this.storageServiceProvider = storageServiceProvider;
+        this.pendingPresignStoreProvider = pendingPresignStoreProvider;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setTimeout(properties.getTransactionTimeoutSeconds());
     }
@@ -67,6 +78,33 @@ public class RetentionJobRunner {
     @Scheduled(fixedDelayString = "${nexachat.retention.interval-ms:3600000}")
     public void scheduledSweep() {
         advisoryLock.withLock(ScheduledLockIds.RETENTION_SWEEP, this::runEnabledJobs);
+    }
+
+    /**
+     * Read-only dry-run preview of every retention policy: executes each job's
+     * existing dry-run count path (same predicates, bounded by the configured
+     * batch size) without deleting rows, regardless of the global/job enable
+     * switches so operators can see what would be eligible.
+     */
+    public List<JobPreview> previewAll() {
+        List<JobPreview> previews = new ArrayList<>(Job.values().length);
+        for (Job job : Job.values()) {
+            try {
+                JobRunResult result = runNow(job, true);
+                previews.add(new JobPreview(job.id(), result.rowsAffected(),
+                        properties.isJobEnabled(job), null));
+            } catch (RuntimeException failure) {
+                log.warn("Retention preview failed for {} ({})", job.id(),
+                        failure.getClass().getSimpleName());
+                previews.add(new JobPreview(job.id(), 0, properties.isJobEnabled(job),
+                        failure.getClass().getSimpleName()));
+            }
+        }
+        return List.copyOf(previews);
+    }
+
+    /** One policy's dry-run preview row. */
+    public record JobPreview(String job, int eligibleRows, boolean enabled, String error) {
     }
 
     /** Returns no results while the global safety switch is off. */
@@ -91,10 +129,20 @@ public class RetentionJobRunner {
     /** Executes one job batch; package visibility keeps it an internal operator/test seam. */
     JobRunResult runNow(Job job, boolean dryRun) {
         try {
-            JobRunResult result = transactionTemplate.execute(status -> {
-                jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-                return execute(job, dryRun);
-            });
+            JobRunResult result;
+            if (job == Job.PRESIGNED_UPLOADS) {
+                // Reservation rows commit before object removal; failed object cleanup stays queued.
+                result = purgeExpiredPresignedUploads(dryRun);
+            } else if (!dryRun && job == Job.ATTACHMENTS) {
+                result = attachmentCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+            } else if (!dryRun && job == Job.PUBLIC_FEED) {
+                result = feedCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+            } else {
+                result = transactionTemplate.execute(status -> {
+                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                    return execute(job, dryRun);
+                });
+            }
             if (result == null) {
                 throw new IllegalStateException("Retention transaction returned no result");
             }
@@ -116,6 +164,13 @@ public class RetentionJobRunner {
                     cutoffDays(properties.getJobs().getJoinRequests().getRetentionDays()), dryRun);
             case INVITE_BANS -> deleteBatch("group_invite_bans", """
                             candidate.invite_link_id IS NOT NULL
+                            AND NOT EXISTS (
+                                SELECT 1 FROM group_join_requests pending
+                                WHERE pending.conversation_id = candidate.conversation_id
+                                  AND pending.user_id = candidate.user_id
+                                  AND pending.invite_link_id = candidate.invite_link_id
+                                  AND pending.status = 'PENDING'
+                            )
                             AND EXISTS (
                                 SELECT 1 FROM group_invite_links l
                                 WHERE l.id = candidate.invite_link_id AND (
@@ -173,8 +228,69 @@ public class RetentionJobRunner {
                     "candidate.expires_at <= ?", "candidate.expires_at, candidate.id", now(), dryRun);
             case RAG_LIMITS -> deleteLimits("rag_ask_request_limits",
                     properties.getJobs().getRagLimits(), dryRun);
+            case TRANSLATION_CACHE -> deleteBatch("message_translations",
+                    "candidate.expires_at <= ?", "candidate.expires_at, candidate.message_id", now(), dryRun);
+            case TRANSLATION_LIMITS -> deleteLimits("translate_request_limits",
+                    properties.getJobs().getTranslationLimits(), dryRun);
             case PUBLIC_FEED -> feedCleaner.run(dryRun);
+            case PRESIGNED_UPLOADS -> purgeExpiredPresignedUploads(dryRun);
         };
+    }
+
+    /**
+     * Bounded {@code SKIP LOCKED} purge of expired presigned-upload reservations
+     * (V63). Allow at least an hour after expiry for in-flight finalization.
+     * Reservation rows are deleted and unreferenced storage keys are enqueued
+     * on {@code pending_storage_deletions} in one transaction, so a rollback
+     * keeps the reservation and object intact; queued objects are removed only
+     * after that commit.
+     */
+    private JobRunResult purgeExpiredPresignedUploads(boolean dryRun) {
+        PendingPresignStore store = pendingPresignStoreProvider == null
+                ? null : pendingPresignStoreProvider.getIfAvailable();
+        if (store == null) {
+            return new JobRunResult(0, 0, 0);
+        }
+        StorageService storageService = storageServiceProvider == null
+                ? null : storageServiceProvider.getIfAvailable();
+        OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC)
+                .minusHours(properties.getJobs().getPresignedUploads().getGraceHours());
+        int batchSize = properties.getBatchSize();
+        if (dryRun) {
+            Integer observed = transactionTemplate.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                return store.countExpired(cutoff, batchSize);
+            });
+            return new JobRunResult(observed == null ? 0 : observed, 0, 0);
+        }
+        RetentionStorageDeleteQueue storageDeleteQueue = storageService == null
+                ? null : new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
+        List<String> deletedKeys = transactionTemplate.execute(status -> {
+            jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+            List<String> keys = store.deleteExpiredReturningStorageKeys(cutoff, batchSize);
+            if (keys == null || keys.isEmpty()) {
+                return List.of();
+            }
+            if (storageDeleteQueue != null) {
+                for (String key : keys) {
+                    if (key != null && !key.isBlank() && !store.isStorageKeyReferenced(key)) {
+                        storageDeleteQueue.enqueue(key);
+                    }
+                }
+            }
+            return keys;
+        });
+        int rows = deletedKeys == null ? 0 : deletedKeys.size();
+        int files = 0;
+        int errors = 0;
+        if (storageDeleteQueue != null) {
+            int[] attachments = storageDeleteQueue.drain("attachments/", batchSize);
+            int[] feed = storageDeleteQueue.drain("feed/", batchSize);
+            int[] wallpapers = storageDeleteQueue.drain("wallpapers/", batchSize);
+            files = attachments[0] + feed[0] + wallpapers[0];
+            errors = attachments[1] + feed[1] + wallpapers[1];
+        }
+        return new JobRunResult(rows, files, errors);
     }
 
     private JobRunResult deleteLimits(String table, RetentionProperties.Limits limits, boolean dryRun) {
@@ -206,25 +322,45 @@ public class RetentionJobRunner {
             return new JobRunResult(candidates == null ? 0 : candidates, 0, 0);
         }
 
+        // Lock order must match the writers': every message-writing
+        // transaction locks the conversation row first, then the message.
+        // The V47 ai-context trigger makes the UPDATE below take the parent
+        // lock through the trigger, so locking candidates first would be an
+        // messages->conversations inversion against delete/send transactions
+        // (deadlock). parent_locks takes the distinct conversation rows in id
+        // order before any message row is locked; locked then forces the
+        // evaluation order through the join.
         Integer purged = jdbcTemplate.queryForObject("""
                 WITH candidates AS MATERIALIZED (
-                    SELECT candidate.id
+                    SELECT candidate.id, candidate.conversation_id
                     FROM messages candidate
                     WHERE %s
                     ORDER BY candidate.deleted_at, candidate.id
                     LIMIT ?
-                    FOR UPDATE OF candidate SKIP LOCKED
+                ), parent_locks AS MATERIALIZED (
+                    SELECT conv.id
+                    FROM conversations conv
+                    WHERE conv.id IN (SELECT DISTINCT conversation_id FROM candidates)
+                    ORDER BY conv.id
+                    FOR UPDATE
+                ), locked AS MATERIALIZED (
+                    SELECT m.id
+                    FROM candidates c
+                    JOIN parent_locks pl ON pl.id = c.conversation_id
+                    JOIN messages m ON m.id = c.id
+                    ORDER BY m.id
+                    FOR UPDATE OF m SKIP LOCKED
                 ), cleared AS (
                     UPDATE messages m SET content = NULL, mention_all = FALSE
-                    FROM candidates c
+                    FROM locked c
                     WHERE m.id = c.id AND (m.content IS NOT NULL OR m.mention_all)
                     RETURNING 1
                 ), embeddings AS (
-                    DELETE FROM message_embeddings e USING candidates c
+                    DELETE FROM message_embeddings e USING locked c
                     WHERE e.message_id = c.id
                     RETURNING 1
                 ), mentions AS (
-                    DELETE FROM message_mentions mm USING candidates c
+                    DELETE FROM message_mentions mm USING locked c
                     WHERE mm.message_id = c.id
                     RETURNING 1
                 )
@@ -359,7 +495,10 @@ public class RetentionJobRunner {
         SUMMARY_LIMITS("summary-limits"),
         RAG_CACHE("rag-cache"),
         RAG_LIMITS("rag-limits"),
-        PUBLIC_FEED("public-feed");
+        TRANSLATION_CACHE("translation-cache"),
+        TRANSLATION_LIMITS("translation-limits"),
+        PUBLIC_FEED("public-feed"),
+        PRESIGNED_UPLOADS("presigned-uploads");
 
         private final String id;
 

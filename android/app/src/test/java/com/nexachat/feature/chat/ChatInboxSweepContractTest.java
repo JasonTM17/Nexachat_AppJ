@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import com.nexachat.core.ui.PreviewText;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -49,13 +50,17 @@ public final class ChatInboxSweepContractTest {
 
         Document doc = parse("src/main/res/layout/include_message_reply_quote.xml");
         Element author = findById(doc, "replyAuthor");
-        assertEquals("1", author.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", author.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("wrap_content", author.getAttributeNS(ANDROID, "layout_height"));
+        assertFalse(author.hasAttributeNS(ANDROID, "maxLines"));
+        assertFalse(author.hasAttributeNS(ANDROID, "ellipsize"));
 
         Element snippet = findById(doc, "replySnippet");
-        assertEquals("quoted text must cap instead of stacking one word per line",
-                "3", snippet.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", snippet.getAttributeNS(ANDROID, "ellipsize"));
+        assertFalse(snippet.hasAttributeNS(ANDROID, "maxLines"));
+        assertFalse(snippet.hasAttributeNS(ANDROID, "ellipsize"));
+        assertTrue(body.contains("PreviewText.QUOTE.collapse(snippetView)"));
+        assertTrue(body.contains("replyInclude.setOnClickListener("));
+        assertEquals(3, PreviewText.QUOTE.lines(1f));
+        assertEquals(5, PreviewText.QUOTE.lines(2f));
     }
 
     @Test
@@ -99,6 +104,13 @@ public final class ChatInboxSweepContractTest {
     public void chatAreaShowsAnchoredSnackbarsNotRawToasts() throws Exception {
         for (String file : new String[]{
                 "feature/chat/ChatFragment.java",
+                "feature/chat/ChatFeedback.java",
+                "feature/chat/ChatAttachmentActions.java",
+                "feature/chat/ChatVoiceController.java",
+                "feature/chat/ChatLocationController.java",
+                "feature/chat/ChatComposer.java",
+                "feature/chat/ChatTimeline.java",
+                "feature/chat/ChatArchiveExit.java",
                 "feature/archive/ArchiveFragment.java",
                 "feature/summary/SummaryBottomSheetFragment.java"}) {
             String source = readSource(file);
@@ -106,8 +118,9 @@ public final class ChatInboxSweepContractTest {
                     source.contains("Toast.makeText"));
         }
         String chat = readSource("feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("feedback = new ChatFeedback(this, binding)"));
         assertTrue("composer feedback must anchor to the composer bar",
-                chat.contains("setAnchorView(binding.composerBar.getRoot())"));
+                readSource("feature/chat/ChatFeedback.java").contains("setAnchorView(binding.composerBar.getRoot())"));
     }
 
     @Test
@@ -151,15 +164,20 @@ public final class ChatInboxSweepContractTest {
                 vm.contains("releaseVoiceRecorder();"));
 
         String fragment = readSource("feature/chat/ChatFragment.java");
+        String voice = readSource("feature/chat/ChatVoiceController.java");
         assertTrue("fragment must distinguish config change from real destroy",
-                fragment.contains("isChangingConfigurations()"));
+                fragment.contains("voice.detach(requireActivity().isChangingConfigurations())"));
+        assertTrue(fragment.contains("voice.bind()"));
+        assertFalse(voice.contains("new VoiceRecorder("));
         assertFalse("fragment must not construct recorders directly",
                 fragment.contains("new VoiceRecorder("));
         assertTrue("recreated view must re-attach the recording HUD",
-                fragment.contains("resumeVoiceRecordingAfterConfigChange"));
+                voice.contains("resumeVoiceRecordingAfterConfigChange"));
         assertTrue("teardown-cancelled touch must retain, not cancel, the capture",
-                fragment.indexOf("isChangingConfigurations()") > 0
-                        && fragment.contains("setVoiceRetainedForConfigChange(true)"));
+                voice.indexOf("isChangingConfigurations()") > 0
+                        && voice.contains("setVoiceRetainedForConfigChange(true)")
+                        && voice.contains("if (configChange)")
+                        && voice.contains("viewModel.releaseVoiceRecorder();"));
     }
 
     @Test

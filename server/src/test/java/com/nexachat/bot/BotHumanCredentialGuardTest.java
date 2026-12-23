@@ -129,13 +129,13 @@ class BotHumanCredentialGuardTest {
         // guards run before any of them is touched, so nulls prove that bound.
         EmailOtpService service = new EmailOtpService(users, null, null, null, CLOCK);
 
-        assertThat(apiFailure(() -> service.beginEmailVerification(botId, "bot@example.com")).getCode())
+        assertThat(apiFailure(() -> service.beginEmailVerification(botId, "bot@example.com", "hash")).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(apiFailure(() -> service.activeVerificationEmail(botId)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(apiFailure(() -> service.verifyEmail(botId, "123456")).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
-        assertThat(apiFailure(() -> service.removeEmail(botId)).getCode())
+        assertThat(apiFailure(() -> service.removeEmail(botId, null)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(apiFailure(() -> service.issueAuthenticatedDeletionCode(botId)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
@@ -185,7 +185,7 @@ class BotHumanCredentialGuardTest {
             verifyNoInteractions(mailSender, dispatcher, rateLimits);
             verify(otpService, never()).passwordlessVerifiedEmail(any());
             verify(otpService, never()).activeVerificationEmail(any());
-            verify(otpService, never()).removeEmail(any());
+            verify(otpService, never()).removeEmail(any(), any());
             verify(otpService, never()).requireEmailVerificationCooldown(any());
         }
     }
@@ -218,11 +218,11 @@ class BotHumanCredentialGuardTest {
 
     private static void runRecovery(EmailRecoveryService service, int mode, UUID userId) {
         if (mode == 0) {
-            service.requestVerification(userId, "bot@example.com");
+            service.requestVerification(userId, "bot@example.com", "pw");
         } else if (mode == 1) {
             service.verify(userId, "123456");
         } else if (mode == 2) {
-            service.remove(userId);
+            service.remove(userId, "pw");
         } else {
             service.requestDeletionCode(userId);
         }
@@ -274,6 +274,7 @@ class BotHumanCredentialGuardTest {
         User bot = botUser(botId);
         when(bot.hasVerifiedEmail()).thenReturn(true);
         UserRepository users = mock(UserRepository.class);
+        when(users.findById(botId)).thenReturn(Optional.of(bot));
         when(users.findByIdForUpdate(botId)).thenReturn(Optional.of(bot));
         AccountDeletionService service = deletionService(users);
 
@@ -293,6 +294,7 @@ class BotHumanCredentialGuardTest {
         PasswordEncoder encoder = mock(PasswordEncoder.class);
         when(encoder.matches("wrong-password", "hash")).thenReturn(false);
         UserRepository users = mock(UserRepository.class);
+        when(users.findById(humanId)).thenReturn(Optional.of(human));
         when(users.findByIdForUpdate(humanId)).thenReturn(Optional.of(human));
         AccountDeletionService service = deletionService(users, encoder);
 
@@ -351,7 +353,7 @@ class BotHumanCredentialGuardTest {
         assertThat(apiFailure(() -> service.login(
                 new LoginRequest("+84912345678", "secret123"), "it-device")).getCode())
                 .isEqualTo(ApiErrorCode.INVALID_CREDENTIALS);
-        verify(entityManager).refresh(bot, LockModeType.PESSIMISTIC_WRITE);
+        verify(entityManager, never()).refresh(any(), any(LockModeType.class));
         verify(tokens, never()).issue(any(), any());
         verify(encoder).matches("secret123", "dummy-hash");
     }

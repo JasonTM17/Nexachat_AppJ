@@ -1,0 +1,10 @@
+# Security contact for nexachat.io.vn (RFC 9116)
+# Report vulnerabilities privately; please do not open public issues.
+# Public security overview: https://nexachat.io.vn/security.md
+# AI-agent access policy: https://nexachat.io.vn/ai-policy.md
+Contact: https://github.com/JasonTM17/Nexachat_AppJ/security/advisories/new
+Expires: 2027-12-16T23:59:59Z
+Preferred-Languages: vi, en
+Canonical: https://nexachat.io.vn/.well-known/security.txt
+Policy: https://github.com/JasonTM17/Nexachat_AppJ/blob/main/SECURITY.md
+Acknowledgments: https://github.com/JasonTM17/Nexachat_AppJ/security/advisories

@@ -13,6 +13,19 @@ import static org.mockito.Mockito.when;
 
 class ClientIpResolverTest {
 
+    private static final String ORIGIN_SECRET = "s".repeat(32);
+
+    @Test
+    void loginEvidenceExcludesProxyFallbackAndIgnoresSpoofedHeaders() {
+        ClientIpResolver resolver = resolverWith("10.0.0.0/8");
+        assertThat(resolver.loginClientIp(peer("10.0.0.4"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("10.0.0.4", "X-Forwarded-For", "garbage"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("192.0.2.1", "X-Forwarded-For", "192.0.2.7")))
+                .isEqualTo("192.0.2.1");
+        assertThat(resolver.loginClientIp(requestFrom("10.0.0.4", "X-Forwarded-For", "192.0.2.7, 192.0.2.9")))
+                .isEqualTo("192.0.2.9");
+    }
+
     @Test
     void ignoresSpoofedForwardedAddressWhenPeerIsNotTrusted() {
         ClientIpResolver resolver = resolverWith();
@@ -97,6 +110,20 @@ class ClientIpResolverTest {
     }
 
     @Test
+    void renderAuditAcceptsOnlyOneEdgeAddressFromConfiguredPeers() {
+        String header = "CF-Connecting-IP";
+        ClientIpResolver resolver = resolverUsingHeader(header, "10.0.0.0/8", "::1/128");
+        MockHttpServletRequest forwarded = requestFrom("0:0:0:0:0:0:0:1", header, "203.0.113.7");
+        forwarded.addHeader("X-Forwarded-For", "198.51.100.1");
+        assertThat(resolver.loginClientIp(forwarded)).isEqualTo("203.0.113.7");
+        forwarded.addHeader(header, "203.0.113.8");
+        assertThat(resolver.loginClientIp(forwarded)).isNull();
+        assertThat(resolver.loginClientIp(peer("::1"))).isNull();
+        assertThat(resolver.loginClientIp(requestFrom("192.0.2.1", header, "203.0.113.7")))
+                .isEqualTo("192.0.2.1");
+    }
+
+    @Test
     void ipv6TrustedProxyPeerCanSupplyTheClientAddress() {
         ClientIpResolver resolver = resolverWith("::1/128");
         MockHttpServletRequest request = peer("0:0:0:0:0:0:0:1");
@@ -174,6 +201,86 @@ class ClientIpResolverTest {
         assertThat(resolver.rateLimitClientIp(request)).isEqualTo("203.0.113.7");
     }
 
+    @Test
+    void vercelOriginSecretUsesOnlyVercelForwardedVisitorIpInsteadOfClientHeaders() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader("X-Real-IP", "203.0.113.99");
+        request.addHeader("X-Forwarded-For", "203.0.113.98, 52.47.1.1");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("203.0.113.7");
+    }
+
+    @Test
+    void vercelOriginSecretIgnoresSpoofedClientIpHeadersWithoutVercelVisitorIp() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader("X-Real-IP", "203.0.113.99");
+        request.addHeader("X-Forwarded-For", "203.0.113.98");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelOriginSecretRejectsMultiValueVercelVisitorHeader() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.99");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelOriginSecretRejectsCommaListAndTrustedVercelVisitorAddress() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest commaList = peer("10.0.0.5");
+        commaList.addHeader("CF-Connecting-IP", "52.47.1.1");
+        commaList.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER,
+                "203.0.113.7, 52.47.1.1");
+        commaList.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(commaList)).isEqualTo("52.47.1.1");
+
+        MockHttpServletRequest trustedVisitor = peer("10.0.0.5");
+        trustedVisitor.addHeader("CF-Connecting-IP", "52.47.1.1");
+        trustedVisitor.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "10.0.0.9");
+        trustedVisitor.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(trustedVisitor)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelWithoutMatchingSecretKeepsSharedEgressBucket() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader("X-Real-IP", "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.8");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, "wrong-secret".repeat(4));
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelSecretMustBeSingleValued() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
     private static MockHttpServletRequest peer(String address) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setRemoteAddr(address);
@@ -192,6 +299,12 @@ class ClientIpResolverTest {
 
     private static ClientIpResolver resolverUsingHeader(String header, String... cidrs) {
         return new ClientIpResolver(new SecurityProperties(List.of(), List.of(), List.of(cidrs), header));
+    }
+
+    private static ClientIpResolver vercelResolver() {
+        return new ClientIpResolver(
+                new SecurityProperties(List.of(), List.of(), List.of("10.0.0.0/8"), "CF-Connecting-IP"),
+                ORIGIN_SECRET);
     }
 
     /** Mirrors Spring's ForwardedHeaderFilter: it hides forwarded headers and rewrites the peer. */

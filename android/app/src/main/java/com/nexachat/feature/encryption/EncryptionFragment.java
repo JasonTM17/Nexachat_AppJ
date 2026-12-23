@@ -13,9 +13,11 @@ import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
 import com.nexachat.feature.ui.FormDialogs;
@@ -47,6 +49,8 @@ public final class EncryptionFragment extends Fragment {
     private String peerName;
     private String conversationId = "";
     private android.widget.CompoundButton.OnCheckedChangeListener toggleListener;
+    private boolean syncingToggle;
+    @Nullable private AlertDialog activeDialog;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -66,6 +70,10 @@ public final class EncryptionFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED && !viewModel.isSettingsUiAllowed()) {
+            NavHostFragment.findNavController(this).navigateUp();
+            return;
+        }
         toggle = view.findViewById(R.id.e2eeToggle);
         loadingIndicator = view.findViewById(R.id.e2eeLoading);
         status = view.findViewById(R.id.e2eeStatus);
@@ -91,6 +99,9 @@ public final class EncryptionFragment extends Fragment {
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) requireContext()
                             .getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                return;
+            }
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
                     getString(R.string.e2ee_safety_code_title), state.verificationCode));
             com.google.android.material.snackbar.Snackbar.make(
@@ -100,13 +111,16 @@ public final class EncryptionFragment extends Fragment {
         verifyButton.setOnClickListener(v -> showVerifyConfirmation());
 
         toggleListener = (button, checked) -> {
-            if (!button.isPressed()) {
+            if (syncingToggle) {
                 return;
             }
             // Revert the visual change; the confirmed state comes from render().
-            toggle.setOnCheckedChangeListener(null);
-            toggle.setChecked(!checked);
-            toggle.setOnCheckedChangeListener(toggleListener);
+            syncingToggle = true;
+            try {
+                toggle.setChecked(!checked);
+            } finally {
+                syncingToggle = false;
+            }
             showToggleConfirmation(checked);
         };
         toggle.setOnCheckedChangeListener(toggleListener);
@@ -130,6 +144,10 @@ public final class EncryptionFragment extends Fragment {
             body = canReactivate ? R.string.e2ee_disable_confirm_body
                     : R.string.e2ee_disable_confirm_body_unavailable;
         }
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         AlertDialog confirm = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(enabling ? R.string.e2ee_enable_confirm_title
                         : R.string.e2ee_disable_confirm_title)
@@ -139,6 +157,12 @@ public final class EncryptionFragment extends Fragment {
                         (d, w) -> viewModel.setEnabled(enabling))
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();
+        activeDialog = confirm;
+        confirm.setOnDismissListener(d -> {
+            if (activeDialog == confirm) {
+                activeDialog = null;
+            }
+        });
         if (!enabling) {
             // Turning E2EE off is the destructive half of the same confirm.
             FormDialogs.markDestructive(confirm);
@@ -146,23 +170,82 @@ public final class EncryptionFragment extends Fragment {
     }
 
     private void showVerifyConfirmation() {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         String name = peerName == null || peerName.isBlank()
                 ? getString(R.string.e2ee_peer_fallback) : peerName;
-        new MaterialAlertDialogBuilder(requireContext())
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.e2ee_verify_confirm_title)
                 .setMessage(getString(R.string.e2ee_verify_confirm_body, name))
                 .setPositiveButton(R.string.e2ee_action_mark_verified,
                         (d, w) -> viewModel.confirmVerified())
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();
+        activeDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDialog == dialog) {
+                activeDialog = null;
+            }
+        });
+    }
+
+    private void showRemoveDeviceConfirmation(@NonNull String deviceId) {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.e2ee_remove_device_confirm_title)
+                .setMessage(R.string.e2ee_remove_device_confirm_body)
+                .setPositiveButton(R.string.e2ee_action_remove_device,
+                        (d, w) -> viewModel.revokeDevice(deviceId))
+                .setNegativeButton(R.string.action_cancel, null)
+                .show();
+        activeDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDialog == dialog) {
+                activeDialog = null;
+            }
+        });
+        FormDialogs.markDestructive(dialog);
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
+        if (toggle != null) {
+            toggle.setOnCheckedChangeListener(null);
+        }
+        toggle = null;
+        loadingIndicator = null;
+        status = null;
+        verificationCode = null;
+        verifyHint = null;
+        trustIcon = null;
+        trustStateText = null;
+        verifyButton = null;
+        verificationCard = null;
+        devicesCard = null;
+        devicesList = null;
+        directoryHint = null;
+        errorState = null;
+        super.onDestroyView();
     }
 
     private void render(@NonNull EncryptionViewModel.UiState state) {
         toggle.setEnabled(!state.busy && !state.loading
                 && (state.enabled || state.activationAllowed));
-        toggle.setOnCheckedChangeListener(null);
-        toggle.setChecked(state.enabled);
-        toggle.setOnCheckedChangeListener(toggleListener);
+        syncingToggle = true;
+        try {
+            toggle.setChecked(state.enabled);
+        } finally {
+            syncingToggle = false;
+        }
 
         loadingIndicator.setVisibility(
                 state.loading || state.busy ? View.VISIBLE : View.GONE);
@@ -178,6 +261,17 @@ public final class EncryptionFragment extends Fragment {
             status.setTextColor(MaterialColors.getColor(
                     status, StatusRules.statusTextColorAttr(state)));
             status.setText(R.string.e2ee_activation_unavailable);
+        } else if (!state.loading && state.enabled) {
+            status.setVisibility(View.VISIBLE);
+            status.setTextColor(MaterialColors.getColor(
+                    status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            status.setText(state.protocolVersion == 2
+                    ? R.string.e2ee_protocol_v2 : R.string.e2ee_protocol_v1);
+        } else if (!state.loading && state.requireV2) {
+            status.setVisibility(View.VISIBLE);
+            status.setTextColor(MaterialColors.getColor(
+                    status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            status.setText(R.string.e2ee_v2_required_hint);
         } else {
             status.setVisibility(View.GONE);
         }
@@ -209,6 +303,8 @@ public final class EncryptionFragment extends Fragment {
                     || d.getPublicKey() == null || d.getPublicKey().isBlank()) {
                 continue;
             }
+            LinearLayout rowContainer = new LinearLayout(requireContext());
+            rowContainer.setOrientation(LinearLayout.HORIZONTAL);
             TextView row = new TextView(requireContext());
             String shortId = d.getDeviceId().length() > 8
                     ? d.getDeviceId().substring(0, 8) : d.getDeviceId();
@@ -223,10 +319,36 @@ public final class EncryptionFragment extends Fragment {
             } else {
                 label = getString(R.string.e2ee_device_row, shortId);
             }
+            boolean supportsV2 = d.getSigningPublicKey() != null
+                    && !d.getSigningPublicKey().isBlank();
+            label += " · " + getString(supportsV2
+                    ? R.string.e2ee_device_badge_v2 : R.string.e2ee_device_badge_v1);
+            String fp = EncryptionDeviceLabels.shortFingerprint(d.getPublicKey());
+            if (!fp.isEmpty()) {
+                label += "\n" + fp;
+            }
             row.setText(label);
             row.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
             row.setPadding(0, rowPadding, 0, rowPadding);
-            devicesList.addView(row);
+            row.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            rowContainer.addView(row);
+            // Only this account's other installations can be removed here.
+            // The current device stays until sign-out (which wipes its key),
+            // and a peer's devices are not ours to revoke.
+            if (myUserId != null && myUserId.equals(d.getUserId())
+                    && currentId != null && !currentId.equals(d.getDeviceId())) {
+                MaterialButton revoke = new MaterialButton(requireContext(), null,
+                        com.google.android.material.R.attr.materialButtonOutlinedStyle);
+                revoke.setText(R.string.e2ee_action_remove_device);
+                revoke.setContentDescription(getString(
+                        R.string.e2ee_cd_remove_device, shortId));
+                revoke.setAllCaps(false);
+                revoke.setEnabled(!state.busy && !state.loading);
+                revoke.setOnClickListener(v -> showRemoveDeviceConfirmation(d.getDeviceId()));
+                rowContainer.addView(revoke);
+            }
+            devicesList.addView(rowContainer);
             rowCount++;
         }
         devicesCard.setVisibility(rowCount == 0 ? View.GONE : View.VISIBLE);
@@ -259,12 +381,12 @@ public final class EncryptionFragment extends Fragment {
             case VERIFIED:
                 textRes = R.string.e2ee_verify_state_verified;
                 iconRes = R.drawable.ic_check_circle;
-                colorAttr = com.google.android.material.R.attr.colorPrimary;
+                colorAttr = androidx.appcompat.R.attr.colorPrimary;
                 break;
             case CHANGED:
                 textRes = R.string.e2ee_verify_state_changed;
                 iconRes = R.drawable.ic_error_outline;
-                colorAttr = com.google.android.material.R.attr.colorError;
+                colorAttr = androidx.appcompat.R.attr.colorError;
                 break;
             case UNAVAILABLE:
                 textRes = R.string.e2ee_verify_state_unavailable;
@@ -302,6 +424,8 @@ public final class EncryptionFragment extends Fragment {
                 return getString(R.string.e2ee_code_changed_refresh);
             case "E2EE_V1_ACTIVATION_DISABLED":
                 return getString(R.string.e2ee_activation_unavailable);
+            case "E2EE_V2_REQUIRED":
+                return getString(R.string.e2ee_error_v2_required);
             default:
                 return getString(R.string.error_generic);
         }
@@ -314,7 +438,7 @@ public final class EncryptionFragment extends Fragment {
         /** Only a server failure is an error; the resting unavailability note is informational. */
         static int statusTextColorAttr(@NonNull EncryptionViewModel.UiState state) {
             return state.errorCode != null
-                    ? com.google.android.material.R.attr.colorError
+                    ? androidx.appcompat.R.attr.colorError
                     : com.google.android.material.R.attr.colorOnSurfaceVariant;
         }
 

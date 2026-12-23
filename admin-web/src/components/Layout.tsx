@@ -1,62 +1,107 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
-import { useI18n, type StringKey } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { tokenStore } from '../api';
-import { initialTheme, persistTheme } from '../lib/theme';
-
-const NAV: { to: string; key: StringKey; icon: string }[] = [
-  { to: '/overview', key: 'nav.overview', icon: '◐' },
-  { to: '/users', key: 'nav.users', icon: '◍' },
-  { to: '/alerts', key: 'nav.alerts', icon: '▲' },
-  { to: '/feed', key: 'nav.feed', icon: '❖' },
-  { to: '/rules', key: 'nav.rules', icon: '☰' },
-  { to: '/audit', key: 'nav.audit', icon: '◷' },
-  { to: '/system', key: 'nav.system', icon: '◈' },
-];
-
-const TITLES: Record<string, StringKey> = {
-  '/overview': 'nav.overview',
-  '/users': 'nav.users',
-  '/alerts': 'nav.alerts',
-  '/feed': 'nav.feed',
-  '/rules': 'nav.rules',
-  '/audit': 'nav.audit',
-  '/system': 'nav.system',
-};
+import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../lib/navigation';
+import { NavIcon } from './NavIcon';
+import { AdminPreferences } from './AdminPreferences';
+import { AdminBrand } from './AdminBrand';
+import { RouteErrorBoundary } from './ErrorBoundary';
+import { SessionCountdown } from './SessionCountdown';
+import { CommandPalette } from './CommandPalette';
 
 export default function Layout() {
-  const { t, lang, setLang } = useI18n();
-  const { signOut, me } = useSession();
+  const { t } = useI18n();
+  const { signOut, me, isAdmin } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  // Tri-state: stored explicit choice wins, otherwise the OS preference.
-  // Mounting must NOT persist — only an explicit toggle writes localStorage.
-  const [theme, setTheme] = useState<'light' | 'dark'>(initialTheme);
+  const navRef = useRef<HTMLElement>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
+  const title = ROUTE_TITLES[location.pathname] ?? 'app.name';
+  const blurb = ROUTE_BLURBS[location.pathname];
+
+  // Global Ctrl/⌘+K opens the command palette from anywhere in the shell.
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
-  const toggleTheme = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    persistTheme(next);
-    setTheme(next);
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    try {
+      // Wait for the server revocation attempt before leaving the shell so a
+      // failure can be surfaced on the sign-in screen instead of swallowed.
+      await signOut();
+    } finally {
+      if (mountedRef.current) {
+        setSigningOut(false);
+        navigate('/login');
+      }
+    }
   };
-
-  const title = TITLES[location.pathname] ?? 'app.name';
 
   // Per-route window title so tabs and screen readers identify the page.
   useEffect(() => {
     document.title = `${t(title)} · ${t('app.name')}`;
   }, [title, t]);
 
+  // Deep links and a larger font can put the selected page outside the
+  // horizontal strip. Move just the strip, never page scroll or focus.
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active) return;
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const target = nav.contains(document.activeElement) ? document.activeElement : active;
+      if (!target) return;
+      const bounds = nav.getBoundingClientRect();
+      const link = target.getBoundingClientRect();
+      if (link.left < bounds.left || link.right > bounds.right) {
+        nav.scrollLeft += link.left - bounds.left - (bounds.width - link.width) / 2;
+      }
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(active);
+    return () => observer.disconnect();
+  }, [location.pathname, t, isAdmin]);
+
+  const shortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform ?? '')
+    ? '⌘K'
+    : 'Ctrl K';
+
   return (
     <div className="shell">
+      <a className="skip-link" href="#main">
+        {t('nav.skip')}
+      </a>
       <aside className="sidebar">
-        <div className="brand">{t('app.name')}</div>
-        <nav aria-label={t('nav.primary')}>
-          {NAV.map((item) => (
+        <AdminBrand />
+        <nav ref={navRef} aria-label={t('nav.primary')}>
+          {ADMIN_NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -64,52 +109,59 @@ export default function Layout() {
               aria-label={t(item.key)}
               className={({ isActive }) => `navlink${isActive ? ' active' : ''}`}
             >
-              <span aria-hidden="true">{item.icon}</span>
+              <NavIcon name={item.icon} />
               <span className="label">{t(item.key)}</span>
             </NavLink>
           ))}
         </nav>
         <button
           className="navlink"
-          title={t('nav.logout')}
-          aria-label={t('nav.logout')}
-          onClick={() => {
-            signOut();
-            navigate('/login');
-          }}
+          title={signingOut ? t('nav.signingOut') : t('nav.logout')}
+          aria-label={signingOut ? t('nav.signingOut') : t('nav.logout')}
+          aria-busy={signingOut || undefined}
+          disabled={signingOut}
+          onClick={() => void handleSignOut()}
         >
-          <span aria-hidden="true">↩</span>
-          <span className="label">{t('nav.logout')}</span>
+          <NavIcon name="logout" />
+          <span className="label">{signingOut ? t('nav.signingOut') : t('nav.logout')}</span>
         </button>
       </aside>
-      <main className="main">
+      <main className="main" id="main" tabIndex={-1}>
         <header className="topbar">
-          <h1>{t(title)}</h1>
+          <div className="topbar-title">
+            <h1>{t(title)}</h1>
+            {blurb && <p className="page-blurb">{t(blurb)}</p>}
+          </div>
           <div className="topbar-actions">
-            {me && <span className="chip">{me.role}</span>}
-            <select
-              className="select"
-              style={{ width: 'auto' }}
-              aria-label={t('lang.label')}
-              value={lang}
-              onChange={(e) => setLang(e.target.value as 'en' | 'vi')}
-            >
-              <option value="en">EN</option>
-              <option value="vi">VI</option>
-            </select>
             <button
-              className="btn ghost sm"
-              onClick={toggleTheme}
-              aria-label={t('theme.toggle')}
-              aria-pressed={theme === 'dark'}
-              title={`${t('theme.light')}/${t('theme.dark')}`}
+              type="button"
+              className="btn ghost sm palette-trigger"
+              aria-haspopup="dialog"
+              aria-label={t('palette.trigger')}
+              title={t('palette.trigger')}
+              onClick={() => setPaletteOpen(true)}
             >
-              {theme === 'dark' ? '☀' : '☾'}
+              <span aria-hidden="true">⌕</span>
+              <span className="palette-trigger-label">{t('palette.trigger')}</span>
+              <kbd aria-hidden="true">{shortcut}</kbd>
             </button>
+            {me && (
+              <span className="who">
+                {me.displayName && <span className="who-name">{me.displayName}</span>}
+                <span className="chip">{labelFromMap(ROLE_KEYS, me.role, t)}</span>
+              </span>
+            )}
+            <SessionCountdown />
+            <AdminPreferences />
           </div>
         </header>
-        {!tokenStore.access ? null : <Outlet />}
+        {!tokenStore.access ? null : (
+          <RouteErrorBoundary>
+            <Outlet />
+          </RouteErrorBoundary>
+        )}
       </main>
+      {paletteOpen && <CommandPalette onClose={closePalette} />}
     </div>
   );
 }

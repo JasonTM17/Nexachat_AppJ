@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The reply banner separates the editor from the conversation wallpaper. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    tools:ignore="Overdraw"
     android:id="@+id/replyEditRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -11,8 +14,10 @@
     android:visibility="gone">
 
     <View
+        android:id="@+id/replyAccentBar"
         android:layout_width="3dp"
         android:layout_height="match_parent"
+        android:minHeight="32dp"
         android:background="?attr/colorPrimary" />
 
     <ImageView
@@ -30,7 +35,8 @@
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/space_sm"
         android:layout_weight="1"
-        android:ellipsize="end"
+        android:scrollbars="vertical"
+        android:fadeScrollbars="false"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurface" />
 

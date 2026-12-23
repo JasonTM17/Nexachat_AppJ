@@ -1,32 +1,114 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { api, type Overview } from '../api';
+import { api, type E2eeAdminSnapshot, type Overview } from '../api';
+import { useSession } from '../auth';
 import { useI18n, type StringKey } from '../i18n';
-import { useLatestRequest } from '../lib/async';
+import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { timeLocale } from '../lib/locale';
-import { Chip, ErrorBlock, Loading, fmtBytes, fmtClock, fmtNum } from '../components/ui';
+import { enumParam, useUrlState } from '../lib/url-state';
+import {
+  Chip,
+  ErrorBlock,
+  Loading,
+  RefreshControl,
+  fmtBytes,
+  fmtNum,
+} from '../components/ui';
 
 const POLL_MS = 60_000;
 
-function Spark({ points, label }: { points: number[]; label: string }) {
+interface TrendPoint {
+  date: string;
+  value: number;
+}
+
+// ISO day strings must not shift into the previous local day for users behind
+// UTC, so chart date labels are formatted explicitly in UTC.
+function fmtChartDay(iso: string): string {
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat(timeLocale(), {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(d);
+}
+
+function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
+  const { t } = useI18n();
+  if (points.length === 0) return null;
   const w = 560;
   const h = 140;
   const pad = 8;
-  // Extra right inset keeps the end value + label inside the card edge.
+  // Extra right inset keeps the final point inside the card edge.
   const padR = 36;
-  const max = Math.max(1, ...points);
+  const values = points.map((p) => p.value);
+  const dataMax = Math.max(...values);
+  const scaleMax = Math.max(1, dataMax);
+  const min = Math.min(...values);
   const stepX = points.length > 1 ? (w - pad - padR) / (points.length - 1) : 0;
-  const coords = points.map(
-    (v, i) => `${pad + i * stepX},${h - pad - (v / max) * (h - pad * 2)}`,
-  );
-  const area = `${pad},${h - pad} ${coords.join(' ')} ${w - padR},${h - pad}`;
+  const coords = values.map((v, i) => {
+    const x = points.length === 1 ? (w - pad - padR) / 2 + pad : pad + i * stepX;
+    const y = h - pad - (v / scaleMax) * (h - pad * 2);
+    return `${x},${y}`;
+  });
+  const area = points.length === 1
+    ? `${pad},${h - pad} ${coords[0]} ${w - padR},${h - pad}`
+    : `${pad},${h - pad} ${coords.join(' ')} ${w - padR},${h - pad}`;
+  const start = fmtChartDay(points[0].date);
+  const end = fmtChartDay(points[points.length - 1].date);
+  const windowLabel = t('chart.window', { start, end });
+  const minMaxLabel = t('chart.minMax', { min: fmtNum(min), max: fmtNum(dataMax) });
   return (
-    <svg className="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
-      <polygon className="fill" points={area} />
-      <polyline points={coords.join(' ')} />
-      <text x={pad} y={14}>{label}</text>
-      <text x={w - 8} y={14} textAnchor="end">{max}</text>
-    </svg>
+    <>
+      <div className="chart-window">
+        <h2>{label}</h2>
+        <span>{windowLabel}</span>
+      </div>
+      <svg className="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
+        <title>{`${label}: ${windowLabel}; ${minMaxLabel}`}</title>
+        {[pad, h / 2, h - pad].map((y) => (
+          <line key={y} x1={pad} x2={w - padR} y1={y} y2={y} strokeDasharray="4 4" />
+        ))}
+        <polygon className="fill" points={area} />
+        {points.length === 1 ? (
+          <circle
+            cx={(w - pad - padR) / 2 + pad}
+            cy={h - pad - (values[0] / scaleMax) * (h - pad * 2)}
+            r={4}
+            fill="var(--primary)"
+          />
+        ) : (
+          <polyline points={coords.join(' ')} />
+        )}
+      </svg>
+      <div className="chart-axis" aria-hidden="true">
+        <span>{start}</span>
+        <span className="minmax">{minMaxLabel}</span>
+        <span>{end}</span>
+      </div>
+      <details className="chart-data">
+        <summary>{t('chart.data')}</summary>
+        <div className="chart-data-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t('chart.date')}</th>
+                <th scope="col">{label}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {points.map((p) => (
+                <tr className="plain" key={p.date}>
+                  <td>{fmtChartDay(p.date)}</td>
+                  <td>{fmtNum(p.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </>
   );
 }
 
@@ -46,6 +128,10 @@ function deltaVsYesterday(
 
 // Rates format through Intl so the decimal separator follows the display
 // locale instead of a hardcoded en-US percent string.
+const OVERVIEW_URL_PARAMS = {
+  days: enumParam(['7', '30', '90'] as const, '7'),
+};
+
 function fmtPercent(rate: number): string {
   return new Intl.NumberFormat(timeLocale(), {
     style: 'percent',
@@ -56,60 +142,67 @@ function fmtPercent(rate: number): string {
 
 export default function OverviewPage() {
   const { t } = useI18n();
+  const { isAdmin } = useSession();
+  const [url, updateUrl] = useUrlState(OVERVIEW_URL_PARAMS);
+  const days = Number(url.days) as 7 | 30 | 90;
   const [data, setData] = useState<Overview | null>(null);
+  const [e2eeStats, setE2eeStats] = useState<E2eeAdminSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<unknown>(null);
   const [stale, setStale] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   // load() is stable so it cannot close over `data`; this ref mirrors it so the
   // failure branch can tell an initial-load failure from a failed refresh.
-  const hasData = useRef(false);
+  const dataKeyRef = useRef('');
   // The poll, the visibility handler and the manual button can overlap; only
   // the newest response may write state.
   const latest = useLatestRequest();
+  // The E2EE summary is fetched alongside each overview load; guard it with
+  // the same newest-response rule so an older poll cannot overwrite fresh data.
+  const latestE2ee = useLatestRequest();
 
   const load = useCallback(() => {
     setRefreshing(true);
-    latest(api<Overview>('/api/v1/admin/overview'), (d) => {
+    const requestKey = String(days);
+    const path = days === 7 ? '/api/v1/admin/overview' : `/api/v1/admin/overview?days=${days}`;
+    latest(api<Overview>(path), (d, err) => {
       setRefreshing(false);
       if (!d) {
         // A failed poll must not wipe the last good data: keep it and flag the
         // header as stale instead of swapping in the error block.
-        if (hasData.current) setStale(true);
+        setError(err);
+        if (dataKeyRef.current === requestKey) setStale(true);
         else setFailed(true);
         return;
       }
-      hasData.current = true;
+      dataKeyRef.current = requestKey;
       setData(d);
       setUpdatedAt(new Date());
+      setError(null);
       setFailed(false);
       setStale(false);
     });
-  }, [latest]);
+    if (isAdmin) {
+      latestE2ee(api<E2eeAdminSnapshot>('/api/v1/admin/e2ee'), (snap) => {
+        setE2eeStats(snap);
+      });
+    }
+  }, [latest, latestE2ee, days, isAdmin]);
 
   useEffect(() => {
     load();
-    // Fixed cadence, but ticks are skipped while the tab is hidden; returning
-    // to the tab refreshes immediately via the visibilitychange handler.
-    const id = setInterval(() => {
-      if (document.visibilityState === 'visible') load();
-    }, POLL_MS);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') load();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => {
-      clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
   }, [load]);
+  useVisiblePolling(load, POLL_MS);
 
-  if (failed) return <ErrorBlock onRetry={load} />;
+  if (failed) return <ErrorBlock onRetry={load} error={error} retrying={refreshing} />;
   if (!data) return <Loading />;
 
   const k = data.kpis;
-  const regSeries = data.series.map((p) => p.registrations);
-  const msgSeries = data.series.map((p) => p.messages);
+  const regValues = data.series.map((p) => p.registrations);
+  const msgValues = data.series.map((p) => p.messages);
+  const regSeries = data.series.map((p) => ({ date: p.date, value: p.registrations }));
+  const msgSeries = data.series.map((p) => ({ date: p.date, value: p.messages }));
   const tiles: {
     key: StringKey;
     value: string;
@@ -120,14 +213,14 @@ export default function OverviewPage() {
     {
       key: 'kpi.registrationsToday',
       value: fmtNum(k.registrationsToday),
-      delta: deltaVsYesterday(k.registrationsToday, regSeries) ?? undefined,
+      delta: deltaVsYesterday(k.registrationsToday, regValues) ?? undefined,
     },
     { key: 'kpi.dau', value: fmtNum(k.dau) },
     { key: 'kpi.wau', value: fmtNum(k.wau) },
     {
       key: 'kpi.messagesToday',
       value: fmtNum(k.messagesToday),
-      delta: deltaVsYesterday(k.messagesToday, msgSeries) ?? undefined,
+      delta: deltaVsYesterday(k.messagesToday, msgValues) ?? undefined,
     },
     { key: 'kpi.activeCalls', value: fmtNum(k.activeCalls) },
     {
@@ -144,41 +237,69 @@ export default function OverviewPage() {
       key: 'kpi.queue',
       value: fmtNum(k.queue.depth),
       sub: t('kpi.queue.detail', {
-        dropped: k.queue.dropped,
-        scanned: k.queue.scanned,
+        dropped: fmtNum(k.queue.dropped),
+        scanned: fmtNum(k.queue.scanned),
       }),
     },
+    ...(k.contentSafetyQueue
+      ? [
+          {
+            key: 'kpi.contentQueue' as StringKey,
+            value: fmtNum(k.contentSafetyQueue.depth),
+            sub: t('kpi.contentQueue.detail', {
+              dropped: fmtNum(k.contentSafetyQueue.dropped),
+              scanned: fmtNum(k.contentSafetyQueue.scanned),
+              failures: fmtNum(k.contentSafetyQueue.failures),
+            }),
+          },
+        ]
+      : []),
   ];
 
   return (
     <>
-      <div className="page-head">
-        <div className="page-head-meta">
-          {updatedAt && (
-            <span>
-              {t('overview.updatedAt', { time: fmtClock(updatedAt) })}
-            </span>
-          )}
-          {stale && <Chip tone="high">{t('overview.stale')}</Chip>}
-        </div>
-        <button className="btn ghost sm" onClick={load} disabled={refreshing}>
-          {t('overview.refresh')}
-        </button>
+      <RefreshControl
+        updatedAt={updatedAt}
+        onRefresh={load}
+        refreshing={refreshing}
+        stale={stale}
+      />
+      <div className="filters" role="group" aria-label={t('overview.range.label')}>
+        {([7, 30, 90] as const).map((n) => (
+          <button
+            key={n}
+            type="button"
+            className={`btn sm ${days === n ? 'primary' : 'ghost'}`}
+            aria-pressed={days === n}
+            onClick={() => updateUrl({ days: String(n) })}
+          >
+            {t(`overview.range.${n}` as 'overview.range.7')}
+          </button>
+        ))}
       </div>
-      <div className="kpi-grid">
+      <div className="kpi-grid overview-metrics">
         {tiles.map((tile) => {
           const body = (
             <>
               <div className="label">
-                {t(tile.key)}{' '}
+                {t(tile.key)}
+                {tile.link && <span aria-hidden="true"> →</span>}
                 {tile.key === 'kpi.queue' && !k.queue.enabled && (
                   <Chip tone="medium">{t('kpi.queue.off')}</Chip>
                 )}
+                {tile.key === 'kpi.contentQueue' &&
+                  k.contentSafetyQueue !== undefined &&
+                  !k.contentSafetyQueue.enabled && (
+                    <Chip tone="medium">{t('kpi.queue.off')}</Chip>
+                  )}
               </div>
               <div className="value">
                 {tile.value}
                 {tile.delta && (
-                  <Chip tone={tile.delta.tone} label={t('overview.delta.yesterday')}>
+                  <Chip
+                    tone={tile.delta.tone}
+                    label={`${tile.delta.text} ${t('overview.delta.yesterday')}`}
+                  >
                     {tile.delta.text}
                   </Chip>
                 )}
@@ -198,14 +319,36 @@ export default function OverviewPage() {
           );
         })}
       </div>
-      <div className="chart-row">
-        <div className="card">
-          <Spark label={t('chart.registrations')} points={regSeries} />
+      {isAdmin && e2eeStats && (
+        <Link
+          to="/e2ee"
+          className="card kpi kpi-link"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}
+        >
+          <div>
+            <div className="label">{t('overview.e2ee.title')}<span aria-hidden="true"> →</span></div>
+            <div className="sub">
+              {t('overview.e2ee.detail', {
+                devices: fmtNum(e2eeStats.overview.activeDevices),
+                chats: fmtNum(e2eeStats.overview.enabledConversations),
+              })}
+            </div>
+          </div>
+          <Chip tone={e2eeStats.settings.activationEnabled ? 'success' : undefined}>
+            {e2eeStats.settings.activationEnabled ? t('common.on') : t('common.off')}
+          </Chip>
+        </Link>
+      )}
+      {data.series.length > 0 && (
+        <div className="chart-row">
+          <div className="card">
+            <Spark label={t('chart.registrations')} points={regSeries} />
+          </div>
+          <div className="card">
+            <Spark label={t('chart.messages')} points={msgSeries} />
+          </div>
         </div>
-        <div className="card">
-          <Spark label={t('chart.messages')} points={msgSeries} />
-        </div>
-      </div>
+      )}
     </>
   );
 }

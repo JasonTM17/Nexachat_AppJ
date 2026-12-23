@@ -82,6 +82,9 @@ public final class DebugPushInjectionTest {
         when(notificationAdmission.admitPush(anyString(), anyString())).thenAnswer(invocation ->
                 Maybe.just(new NotificationAdmission.NotificationSession(
                         invocation.getArgument(0), SESSION_EPOCH)));
+        when(notificationAdmission.admitAudience(anyString())).thenAnswer(invocation ->
+                Maybe.just(new NotificationAdmission.NotificationSession(
+                        invocation.getArgument(0), SESSION_EPOCH)));
         when(callManager.admitIncomingPush(
                         anyString(), anyString(), anyString(), anyString(), anyLong(),
                         anyString(), anyLong(), anyLong(), any(CallMediaType.class), any(BooleanSupplier.class)))

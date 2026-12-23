@@ -3,6 +3,9 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.Message;
+import com.nexachat.message.MessageAttachment;
+import com.nexachat.message.MessageAttachmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,7 +23,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,7 +34,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -44,7 +51,12 @@ import static org.mockito.Mockito.when;
  * {@link ResourceHttpMessageConverter} into a capture response, and the
  * resulting bytes and headers are checked for 200/206/416 semantics. A range
  * request must reach storage only through a bounded leading read and one
- * exact slice, never a full-object open. Service-side rules are covered in
+ * exact slice, never a full-object open. Whole-object GETs are asserted to
+ * resolve the Content-Type from the persisted attachment metadata (key
+ * extension and octet-stream as fallbacks) without any sniff read, to carry
+ * a strong ETag with {@code private, max-age=86400, immutable} caching for
+ * attachment keys, and to answer a matching {@code If-None-Match} with
+ * {@code 304} before storage is opened. Service-side rules are covered in
  * {@link AttachmentServiceTest} / {@link LocalStorageServiceTest}; the
  * end-to-end HTTP path is covered in {@link AttachmentFlowIT}.</p>
  */
@@ -53,11 +65,16 @@ class FileControllerTest {
 
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
     private static final int SNIFF_WINDOW = 64 * 1024;
+    private static final String SERVER_AVATAR_KEY =
+            "avatars/123e4567-e89b-12d3-a456-426614174000.png";
+    private static final String SERVER_AVATAR_ETAG = "\"" + SERVER_AVATAR_KEY + "\"";
 
     @Mock
     private StorageService storageService;
     @Mock
     private AttachmentService attachmentService;
+    @Mock
+    private MessageAttachmentRepository attachmentRepository;
 
     private FileController fileController;
 
@@ -66,6 +83,25 @@ class FileControllerTest {
     @BeforeEach
     void setUp() {
         fileController = new FileController(storageService, attachmentService);
+        org.mockito.Mockito.lenient().when(attachmentService.assertStorageKeyReadable(anyString(), any()))
+                .thenAnswer(invocation -> attachmentRepository.findByStorageKey((String) invocation.getArgument(0)));
+        // Default: every attachments/* key has a row (mime/size left null/0 so
+        // the sniffing and extension-fallback paths stay exercised). Tests that
+        // need a row-less key stub findByStorageKey explicitly afterwards.
+        MessageAttachment defaultRow = defaultAttachment();
+        org.mockito.Mockito.lenient()
+                .when(attachmentRepository.findByStorageKey(org.mockito.ArgumentMatchers.argThat(
+                        key -> key != null && key.startsWith("attachments/"))))
+                .thenReturn(Optional.of(defaultRow));
+    }
+
+    /** Attachment metadata stub with a stable identity for ETags. */
+    private static MessageAttachment defaultAttachment() {
+        MessageAttachment metadata = org.mockito.Mockito.mock(MessageAttachment.class);
+        org.mockito.Mockito.lenient().when(metadata.getId()).thenReturn(UUID.randomUUID());
+        org.mockito.Mockito.lenient().when(metadata.getCreatedAt())
+                .thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        return metadata;
     }
 
     private static MockHttpServletRequest mappedTo(String pathWithinMapping) {
@@ -96,10 +132,23 @@ class FileControllerTest {
         return new StorageService.PrefixRead(content, content.length);
     }
 
+    /** Strong ETag the controller derives from the immutable identity. */
+    private static String etagOf(UUID id, Instant createdAt) {
+        return "\"" + id + "-" + createdAt.toEpochMilli() + "\"";
+    }
+
+    /** Attachment metadata stub; the MIME type is stubbed per test as needed. */
+    private static MessageAttachment attachment(UUID id, Instant createdAt) {
+        MessageAttachment metadata = org.mockito.Mockito.mock(MessageAttachment.class);
+        when(metadata.getId()).thenReturn(id);
+        when(metadata.getCreatedAt()).thenReturn(createdAt);
+        return metadata;
+    }
+
     /** Writes the response body through the real converter and returns the capture. */
     private static MockHttpServletResponse drain(ResponseEntity<?> response) throws IOException {
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
-        servletResponse.setStatus(response.getStatusCodeValue());
+        servletResponse.setStatus(response.getStatusCode().value());
         response.getHeaders().forEach((name, values) ->
                 values.forEach(value -> servletResponse.addHeader(name, value)));
         new ResourceHttpMessageConverter().write(
@@ -201,7 +250,7 @@ class FileControllerTest {
     // ------------------------------------------------------------ happy path
 
     @Test
-    void serve_validKey_memberCheckThenRead_returnsSniffedType() throws Exception {
+    void serve_avatarKeyWithoutAttachmentRow_extensionTypeNoEtagNoStore() throws Exception {
         MockHttpServletRequest request = mappedTo("/api/v1/files/avatars/x.png");
         when(storageService.open("avatars/x.png")).thenReturn(handle(PNG_BYTES));
 
@@ -209,20 +258,372 @@ class FileControllerTest {
 
         verify(attachmentService).assertStorageKeyReadable("avatars/x.png", userId);
         verify(storageService).open("avatars/x.png");
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        // No attachment row and not a server-generated avatar key: the
+        // Content-Type comes from the key extension, and the file keeps the
+        // non-cached policy.
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
+        assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+        assertThat(response.getHeaders().getFirst("Content-Disposition")).isEqualTo("inline");
+        assertThat(response.getHeaders().getFirst("Accept-Ranges")).isEqualTo("bytes");
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store")
+                .contains("private");
+        assertThat(response.getHeaders().getContentLength()).isEqualTo(PNG_BYTES.length);
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+        verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
+    }
+
+    @Test
+    void serve_attachmentRow_persistedMimeEtagAndImmutableCacheControl() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(metadata.getMimeType()).thenReturn("image/png");
+        when(attachmentRepository.findByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(metadata));
+        TrackingInputStream body = tracking(PNG_BYTES);
+        when(storageService.open("attachments/x.png"))
+                .thenReturn(new StorageService.StreamHandle(body, PNG_BYTES.length));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/attachments/x.png"), new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
+        assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400")
+                .contains("private")
+                .contains("immutable");
+        assertThat(response.getHeaders().getContentLength()).isEqualTo(PNG_BYTES.length);
+        // No sniff window was requested and the serving stream was never
+        // pre-read: it still holds every byte when the response is built.
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+        verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
+        verify(storageService, never()).openRange(anyString(), anyLong(), anyLong());
+        assertThat(body.available()).isEqualTo(PNG_BYTES.length);
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+    }
+
+    @Test
+    void serve_matchingIfNoneMatch_returns304WithEtagNoBodyNoStorageRead() {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        String etag = etagOf(id, createdAt);
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(attachmentRepository.findByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(metadata));
+
+        for (String headerValue : new String[] {etag, "W/" + etag, "\"other\", " + etag, "*"}) {
+            MockHttpServletRequest request = mappedTo("/api/v1/files/attachments/x.png");
+            request.addHeader("If-None-Match", headerValue);
+
+            ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value())
+                    .as("If-None-Match %s", headerValue).isEqualTo(304);
+            assertThat(response.getHeaders().getETag())
+                    .as("If-None-Match %s", headerValue).isEqualTo(etag);
+            assertThat(response.getHeaders().getCacheControl())
+                    .as("If-None-Match %s", headerValue)
+                    .contains("max-age=86400").contains("private").contains("immutable");
+            assertThat(response.getBody()).as("If-None-Match %s", headerValue).isNull();
+        }
+        // A revalidation hit is answered from metadata alone: storage is
+        // never opened for any accepted If-None-Match form.
+        verify(storageService, never()).open(anyString());
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_attachmentRowWithoutCreatedAt_servesIdOnlyEtagWithoutNpe() throws Exception {
+        UUID id = UUID.randomUUID();
+        MessageAttachment metadata = attachment(id, null);
+        when(attachmentRepository.findByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/x.png"))
+                .thenReturn(handle("0123456789".getBytes()));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/attachments/x.png"), new JwtPrincipal(userId));
+
+        // Legacy rows without a creation timestamp still get a stable, strong
+        // ETag derived from the immutable attachment id instead of a 500.
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"" + id + "\"");
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400").contains("private").contains("immutable");
+        drain(response);
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKey_emitsStrongEtagAndImmutablePrivateCache() throws Exception {
+        when(storageService.open(SERVER_AVATAR_KEY)).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY), new JwtPrincipal(userId));
+
+        verify(attachmentService).assertStorageKeyReadable(SERVER_AVATAR_KEY, userId);
+        verify(storageService).open(SERVER_AVATAR_KEY);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
+        assertThat(response.getHeaders().getETag()).isEqualTo(SERVER_AVATAR_ETAG);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400")
+                .contains("private")
+                .contains("immutable");
         assertThat(response.getHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(response.getHeaders().getFirst("Content-Disposition")).isEqualTo("inline");
         assertThat(response.getHeaders().getFirst("Accept-Ranges")).isEqualTo("bytes");
         assertThat(response.getHeaders().getContentLength()).isEqualTo(PNG_BYTES.length);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKeyMatchingIfNoneMatch_returns304WithoutOpeningStorage() {
+        for (String headerValue : new String[] {
+                SERVER_AVATAR_ETAG, "W/" + SERVER_AVATAR_ETAG, "\"other\", " + SERVER_AVATAR_ETAG, "*"}) {
+            MockHttpServletRequest request = mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY);
+            request.addHeader("If-None-Match", headerValue);
+
+            ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value())
+                    .as("If-None-Match %s", headerValue).isEqualTo(304);
+            assertThat(response.getHeaders().getETag())
+                    .as("If-None-Match %s", headerValue).isEqualTo(SERVER_AVATAR_ETAG);
+            assertThat(response.getHeaders().getCacheControl())
+                    .as("If-None-Match %s", headerValue)
+                    .contains("max-age=86400").contains("private").contains("immutable");
+            assertThat(response.getBody()).as("If-None-Match %s", headerValue).isNull();
+        }
+        // Revalidation is answered from the key-derived ETag alone, after the
+        // normal access check ran on every request.
+        verify(attachmentService, times(4)).assertStorageKeyReadable(SERVER_AVATAR_KEY, userId);
+        verify(storageService, never()).open(anyString());
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_serverGeneratedAvatarKeyNonMatchingIfNoneMatch_returnsFullBody() throws Exception {
+        when(storageService.open(SERVER_AVATAR_KEY)).thenReturn(handle(PNG_BYTES));
+        MockHttpServletRequest request = mappedTo("/api/v1/files/" + SERVER_AVATAR_KEY);
+        request.addHeader("If-None-Match", "\"different-avatar\"");
+
+        ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo(SERVER_AVATAR_ETAG);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400").contains("private").contains("immutable");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService).open(SERVER_AVATAR_KEY);
+    }
+
+    @Test
+    void serve_avatarKeysOutsideServerGeneratedPattern_stayNoStoreWithoutEtag() throws Exception {
+        for (String key : new String[] {
+                "avatars/legacy.png",
+                "avatars/123e4567-e89b-12d3-a456-426614174000",
+                "avatars/123e4567-e89b-12d3-a456-426614174000.PNG",
+                "avatars/123e4567-e89b-12d3-a456-426614174000.tar.gz"}) {
+            when(storageService.open(key)).thenReturn(handle(PNG_BYTES));
+            MockHttpServletRequest request = mappedTo("/api/v1/files/" + key);
+            request.addHeader("If-None-Match", "*");
+
+            ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+            assertThat(response.getStatusCode().value()).as("key %s", key).isEqualTo(200);
+            assertThat(response.getHeaders().getETag()).as("key %s", key).isNull();
+            assertThat(response.getHeaders().getCacheControl()).as("key %s", key)
+                    .contains("no-store").contains("private").doesNotContain("immutable");
+            assertThat(drain(response).getContentAsByteArray())
+                    .as("key %s", key).containsExactly(PNG_BYTES);
+        }
+    }
+
+    @Test
+    void serve_disappearingAttachment_keepsNoStoreNoEtagAndBypasses304() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = mock(MessageAttachment.class);
+        Message bound = mock(Message.class);
+        when(bound.getExpiresAt()).thenReturn(createdAt.plusSeconds(3600));
+        when(metadata.getMessage()).thenReturn(bound);
+        when(attachmentRepository.findByStorageKey("attachments/ephemeral.png"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/ephemeral.png")).thenReturn(handle(PNG_BYTES));
+        MockHttpServletRequest request = mappedTo("/api/v1/files/attachments/ephemeral.png");
+        request.addHeader("If-None-Match", etagOf(id, createdAt));
+
+        ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store")
+                .contains("private")
+                .doesNotContain("immutable");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+        verify(storageService).open("attachments/ephemeral.png");
+    }
+
+    @Test
+    void serve_rangeWithMatchingIfNoneMatch_stillStreams206() throws Exception {
+        when(storageService.readPrefix("attachments/x.txt", SNIFF_WINDOW))
+                .thenReturn(prefix("0123456789".getBytes()));
+        when(storageService.openRange("attachments/x.txt", 2, 4))
+                .thenReturn(handle("2345".getBytes()));
+
+        // Pin the range-path contract: byte ranges never revalidate against
+        // If-None-Match, so a matching etag must not swallow the slice.
+        MockHttpServletRequest rangeRequest =
+                mappedTo("/api/v1/files/attachments/x.txt", "bytes=2-5");
+        rangeRequest.addHeader("If-None-Match", "\"stale-or-fresh-anyway\"");
+        ResponseEntity<?> response = fileController.serve(rangeRequest, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        MockHttpServletResponse servletResponse = drain(response);
+        assertThat(servletResponse.getContentAsByteArray()).containsExactly("2345".getBytes());
+    }
+
+    @Test
+    void serve_nonMatchingIfNoneMatch_returnsFullBody() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(metadata.getMimeType()).thenReturn("image/png");
+        when(attachmentRepository.findByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/x.png")).thenReturn(handle(PNG_BYTES));
+        MockHttpServletRequest request = mappedTo("/api/v1/files/attachments/x.png");
+        request.addHeader("If-None-Match", "\"stale-tag\"");
+
+        ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+    }
+
+    @Test
+    void serve_attachmentRowWithoutMimeType_fallsBackToKeyExtension() throws Exception {
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(metadata.getMimeType()).thenReturn(null);
+        when(attachmentRepository.findByStorageKey("attachments/photo.jpg"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/photo.jpg")).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/attachments/photo.jpg"), new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
+        assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+    }
+
+    @Test
+    void serve_noAttachmentRow_failsClosedInsteadOfServingRaw() {
+        // B-H1: an attachments/ key with no message_attachments row must not be
+        // treated as profile-public — it answers FILE_NOT_FOUND and storage is
+        // never opened.
+        when(attachmentRepository.findByStorageKey("attachments/blob.dat"))
+                .thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/attachments/blob.dat"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_feedKeyWithoutPublicImageRow_failsClosed() {
+        // No feed row (and no feed slice wired here): fail closed.
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/feed/presigned-leak.png"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_feedKeyWithRowButAccessRejects_failsClosed() {
+        com.nexachat.feed.FeedImageAccess access = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageAccess.class);
+        com.nexachat.feed.FeedImageService feedService = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageService.class);
+        fileController.setFeedImageAccess(access);
+        fileController.setFeedImageService(feedService);
+        org.mockito.Mockito.doThrow(ApiException.of(ApiErrorCode.FILE_NOT_FOUND))
+                .when(access).assertStorageKeyReadable("feed/hidden.png", userId);
+        org.mockito.Mockito.lenient().when(feedService.hasFeedImageRow("feed/hidden.png")).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/feed/hidden.png"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_feedKeyWithRowAndAccess_servesBytes() throws Exception {
+        com.nexachat.feed.FeedImageAccess access = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageAccess.class);
+        com.nexachat.feed.FeedImageService feedService = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageService.class);
+        fileController.setFeedImageAccess(access);
+        fileController.setFeedImageService(feedService);
+        when(feedService.hasFeedImageRow("feed/x.png")).thenReturn(true);
+        when(storageService.open("feed/x.png")).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/feed/x.png"), new JwtPrincipal(userId));
+
+        verify(access).assertStorageKeyReadable("feed/x.png", userId);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isNull();
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store").contains("private");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+    }
+
+    @Test
+    void serve_unrecognizedPrefix_failsClosedBeforeAnyLookup() {
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/other/secret.bin"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_avatarKeyStillPublicForAnyAuthenticatedUser() throws Exception {
+        when(storageService.open("avatars/x.png")).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/avatars/x.png"), new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
     @Test
     void serve_markupBytes_neverEmitsAnActiveContentType() throws Exception {
-        // Stored bytes are re-sniffed on the way out; markup has no magic-byte
-        // signature, so HTML/SVG-looking content degrades to octet-stream and
-        // can never be rendered inline as text/html or image/svg+xml.
+        // Whole GETs resolve the type from metadata and the key extension —
+        // never from the stored bytes — so HTML/SVG-looking content under a
+        // neutral key degrades to octet-stream. Range GETs still sniff, and
+        // markup has no magic-byte signature either. In both cases the
+        // content can never be rendered inline as text/html or image/svg+xml.
         byte[] html = "<html><script>alert(1)</script></html>"
                 .getBytes(StandardCharsets.UTF_8);
         byte[] svg = "<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>"
@@ -261,7 +662,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
 
         verify(storageService).open("avatars/x.png");
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
@@ -305,9 +706,15 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=2-5"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("no-store")
+                .contains("private");
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 2-5/10");
+        assertThat(servletResponse.getHeader("Cache-Control"))
+                .contains("no-store")
+                .contains("private");
         assertThat(servletResponse.getContentLength()).isEqualTo(4);
         assertThat(servletResponse.getContentAsByteArray()).containsExactly("2345".getBytes());
         assertThat(servletResponse.getHeader("Accept-Ranges")).isEqualTo("bytes");
@@ -327,7 +734,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=4-"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 4-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(6);
@@ -347,7 +754,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=-3"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 7-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(3);
@@ -367,7 +774,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=-99"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 0-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(10);
@@ -386,7 +793,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=8-999"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 8-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(2);
@@ -405,7 +812,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=1-2,6-7"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 1-2/10");
         assertThat(servletResponse.getContentAsByteArray()).containsExactly("12".getBytes());
@@ -501,7 +908,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/big.bin"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getContentLength()).isEqualTo(size);
         byte[] served = servletResponse.getContentAsByteArray();
@@ -538,53 +945,78 @@ class FileControllerTest {
     // ------------------------------------- ISO-BMFF prefix + suffix sniffing
 
     @Test
-    void serve_smallVoiceNoteWithMoovAtEnd_returnsAudioMp4() throws Exception {
-        byte[] content = isoBmff("isom", 1000, "soun");
-        when(storageService.open("attachments/voice.m4a")).thenReturn(handle(content));
-
-        ResponseEntity<?> response = fileController.serve(
-                mappedTo("/api/v1/files/attachments/voice.m4a"), new JwtPrincipal(userId));
-
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
-        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("audio/mp4");
-        assertThat(drain(response).getContentAsByteArray()).containsExactly(content);
-        verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
-    }
-
-    @Test
-    void serve_largeVoiceNoteWithMoovAtEnd_readsOneBoundedTailAndKeepsBodyIntact() throws Exception {
+    void serve_voiceNoteWholeGet_usesPersistedMimeAndSkipsEverySniffRead() throws Exception {
+        // A large ISO-BMFF file whose moov sits at the end used to cost a
+        // 64 KiB prefix read plus a 64 KiB tail read on every whole GET. The
+        // persisted MIME makes both disappear: the type comes from the
+        // attachment row and the body stream is handed over unopened.
         byte[] content = isoBmff("isom", 200_000, "soun");
-        byte[] tail = Arrays.copyOfRange(content, content.length - SNIFF_WINDOW, content.length);
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(metadata.getMimeType()).thenReturn("audio/mp4");
+        when(attachmentRepository.findByStorageKey("attachments/voice.m4a"))
+                .thenReturn(Optional.of(metadata));
+        TrackingInputStream body = tracking(content);
         when(storageService.open("attachments/voice.m4a"))
-                .thenReturn(new StorageService.StreamHandle(
-                        new ByteArrayInputStream(content), content.length));
-        when(storageService.readSuffix("attachments/voice.m4a", content.length, SNIFF_WINDOW))
-                .thenReturn(tail);
+                .thenReturn(new StorageService.StreamHandle(body, content.length));
 
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/voice.m4a"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("audio/mp4");
-        // The trailing read must not consume bytes from the serving stream.
+        assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+        verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
+        assertThat(body.available()).isEqualTo(content.length);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(content);
     }
 
     @Test
-    void serve_h264VoiceNoteWithBothTracks_returnsVideoMp4() throws Exception {
+    void serve_videoClipWholeGet_usesPersistedMimeWithoutSniffReads() throws Exception {
         byte[] content = isoBmff("isom", 200_000, "vide", "soun");
-        byte[] tail = Arrays.copyOfRange(content, content.length - SNIFF_WINDOW, content.length);
+        UUID id = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");
+        MessageAttachment metadata = attachment(id, createdAt);
+        when(metadata.getMimeType()).thenReturn("video/mp4");
+        when(attachmentRepository.findByStorageKey("attachments/clip.mp4"))
+                .thenReturn(Optional.of(metadata));
         when(storageService.open("attachments/clip.mp4"))
                 .thenReturn(new StorageService.StreamHandle(
                         new ByteArrayInputStream(content), content.length));
-        when(storageService.readSuffix("attachments/clip.mp4", content.length, SNIFF_WINDOW))
-                .thenReturn(tail);
 
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/clip.mp4"), new JwtPrincipal(userId));
 
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+        verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
         assertThat(drain(response).getContentAsByteArray()).containsExactly(content);
+    }
+
+    @Test
+    void serve_h264VoiceNoteWithBothTracks_rangeStillSniffsVideoMp4() throws Exception {
+        byte[] content = isoBmff("isom", 200_000, "vide", "soun");
+        byte[] head = Arrays.copyOf(content, SNIFF_WINDOW);
+        byte[] tail = Arrays.copyOfRange(content, content.length - SNIFF_WINDOW, content.length);
+        when(storageService.readPrefix("attachments/clip.mp4", SNIFF_WINDOW))
+                .thenReturn(new StorageService.PrefixRead(head, content.length));
+        when(storageService.readSuffix("attachments/clip.mp4", content.length, SNIFF_WINDOW))
+                .thenReturn(tail);
+        when(storageService.openRange("attachments/clip.mp4", 10, 10))
+                .thenReturn(handle(Arrays.copyOfRange(content, 10, 20)));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/attachments/clip.mp4", "bytes=10-19"),
+                new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        assertThat(response.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
+        assertThat(drain(response).getContentAsByteArray())
+                .containsExactly(Arrays.copyOfRange(content, 10, 20));
+        verify(storageService, never()).open(anyString());
     }
 
     @Test
@@ -603,42 +1035,11 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/voice.m4a", "bytes=10-19"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("audio/mp4");
         assertThat(drain(response).getContentAsByteArray())
                 .containsExactly(Arrays.copyOfRange(content, 10, 20));
         verify(storageService, never()).open(anyString());
-    }
-
-    @Test
-    void serve_tailReadFailure_closesTheServingHandle() {
-        byte[] content = isoBmff("isom", 200_000, "soun");
-        TrackingInputStream body = tracking(content);
-        when(storageService.open("attachments/voice.m4a"))
-                .thenReturn(new StorageService.StreamHandle(body, content.length));
-        when(storageService.readSuffix("attachments/voice.m4a", content.length, SNIFF_WINDOW))
-                .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "suffix failed"));
-
-        ApiException ex = catchThrowableOfType(ApiException.class,
-                () -> fileController.serve(
-                        mappedTo("/api/v1/files/attachments/voice.m4a"), new JwtPrincipal(userId)));
-
-        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
-        assertThat(body.closed).isTrue();
-    }
-
-    @Test
-    void serve_prefixReadFailure_closesTheServingHandle() {
-        FailingInputStream body = new FailingInputStream();
-        when(storageService.open("avatars/x.png"))
-                .thenReturn(new StorageService.StreamHandle(body, PNG_BYTES.length));
-
-        ApiException ex = catchThrowableOfType(ApiException.class,
-                () -> fileController.serve(
-                        mappedTo("/api/v1/files/avatars/x.png"), new JwtPrincipal(userId)));
-
-        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
-        assertThat(body.closed).isTrue();
     }
 
     /** Builds an ISO-BMFF file with a generic brand, an mdat of {@code mdatBytes}, and tracks. */
@@ -709,19 +1110,15 @@ class FileControllerTest {
         }
     }
 
-    /** Stream that fails every read and records whether it was released. */
-    private static final class FailingInputStream extends InputStream {
-
-        private boolean closed;
-
-        @Override
-        public int read() throws IOException {
-            throw new IOException("stored bytes unavailable");
-        }
-
-        @Override
-        public void close() {
-            closed = true;
-        }
+    @Test
+    void rejectsNotesKeysWithForbiddenBeforeOpeningStorage() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/files/notes/abc.jpg");
+        request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, "/api/v1/files/notes/abc.jpg");
+        ApiException thrown = catchThrowableOfType(
+                () -> fileController.serve(request, new JwtPrincipal(userId)),
+                ApiException.class);
+        assertThat(thrown).isNotNull();
+        assertThat(thrown.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN);
+        verify(storageService, never()).open(anyString());
     }
 }

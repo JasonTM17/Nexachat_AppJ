@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -122,24 +123,4 @@ class MessageSearchServiceTest {
                 "match " + seq, UUID.randomUUID(), null, Instant.now(), null, null);
     }
 
-    private static MessageSearchProjection projection(MessageRow row) {
-        return new MessageSearchProjection() {
-            @Override public UUID getId() { return row.id(); }
-            @Override public UUID getConversationId() { return row.conversationId(); }
-            @Override public Long getSeq() { return row.seq(); }
-            @Override public UUID getSenderId() { return row.senderId(); }
-            @Override public String getSenderDisplayName() { return row.senderDisplayName(); }
-            @Override public String getType() { return row.type().name(); }
-            @Override public String getContent() { return row.content(); }
-            @Override public UUID getClientMessageId() { return row.clientMessageId(); }
-            @Override public UUID getReplyToId() { return row.replyToId(); }
-            @Override public Instant getCreatedAt() { return row.createdAt(); }
-            @Override public Instant getEditedAt() { return row.editedAt(); }
-            @Override public Instant getDeletedAt() { return row.deletedAt(); }
-            @Override public Boolean getMentionAll() { return row.mentionAll(); }
-            @Override public Long getChangeVersion() { return row.changeVersion(); }
-            @Override public Long getGeneration() { return row.generation(); }
-            @Override public Instant getExpiresAt() { return row.expiresAt(); }
-        };
-    }
 }

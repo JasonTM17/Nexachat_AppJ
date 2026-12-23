@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="PeopleHeaderLayout">
+        <item name="android:orientation">horizontal</item>
+    </style>
+    <style name="PeopleToolbarLayout">
+        <item name="android:layout_width">wrap_content</item>
+    </style>
+    <style name="PeopleSearchLayout">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+    </style>
+    <style name="PeopleCardLayout">
+        <item name="android:orientation">horizontal</item>
+        <item name="android:paddingVertical">@dimen/space_sm</item>
+    </style>
+    <style name="PeopleIdentityLayout">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">2</item>
+    </style>
+    <style name="PeopleActionsLayout">
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">3</item>
+        <item name="android:layout_marginStart">@dimen/space_inset</item>
+    </style>
+</resources>

@@ -4,15 +4,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- 48dp bubble inside the 66dp safe circle, including the lower left corner. -->
     <group
-        android:pivotX="0"
-        android:pivotY="0"
-        android:scaleX="0.62"
-        android:scaleY="0.62"
-        android:translateX="20.52"
-        android:translateY="20.52">
+        android:scaleX="0.44444444"
+        android:scaleY="0.44444444"
+        android:translateX="30"
+        android:translateY="30">
         <path
             android:fillColor="@android:color/black"
-            android:pathData="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z" />
+            android:fillType="evenOdd"
+            android:pathData="M40.5 0H67.5A40.5 40.5 0 0 1 108 40.5V67.5A40.5 40.5 0 0 1 67.5 108H10.125A10.125 10.125 0 0 1 0 97.875V40.5A40.5 40.5 0 0 1 40.5 0Z M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z" />
     </group>
 </vector>

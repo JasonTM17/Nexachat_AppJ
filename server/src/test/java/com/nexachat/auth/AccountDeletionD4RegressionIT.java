@@ -412,10 +412,11 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     void concurrentGroupCreationCannotIncludeDeletingUser() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553204"), "secret123");
         Registered actor = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553205"), "secret123");
+        Registered spectator = register(ItPhoneRanges.nextPhone(AccountDeletionD4RegressionIT.class), "secret123");
 
         assertAccountDeletionWinsRace(victim, () -> postJson(
                 "/api/v1/conversations/group",
-                Map.of("title", "Deletion race", "memberIds", List.of(victim.userId().toString())),
+                Map.of("title", "Deletion race", "memberIds", List.of(victim.userId().toString(), spectator.userId().toString())),
                 actor.accessToken()).andReturn().getResponse().getStatus());
 
         assertThat(jdbcTemplate.queryForObject(
@@ -498,6 +499,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     void deletedUserCannotBeAddedToGroupOrDirect() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553105"), "secret123");
         Registered actor = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553106"), "secret123");
+        Registered spectator = register(ItPhoneRanges.nextPhone(AccountDeletionD4RegressionIT.class), "secret123");
         deleteMe(victim.accessToken(), "secret123").andExpect(status().isNoContent());
 
         postJson("/api/v1/conversations/direct", Map.of("userId", victim.userId().toString()),
@@ -506,7 +508,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
                 .andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
 
         postJson("/api/v1/conversations/group",
-                Map.of("title", "No deleted", "memberIds", List.of(victim.userId().toString())),
+                Map.of("title", "No deleted", "memberIds", List.of(victim.userId().toString(), spectator.userId().toString())),
                 actor.accessToken())
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
@@ -1013,14 +1015,26 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered creator, List<UUID> memberIds) throws Exception {
+        // Keep legacy-roster deletion/administrator tests about the same
+        // surviving users; reach their two-person fixture via a normal leave.
+        Registered temporary = null;
+        if (memberIds.size() == 1) {
+            temporary = register(ItPhoneRanges.nextPhone(AccountDeletionD4RegressionIT.class), "secret123");
+            memberIds = List.of(memberIds.get(0), temporary.userId());
+        }
         var result = postJson("/api/v1/conversations/group",
                 Map.of("title", "D4 " + UUID.randomUUID(), "memberIds",
                         memberIds.stream().map(UUID::toString).toList()),
                 creator.accessToken())
                 .andExpect(status().isCreated())
                 .andReturn();
-        return UUID.fromString(
+        UUID groupId = UUID.fromString(
                 objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText());
+        if (temporary != null) {
+            postJson("/api/v1/conversations/" + groupId + "/leave", Map.of(), temporary.accessToken())
+                    .andExpect(status().isNoContent());
+        }
+        return groupId;
     }
 
     private void setDisplayName(UUID userId, String name) {

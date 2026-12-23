@@ -7,6 +7,10 @@ import java.util.Objects;
  * Group member projection. Role stays nullable because early server payloads
  * may omit it; a missing role hides admin affordances while the server remains
  * the authorization boundary.
+ *
+ * <p>Per-member read/delivered watermarks are nullable: null means the server
+ * hid them (self, blocked, privacy, or an older server) and must never be
+ * treated as zero or shown in a receipt summary.
  */
 public final class GroupMember {
 
@@ -17,6 +21,8 @@ public final class GroupMember {
     @Nullable private final String phone;
     @Nullable private final String avatarUrl;
     @Nullable private final String role;
+    @Nullable private final Long lastReadSeq;
+    @Nullable private final Long lastDeliveredSeq;
 
     public GroupMember(
             String userId,
@@ -24,11 +30,24 @@ public final class GroupMember {
             @Nullable String phone,
             @Nullable String avatarUrl,
             @Nullable String role) {
+        this(userId, displayName, phone, avatarUrl, role, null, null);
+    }
+
+    public GroupMember(
+            String userId,
+            String displayName,
+            @Nullable String phone,
+            @Nullable String avatarUrl,
+            @Nullable String role,
+            @Nullable Long lastReadSeq,
+            @Nullable Long lastDeliveredSeq) {
         this.userId = Objects.requireNonNull(userId, "userId");
         this.displayName = Objects.requireNonNull(displayName, "displayName");
         this.phone = phone;
         this.avatarUrl = avatarUrl;
         this.role = role;
+        this.lastReadSeq = lastReadSeq;
+        this.lastDeliveredSeq = lastDeliveredSeq;
     }
 
     public String getUserId() { return userId; }
@@ -36,9 +55,17 @@ public final class GroupMember {
     @Nullable public String getPhone() { return phone; }
     @Nullable public String getAvatarUrl() { return avatarUrl; }
     @Nullable public String getRole() { return role; }
+    @Nullable public Long getLastReadSeq() { return lastReadSeq; }
+    @Nullable public Long getLastDeliveredSeq() { return lastDeliveredSeq; }
 
     public boolean isAdmin() {
         return ROLE_ADMIN.equals(role);
+    }
+
+    /** Returns a copy with a new read watermark, preserving every other field. */
+    public GroupMember withLastReadSeq(@Nullable Long nextLastReadSeq) {
+        return new GroupMember(
+                userId, displayName, phone, avatarUrl, role, nextLastReadSeq, lastDeliveredSeq);
     }
 
     @Override
@@ -49,11 +76,14 @@ public final class GroupMember {
                 && displayName.equals(that.displayName)
                 && Objects.equals(phone, that.phone)
                 && Objects.equals(avatarUrl, that.avatarUrl)
-                && Objects.equals(role, that.role);
+                && Objects.equals(role, that.role)
+                && Objects.equals(lastReadSeq, that.lastReadSeq)
+                && Objects.equals(lastDeliveredSeq, that.lastDeliveredSeq);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(userId, displayName, phone, avatarUrl, role);
+        return Objects.hash(
+                userId, displayName, phone, avatarUrl, role, lastReadSeq, lastDeliveredSeq);
     }
 }

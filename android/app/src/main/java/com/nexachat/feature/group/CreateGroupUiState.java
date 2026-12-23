@@ -11,6 +11,10 @@ import java.util.Set;
 
 /** Immutable create-group screen state. */
 public final class CreateGroupUiState {
+    static final int MAX_TITLE_LENGTH = 80;
+    // The creator is included implicitly by the server.
+    static final int MIN_SELECTED_MEMBERS = 2;
+
 
     private final String title;
     private final List<Contact> contacts;
@@ -83,9 +87,14 @@ public final class CreateGroupUiState {
         return error;
     }
 
-    /** Create stays disabled until the name and at least one member exist. */
+    boolean isTitleTooLong() {
+        // ConversationRepository trims the name before sending it; the API uses String length.
+        return title.trim().length() > MAX_TITLE_LENGTH;
+    }
+
+    /** Create stays disabled until a valid name and at least two other members exist. */
     public boolean getCanCreate() {
-        return !title.isBlank() && !selectedIds.isEmpty() && !creating;
+        return !title.isBlank() && !isTitleTooLong() && selectedIds.size() >= MIN_SELECTED_MEMBERS && !creating;
     }
 
     public boolean isCanCreate() {
@@ -154,3 +163,4 @@ public final class CreateGroupUiState {
         return Objects.hash(title, contacts, selectedIds, contactsLoaded, loading, creating, error);
     }
 }
+

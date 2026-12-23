@@ -1,0 +1,191 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.google.android.material.appbar.AppBarLayout
+        android:id="@+id/appBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurface"
+        app:elevation="0dp">
+
+        <com.google.android.material.appbar.MaterialToolbar
+            android:id="@+id/toolbar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurface"
+            android:minHeight="?attr/actionBarSize"
+            app:navigationIcon="@drawable/ic_arrow_back"
+            app:navigationContentDescription="@string/cd_back"
+            app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
+    </com.google.android.material.appbar.AppBarLayout>
+
+    <LinearLayout
+        android:id="@+id/contactsLandscapeBody"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior">
+
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/contactsPaneScroll"
+            android:layout_width="220dp"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:fillViewport="true"
+            android:scrollbars="vertical">
+
+            <LinearLayout
+                android:id="@+id/contactsHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="@dimen/space_sm">
+
+                <LinearLayout
+                    android:id="@+id/searchPill"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_search_pill"
+                    android:clickable="true"
+                    android:clipToOutline="true"
+                    android:contentDescription="@string/inbox_search_hint"
+                    android:focusable="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    android:gravity="center_vertical"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="@dimen/space_md"
+                    tools:targetApi="s">
+
+                    <ImageView
+                        android:id="@+id/contactsSearchIcon"
+                        android:layout_width="@dimen/icon_size_sm"
+                        android:layout_height="@dimen/icon_size_sm"
+                        android:importantForAccessibility="no"
+                        android:src="@drawable/ic_search"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                    <TextView
+                        android:importantForAccessibility="no"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="@dimen/space_inset"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:text="@string/inbox_search_hint"
+                        android:textAppearance="?attr/textAppearanceBodyMedium"
+                        android:textColor="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/friendsEntry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    tools:targetApi="s" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/addContactEntry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    tools:targetApi="s" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/scanQrEntry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    tools:targetApi="s" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/createGroupEntry"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginTop="@dimen/space_xs"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:foreground="?attr/selectableItemBackground"
+                    tools:targetApi="s" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
+
+        <FrameLayout
+            android:id="@+id/contactsPaneContent"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1">
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/contactList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="@dimen/space_md"
+                android:clipToPadding="false"
+                android:paddingBottom="@dimen/space_lg" />
+
+            <com.nexachat.core.ui.components.LoadingStateView
+                android:id="@+id/loadingState"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <com.nexachat.core.ui.components.ErrorStateView
+                android:id="@+id/errorState"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <com.nexachat.core.ui.components.EmptyStateView
+                android:id="@+id/emptyState"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <com.nexachat.feature.contacts.ContactLetterRailView
+        android:id="@+id/letterRail"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:orientation="vertical"
+        android:paddingVertical="@dimen/space_sm"
+        android:visibility="gone"
+        app:layout_behavior="com.nexachat.feature.contacts.ContactLetterRailBehavior" />
+
+    <TextView
+        android:id="@+id/letterBubble"
+        android:layout_width="@dimen/letter_bubble_size"
+        android:layout_height="@dimen/letter_bubble_size"
+        android:layout_gravity="top|end"
+        android:layout_marginEnd="@dimen/letter_bubble_margin_end"
+        android:background="@drawable/bg_letter_bubble"
+        android:gravity="center"
+        android:importantForAccessibility="no"
+        android:minHeight="@dimen/letter_bubble_size"
+        android:textAppearance="?attr/textAppearanceTitleLarge"
+        android:textColor="?attr/colorOnPrimary"
+        android:visibility="gone" />
+
+</androidx.coordinatorlayout.widget.CoordinatorLayout>

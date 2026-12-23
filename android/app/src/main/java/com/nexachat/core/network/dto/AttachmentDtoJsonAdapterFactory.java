@@ -14,7 +14,14 @@ import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.util.Set;
 
-/** Reads BlurHash from server DTOs but keeps the value out of Room's JSON attachment column. */
+/**
+ * Validates BlurHash on the way in and keeps it in the persisted attachment JSON.
+ *
+ * <p>The hash is a lossy 20-40 character preview, so Room may store it: a scrolled
+ * back row then paints its placeholder straight from the database instead of
+ * waiting for the next page fetch. Invalid or out-of-range values are dropped so
+ * a hostile payload cannot reach {@link BlurHashDecoder}.
+ */
 public final class AttachmentDtoJsonAdapterFactory implements JsonAdapter.Factory {
 
     @Nullable
@@ -48,7 +55,7 @@ public final class AttachmentDtoJsonAdapterFactory implements JsonAdapter.Factor
             @Override
             public void toJson(@NonNull JsonWriter writer, @Nullable AttachmentDto value)
                     throws IOException {
-                delegate.toJson(writer, value == null ? null : value.withoutBlurHash());
+                delegate.toJson(writer, value);
             }
         }.nullSafe();
     }

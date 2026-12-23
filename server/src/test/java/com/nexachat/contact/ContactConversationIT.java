@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -202,7 +202,7 @@ class ContactConversationIT {
 
     @Test
     @Order(2)
-    void userSearch_displayNameRevealsPhoneForExistingContactOnly() throws Exception {
+    void userSearch_displayNameRevealsPhoneForMutualContactsOnly() throws Exception {
         mockMvc.perform(delete("/api/v1/contacts/" + bob.id())
                         .header("Authorization", "Bearer " + alice.accessToken()))
                 .andExpect(status().isNoContent());
@@ -213,7 +213,19 @@ class ContactConversationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].phone").doesNotExist());
 
+        // Exact phone lookup can echo the supplied number, but does not grant
+        // access to future numbers via name search.
         postJson("/api/v1/contacts", alice.accessToken(), Map.of("phone", bob.phone()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").value(bob.phone()));
+        mockMvc.perform(get("/api/v1/users/search")
+                        .param("q", uniqueTag)
+                        .header("Authorization", "Bearer " + alice.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(bob.id().toString()))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+
+        postJson("/api/v1/contacts", bob.accessToken(), Map.of("userId", alice.id()))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(get("/api/v1/users/search")
@@ -222,6 +234,9 @@ class ContactConversationIT {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].phone").value(bob.phone()));
 
+        mockMvc.perform(delete("/api/v1/contacts/" + alice.id())
+                        .header("Authorization", "Bearer " + bob.accessToken()))
+                .andExpect(status().isNoContent());
         mockMvc.perform(delete("/api/v1/contacts/" + bob.id())
                         .header("Authorization", "Bearer " + alice.accessToken()))
                 .andExpect(status().isNoContent());

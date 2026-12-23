@@ -60,6 +60,10 @@ management:
 nexachat:
   observability:
     slow-query-threshold-ms: 500
+  admin:
+    audit:
+      # Integration tests drive the export job explicitly for determinism.
+      export-enabled: false
   security:
     cors-allowed-origins: ""
     admin-phones: ""
@@ -70,6 +74,8 @@ nexachat:
     messages:
       edit-delete-per-minute: 30
       search-per-minute: 60
+      conversation-mutation-per-minute: 1000
+      conversation-membership-per-minute: 1000
     stomp:
       messages-per-window: 30
       window-seconds: 10
@@ -78,6 +84,8 @@ nexachat:
       acks-per-window: 120
       ack-window-seconds: 10
     reminders:
+      create-per-minute: 30
+    scheduled:
       create-per-minute: 30
     polls:
       create-per-minute: 10
@@ -164,6 +172,19 @@ nexachat:
   reminders:
     # Integration tests drive the scheduler explicitly for determinism.
     enabled: false
+  scheduled:
+    # The scheduled-message dispatcher is likewise driven explicitly.
+    enabled: false
+  location-live:
+    # The authorization matrix probes live-location start/update/stop as a real
+    # member and as a non-member, so the feature has to be on. The throttle is
+    # lowered to the smallest value the properties record honors (it coerces 0
+    # back to the 3000 ms production default) and the update probe waits it out;
+    # the caps are raised so probe ordering cannot change the outcome.
+    enabled: true
+    update-min-interval-ms: 1000
+    max-active-per-user: 50
+    start-rate-per-minute: 600
   streaks:
     # The streak reminder job is invoked directly by its tests.
     reminders-enabled: false
@@ -171,6 +192,8 @@ nexachat:
     # The expiry sweep is driven explicitly by the tests; a background sweep must not
     # tombstone a backdated row before the test reaches it.
     purge-interval-ms: 3600000
+  group-call:
+    cleanup-interval-ms: 3600000
   jwt:
     # Fixed HS256 secret (>= 32 bytes) — ITs must not depend on env vars.
     secret: "it-only-secret-0123456789abcdef-not-for-prod"

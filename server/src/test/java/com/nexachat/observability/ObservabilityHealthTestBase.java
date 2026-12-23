@@ -4,8 +4,10 @@ import com.nexachat.attachment.AvatarReferenceCoordinator;
 import com.nexachat.archive.ArchiveRepository;
 import com.nexachat.auth.JwtService;
 import com.nexachat.auth.google.UserIdentityRepository;
+import com.nexachat.call.CallRecordRepository;
 import com.nexachat.contact.ContactRepository;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationPinWriteRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.invite.GroupInviteBanRepository;
 import com.nexachat.invite.GroupInviteLinkRepository;
@@ -20,6 +22,7 @@ import com.nexachat.message.RequestIdempotencyRepository;
 import com.nexachat.report.ReportRepository;
 import com.nexachat.notification.UserDeviceTokenRepository;
 import com.nexachat.reminder.ConversationReminderRepository;
+import com.nexachat.scheduled.ScheduledMessageRepository;
 import com.nexachat.poll.PollOptionRepository;
 import com.nexachat.poll.PollRepository;
 import com.nexachat.poll.PollVoteRepository;
@@ -63,11 +66,17 @@ abstract class ObservabilityHealthTestBase {
     @MockitoBean
     protected UserIdentityRepository userIdentityRepository;
     @MockitoBean
+    protected CallRecordRepository callRecordRepository;
+
+    @MockitoBean
     protected ContactRepository contactRepository;
     @MockitoBean
     protected ConversationRepository conversationRepository;
     @MockitoBean
     protected ConversationMemberRepository conversationMemberRepository;
+
+    @MockitoBean
+    protected ConversationPinWriteRepository conversationPinWriteRepository;
     @MockitoBean
     protected MessageRepository messageRepository;
     @MockitoBean
@@ -88,6 +97,8 @@ abstract class ObservabilityHealthTestBase {
     protected UserDeviceTokenRepository userDeviceTokenRepository;
     @MockitoBean
     protected ConversationReminderRepository conversationReminderRepository;
+    @MockitoBean
+    protected ScheduledMessageRepository scheduledMessageRepository;
 
     @MockitoBean
     protected ArchiveRepository archiveRepository;
@@ -146,6 +157,7 @@ abstract class ObservabilityHealthTestBase {
                 .thenReturn(Optional.of(new UserAuthValidity(userId, null)));
         User user = mock(User.class);
         when(user.getId()).thenReturn(userId);
+        when(user.getRole()).thenReturn(User.Role.ADMIN);
         when(user.getPhone()).thenReturn(ADMIN_PHONE);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         return jwtService.generateAccessToken(user);

@@ -30,15 +30,16 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
             "/api/v1/admin/me",
             "/api/v1/admin/overview",
             "/api/v1/admin/system/health",
-            "/api/v1/admin/audit",
+            "/api/v1/admin/audit?purpose=compliance",
             "/api/v1/admin/users",
             "/api/v1/admin/users/deleted",
             "/api/v1/admin/alerts",
-            "/api/v1/admin/rules");
+            "/api/v1/admin/rules",
+            "/api/v1/admin/mfa/passkeys");
 
     @Test
     void adminReadEndpointsAllowStaffAndDenyUsers() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000101"));
 
         for (String path : READ_ENDPOINTS) {
@@ -52,7 +53,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void adminMutationEndpointsAllowAdminAndDenyModerator() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered moderator = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000102"));
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000103"));
         jdbcTemplate.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", moderator.userId());
@@ -98,9 +99,10 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
 
-        // The configured admin performs both.
-        patchWithAuth("/api/v1/admin/users/" + target.userId() + "/role",
-                Map.of("role", "MODERATOR", "reason", "promote probe"), admin.accessToken())
+        // The configured admin performs both; role change requires step-up.
+        patchWithAuthAndStepUp("/api/v1/admin/users/" + target.userId() + "/role",
+                Map.of("role", "MODERATOR", "reason", "promote probe"), admin.accessToken(),
+                adminStepUp(admin, "ROLE_CHANGE"))
                 .andExpect(status().isOk());
         postJson("/api/v1/admin/rules",
                 Map.of("name", "probe rule", "category", "CUSTOM", "severity", "LOW",
@@ -141,7 +143,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void configuredAdminPhoneRegistersAsAdmin() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         var result = getWithAuth("/api/v1/admin/me", admin.accessToken())
                 .andExpect(status().isOk())
                 .andReturn();
@@ -152,7 +154,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void suspendedAccountIsLockedOutOfEveryAuthSurface() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000104"));
 
         postJson("/api/v1/admin/users/" + target.userId() + "/suspend",
@@ -177,7 +179,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void unsuspendedAccountSignsInImmediately() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000110"));
 
         postJson("/api/v1/admin/users/" + target.userId() + "/suspend",
@@ -214,7 +216,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void staffCannotActDestructivelyOnThemselves() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
 
         // Self-role-change and self-suspension are refused before the
         // last-admin guard: an operator can never lock themselves out.
@@ -230,7 +232,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void moderatorCannotActOnStaffAccounts() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered moderator = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000105"));
         Registered secondAdmin = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000109"));
         jdbcTemplate.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", moderator.userId());
@@ -242,14 +244,17 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
                 Map.of("reason", "moderator overreach probe"), moderator.accessToken())
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+        // Suspending staff requires ADMIN step-up; the moderator attempt above
+        // still gets the live NOT_ADMIN denial without a step-up prompt.
         postJson("/api/v1/admin/users/" + secondAdmin.userId() + "/suspend",
-                Map.of("reason", "admin probe"), admin.accessToken())
+                Map.of("reason", "admin probe"), admin.accessToken(),
+                withStepUp(adminStepUp(admin, "USER_SUSPEND")))
                 .andExpect(status().isNoContent());
     }
 
     @Test
     void warnUserCreatesANoticeTheTargetCanRead() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000106"));
 
         var action = postJson("/api/v1/admin/users/" + target.userId() + "/actions",
@@ -270,7 +275,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
         mockMvc.perform(MockMvcRequestBuilders
                         .post("/api/v1/users/me/notices/" + noticeId + "/read")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + target.accessToken()))
-                .andExpect(status().isOk());
+                .andExpect(status().isNoContent());
         // Another user cannot mark it read.
         Registered other = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000107"));
         mockMvc.perform(MockMvcRequestBuilders
@@ -281,14 +286,15 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
 
     @Test
     void suspensionWritesAnAuditRow() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000108"));
 
         postJson("/api/v1/admin/users/" + target.userId() + "/suspend",
                 Map.of("reason", "audit probe"), admin.accessToken())
                 .andExpect(status().isNoContent());
 
-        var audit = getWithAuth("/api/v1/admin/audit?action=USER_SUSPEND", admin.accessToken())
+        var audit = getWithAuth("/api/v1/admin/audit?action=USER_SUSPEND&purpose=compliance",
+                        admin.accessToken())
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode items = objectMapper.readTree(audit.getResponse().getContentAsString())

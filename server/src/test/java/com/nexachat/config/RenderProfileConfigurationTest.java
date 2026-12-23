@@ -1,9 +1,13 @@
 package com.nexachat.config;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,14 +65,18 @@ class RenderProfileConfigurationTest {
     private static final Map<String, String> SCHEDULE_ALLOWLIST = Map.of(
             "FirebaseCallStatusProjectionService#renewActiveCallProjections",
             "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
-            "FirebaseAuthorizationLeaseSweepJob#scheduledSweep",
-            "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
             "FirebaseProjectionRetryQueue#retryDue",
             "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
             "AlertScanQueue#drain",
             "Drains an in-memory queue only — an empty poll issues no SQL, so it cannot keep Neon awake",
+            "ContentSafetyScanQueue#drain",
+            "Drains an in-memory public-content scan queue only — an empty poll issues no SQL, so it cannot keep Neon awake",
             "StreakReminderJob#scheduledRun",
-            "Hourly cron; returns before any SQL unless the reminder hour has arrived and the job is enabled");
+            "Hourly cron; returns before any SQL unless the reminder hour has arrived and the job is enabled",
+            "LiveLocationService#scheduledSweep",
+            "Expires in-memory live-location sessions and returns immediately when the feature is disabled, so it issues no SQL and cannot keep Neon awake",
+            "QuotaStore#flushPending",
+            "Flushes in-memory dirty quota deltas only — when no counter has pending deltas it issues zero SQL statements and cannot keep Neon awake");
 
     private static final String SCHEDULED_PREFIX = "@Scheduled";
 
@@ -114,6 +123,9 @@ class RenderProfileConfigurationTest {
         assertThat(resolveIntervalMs(render, "${nexachat.auth.refresh-replay.cleanup-interval-ms:60000}"))
                 .as("refresh-replay cleanup interval")
                 .isGreaterThanOrEqualTo(MIN_RENDER_INTERVAL_MS);
+        assertThat(resolveIntervalMs(render, "${nexachat.firebase.projection.lease-sweep-interval-ms:60000}"))
+                .as("Firebase lease garbage-collection interval")
+                .isEqualTo(1_800_000L);
     }
 
     @Test
@@ -154,6 +166,34 @@ class RenderProfileConfigurationTest {
                 .isSubsetOf(seen.keySet());
         SCHEDULE_ALLOWLIST.forEach((id, reason) ->
                 assertThat(reason).as("allowlist reason for %s", id).isNotBlank());
+    }
+
+    @Test
+    void renderUsesSharedAzureBlobStorage() throws IOException {
+        record Service(String name, List<Map<String, String>> envVars) {}
+
+        PropertySource<?> blueprint = new YamlPropertySourceLoader()
+                .load("blueprint", new FileSystemResource(locateRepositoryRoot().resolve("render.yaml")))
+                .get(0);
+        List<Service> services = new Binder(ConfigurationPropertySources.from(blueprint))
+                .bind("services", Bindable.listOf(Service.class)).get();
+        List<Map<String, String>> env = services.stream()
+                .filter(service -> "nexachat-api".equals(service.name()))
+                .findFirst().orElseThrow().envVars();
+        Map<String, Map<String, String>> storage = env.stream()
+                .filter(entry -> entry.get("key").startsWith("NEXACHAT_STORAGE_"))
+                .collect(Collectors.toMap(entry -> entry.get("key"), entry -> entry));
+
+        assertThat(storage.get("NEXACHAT_STORAGE_PROVIDER").get("value")).isEqualTo("azure");
+        assertThat(storage.keySet()).containsExactlyInAnyOrder("NEXACHAT_STORAGE_PROVIDER",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY",
+                "NEXACHAT_STORAGE_AZURE_CONTAINER");
+        storage.forEach((name, entry) -> {
+            if (name.startsWith("NEXACHAT_STORAGE_AZURE_")) {
+                assertThat(entry.keySet()).as(name).containsExactlyInAnyOrder("key", "sync");
+                assertThat(entry.get("sync")).as(name).isEqualTo("false");
+            }
+        });
     }
 
     @Test

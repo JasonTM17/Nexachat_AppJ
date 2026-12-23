@@ -19,9 +19,17 @@ public interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     Completable upsertAll(List<ConversationEntity> conversations);
 
+    /** Synchronous batch write on the writer already held by a caller transaction. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void upsertAllInTransaction(List<ConversationEntity> conversations);
+
     /** Inbox ordering: pinned conversations first (by pinnedAt desc), then newest activity. */
     @Query("SELECT * FROM conversations ORDER BY pinned DESC, COALESCE(pinnedAt, 0) DESC, COALESCE(lastMessageAt, 0) DESC, id ASC")
     Flowable<List<ConversationEntity>> inboxFlow();
+
+    /** Count unread messages, the same unit as the inbox filter, without fetching message previews. */
+    @Query("SELECT COALESCE(SUM(unreadCount), 0) FROM conversations WHERE archived = 0 AND unreadCount > 0")
+    Flowable<Integer> observeUnreadMessages();
 
     @Query("UPDATE conversations SET pinned = :pinned, pinnedAt = :pinnedAt WHERE id = :conversationId")
     Completable updatePin(String conversationId, boolean pinned, Long pinnedAt);
@@ -61,6 +69,10 @@ public interface ConversationDao {
     @Query("SELECT * FROM conversations WHERE id IN (:ids)")
     Single<List<ConversationEntity>> byIds(List<String> ids);
 
+    /** Reads current client columns on the writer before a transactional REPLACE. */
+    @Query("SELECT * FROM conversations WHERE id IN (:ids)")
+    List<ConversationEntity> byIdsSync(List<String> ids);
+
     /** Monotonic peer watermark: a replay cannot rewind a visible receipt. */
     @Query(
             "UPDATE conversations SET peerReadSeq = MAX(peerReadSeq, :seq) "
@@ -75,6 +87,11 @@ public interface ConversationDao {
 
     @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :conversationId")
     Completable clearUnread(String conversationId);
+
+    /** Clears unread badge when another device for this user read up to or past the local latest seq. */
+    @Query("UPDATE conversations SET unreadCount = 0 "
+            + "WHERE id = :conversationId AND unreadCount > 0 AND lastMessageSeq <= :seq")
+    Completable clearUnreadIfReadUpTo(String conversationId, long seq);
 
     /** Out-of-order events cannot rewind the denormalized inbox preview. */
     @Query(
@@ -142,6 +159,16 @@ public interface ConversationDao {
     @Query("UPDATE conversations SET unreadCount = unreadCount + :delta WHERE id = :conversationId")
     Completable incrementUnread(String conversationId, int delta);
 
+    /** Rollback of the mark-unread bump: never drives the badge below zero. */
+    @Query("UPDATE conversations SET unreadCount = unreadCount - 1 "
+            + "WHERE id = :conversationId AND unreadCount > 0")
+    Completable decrementUnread(String conversationId);
+
+    /** Rollback of a cleared badge: restores the old count without clobbering newer arrivals. */
+    @Query("UPDATE conversations SET unreadCount = MAX(unreadCount, :previousUnread) "
+            + "WHERE id = :conversationId")
+    Completable restoreUnreadAtLeast(String conversationId, int previousUnread);
+
     /** Synchronous variant for {@code AppDatabase.runInTransaction} bodies (issue #184). */
     @Query("UPDATE conversations SET unreadCount = unreadCount + :delta WHERE id = :conversationId")
     void incrementUnreadInTransaction(String conversationId, int delta);
@@ -169,6 +196,11 @@ public interface ConversationDao {
     /** Caller-scoped per-conversation AI opt-out preference. */
     @Query("UPDATE conversations SET aiOptOut = :aiOptOut WHERE id = :conversationId")
     Completable updateAiOptOut(String conversationId, boolean aiOptOut);
+
+    /** Caller-scoped per-conversation wallpaper preset & scrim strength (V57, R3). */
+    @Query("UPDATE conversations SET wallpaperKey = :wallpaperKey, wallpaperDim = :wallpaperDim "
+            + "WHERE id = :conversationId")
+    Completable updateWallpaper(String conversationId, @Nullable String wallpaperKey, int wallpaperDim);
 
     @Query("DELETE FROM conversations")
     Completable clear();

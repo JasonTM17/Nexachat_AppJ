@@ -1,11 +1,16 @@
 package com.nexachat.admin;
 
+import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 /**
  * Keyword matches are found in the folded/leet views but reported against the
@@ -88,5 +93,87 @@ class SensitiveMessageScannerTest {
         assertThat(new TextNormalizer.FoldedView("tu tu", new int[]{0, 1, 2, 4, 5, 6})
                 .originalLength(0, 5))
                 .isEqualTo(6);
+    }
+
+    private static AlertRuleRow regexRule(String pattern) {
+        return new AlertRuleRow(UUID.randomUUID(), "probe", "SELF_HARM", "HIGH",
+                "REGEX", pattern, "any", false, true, null, null, null, null);
+    }
+
+    // ------------------------------------------------- B-M1 write-time ReDoS shapes
+
+    @Test
+    void validatePattern_rejectsLookaroundsDeepNestingExcessiveQuantifiersAndAlternationInQuantifiedGroups() {
+        SensitiveMessageScanner scanner = new SensitiveMessageScanner();
+        for (String evil : new String[] {
+                "(?=secret)word",            // lookahead
+                "word(?!x)",                  // negative lookahead
+                "(?<=a)b",                    // lookbehind
+                "(a|a)+",                    // overlapping alternation in quantified group
+                "(ab|a)+$",                  // overlapping alternation, quantified
+                "(((a)))",                   // group depth 3
+                "a*a*a*a*a*a*a*",            // 7 quantifiers
+                ".*.*",                      // adjacent unbounded wildcards
+                "\\d+\\d+",                  // repeated unbounded character classes
+                "[a-z]+[0-9]*"               // repeated character classes, one unbounded
+        }) {
+            assertThatThrownBy(() -> scanner.validatePattern("REGEX", evil))
+                    .as("pattern %s must be rejected", evil)
+                    .isInstanceOf(ApiException.class);
+        }
+    }
+
+    @Test
+    void validatePattern_acceptsBenignBoundedShapes() {
+        SensitiveMessageScanner scanner = new SensitiveMessageScanner();
+        for (String benign : new String[] {
+                "invoice\\s*#?\\d{1,4}",
+                "(ab|cd)\\d{2}",
+                "[A-Z]{2}\\d{3}",
+                "a+b"
+        }) {
+            assertThatCode(() -> scanner.validatePattern("REGEX", benign))
+                    .as("pattern %s must be accepted", benign)
+                    .doesNotThrowAnyException();
+        }
+    }
+
+    // ------------------------------------------------- B-M1 runtime step budget
+
+    @Test
+    void scan_abortsWorstCaseBacktrackingRuleInBoundedTime() {
+        SensitiveMessageScanner scanner = new SensitiveMessageScanner();
+        // Persisted before the stricter write-time validation: still must not
+        // hang. The required trailing 'b' is absent, which is the
+        // exponential-backtracking case.
+        AlertRuleRow evil = regexRule("(a+)+b");
+        String content = "a".repeat(SensitiveMessageScanner.MAX_SCAN_CHARS);
+
+        long start = System.nanoTime();
+        List<SensitiveMessageScanner.Match> matches = assertTimeoutPreemptively(
+                Duration.ofSeconds(10),
+                () -> scanner.scan(content, List.of(evil)));
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+        assertThat(matches).isEmpty();
+        // The 10 s assertTimeout above is the regression gate (the old code
+        // hangs forever); the wall-clock bound must tolerate a loaded test JVM.
+        assertThat(elapsedMs)
+                .as("step-bounded scan must abort in bounded CPU, not hang")
+                .isLessThan(1_000L);
+    }
+
+    @Test
+    void scan_stillMatchesBenignRegexRule() {
+        SensitiveMessageScanner scanner = new SensitiveMessageScanner();
+        AlertRuleRow rule = regexRule("invoice\\s*#?\\d{1,4}");
+
+        List<SensitiveMessageScanner.Match> matches =
+                scanner.scan("please pay invoice #4242 now", List.of(rule));
+
+        assertThat(matches).hasSize(1);
+        assertThat("please pay invoice #4242 now".substring(
+                matches.get(0).offset(), matches.get(0).offset() + matches.get(0).length()))
+                .isEqualTo("invoice #4242");
     }
 }

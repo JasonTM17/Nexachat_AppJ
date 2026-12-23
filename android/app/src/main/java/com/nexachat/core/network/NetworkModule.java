@@ -63,6 +63,23 @@ public final class NetworkModule {
         return builder.build();
     }
 
+    /**
+     * Dedicated high-timeout HTTP client for direct presigned S3 PUT uploads.
+     * Deliberately excludes AuthInterceptor, AcceptLanguageInterceptor, and
+     * TokenAuthenticator so neither app credentials nor extra headers leak to S3.
+     */
+    @Provides
+    @Singleton
+    @UploadOkHttpClient
+    public static OkHttpClient provideUploadOkHttpClient() {
+        return new OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(90, TimeUnit.SECONDS)
+                .addInterceptor(new MediaCacheRequestInterceptor())
+                .build();
+    }
+
     /** Foreground signal the reconnect loop uses to bound its parked re-arm. */
     @Provides
     @Singleton
@@ -128,6 +145,12 @@ public final class NetworkModule {
 
     @Provides
     @Singleton
+    public static com.nexachat.core.network.PresenceApi providePresenceApi(Retrofit retrofit) {
+        return retrofit.create(com.nexachat.core.network.PresenceApi.class);
+    }
+
+    @Provides
+    @Singleton
     public static AttachmentApi provideAttachmentApi(Retrofit retrofit) {
         return retrofit.create(AttachmentApi.class);
     }
@@ -154,5 +177,11 @@ public final class NetworkModule {
     @Singleton
     public static E2eeApi provideE2eeApi(Retrofit retrofit) {
         return retrofit.create(E2eeApi.class);
+    }
+
+    @Provides
+    @Singleton
+    public static LinkPreviewApi provideLinkPreviewApi(Retrofit retrofit) {
+        return retrofit.create(LinkPreviewApi.class);
     }
 }

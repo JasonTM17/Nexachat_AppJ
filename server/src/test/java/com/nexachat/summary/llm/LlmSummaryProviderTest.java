@@ -3,6 +3,9 @@ package com.nexachat.summary.llm;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.ProviderResult;
 import com.nexachat.summary.SummaryComplexityAssessor;
 import com.nexachat.summary.SummaryConsentRepository;
@@ -20,22 +23,33 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LlmSummaryProviderTest {
@@ -134,6 +148,75 @@ class LlmSummaryProviderTest {
                 .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.NO_CONSENT);
         assertThat(requests).hasValue(0);
     }
+
+    @ParameterizedTest
+    @EnumSource(AuthorizationChange.class)
+    void outboundGateRechecksCurrentAuthorization(AuthorizationChange change) {
+        SummaryWindow window = window();
+        UUID caller = UUID.randomUUID();
+        UUID includedSender = window.messages().getFirst().senderId();
+        AtomicBoolean currentSources = new AtomicBoolean(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(caller), null, List.of()));
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(caller)).thenReturn(true);
+        AtomicReference<Set<UUID>> currentExclusions = new AtomicReference<>(Set.of());
+        ConversationAiOptOuts aiOptOuts = mock(ConversationAiOptOuts.class);
+        when(aiOptOuts.optedOutUserIds(window.conversationId())).thenAnswer(ignored -> currentExclusions.get());
+
+        LlmProperties properties = mock(LlmProperties.class);
+        when(properties.isUsable()).thenReturn(true);
+        when(properties.isLocalUsable()).thenReturn(true);
+        when(properties.getMaxInputChars()).thenReturn(4_000);
+        LlmClient llmClient = mock(LlmClient.class);
+        LlmClient.TargetConfig primary = new LlmClient.TargetConfig(
+                URI.create("https://primary.example/chat/completions"), "", "primary", 1_000, 256);
+        LlmClient.TargetConfig secondary = new LlmClient.TargetConfig(
+                URI.create("https://secondary.example/chat/completions"), "", "secondary", 1_000, 256);
+        when(llmClient.cloudTarget()).thenReturn(primary);
+        when(llmClient.localTarget()).thenReturn(secondary);
+        when(llmClient.completeWithFallback(any(Prompt.class), eq(primary), isNull(), any(BooleanSupplier.class)))
+                .thenAnswer(call -> {
+                    Prompt prompt = call.getArgument(0);
+                    assertThat(prompt.senderIdsByLabel().values()).containsExactly(includedSender);
+                    BooleanSupplier allowed = call.getArgument(3);
+                    assertThat(allowed.getAsBoolean()).isTrue();
+                    switch (change) {
+                        case INCLUDED_AUTHOR -> currentExclusions.set(Set.of(includedSender));
+                        case UNRELATED_AUTHOR -> currentExclusions.set(Set.of(UUID.randomUUID()));
+                        case SOURCE_UNAVAILABLE -> currentSources.set(false);
+                    }
+                    assertThat(allowed.getAsBoolean()).isTrue();
+                    return new LlmClient.LlmCallResult(validEnglishJson(), "primary", null, null, false);
+                });
+
+        CircuitBreaker breaker = new CircuitBreaker(Clock.systemUTC());
+        LlmSummaryProvider provider = new LlmSummaryProvider(properties, llmClient,
+                new PromptBuilder(new ObjectMapper(), new Redactor()), new LlmOutputValidator(), breaker,
+                consentRepository, new SummaryComplexityAssessor(0, 0, 0), aiOptOuts);
+        Runnable requireCurrentSources = () -> {
+            if (!currentSources.get()) {
+                throw ApiException.of(ApiErrorCode.FORBIDDEN);
+            }
+        };
+        switch (change) {
+            case INCLUDED_AUTHOR ->
+                assertThatThrownBy(() -> provider.summarize(window, SummaryLanguage.EN, requireCurrentSources))
+                        .isInstanceOf(SummaryProviderException.class)
+                        .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
+            case UNRELATED_AUTHOR ->
+                assertThat(provider.summarize(window, SummaryLanguage.EN, requireCurrentSources).provider())
+                        .isEqualTo("primary");
+            case SOURCE_UNAVAILABLE ->
+                assertThatThrownBy(() -> provider.summarize(window, SummaryLanguage.EN, requireCurrentSources))
+                        .isInstanceOfSatisfying(ApiException.class,
+                                failure -> assertThat(failure.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN));
+        }
+        verify(llmClient, never()).completeWithTargetResult(any(Prompt.class), eq(secondary), any(BooleanSupplier.class));
+        assertThat(breaker.consecutiveFailures()).isZero();
+    }
+
+    enum AuthorizationChange { INCLUDED_AUTHOR, UNRELATED_AUTHOR, SOURCE_UNAVAILABLE }
 
     @Test
     void injectionCorpusStaysUntrustedAndCannotIntroduceForeignIdsOrSchema() throws Exception {
@@ -359,6 +442,72 @@ class LlmSummaryProviderTest {
         // Verified: it first tried Local (qwen2.5:3b), and upon failure smoothly escalated to Cloud (deepseek-flash)
         assertThat(attemptedModels).contains("qwen2.5:3b", "deepseek-flash");
         assertThat(result.model()).isEqualTo("deepseek-flash");
+    }
+
+    @Test
+    void refreshTrueEscalatesRoutineWindowAndIsolatesCloudVsLocalBreakers() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> lastModel = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean failCloud = new java.util.concurrent.atomic.AtomicBoolean(false);
+        startServer(exchange -> {
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            String model = new ObjectMapper().readTree(body).path("model").asText();
+            lastModel.set(model);
+            if (failCloud.get() && "deepseek-flash".equals(model)) {
+                respond(exchange, 500, "{\"error\":\"Cloud rate limit\"}");
+                return;
+            }
+            String json = "{\"overview\":\"Summary overview.\",\"keyPoints\":[],"
+                    + "\"decisions\":[],\"actionItems\":[],\"questions\":[],\"topics\":[]}";
+            respond(exchange, 200, response(json));
+        });
+
+        UUID caller = UUID.randomUUID();
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(caller)).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(caller), null, List.of()));
+
+        LlmProperties properties = new LlmProperties();
+        properties.setEnabled(true);
+        properties.setApiKey("cloud-key");
+        properties.setModel("deepseek-flash");
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setLocalEnabled(true);
+        properties.setLocalModel("qwen2.5:3b");
+        properties.setLocalApiKey("local-ollama");
+        properties.setLocalBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+
+        client = new LlmClient(properties, new ObjectMapper());
+        SummaryComplexityAssessor assessor = new SummaryComplexityAssessor(10, 1000, 3);
+        CircuitBreaker cloudBreaker = new CircuitBreaker(Clock.systemUTC());
+        CircuitBreaker localBreaker = new CircuitBreaker(Clock.systemUTC());
+        LlmSummaryProvider llm = new LlmSummaryProvider(
+                properties, client, new PromptBuilder(new ObjectMapper(), new Redactor()),
+                new LlmOutputValidator(), cloudBreaker, localBreaker, consentRepository, assessor,
+                ConversationAiOptOuts.none());
+
+        SummaryWindow routine = new SummaryWindow(UUID.randomUUID(), 1, 2, List.of(
+                new SummaryMessage(UUID.randomUUID(), 1, caller, "User", "Hello", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 2, caller, "User", "World", Instant.EPOCH, null)));
+        SummaryProviderSelector selector = new SummaryProviderSelector(
+                List.of(new StubLocalProvider(), llm), "auto", true, "cloud-key", true, assessor);
+
+        // refresh=true via selector escalates even a routine 2-message window straight to cloud primary.
+        var refreshed = selector.generate(selector.prepare(true, routine, true), routine, SummaryLanguage.EN);
+        assertThat(refreshed.generatedBy()).isEqualTo("LLM");
+        assertThat(lastModel.get()).isEqualTo("deepseek-flash");
+
+        // Trip cloud breaker (5 failures) and disable local fallback temporarily on a direct call?
+        // Simpler: trip cloudBreaker directly, verify local target still serves routine requests unaffected!
+        for (int i = 0; i < 5; i++) {
+            cloudBreaker.recordFailure();
+        }
+        assertThat(cloudBreaker.allowRequest()).isFalse();
+        assertThat(localBreaker.allowRequest()).isTrue();
+
+        ProviderResult routineAfterCloudOpen = llm.summarize(routine, SummaryLanguage.EN);
+        assertThat(routineAfterCloudOpen.model()).isEqualTo("qwen2.5:3b");
+        assertThat(localBreaker.allowRequest()).isTrue();
     }
 
     private LlmSummaryProvider provider(

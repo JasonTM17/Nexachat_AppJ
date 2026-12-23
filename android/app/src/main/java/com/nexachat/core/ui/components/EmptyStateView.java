@@ -21,10 +21,13 @@ import com.nexachat.R;
  */
 public class EmptyStateView extends FrameLayout {
 
+    private final LinearLayout contentColumn;
     private final ImageView iconView;
     private final TextView titleView;
     private final TextView messageView;
     private final MaterialButton actionButton;
+    private boolean hasIcon;
+    private boolean compact;
 
     public EmptyStateView(Context context) {
         this(context, null);
@@ -32,18 +35,12 @@ public class EmptyStateView extends FrameLayout {
 
     public EmptyStateView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        LinearLayout column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER);
-        int pad = getResources().getDimensionPixelSize(R.dimen.space_xl);
-        column.setPadding(pad, pad, pad, pad);
-        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        LayoutInflater.from(context).inflate(R.layout.view_empty_state, column, true);
-        iconView = column.findViewById(R.id.emptyIcon);
-        titleView = column.findViewById(R.id.emptyTitle);
-        messageView = column.findViewById(R.id.emptyMessage);
-        actionButton = column.findViewById(R.id.emptyAction);
+        LayoutInflater.from(context).inflate(R.layout.view_empty_state, this, true);
+        contentColumn = findViewById(R.id.emptyContentColumn);
+        iconView = findViewById(R.id.emptyIcon);
+        titleView = findViewById(R.id.emptyTitle);
+        messageView = findViewById(R.id.emptyMessage);
+        actionButton = findViewById(R.id.emptyAction);
     }
 
     public void setTitle(CharSequence title) {
@@ -59,13 +56,51 @@ public class EmptyStateView extends FrameLayout {
     }
 
     public void setIcon(@DrawableRes int iconRes) {
+        hasIcon = true;
         iconView.setImageResource(iconRes);
-        // Single-colour glyphs follow the brand colour; the multi-colour illustration keeps its palette.
-        iconView.setImageTintList(iconRes == R.drawable.ic_empty_chat
-                ? null
-                : ColorStateList.valueOf(MaterialColors.getColor(
-                        iconView, androidx.appcompat.R.attr.colorPrimary)));
-        iconView.setVisibility(VISIBLE);
+        // Single-colour glyphs sit in a soft tonal badge; the multi-colour illustration keeps its palette.
+        if (iconRes == R.drawable.ic_empty_chat) {
+            iconView.setBackground(null);
+            iconView.setPadding(0, 0, 0, 0);
+            iconView.setImageTintList(null);
+        } else {
+            iconView.setBackgroundResource(R.drawable.bg_state_icon_empty);
+            int pad = getResources().getDimensionPixelSize(R.dimen.space_md);
+            iconView.setPadding(pad, pad, pad, pad);
+            iconView.setImageTintList(ColorStateList.valueOf(MaterialColors.getColor(
+                    iconView, com.google.android.material.R.attr.colorOnPrimaryContainer)));
+        }
+        iconView.setVisibility(compact ? GONE : VISIBLE);
+    }
+
+    /**
+     * Switches between spacious centered layout and a compact top-aligned layout
+     * when an expanded collapsing header leaves limited vertical height.
+     */
+    public void setCompact(boolean compact) {
+        if (this.compact == compact) {
+            return;
+        }
+        this.compact = compact;
+        iconView.setVisibility(!compact && hasIcon ? VISIBLE : GONE);
+        if (contentColumn != null) {
+            contentColumn.setGravity(compact
+                    ? (Gravity.TOP | Gravity.CENTER_HORIZONTAL)
+                    : Gravity.CENTER);
+            int topPad = getResources().getDimensionPixelSize(
+                    compact ? R.dimen.space_md : R.dimen.space_xs);
+            int bottomPad = getResources().getDimensionPixelSize(
+                    compact ? R.dimen.space_sm : R.dimen.space_xs);
+            contentColumn.setPaddingRelative(
+                    contentColumn.getPaddingStart(),
+                    topPad,
+                    contentColumn.getPaddingEnd(),
+                    bottomPad);
+        }
+    }
+
+    public boolean isCompact() {
+        return compact;
     }
 
     public void setAction(@StringRes int labelRes, Runnable onClick) {

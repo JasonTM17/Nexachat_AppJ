@@ -14,8 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -142,10 +142,16 @@ class AskRecallUncitedCacheIT {
         JsonNode firstBody = objectMapper.readTree(first.getResponse().getContentAsString());
         assertThat(firstBody.path("mode").asText()).isEqualTo("LLM");
         assertThat(firstBody.path("answer").asText()).contains("alpha-bravo");
+        assertThat(embeddingCount(secretMessageId))
+                .as("the ask path lazily indexes the recalled text before deletion")
+                .isPositive();
 
         mockMvc.perform(delete("/api/v1/conversations/{c}/messages/{m}", conversationId, secretMessageId)
                         .header("Authorization", bearer(peer)))
                 .andExpect(status().isNoContent());
+        assertThat(embeddingCount(secretMessageId))
+                .as("recall removes derived embedding vectors for every model")
+                .isZero();
 
         MvcResult second = mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/ask")
                         .header("Authorization", bearer(caller))
@@ -185,6 +191,12 @@ class AskRecallUncitedCacheIT {
         return (value == null || value.isBlank()) ? fallback : value;
     }
 
+    private int embeddingCount(UUID messageId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM message_embeddings WHERE message_id = ?", Integer.class, messageId);
+        return count == null ? 0 : count;
+    }
+
     private String bearer(User user) {
         return "Bearer " + jwtService.generateAccessToken(user);
     }
@@ -195,8 +207,8 @@ class AskRecallUncitedCacheIT {
     }
 
     private void addMember(UUID userId) {
-        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, last_read_seq)"
-                + " VALUES (?, ?, 0)", conversationId, userId);
+        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_seq)"
+                + " VALUES (?, ?, now() - interval '5 minutes', 0)", conversationId, userId);
     }
 
     private UUID addMessage(UUID senderId, String content) {

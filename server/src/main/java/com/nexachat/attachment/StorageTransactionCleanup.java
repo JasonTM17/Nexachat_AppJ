@@ -9,6 +9,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 
 /** Coordinates non-transactional storage files with the database transaction. */
@@ -33,7 +34,18 @@ public final class StorageTransactionCleanup {
     /** Bind a newly stored object, including transaction-start and commit failures. */
     public static <T> T bind(StorageService storageService, String storageKey,
                              TransactionTemplate transaction, Supplier<T> bind) {
-        boolean[] completionHandled = {false};
+        return bindIfUnreferenced(storageService, storageKey, transaction, null, bind);
+    }
+
+    /**
+     * For a replayable destination the callback must take the same owner lock
+     * as the writer before checking for a committed reference. The lock stays
+     * held through object deletion, even if the original transaction has ended.
+     */
+    public static <T> T bindIfUnreferenced(StorageService storageService, String storageKey,
+                                           TransactionTemplate transaction,
+                                           BooleanSupplier lockAndCheckReference, Supplier<T> bind) {
+        boolean[] registered = {false};
         try {
             return transaction.execute(status -> {
                 TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -41,14 +53,14 @@ public final class StorageTransactionCleanup {
                     public void afterCompletion(int outcome) {
                         // An afterCommit listener may throw after the row is durable.
                         // Never compensate a committed (or uncertain) reference.
-                        completionHandled[0] = true;
                         if (outcome == STATUS_ROLLED_BACK) {
-                            deleteSafely(storageService, storageKey, "rollback");
+                            onRollback(storageService, storageKey, transaction, lockAndCheckReference);
                         } else if (outcome != STATUS_COMMITTED) {
                             log.warn("Stored file {} retained after uncertain transaction outcome", storageKey);
                         }
                     }
                 });
+                registered[0] = true;
                 T result = bind.get();
                 if (status.isRollbackOnly()) {
                     throw new UnexpectedRollbackException("Stored object bind marked rollback-only");
@@ -56,7 +68,10 @@ public final class StorageTransactionCleanup {
                 return result;
             });
         } catch (RuntimeException | Error failure) {
-            if (!completionHandled[0]) {
+            // A joined transaction may still be running. Once registered, only
+            // its completion callback may compensate. Presigned copies are
+            // created inside bind, so a start failure cannot own the shared key.
+            if (!registered[0] && lockAndCheckReference == null) {
                 deleteSafely(storageService, storageKey, "bind failure");
             }
             throw failure;
@@ -77,7 +92,7 @@ public final class StorageTransactionCleanup {
         });
     }
 
-    static void deleteAfterCommit(StorageService storageService, String storageKey) {
+    public static void deleteAfterCommit(StorageService storageService, String storageKey) {
         if (storageKey == null) {
             return;
         }
@@ -91,6 +106,28 @@ public final class StorageTransactionCleanup {
                 deleteSafely(storageService, storageKey, "commit");
             }
         });
+    }
+
+    private static void onRollback(StorageService storage, String key, TransactionTemplate bindTx,
+                                   BooleanSupplier lockAndCheckReference) {
+        if (lockAndCheckReference == null) {
+            deleteSafely(storage, key, "rollback");
+            return;
+        }
+        try {
+            // afterCompletion can still have the rolled-back connection bound.
+            // Start fresh and read *after* waiting for the writer's lock.
+            TransactionTemplate cleanup = new TransactionTemplate(bindTx.getTransactionManager());
+            cleanup.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            cleanup.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+            cleanup.executeWithoutResult(status -> {
+                if (!lockAndCheckReference.getAsBoolean()) {
+                    storage.deleteIfExists(key);
+                }
+            });
+        } catch (RuntimeException | Error ex) {
+            log.warn("Could not safely clean up {} after rollback", key, ex);
+        }
     }
 
     private static void deleteSafely(StorageService storageService, String storageKey, String outcome) {

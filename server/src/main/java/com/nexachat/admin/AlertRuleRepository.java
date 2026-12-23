@@ -98,25 +98,27 @@ public class AlertRuleRepository {
 
     public void insert(UUID id, String name, String category, String severity,
                        String patternType, String pattern, String locale,
-                       boolean builtIn, String description, UUID createdBy) {
+                       boolean builtIn, boolean enabled, String description, UUID createdBy) {
         jdbcTemplate.update("""
                 INSERT INTO alert_rules
                     (id, name, category, severity, pattern_type, pattern, locale,
-                     built_in, description, created_by)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     built_in, enabled, description, created_by)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, id, name, category, severity, patternType, pattern,
-                locale == null ? "any" : locale, builtIn, description, createdBy);
+                locale == null ? "any" : locale, builtIn, enabled, description, createdBy);
         evictEnabledCache();
     }
 
-    public void update(UUID id, String name, String severity, String pattern,
+    public void update(UUID id, String name, String category, String severity,
+                       String patternType, String pattern, String locale,
                        String description, boolean enabled) {
         jdbcTemplate.update("""
                 UPDATE alert_rules
-                SET name = ?, severity = ?, pattern = ?, description = ?,
-                    enabled = ?, updated_at = now()
+                SET name = ?, category = ?, severity = ?, pattern_type = ?, pattern = ?,
+                    locale = ?, description = ?, enabled = ?, updated_at = now()
                 WHERE id = ?
-                """, name, severity, pattern, description, enabled, id);
+                """, name, category, severity, patternType, pattern, locale, description,
+                enabled, id);
         evictEnabledCache();
     }
 

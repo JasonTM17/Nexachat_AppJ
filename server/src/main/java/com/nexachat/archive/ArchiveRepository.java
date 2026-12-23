@@ -43,6 +43,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL
@@ -81,6 +82,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL
@@ -120,11 +122,13 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL
               AND m.type = 'TEXT'
               AND m.content IS NOT NULL
+              AND public.f_unaccent(m.content) ILIKE '%http%'
               AND m.content ~* 'https{0,1}://'
               AND (CAST(:senderId AS uuid) IS NULL OR m.sender_id = CAST(:senderId AS uuid))
               AND (CAST(:fromTs AS timestamptz) IS NULL

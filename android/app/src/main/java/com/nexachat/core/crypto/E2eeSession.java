@@ -2,6 +2,7 @@ package com.nexachat.core.crypto;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.BuildConfig;
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.DevicePublicKey;
 import com.nexachat.core.crypto.E2eeCrypto.Envelope;
@@ -10,6 +11,7 @@ import com.nexachat.core.network.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.PolicyDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.RegisterDeviceRequest;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.SetE2eeRequest;
 import com.nexachat.core.network.dto.E2eeEnvelopeDto;
@@ -63,6 +65,7 @@ public final class E2eeSession {
 
     /** How long a cached member-device list is reused before a re-fetch. */
     static final long DEVICES_TTL_MS = TimeUnit.MINUTES.toMillis(5);
+    private static final long POLICY_TTL_MS = TimeUnit.SECONDS.toMillis(30);
     private static final int REGISTER_MAX_ATTEMPTS = 3;
     private static final long REGISTER_BACKOFF_MS = 2_000L;
     /** Fence value meaning "no session boundary applies to this operation". */
@@ -98,6 +101,8 @@ public final class E2eeSession {
     /** Monotonic id of {@link #registrationFlight}; guarded by {@link #identityLock}. */
     private long registrationFlightId;
     private final Map<String, CachedDevices> deviceCache = new ConcurrentHashMap<>();
+    @Nullable private volatile PolicyDto cachedPolicy;
+    private volatile long policyExpiresAtMs;
 
     @Inject
     public E2eeSession(@NonNull E2eeApi api, @NonNull DeviceKeyStore keyStore,
@@ -266,7 +271,8 @@ public final class E2eeSession {
                     }
                     return ApiResult.safeApiCall(api.registerDevice(
                             identity.getDeviceId(),
-                            new RegisterDeviceRequest(identity.publicKeyBase64Url())));
+                            new RegisterDeviceRequest(identity.publicKeyBase64Url(),
+                                    identity.signingPublicKeyBase64Url())));
                 })
                 .flatMap(result -> {
                     synchronized (identityLock) {
@@ -340,9 +346,11 @@ public final class E2eeSession {
         Identity existing = keyStore.identity(userId);
         if (existing != null) return existing;
         E2eeCrypto.KeyPair pair = E2eeCrypto.generateDeviceKeyPair();
+        E2eeCrypto.SigningKeyPair signing = E2eeCrypto.generateSigningKeyPair();
         String deviceId = keyStore.deviceId(userId);
-        keyStore.put(userId, deviceId, pair);
-        return new Identity(deviceId, pair.publicKey(), pair.privateKey());
+        keyStore.put(userId, deviceId, pair, signing);
+        return new Identity(deviceId, pair.publicKey(), pair.privateKey(),
+                signing.publicKey(), signing.privateKey());
     }
 
     /** Drops the stored pair and mints a fresh one under the identity lock. */
@@ -391,6 +399,58 @@ public final class E2eeSession {
                 .subscribeOn(Schedulers.io());
     }
 
+    /**
+     * Revokes one of this account's other active devices. Only the server-side
+     * registration and cached member rosters change; this installation's own
+     * identity is untouched. The current device is rejected here because
+     * signing out is the boundary that must also wipe its local identity —
+     * callers use {@link #revokeCurrentDevice(String)} for that.
+     *
+     * <p>The call is fenced by the same session epoch as every other identity
+     * operation: an account boundary during the request discards the result
+     * and never publishes a stale roster cache.
+     */
+    @NonNull
+    public Completable revokeOtherDevice(@NonNull String deviceId) {
+        final int epoch;
+        synchronized (identityLock) {
+            epoch = sessionGeneration;
+        }
+        return Completable.defer(() -> {
+                    synchronized (identityLock) {
+                        if (isStale(epoch)) {
+                            return Completable.error(staleSessionError());
+                        }
+                        if (deviceId.equals(currentDeviceId())) {
+                            return Completable.error(new E2eeException("E2EE_DEVICE_SELF"));
+                        }
+                    }
+                    return ApiResult.safeApiCall(api.revokeDevice(deviceId))
+                            .flatMapCompletable(result -> {
+                                if (result instanceof ApiResult.Success<?>) {
+                                    synchronized (identityLock) {
+                                        if (isStale(epoch)) {
+                                            return Completable.error(staleSessionError());
+                                        }
+                                        // The revoked device is gone from every
+                                        // conversation's active roster.
+                                        deviceCache.clear();
+                                    }
+                                    return Completable.complete();
+                                }
+                                if (result instanceof ApiResult.HttpError<?> http) {
+                                    return Completable.error(new E2eeException(
+                                            http.getErrorCode() != null
+                                                    ? http.getErrorCode()
+                                                    : "E2EE_HTTP_" + http.getStatus()));
+                                }
+                                return Completable.error(
+                                        new E2eeException("E2EE_NETWORK"));
+                            });
+                })
+                .subscribeOn(Schedulers.io());
+    }
+
     /** Wipes whichever identity is current; safe no-op when none exists. */
     public void wipeCurrent() {
         synchronized (identityLock) {
@@ -436,6 +496,8 @@ public final class E2eeSession {
         registrationFlight = null;
         registrationFlightKey = null;
         deviceCache.clear();
+        cachedPolicy = null;
+        policyExpiresAtMs = 0L;
         keyStore.clear(userId);
         keyStore.forgetCurrentUser();
     }
@@ -461,6 +523,39 @@ public final class E2eeSession {
     /** Drops all cached member-device lists (account boundary). */
     public void invalidateAllDevices() {
         deviceCache.clear();
+        cachedPolicy = null;
+        policyExpiresAtMs = 0L;
+    }
+
+    /** True when the compiled flag or cached server runtime policy shows the Encryption UI. */
+    public boolean isSettingsUiAllowed() {
+        if (BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
+            return true;
+        }
+        PolicyDto policy = cachedPolicy;
+        return policy != null && policy.isSettingsUiEnabled();
+    }
+
+    /** Fetches (with 30s TTL) the server runtime E2EE policy; fails closed on errors. */
+    @NonNull
+    public Single<PolicyDto> policy() {
+        return Single.defer(() -> {
+            PolicyDto existing = cachedPolicy;
+            if (existing != null && policyExpiresAtMs > System.currentTimeMillis()) {
+                return Single.just(existing);
+            }
+            return ApiResult.safeApiCall(api.getPolicy())
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<PolicyDto> success
+                                && success.getBody() != null) {
+                            PolicyDto body = success.getBody();
+                            cachedPolicy = body;
+                            policyExpiresAtMs = System.currentTimeMillis() + POLICY_TTL_MS;
+                            return body;
+                        }
+                        return new PolicyDto(false, false, false, 10, false);
+                    });
+        }).subscribeOn(Schedulers.io());
     }
 
     /**
@@ -628,6 +723,13 @@ public final class E2eeSession {
             if (!state.isEnabled()) {
                 return Single.error(new E2eeException("E2EE_NOT_ENABLED"));
             }
+            final boolean v2 = state.getVersion() == 2;
+            if (v2 && !identity.hasSigningKey()) {
+                // A v2 conversation requires the local Ed25519 signing pair;
+                // an old identity without one can only act as a v1 device.
+                return Single.<E2eeCrypto.EncryptedMessage>error(
+                        new E2eeException("E2EE_KEYSET_INVALID"));
+            }
             List<DevicePublicKey> recipients = new ArrayList<>(state.getDevices().size());
             boolean ownListed = false;
             boolean peerListed = false;
@@ -640,6 +742,11 @@ public final class E2eeSession {
                 }
                 byte[] publicKey = E2eeCrypto.memberPublicKey(device.getPublicKey());
                 if (publicKey == null) {
+                    return Single.<E2eeCrypto.EncryptedMessage>error(
+                            new E2eeException("E2EE_STALE_DEVICES"));
+                }
+                if (v2 && E2eeCrypto.memberSigningPublicKey(
+                        device.getSigningPublicKey()) == null) {
                     return Single.<E2eeCrypto.EncryptedMessage>error(
                             new E2eeException("E2EE_STALE_DEVICES"));
                 }
@@ -661,7 +768,7 @@ public final class E2eeSession {
                 // gets the trust verdict when it can no longer form a direct
                 // transcript: a stored record means the verified shape was
                 // reshaped, which is a keyset change, not stale devices.
-                return directKeysetTranscript(conversationId, state.getDevices()) == null
+                return directKeysetTranscript(conversationId, state.getDevices(), v2) == null
                         ? continueIfUntracked(selfUserId, conversationId,
                                 () -> Single.error(new E2eeException("E2EE_STALE_DEVICES")))
                         : Single.<E2eeCrypto.EncryptedMessage>error(
@@ -674,18 +781,18 @@ public final class E2eeSession {
             // record means a verified direct shape was reshaped, which fails
             // the same way; only untracked rosters (groups, never-verified
             // chats) keep the previous behavior.
-            byte[] transcript = directKeysetTranscript(conversationId, state.getDevices());
+            byte[] transcript = directKeysetTranscript(conversationId, state.getDevices(), v2);
             if (transcript == null) {
                 return continueIfUntracked(selfUserId, conversationId,
                         () -> encryptAndFence(epoch, plaintext, conversationId,
-                                senderId, clientMessageId, recipients));
+                                senderId, clientMessageId, recipients, identity, v2));
             }
             return trustStore.checkBeforeEncrypt(selfUserId, conversationId, transcript)
                     .flatMap(result -> result == KeysetTrustStore.CheckResult.CHANGED
                             ? Single.<E2eeCrypto.EncryptedMessage>error(
                                     new E2eeException("E2EE_KEYSET_CHANGED"))
                             : encryptAndFence(epoch, plaintext, conversationId,
-                                    senderId, clientMessageId, recipients));
+                                    senderId, clientMessageId, recipients, identity, v2));
         });
     }
 
@@ -699,7 +806,7 @@ public final class E2eeSession {
      */
     @Nullable
     private static byte[] directKeysetTranscript(@NonNull String conversationId,
-            @NonNull List<MemberDeviceDto> devices) {
+            @NonNull List<MemberDeviceDto> devices, boolean v2) {
         Map<String, List<MemberDeviceDto>> byUser = new LinkedHashMap<>();
         int malformedRows = 0;
         for (MemberDeviceDto device : devices) {
@@ -725,15 +832,25 @@ public final class E2eeSession {
             for (Map.Entry<String, List<MemberDeviceDto>> entry : byUser.entrySet()) {
                 List<KeysetCheck.Device> keys = new ArrayList<>(entry.getValue().size());
                 for (MemberDeviceDto device : entry.getValue()) {
+                    byte[] signingKey = v2
+                            ? E2eeCrypto.memberSigningPublicKey(
+                                    device.getSigningPublicKey())
+                            : null;
+                    if (v2 && signingKey == null) {
+                        throw new E2eeException("E2EE_KEYSET_INVALID");
+                    }
                     keys.add(new KeysetCheck.Device(
                             UUID.fromString(device.getDeviceId()),
                             KeysetCheck.ALGORITHM_X25519,
-                            E2eeCrypto.b64urlDecode(device.getPublicKey())));
+                            E2eeCrypto.b64urlDecode(device.getPublicKey()),
+                            signingKey));
                 }
                 rosters.add(new KeysetCheck.UserRoster(
                         UUID.fromString(entry.getKey()), keys));
             }
-            return KeysetCheck.transcript(UUID.fromString(conversationId), rosters);
+            return v2
+                    ? KeysetCheck.transcriptV2(UUID.fromString(conversationId), rosters)
+                    : KeysetCheck.transcript(UUID.fromString(conversationId), rosters);
         } catch (KeysetCheck.InvalidKeysetException | RuntimeException invalid) {
             throw new E2eeException("E2EE_KEYSET_INVALID");
         }
@@ -766,11 +883,20 @@ public final class E2eeSession {
     private Single<E2eeCrypto.EncryptedMessage> encryptAndFence(int epoch,
             @NonNull String plaintext, @NonNull String conversationId,
             @NonNull String senderId, @NonNull String clientMessageId,
-            @NonNull List<DevicePublicKey> recipients) {
+            @NonNull List<DevicePublicKey> recipients, @NonNull Identity identity,
+            boolean v2) {
         try {
-            return fencedEmit(epoch, crypto.encrypt(plaintext, conversationId,
-                    senderId, clientMessageId, recipients));
-        } catch (GeneralSecurityException failure) {
+            if (v2 && !identity.hasSigningKey()) {
+                return Single.error(new E2eeException("E2EE_KEYSET_INVALID"));
+            }
+            E2eeCrypto.EncryptedMessage encrypted = v2
+                    ? crypto.encryptV2(plaintext, conversationId, senderId,
+                            identity.getDeviceId(), identity.getSigningPrivateKey(),
+                            clientMessageId, recipients)
+                    : crypto.encrypt(plaintext, conversationId, senderId,
+                            clientMessageId, recipients);
+            return fencedEmit(epoch, encrypted);
+        } catch (GeneralSecurityException | IllegalArgumentException failure) {
             return Single.<E2eeCrypto.EncryptedMessage>error(
                     new E2eeException("E2EE_CRYPTO"));
         }
@@ -795,7 +921,8 @@ public final class E2eeSession {
             if (!state.isEnabled()) {
                 return Single.<byte[]>error(new E2eeException("E2EE_NOT_ENABLED"));
             }
-            byte[] transcript = directKeysetTranscript(conversationId, state.getDevices());
+            byte[] transcript = directKeysetTranscript(conversationId, state.getDevices(),
+                    state.getVersion() == 2);
             if (transcript == null) {
                 return Single.<byte[]>error(new E2eeException("E2EE_KEYSET_INVALID"));
             }
@@ -857,8 +984,8 @@ public final class E2eeSession {
                 }
             }
         }
-        return crypto.decrypt(content, parsed, identity.getDeviceId(),
-                identity.getPrivateKey(), conversationId, senderId, clientMessageId);
+        return decryptForIdentity(identity, userId, conversationId, senderId,
+                clientMessageId, content, parsed);
     }
 
     /**
@@ -872,6 +999,7 @@ public final class E2eeSession {
         return tokenStore.readTokens()
                 .flatMap(tokens -> Maybe.fromCallable(() -> {
                     String userId = TimeAndJwt.userIdFromJwt(tokens.getAccessToken(), moshi);
+                    if (userId == null) return null;
                     Identity identity = keyStore.identity(userId);
                     if (identity == null) return null;
                     List<Envelope> parsed = new ArrayList<>(
@@ -885,12 +1013,51 @@ public final class E2eeSession {
                             }
                         }
                     }
-                    Optional<String> plain = crypto.decrypt(content, parsed,
-                            identity.getDeviceId(), identity.getPrivateKey(),
-                            conversationId, senderId, clientMessageId);
+                    Optional<String> plain = decryptForIdentity(identity, userId,
+                            conversationId, senderId, clientMessageId, content, parsed);
                     return plain.orElse(null);
                 }))
                 .subscribeOn(Schedulers.io());
+    }
+
+    /**
+     * v2 messages are verified against the pinned v2 transcript (deviceId →
+     * signing key) when one exists; a v1 record or no record falls back to
+     * TOFU (the signing key embedded in the message), matching v1's trust
+     * level. v1 messages keep the original path unchanged.
+     */
+    @NonNull
+    private Optional<String> decryptForIdentity(@NonNull Identity identity,
+            @NonNull String ownerUserId, @NonNull String conversationId,
+            @NonNull String senderId, @NonNull String clientMessageId,
+            @Nullable String content, @NonNull List<Envelope> parsed) {
+        KeysetTrustStore.Record record = trustStore == null ? null
+                : trustStore.snapshot(ownerUserId, conversationId);
+        boolean pinnedV2 = record != null
+                && KeysetCheck.isV2Transcript(record.verifiedTranscript());
+        if (pinnedV2) {
+            // Once a v2 keyset is verified, v1/legacy ciphertext is a
+            // downgrade: only sender-signed e2ee2: rows may decrypt.
+            if (content == null || !content.startsWith(E2eeCrypto.CONTENT_PREFIX_V2)) {
+                return Optional.empty();
+            }
+            try {
+                Map<String, byte[]> pinnedKeys = KeysetCheck.v2SigningKeys(
+                        record.verifiedTranscript(), UUID.fromString(senderId));
+                return crypto.decryptV2(content, parsed, identity.getDeviceId(),
+                        identity.getPrivateKey(), conversationId, senderId,
+                        clientMessageId, pinnedKeys);
+            } catch (RuntimeException malformed) {
+                return Optional.empty();
+            }
+        }
+        if (content != null && content.startsWith(E2eeCrypto.CONTENT_PREFIX_V2)) {
+            return crypto.decryptV2(content, parsed, identity.getDeviceId(),
+                    identity.getPrivateKey(), conversationId, senderId,
+                    clientMessageId, null);
+        }
+        return crypto.decrypt(content, parsed, identity.getDeviceId(),
+                identity.getPrivateKey(), conversationId, senderId, clientMessageId);
     }
 
     /**
@@ -934,7 +1101,9 @@ public final class E2eeSession {
     @NonNull
     private static String registrationMarker(@NonNull String userId,
             @NonNull Identity identity) {
-        return userId + '|' + identity.getDeviceId() + '|' + identity.publicKeyBase64Url();
+        return userId + '|' + identity.getDeviceId() + '|' + identity.publicKeyBase64Url()
+                + '|' + (identity.signingPublicKeyBase64Url() == null ? ""
+                        : identity.signingPublicKeyBase64Url());
     }
 
     /** Error whose message is the server error code, so UI can branch on it. */

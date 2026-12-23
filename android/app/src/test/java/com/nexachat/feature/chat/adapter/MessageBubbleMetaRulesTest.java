@@ -6,7 +6,10 @@ import com.nexachat.data.DeliveryStatus;
 import java.util.Collections;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 public final class MessageBubbleMetaRulesTest {
 
@@ -23,5 +26,27 @@ public final class MessageBubbleMetaRulesTest {
                 MessageBubbleMetaRules.policyFor(callLog));
         assertNotEquals(MessageBubbleMetaRules.MetaRowPolicy.HIDDEN,
                 MessageBubbleMetaRules.policyFor(callLog));
+    }
+
+    @Test
+    public void useMediaMetaPillHighlightsStickersAndMediaOnlyRowsOverWallpaper() {
+        assertTrue(MessageBubbleMetaRules.isBorderlessRow(true, false));
+        assertTrue(MessageBubbleMetaRules.isBorderlessRow(false, true));
+        assertFalse(MessageBubbleMetaRules.isBorderlessRow(false, false));
+
+        assertTrue(MessageBubbleMetaRules.useMediaMetaPill(true, true));
+        assertFalse(MessageBubbleMetaRules.useMediaMetaPill(true, false));
+        assertFalse(MessageBubbleMetaRules.useMediaMetaPill(false, true));
+        assertFalse(MessageBubbleMetaRules.useMediaMetaPill(false, false));
+    }
+
+    @Test
+    public void formatVideoDurationDisplaysLengthOnlyWhenPositive() {
+        assertNull(MessageBubbleMetaRules.formatVideoDuration(null));
+        assertNull(MessageBubbleMetaRules.formatVideoDuration(0L));
+        assertNull(MessageBubbleMetaRules.formatVideoDuration(-250L));
+        assertEquals("0:01", MessageBubbleMetaRules.formatVideoDuration(450L));
+        assertEquals("0:08", MessageBubbleMetaRules.formatVideoDuration(8_000L));
+        assertEquals("1:15", MessageBubbleMetaRules.formatVideoDuration(75_000L));
     }
 }

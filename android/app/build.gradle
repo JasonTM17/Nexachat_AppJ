@@ -1,3 +1,4 @@
+import groovy.xml.XmlSlurper
 import java.util.Properties
 import java.util.Locale
 
@@ -79,6 +80,22 @@ File resolvedStoreFile = hasReleaseSigning ? resolveStoreFile(releaseStoreFilePa
 
 def apiBaseUrl = providers.gradleProperty('apiBaseUrl')
     .orElse(localProps.getProperty('API_BASE_URL') ?: 'http://10.0.2.2:8080')
+// Release artifacts must target HTTPS. The debug/localSmoke default loopback URL is
+// deliberately unusable in production, so fail fast instead of shipping a build that
+// cannot reach the API. Plain assemble/build/test/check/bundle invocations include
+// release variants too and therefore need an explicit HTTPS override.
+def releaseBuildRequested = gradle.startParameter.taskNames.any { rawTask ->
+    def taskName = rawTask.substring(rawTask.lastIndexOf(':') + 1).toLowerCase(Locale.ROOT)
+    taskName.contains('release') || taskName in ['assemble', 'build', 'bundle', 'test', 'check']
+}
+if (releaseBuildRequested) {
+    def releaseApiUrl = apiBaseUrl.get().trim()
+    if (!(releaseApiUrl ==~ /^https:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/.*)?$/)) {
+        throw new GradleException(
+                'Release builds require an HTTPS API_BASE_URL: pass -PapiBaseUrl=https://... '
+                        + 'or set API_BASE_URL in local.properties.')
+    }
+}
 def firebaseRealtimeEnabled = providers.gradleProperty('firebaseRealtimeEnabled')
     .map { it.toBoolean() }
     .orElse(false)
@@ -130,6 +147,7 @@ def generatedReleaseManifest = layout.buildDirectory
     .file('generated/invite-link/release/AndroidManifest.xml').get().asFile
 def generateReleaseInviteManifest = tasks.register('generateReleaseInviteManifest') {
     inputs.property('releaseInviteLinkHttpsHost', releaseInviteLinkHttpsHost)
+    inputs.property('clipAppLinkPath', '/social/clip/')
     outputs.file(generatedReleaseManifest)
     doLast {
         generatedReleaseManifest.parentFile.mkdirs()
@@ -146,6 +164,15 @@ def generateReleaseInviteManifest = tasks.register('generateReleaseInviteManifes
                     android:scheme="https"
                     android:host="\${inviteLinkHttpsHost}"
                     android:pathPrefix="/join/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="nexachat.io.vn"
+                    android:pathPrefix="/social/clip/" />
             </intent-filter>
         </activity>
     </application>
@@ -170,13 +197,20 @@ if (releaseVersionCode < 1 || releaseVersionCode > 2100000000) {
 }
 
 android {
-    namespace 'com.nexachat'
-    compileSdk 36
+    namespace = 'com.nexachat'
+    compileSdk = 37
+
+    // In-app language changes must work offline even for Play bundle installs.
+    bundle {
+        language {
+            enableSplit = false
+        }
+    }
 
     defaultConfig {
         applicationId 'com.nexachat'
-        minSdk 26
-        targetSdk 36
+        minSdk = 26
+        targetSdk = 36
         versionCode releaseVersionCode.intValue()
         versionName releaseVersionName
 
@@ -189,7 +223,10 @@ android {
         }
 
         ndk {
-            abiFilters += ['arm64-v8a', 'x86_64']
+            // Release ships arm64-v8a only (physical phones). Debug/localSmoke add x86_64
+            // below for emulator runs and instrumented tests; keeping x86_64 here also
+            // packaged ~15 MB of unused native libraries in direct release APKs.
+            abiFilters += ['arm64-v8a']
         }
 
         // Backend base URL — override in local.properties (LAN demo) or via
@@ -200,6 +237,7 @@ android {
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${googleWebClientId}\""
         // Experimental E2EE v1 activation is off for every variant by default.
         buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
+        buildConfigField 'boolean', 'E2EE_SETTINGS_UI_ENABLED', 'false'
         buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
         manifestPlaceholders = [inviteLinkHttpsHost: '']
         resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
@@ -219,7 +257,7 @@ android {
     buildTypes {
         release {
             minifyEnabled true
-            shrinkResources true
+            shrinkResources = true
             signingConfig = (hasReleaseSigning && !skipSigning) ? signingConfigs.getByName('release') : null
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // Release never compiles experimental E2EE v1 activation on, even
@@ -227,17 +265,21 @@ android {
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
             // Release uses the verified domain for App Links and invite sharing
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', "\"${releaseInviteLinkHttpsHost}\""
-            manifestPlaceholders = [inviteLinkHttpsHost: releaseInviteLinkHttpsHost]
+            manifestPlaceholders = [inviteLinkHttpsHost: releaseInviteLinkHttpsHost, userAppLinkAutoVerify: 'true']
             resValue 'string', 'invite_https_deep_link_pattern', "https://${releaseInviteLinkHttpsHost}/join/{token}"
         }
         debug {
             applicationIdSuffix '.debug'
+            // Keep x86_64 native libraries for x86_64 emulators and instrumented tests.
+            ndk {
+                abiFilters += ['arm64-v8a', 'x86_64']
+            }
             // Debug may opt experimental E2EE v1 activation in via the property.
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             // Debug and localSmoke leave INVITE_LINK_HTTPS_HOST empty so developers are not tied to the domain.
             // The nav pattern stays the custom scheme so the graph can inflate without an HTTPS filter.
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
-            manifestPlaceholders = [inviteLinkHttpsHost: '']
+            manifestPlaceholders = [inviteLinkHttpsHost: '', userAppLinkAutoVerify: 'false']
             resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
         }
         // local-smoke build. The Gradle name has no hyphen; build type names are identifiers.
@@ -246,23 +288,42 @@ android {
             initWith debug
             applicationIdSuffix '.localsmoke'
             matchingFallbacks = ['debug']
+            // Keep emulator support for local smoke runs, matching debug.
+            ndk {
+                abiFilters += ['arm64-v8a', 'x86_64']
+            }
             // Same opt-in surface as debug for local smoke deployments.
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
-            manifestPlaceholders = [inviteLinkHttpsHost: '']
-            resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
+            manifestPlaceholders = [inviteLinkHttpsHost: '', userAppLinkAutoVerify: 'false']
+            // initWith debug already supplies the custom-scheme navigation pattern.
+        }
+    }
+
+    flavorDimensions += ['distribution']
+    productFlavors {
+        direct {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"direct"'
+            buildConfigField 'boolean', 'SELF_UPDATE_INSTALL_ENABLED', 'true'
+        }
+        play {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"play"'
+            buildConfigField 'boolean', 'SELF_UPDATE_INSTALL_ENABLED', 'false'
         }
     }
 
     compileOptions {
-        coreLibraryDesugaringEnabled true
+        coreLibraryDesugaringEnabled = true
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
     }
 
     buildFeatures {
-        buildConfig true
-        viewBinding true
+        buildConfig = true
+        resValues = true
+        viewBinding = true
     }
 
     packaging {
@@ -272,8 +333,17 @@ android {
     }
 
     sourceSets {
+        getByName('main').assets.srcDir(layout.buildDirectory.dir('generated/groupCallAssets').get().asFile)
         getByName('release').manifest.srcFile(generatedReleaseManifest)
         getByName('androidTest').assets.srcDir("$projectDir/schemas")
+    }
+}
+
+// CI asserts the encryption policy against both compiled release BuildConfigs.
+// AGP 9 enables only debug unit tests by default.
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { variant ->
+        variant.hostTests[com.android.build.api.variant.HostTestBuilder.UNIT_TEST_TYPE].enable = true
     }
 }
 
@@ -283,14 +353,23 @@ tasks.configureEach { task ->
     }
 }
 
+// Package only our self-hosted WebRTC client. The Android host supplies signaling.
+def syncGroupCallAssets = tasks.register('syncGroupCallAssets', Sync) {
+    from(rootProject.file('../site/social')) {
+        include 'group-call.js', 'group-call.css'
+    }
+    into layout.buildDirectory.dir('generated/groupCallAssets')
+}
+tasks.named('preBuild').configure { dependsOn(syncGroupCallAssets) }
+
 tasks.register('checkReleaseExcludesDebugPushHook') {
     group = 'verification'
     description = 'Fails when the debug push injection hook is present in release sources or the merged release manifest.'
     def mainSources = file('src/main')
     def releaseSources = file('src/release')
     def manifestDirs = [
-            layout.buildDirectory.dir('intermediates/merged_manifest/release'),
-            layout.buildDirectory.dir('intermediates/merged_manifests/release'),
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
     ]
     doLast {
         def markers = ['DebugPushInjectionReceiver', 'com.nexachat.debug.INJECT_PUSH']
@@ -325,7 +404,9 @@ tasks.register('checkReleaseExcludesDebugPushHook') {
                 return
             }
             root.eachFileRecurse { candidate ->
-                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml') {
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && (rel.startsWith('release/') || rel.contains('Release/'))) {
                     manifests.add(candidate)
                 }
             }
@@ -357,8 +438,8 @@ tasks.register('checkDebugManifestContainsPushHook') {
     group = 'verification'
     description = 'Fails when the merged debug manifest does not register the shell-only push injection receiver.'
     def manifestDirs = [
-            layout.buildDirectory.dir('intermediates/merged_manifest/debug'),
-            layout.buildDirectory.dir('intermediates/merged_manifests/debug'),
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
     ]
     doLast {
         def manifests = []
@@ -368,7 +449,9 @@ tasks.register('checkDebugManifestContainsPushHook') {
                 return
             }
             root.eachFileRecurse { candidate ->
-                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml') {
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && (rel.startsWith('debug/') || rel.contains('Debug/'))) {
                     manifests.add(candidate)
                 }
             }
@@ -401,37 +484,80 @@ tasks.register('checkDebugManifestContainsPushHook') {
     }
 }
 
+tasks.register('checkPlayFlavorOmitsInstallPackages') {
+    group = 'verification'
+    description = 'Fails if REQUEST_INSTALL_PACKAGES appears in any merged play flavor manifest.'
+    def manifestDirs = [
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
+    ]
+    doLast {
+        def manifests = []
+        manifestDirs.each { dir ->
+            def root = dir.get().asFile
+            if (!root.isDirectory()) {
+                return
+            }
+            root.eachFileRecurse { candidate ->
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && rel.startsWith('play')) {
+                    manifests.add(candidate)
+                }
+            }
+        }
+        if (manifests.isEmpty()) {
+            throw new GradleException(
+                    'checkPlayFlavorOmitsInstallPackages: no merged play AndroidManifest.xml was produced')
+        }
+        manifests.each { manifest ->
+            if (manifest.getText('UTF-8').contains('REQUEST_INSTALL_PACKAGES')) {
+                throw new GradleException(
+                        "Play flavor merged manifest must not declare REQUEST_INSTALL_PACKAGES: ${manifest}")
+            }
+        }
+        logger.lifecycle("checkPlayFlavorOmitsInstallPackages: verified ${manifests.size()} play manifest(s) omit REQUEST_INSTALL_PACKAGES")
+    }
+}
+
 tasks.named('checkReleaseExcludesDebugPushHook').configure {
-    dependsOn('processReleaseManifest')
+    dependsOn(tasks.matching { it.name ==~ /process(Direct|Play)?ReleaseManifest/ })
 }
 
 tasks.named('checkDebugManifestContainsPushHook').configure {
-    dependsOn('processDebugManifest')
+    dependsOn(tasks.matching { it.name ==~ /process(Direct|Play)?DebugManifest/ })
 }
 
-tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
+tasks.named('checkPlayFlavorOmitsInstallPackages').configure {
+    dependsOn(tasks.matching { it.name ==~ /processPlay(Debug|Release)Manifest/ })
+}
+
+tasks.matching { it.name in ['testDebugUnitTest', 'testDirectDebugUnitTest', 'testPlayDebugUnitTest'] }.configureEach {
+    dependsOn(tasks.matching {
+        it.name ==~ /(process.*(Debug|Release)Manifest|generate.*ResValues)/
+    })
     dependsOn(
-            'processReleaseManifest',
             'checkReleaseExcludesDebugPushHook',
             'checkDebugManifestContainsPushHook',
-            'generateDebugResValues',
-            'generateDebugAndroidTestResValues',
-            'generateLocalSmokeResValues',
-            'generateReleaseResValues')
+            'checkPlayFlavorOmitsInstallPackages')
 }
 
-tasks.matching { it.name == 'assembleDebug' }.configureEach {
+tasks.matching { it.name in ['assembleDebug', 'assembleDirectDebug', 'assemblePlayDebug'] }.configureEach {
     dependsOn('checkDebugManifestContainsPushHook')
 }
 
-tasks.matching { it.name == 'assembleRelease' }.configureEach {
+tasks.matching { it.name in ['assemblePlayDebug', 'assemblePlayRelease', 'bundlePlayRelease'] }.configureEach {
+    dependsOn('checkPlayFlavorOmitsInstallPackages')
+}
+
+tasks.matching { it.name in ['assembleRelease', 'assembleDirectRelease', 'assemblePlayRelease', 'bundlePlayRelease'] }.configureEach {
     dependsOn('checkReleaseExcludesDebugPushHook')
 }
 
 gradle.taskGraph.whenReady { graph ->
     def releasePackagingRequested = graph.allTasks.any { task ->
-        task.path in [':app:assembleRelease', ':app:packageRelease', ':app:bundleRelease', ':app:validateSigningRelease'] ||
-            task.name in ['assembleRelease', 'packageRelease', 'bundleRelease', 'validateSigningRelease']
+        task.name ==~ /(assemble|package|bundle|validateSigning)(Direct|Play|DirectRelease|PlayRelease)?(Release)?/ &&
+            task.name.endsWith('Release')
     }
     if (releasePackagingRequested && !skipSigning) {
         if (!hasReleaseSigning) {
@@ -451,7 +577,7 @@ gradle.taskGraph.whenReady { graph ->
 
 // Reports the Firebase configuration state per variant. Prints package names and
 // booleans only — never API keys, app ids, or other values from google-services.json.
-def generatedValuesByVariant = ['debug', 'release'].collectEntries { variant ->
+def generatedValuesByVariant = ['directDebug', 'playDebug', 'directRelease', 'playRelease'].collectEntries { variant ->
     def capitalized = variant.capitalize()
     [variant, [
         file("build/generated/res/process${capitalized}GoogleServices/values/values.xml"),
@@ -462,7 +588,7 @@ def generatedValuesByVariant = ['debug', 'release'].collectEntries { variant ->
 tasks.register('checkFirebaseConfig') {
     group = 'verification'
     description = 'Reports whether google-services.json produced Firebase resources for each variant.'
-    dependsOn tasks.matching { it.name ==~ /process(Debug|Release)GoogleServices/ }
+    dependsOn tasks.matching { it.name ==~ /process.*GoogleServices/ }
     doLast {
         if (!googleServicesJsonPresent) {
             logger.lifecycle('Firebase configured: no')
@@ -473,8 +599,8 @@ tasks.register('checkFirebaseConfig') {
             .collect { it.client_info?.android_client_info?.package_name }
             .findAll { it != null }
         def appIds = [:]
-        ['debug', 'release'].each { variant ->
-            def expectedPackage = variant == 'debug' ? 'com.nexachat.debug' : 'com.nexachat'
+        ['directDebug', 'playDebug', 'directRelease', 'playRelease'].each { variant ->
+            def expectedPackage = variant.endsWith('Debug') ? 'com.nexachat.debug' : 'com.nexachat'
             def packageResolved = clientPackages.contains(expectedPackage)
             def generated = generatedValuesByVariant[variant].find { it.isFile() }
             def hasAppId = false
@@ -492,13 +618,25 @@ tasks.register('checkFirebaseConfig') {
                 "(variant=${variant}, client=${expectedPackage}, resolved=${packageResolved}, " +
                 "google_app_id=${hasAppId}, default_web_client_id=${hasWebClientId})")
         }
-        if (appIds.debug != null && appIds.release != null) {
-            logger.lifecycle("Firebase debug and release app ids differ: ${appIds.debug != appIds.release}")
+        if (appIds.directDebug != null && appIds.directRelease != null) {
+            logger.lifecycle("Firebase debug and release app ids differ: ${appIds.directDebug != appIds.directRelease}")
         }
     }
 }
 
+// Load Mockito before the test VM starts. Dynamic self-attachment can fail on
+// busy Windows hosts and is unnecessary on CI. This is test-only.
+def mockitoAgent = configurations.create("mockitoAgent") {
+    canBeConsumed = false
+    transitive = false
+}
+
+tasks.withType(Test).configureEach {
+    jvmArgumentProviders.add({ ["-javaagent:" + mockitoAgent.singleFile.absolutePath] } as CommandLineArgumentProvider)
+}
+
 dependencies {
+    add("mockitoAgent", libs.mockito.core)
     constraints {
         // Media3 requests Guava 33.3.1-android. CVE-2026-102554 deserializes
         // attacker-controlled CompactHash* sizes; 33.7.2-android is the fix.
@@ -507,11 +645,16 @@ dependencies {
 
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
+    // Align kotlinx-serialization core and json (Room androidTest pulls json 1.8.1 while lifecycle pulls bom 1.7.3).
+    implementation platform(libs.kotlinx.serialization.bom)
+
     // E2EE v1: X25519 + HKDF subtle primitives for direct-chat encryption
     implementation(libs.tink.android)
 
     // Activity / Navigation / Lifecycle / Views
     implementation(libs.androidx.appcompat)
+    implementation(libs.androidx.activity)
+    implementation(libs.androidx.core.splashscreen)
     implementation(libs.material)
     implementation(libs.androidx.constraintlayout)
     implementation(libs.androidx.recyclerview)
@@ -545,6 +688,9 @@ dependencies {
     implementation(libs.rxjava)
     implementation(libs.rxandroid)
 
+    // Map surface — osmdroid renders the OSM tiles our proxy serves
+    implementation(libs.osmdroid.android)
+
     // Image loading (avatars, media messages)
     implementation(libs.glide)
     annotationProcessor(libs.glide.compiler)
@@ -552,11 +698,19 @@ dependencies {
     // Media playback — voice/video messages
     implementation(libs.bundles.media3)
 
+    // CameraX 1.4+ photo/video capture with GLSL SurfaceProcessor filters
+    implementation(libs.bundles.camerax)
+    implementation(libs.androidx.viewpager2)
+    implementation(libs.guava)
+
     // In-app audio calls
     implementation(libs.stream.webrtc)
 
     // E.164 phone normalization
     implementation(libs.libphonenumber)
+
+    // Offline QR code encoding & decoding for add-friend cards
+    implementation(libs.zxing.core)
 
     // WorkManager (Outbox sync worker)
     implementation(libs.androidx.work.runtime)
@@ -574,6 +728,7 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
     implementation(libs.googleid)
+    implementation(libs.kotlin.stdlib)
 
     // Unit tests
     testImplementation(libs.bundles.unit.test)

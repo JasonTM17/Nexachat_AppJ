@@ -4,6 +4,7 @@ import com.nexachat.attachment.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
+import com.nexachat.conversation.ConversationMember;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.dto.MessageDeletedPayload;
@@ -72,11 +73,11 @@ class MessageMutationServiceTest {
         ReflectionTestUtils.setField(message, "clientMessageId", UUID.randomUUID());
         ReflectionTestUtils.setField(message, "createdAt", Instant.now().minusSeconds(60));
         lenient().when(memberRepository.existsByConversation_IdAndUser_Id(any(), any())).thenReturn(true);
+        lenient().when(memberRepository.existsAdmittedAt(any(), any(), any())).thenReturn(true);
         lenient().when(messageRepository.findByIdForUpdate(messageId)).thenReturn(Optional.of(message));
         lenient().when(conversationRepository.findByIdForUpdate(any()))
                 .thenReturn(Optional.of(conversation));
-        lenient().when(conversationRepository.incrementChangeVersion(any())).thenReturn(1);
-        lenient().when(conversationRepository.findChangeVersion(any())).thenReturn(1L);
+        lenient().when(conversationRepository.incrementAndGetChangeVersion(any())).thenReturn(1L);
         lenient().when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
         lenient().when(messageRepository.findRowById(messageId)).thenAnswer(ignored -> Optional.of(row(message)));
         lenient().when(attachmentRepository.findByMessage_IdIn(any())).thenReturn(List.of());
@@ -93,7 +94,7 @@ class MessageMutationServiceTest {
         assertThat(response.editedAt()).isNotNull();
         assertThat(message.getContent()).isEqualTo("after");
         assertThat(message.getChangeVersion()).isEqualTo(1L);
-        verify(conversationRepository).incrementChangeVersion(conversationId);
+        verify(conversationRepository).incrementAndGetChangeVersion(conversationId);
         verify(eventPublisher).publishEvent(any(MessageUpdatedEvent.class));
         verify(eventPublisher, never()).publishEvent(any(MessageDeletedEvent.class));
     }
@@ -170,7 +171,7 @@ class MessageMutationServiceTest {
         assertThat(response.content()).isEqualTo("same");
         assertThat(response.editedAt()).isEqualTo(editedAt);
         assertThat(message.getChangeVersion()).isZero();
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -183,7 +184,7 @@ class MessageMutationServiceTest {
         assertThat(deletedAt).isNotNull();
         assertThat(message.getContent()).isNull();
         assertThat(message.getChangeVersion()).isEqualTo(1L);
-        verify(conversationRepository, times(1)).incrementChangeVersion(conversationId);
+        verify(conversationRepository, times(1)).incrementAndGetChangeVersion(conversationId);
         verify(reactionRepository).deleteByMessageId(messageId);
         ArgumentCaptor<MessageDeletedEvent> deleted = ArgumentCaptor.forClass(MessageDeletedEvent.class);
         verify(eventPublisher, times(1)).publishEvent(deleted.capture());
@@ -224,8 +225,66 @@ class MessageMutationServiceTest {
                 () -> service.delete(otherUserId, conversationId, messageId));
 
         assertThat(error.getCode()).isEqualTo(ApiErrorCode.NOT_MESSAGE_AUTHOR);
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    // ------------------------------------------------- pre-join history fence
+
+    @Test
+    void editByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
+        // Re-admitted member: joined_at is after the message's created_at.
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
+                .thenReturn(false);
+
+        ApiException error = catchThrowableOfType(ApiException.class,
+                () -> service.edit(userId, conversationId, messageId, "next"));
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND);
+        assertThat(message.getContent()).isEqualTo("before");
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void deleteByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
+                .thenReturn(false);
+
+        ApiException error = catchThrowableOfType(ApiException.class,
+                () -> service.delete(userId, conversationId, messageId));
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND);
+        assertThat(message.getDeletedAt()).isNull();
+        verify(reactionRepository, never()).deleteByMessageId(any());
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void deleteByPostMessageGroupAdminGetsMessageNotFoundForPreJoinMessage() {
+        // The actor IS a current group admin, but was not a member when the
+        // message was created — the admin delete path must not reach it.
+        Conversation group = Conversation.group(author, "Team");
+        ReflectionTestUtils.setField(group, "id", conversationId);
+        when(conversationRepository.findByIdForUpdate(conversationId))
+                .thenReturn(Optional.of(group));
+        // Lenient: the admission fence fires before the admin-role lookup runs.
+        lenient().when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(group));
+        ReflectionTestUtils.setField(message, "conversation", group);
+        lenient().when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(Optional.of(adminMember(group)));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
+                .thenReturn(false);
+
+        ApiException error = catchThrowableOfType(ApiException.class,
+                () -> service.delete(userId, conversationId, messageId));
+
+        assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND);
+        assertThat(message.getDeletedAt()).isNull();
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    private ConversationMember adminMember(Conversation group) {
+        return ConversationMember.join(group, author, ConversationMember.Role.ADMIN);
     }
 
     @Test

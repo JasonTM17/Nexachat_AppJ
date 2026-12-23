@@ -100,7 +100,7 @@ final class SyncDrainProbe {
      * skipped reconcile work on its normal trigger path. Optional wiring in
      * the {@code onFlightJoined} seam style; the default is a no-op.
      */
-    @VisibleForTesting volatile Runnable onPrunesDeferredDrainEnd = () -> {};
+    volatile Runnable onPrunesDeferredDrainEnd = () -> {};
 
     boolean recording() { return recording; }
 

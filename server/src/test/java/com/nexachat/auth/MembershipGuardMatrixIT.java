@@ -8,7 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.io.BufferedReader;
@@ -119,7 +119,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 // These routes resolve the target resource before any conversation
                 // id exists, so their "unknown target" case is an unknown message or
                 // attachment rather than an unknown conversation.
-                case "rest-017", "rest-081", "rest-091", "rest-019", "rest-037", "rest-137", "rest-149" -> unknownTarget;
+                case "rest-017", "rest-081", "rest-091", "rest-019", "rest-037", "rest-137", "rest-149", "rest-254" -> unknownTarget;
                 default -> unknownConversation;
             };
             assertCase(op, "unknown", f.outsider(), unknownProbe, op.unknown());
@@ -216,6 +216,8 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         get("/api/v1/conversations/" + directId + "/archive?type=MEDIA", peer).andExpect(status().is(200));
         get("/api/v1/conversations/" + directId + "/calls", peer).andExpect(status().is(200));
         get("/api/v1/attachments/" + attachmentId + "/content", peer).andExpect(status().is(200));
+        request(HttpMethod.POST, "/api/v1/attachments/" + attachmentId + "/copy", peer, null)
+                .andExpect(status().is(201));
         get(attachmentUrl, peer).andExpect(status().is(200));
 
         // Polls are the one GROUP-only surface on this list: the member is
@@ -298,21 +300,30 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     }
 
     @Test
-    void groupOnlyRoutesDisagreeAboutTypeVersusMembershipOrder() throws Exception {
+    void groupOnlyRoutesAgreeOnMembershipBeforeTypeOrder() throws Exception {
         Registered owner = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         Registered peer = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         Registered outsider = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         UUID directId = openDirect(owner, peer.userId());
 
-        // GroupService: existence, then type, then membership.
+        // GroupService: outsider on DIRECT conversation gets 403 NOT_MEMBER, not type oracle;
+        // actual member gets 400 VALIDATION_FAILED.
         patchWithAuth("/api/v1/conversations/" + directId, Map.of("title", "probe"),
                 outsider.accessToken())
+                .andExpect(status().is(403))
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        patchWithAuth("/api/v1/conversations/" + directId, Map.of("title", "probe"),
+                owner.accessToken())
                 .andExpect(status().is(400))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
 
-        // InviteService: existence, then type, then membership (NOT_A_GROUP).
+        // InviteService: outsider on DIRECT gets 403 NOT_MEMBER; member gets 400 NOT_A_GROUP.
         postJson("/api/v1/conversations/" + directId + "/invite-link",
                 Map.of("requiresApproval", true), outsider.accessToken())
+                .andExpect(status().is(403))
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        postJson("/api/v1/conversations/" + directId + "/invite-link",
+                Map.of("requiresApproval", true), owner.accessToken())
                 .andExpect(status().is(400))
                 .andExpect(jsonPath("$.error.code").value("NOT_A_GROUP"));
 
@@ -385,6 +396,9 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered owner, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class)).userId());
+        }
         var result = postJson("/api/v1/conversations/group",
                 Map.of("title", "Membership guard group",
                         "memberIds", memberIds.stream().map(UUID::toString).toList()),
@@ -520,8 +534,8 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                                                                        Registered actor)
             throws Exception {
         String path = path(op, probe);
-        MockHttpServletRequestBuilder request;
-        if (op.probeId().equals("rest-064")) {
+        AbstractMockHttpServletRequestBuilder<?> request;
+        if (op.probeId().equals("rest-064") || op.probeId().equals("rest-272")) {
             request = MockMvcRequestBuilders.multipart(path)
                     .file(new MockMultipartFile("file", "membership-probe.png", "image/png",
                             PROBE_PNG));
@@ -562,9 +576,12 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 .replace("{pollId}", probe.pollId().toString())
                 .replace("{reminderId}", probe.reminderId().toString())
                 .replace("{requestId}", probe.requestId().toString())
+                // Never resolved: every scheduled-message assertion is decided
+                // at the membership check, before the row id matters.
+                .replace("{scheduledId}", probe.messageId().toString())
                 .replace("{emoji}", PROBE_EMOJI);
         if (path.contains("{id}")) {
-            String id = op.probeId().equals("rest-019")
+            String id = op.probeId().equals("rest-019") || op.probeId().equals("rest-254")
                     ? probe.attachmentId().toString()
                     : probe.conversationId().toString();
             path = path.replace("{id}", id);
@@ -580,7 +597,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
 
     private org.springframework.test.web.servlet.ResultActions request(
             HttpMethod method, String path, Registered actor, Object payload) throws Exception {
-        MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(method, path)
+        AbstractMockHttpServletRequestBuilder<?> builder = MockMvcRequestBuilders.request(method, path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         if (payload != null) {
             builder.contentType(MediaType.APPLICATION_JSON)
@@ -620,14 +637,56 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/pins"));
         ops.put("rest-035", member("rest-035", "GET",
                 "/api/v1/conversations/{conversationId}/reminders"));
+
+        // Scheduled messages: the list resolves the conversation row first,
+        // while create and cancel check the membership row first — the same
+        // split the message routes use.
+        ops.put("rest-179", member("rest-179", "GET",
+                "/api/v1/conversations/{conversationId}/scheduled-messages"));
+        ops.put("rest-180", new Op("rest-180", "POST",
+                "/api/v1/conversations/{conversationId}/scheduled-messages",
+                Map.of("clientMessageId", UUID.randomUUID().toString(), "body",
+                        "membership probe",
+                        "sendAt", Instant.now().plus(2, ChronoUnit.DAYS).toString()),
+                null, null, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null, null));
+        ops.put("rest-178", new Op("rest-178", "DELETE",
+                "/api/v1/conversations/{conversationId}/scheduled-messages/{scheduledId}",
+                null, null, null, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null, null));
+        ops.put("rest-181", new Op("rest-181", "PATCH",
+                "/api/v1/conversations/{conversationId}/scheduled-messages/{scheduledId}",
+                Map.of("body", "membership probe"),
+                null, null, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null, null));
         // The streak read resolves membership first, so an unknown conversation
         // and a non-member conversation are the same answer.
         ops.put("rest-159", new Op("rest-159", "GET",
                 "/api/v1/conversations/{conversationId}/streak", null, null, null,
                 NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null, null));
-        ops.put("rest-063", member("rest-063", "POST",
+        ops.put("rest-063", aiOracleMember("rest-063", "POST",
                 "/api/v1/conversations/{conversationId}/ask",
                 Map.of("question", "membership probe")));
+        ops.put("rest-240", member("rest-240", "POST",
+                "/api/v1/conversations/{conversationId}/ask/history/validate",
+                Map.of("receipts", List.of("fixture"))));
+        // Live location resolves the conversation row before the membership row,
+        // and update/stop answer a non-member before they look the session up, so
+        // all three share one denial shape.
+        ops.put("rest-244", member("rest-244", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/start",
+                Map.of("durationSeconds", 900, "lat", 21.0285, "lon", 105.8542)));
+        ops.put("rest-245", member("rest-245", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/update",
+                Map.of("sessionId", UUID.randomUUID().toString(), "lat", 21.0291, "lon", 105.855)));
+        ops.put("rest-246", member("rest-246", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/stop",
+                Map.of("sessionId", UUID.randomUUID().toString())));
+        ops.put("rest-250", member("rest-250", "PUT",
+                "/api/v1/conversations/{conversationId}/wallpaper"));
+        ops.put("rest-251", member("rest-251", "DELETE",
+                "/api/v1/conversations/{conversationId}/wallpaper"));
+        ops.put("rest-272", member("rest-272", "POST",
+                "/api/v1/conversations/{conversationId}/wallpaper/photo"));
+        ops.put("rest-273", member("rest-273", "GET",
+                "/api/v1/conversations/{conversationId}/wallpaper/photo"));
         ops.put("rest-065", member("rest-065", "POST",
                 "/api/v1/conversations/{conversationId}/delivered",
                 Map.of("upToSeq", 0)));
@@ -638,8 +697,11 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/reminders",
                 Map.of("title", "membership probe",
                         "remindAt", Instant.now().plus(2, ChronoUnit.DAYS).toString())));
-        ops.put("rest-077", member("rest-077", "POST",
+        ops.put("rest-077", aiOracleMember("rest-077", "POST",
                 "/api/v1/conversations/{conversationId}/summary",
+                Map.of("scope", "LAST_N", "limit", 5)));
+        ops.put("rest-186", aiOracleMember("rest-186", "POST",
+                "/api/v1/conversations/{conversationId}/summary/local",
                 Map.of("scope", "LAST_N", "limit", 5)));
         ops.put("rest-085", member("rest-085", "PUT",
                 "/api/v1/conversations/{conversationId}/ai-opt-out"));
@@ -758,9 +820,12 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-091", messageReaction("rest-091", "PUT",
                 "/api/v1/messages/{messageId}/reactions/{emoji}"));
 
-        // Translation: message route resolves the message first, the rest resolve the conversation.
-        ops.put("rest-137", messageReaction("rest-137", "POST",
-                "/api/v1/messages/{messageId}/translate", Map.of("targetLang", "en")));
+        // Translation: single message route masks outsider/removed as MESSAGE_NOT_FOUND (AI-13)
+        // to eliminate the 404 vs 403 message existence oracle; conversation-scoped routes resolve conversation first.
+        ops.put("rest-137", new Op("rest-137", "POST",
+                "/api/v1/messages/{messageId}/translate",
+                Map.of("targetLang", "en"), null, null,
+                MESSAGE_NOT_FOUND, MESSAGE_NOT_FOUND, MESSAGE_NOT_FOUND, null, null));
         ops.put("rest-138", member("rest-138", "POST",
                 "/api/v1/conversations/{conversationId}/translate-batch",
                 Map.of("messageIds", List.of(UUID.randomUUID().toString()), "targetLang", "en")));
@@ -789,6 +854,8 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         // Attachment and file reads resolve the stored object first, then the
         // owner-or-member rule of the bound message.
         ops.put("rest-019", attachmentContent("rest-019"));
+        ops.put("rest-254", new Op("rest-254", "POST", "/api/v1/attachments/{id}/copy",
+                null, null, null, ATTACHMENT_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, null, null));
         ops.put("rest-037", fileContent("rest-037"));
 
         // Call history is DIRECT-only: membership before the type check.
@@ -805,6 +872,34 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/e2ee", Map.of("enabled", false), null, null,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, E2EE_UNSUPPORTED, null));
 
+        // Group info is GROUP-only. Unknown/outsider/removed cases stay NOT_MEMBER,
+        // while a member of a DIRECT conversation gets the 400 NOT_A_GROUP type error.
+        ops.put("rest-282", groupInfoMember("rest-282", "GET",
+                "/api/v1/conversations/{conversationId}/group-info", null));
+        ops.put("rest-283", groupInfoMember("rest-283", "PATCH",
+                "/api/v1/conversations/{conversationId}/group-info",
+                Map.of("description", "membership probe")).withNonAdmin(NOT_ADMIN));
+        // Group call signaling stays GROUP-only and enforces membership + c.type
+        // together, returning NOT_MEMBER for unknown, outsider, removed and direct
+        // conversations alike.
+        ops.put("rest-284", groupOnlyMember("rest-284", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/join",
+                Map.of("video", false)));
+        ops.put("rest-285", groupOnlyMember("rest-285", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/poll",
+                Map.of("sessionId", UUID.randomUUID().toString(), "after", 0)));
+        ops.put("rest-286", groupOnlyMember("rest-286", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/signal",
+                Map.of("sessionId", UUID.randomUUID().toString(),
+                        "to", UUID.randomUUID().toString(), "payload", "{}")));
+        ops.put("rest-287", groupOnlyMember("rest-287", "POST",
+                "/api/v1/conversations/{conversationId}/group-call/leave",
+                Map.of("sessionId", UUID.randomUUID().toString())));
+        // Active-room discovery shares the same GROUP-only membership guard as the
+        // signaling routes: unknown, outsider, removed and DIRECT all answer NOT_MEMBER.
+        ops.put("rest-312", groupOnlyMember("rest-312", "GET",
+                "/api/v1/conversations/{conversationId}/group-call/active", null));
+
         return Map.copyOf(ops);
     }
 
@@ -820,6 +915,21 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                              String queryName, String queryValue) {
         return new Op(probeId, method, path, body, queryName, queryValue,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, null, null);
+    }
+
+    private static Op groupOnlyMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null);
+    }
+
+    private static Op groupInfoMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, NOT_A_GROUP, null);
+    }
+
+    private static Op aiOracleMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                CONVERSATION_NOT_FOUND, CONVERSATION_NOT_FOUND, CONVERSATION_NOT_FOUND, null, null);
     }
 
     private static Op messageMember(String probeId, String method, String path) {
@@ -915,6 +1025,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         return path.startsWith("/api/v1/conversations/{")
                 || path.startsWith("/api/v1/messages/")
                 || path.equals("/api/v1/attachments/{id}/content")
+                || path.equals("/api/v1/attachments/{id}/copy")
                 || path.equals("/api/v1/files/**");
     }
 

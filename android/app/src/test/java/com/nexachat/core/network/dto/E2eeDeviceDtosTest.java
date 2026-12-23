@@ -1,9 +1,12 @@
 package com.nexachat.core.network.dto;
 
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.RegisterDeviceRequest;
 import com.squareup.moshi.Moshi;
 import java.util.List;
 import org.junit.Test;
@@ -77,5 +80,24 @@ public final class E2eeDeviceDtosTest {
         ConversationE2eeDto dto = new ConversationE2eeDto(true, List.of());
         assertTrue(dto.isEnabled());
         assertFalse(dto.isExperimentalV1ActivationAllowed());
+        assertEquals(1, dto.getVersion());
+    }
+
+    @Test
+    public void absentVersionMeansV1AndVersionTwoCarriesSigningKeys() throws Exception {
+        ConversationE2eeDto legacy = parse("{\"enabled\":true,\"devices\":[]}");
+        assertEquals(1, legacy.getVersion());
+        ConversationE2eeDto v2 = parse("{\"enabled\":true,\"version\":2,\"devices\":["
+                + "{\"userId\":\"u1\",\"deviceId\":\"d1\",\"publicKey\":\"pk\","
+                + "\"signingPublicKey\":\"sk\"}]}");
+        assertEquals(2, v2.getVersion());
+        MemberDeviceDto device = v2.getDevices().get(0);
+        assertEquals("sk", device.getSigningPublicKey());
+        assertEquals(1, new ConversationE2eeDto(true, List.of(),
+                null, 99).getVersion());
+        RegisterDeviceRequest request = new RegisterDeviceRequest("pk", "sk");
+        assertEquals("pk", request.getPublicKey());
+        assertEquals("sk", request.getSigningPublicKey());
+        assertEquals(null, new RegisterDeviceRequest("pk").getSigningPublicKey());
     }
 }

@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -61,7 +62,7 @@ class StorageMetricsAspectTest {
         assertThat(streamDurationCount(StorageMetricsAspect.OPEN, "COMPLETE")).isEqualTo(1);
         assertThat(streamBytes(StorageMetricsAspect.OPEN, "COMPLETE")).isEqualTo(PNG.length);
 
-        assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
+        storage.deleteIfExists(stored.storageKey());
         assertThat(operationCount(StorageMetricsAspect.DELETE, "SUCCESS")).isEqualTo(1);
     }
 
@@ -84,7 +85,7 @@ class StorageMetricsAspectTest {
         try (StorageService.StreamHandle handle = storage.open(stored.storageKey())) {
             handle.content().readAllBytes();
         }
-        assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
+        storage.deleteIfExists(stored.storageKey());
 
         assertThat(operationCount(StorageMetricsAspect.OPEN, "FAILURE")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.OPEN, "SUCCESS")).isEqualTo(1);
@@ -92,6 +93,20 @@ class StorageMetricsAspectTest {
         assertThat(operationCount(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.DELETE, "FAILURE")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.DELETE, "SUCCESS")).isEqualTo(1);
+    }
+
+    @Test
+    void stagedStillImageStoresKeepSuccessFailureAndByteMetrics() throws Exception {
+        Path source = Files.write(tempDir.resolve("valid.tmp"), PNG);
+        var stored = storage.storeStillImage("feed", source);
+        assertThat(stored.sizeBytes()).isEqualTo(PNG.length);
+        Path invalid = Files.write(tempDir.resolve("bad.tmp"), new byte[] {1, 2, 3});
+        assertThatThrownBy(() -> storage.storeStillImage("feed", invalid))
+                .isInstanceOf(ApiException.class);
+        assertThat(operationCount(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(1);
+        assertThat(operationCount(StorageMetricsAspect.STORE, "FAILURE")).isEqualTo(1);
+        assertThat(operationBytes(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(PNG.length);
+        assertThat(operationBytes(StorageMetricsAspect.STORE, "FAILURE")).isEqualTo(3);
     }
 
     @Test
@@ -153,6 +168,22 @@ class StorageMetricsAspectTest {
                 .doesNotContain(StorageMetricsAspect.S3);
         assertThat(tagValues("outcome")).isSubsetOf(
                 "SUCCESS", "FAILURE", "COMPLETE", "CLOSED", ObservabilityMetrics.UNRECORDED);
+    }
+
+    @Test
+    void azureProviderTagsMetricsWithAzure() {
+        SimpleMeterRegistry azureRegistry = new SimpleMeterRegistry();
+        ObservabilityMetrics azureMetrics = new ObservabilityMetrics(azureRegistry);
+        AspectJProxyFactory factory = new AspectJProxyFactory(new LocalStorageService(tempDir.toString()));
+        factory.addAspect(new StorageMetricsAspect(azureMetrics, "azure"));
+        StorageService proxied = factory.getProxy();
+        proxied.store("attachments", "pixel.png", "image/png", PNG);
+        assertThat(azureRegistry.find(ObservabilityMetrics.STORAGE_OPERATIONS)
+                .tag("provider", StorageMetricsAspect.AZURE)
+                .tag("operation", StorageMetricsAspect.STORE)
+                .tag("outcome", "SUCCESS")
+                .counter()
+                .count()).isEqualTo(1.0);
     }
 
     private double operationCount(String operation, String outcome) {

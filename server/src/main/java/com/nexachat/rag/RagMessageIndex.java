@@ -31,11 +31,49 @@ public interface RagMessageIndex {
     /** Messages that have no vector for the given model yet, newest first. */
     List<RagMessage> findUnindexed(String model, int limit);
 
+    /**
+     * Keyset-paginated continuation after {@code (cursorCreatedAt, cursorId)} so unindexable
+     * or failing batches never starve older eligible messages in subsequent backfill batches.
+     */
+    default List<RagMessage> findUnindexedNext(
+            String model, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
+    /** Durable backfill checkpoint for one embedding model; empty when none was saved yet. */
+    default RagBackfillState loadBackfillState(String model) {
+        return RagBackfillState.empty();
+    }
+
+    /** Persists the backfill checkpoint for one embedding model. */
+    default void saveBackfillState(String model, RagBackfillState state) {
+    }
+
+    /**
+     * Unindexed eligible messages created at or after {@code floorCreatedAt},
+     * newest first, optionally continuing strictly after
+     * {@code (cursorCreatedAt, cursorId)} in {@code (created_at, id)} descending order.
+     */
+    default List<RagMessage> findUnindexedSince(
+            String model, Instant floorCreatedAt, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
+    /**
+     * Unindexed eligible messages edited at or after {@code floorEditedAt},
+     * newest edit first, optionally continuing strictly after
+     * {@code (cursorEditedAt, cursorId)} in {@code (edited_at, id)} descending order.
+     */
+    default List<RagMessage> findUnindexedEditedSince(
+            String model, Instant floorEditedAt, Instant cursorEditedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
     /** Current message content hash for cache validation; absent when deleted or opted out. */
     Map<UUID, String> loadMessageContentHashes(Collection<UUID> messageIds);
 
-    /** Ids whose author opted out in the message's own conversation. */
-    Set<UUID> optedOutMessageIds(Collection<UUID> messageIds);
+    /** Sender-only or opted-out IDs that cannot be embedded for shared retrieval. */
+    Set<UUID> excludedEmbeddingMessageIds(Collection<UUID> messageIds);
 
     /**
      * Recent eligible messages created at or after {@code admittedFrom}; null means no bound.
@@ -50,6 +88,29 @@ public interface RagMessageIndex {
             UUID conversationId, List<String> terms, int limit, Instant admittedFrom) {
         return admittedOnly(lexicalCandidates(conversationId, terms, limit), admittedFrom);
     }
+
+    /** At most two distinct senders with the requested name and eligible, admitted text. */
+    List<UUID> findEligibleSpeakerIds(UUID conversationId, Instant admittedFrom, String displayName);
+
+    List<RagMessage> recentMessagesBySpeaker(UUID conversationId, UUID senderId, int limit, Instant admittedFrom);
+
+    List<RagMessage> lexicalCandidatesBySpeaker(
+            UUID conversationId, UUID senderId, List<String> terms, int limit, Instant admittedFrom);
+
+    /**
+     * Eligible messages in the bounded sequence neighborhood around {@code centerSeq},
+     * oldest first. Used when ranked lexical evidence lies outside the recent window.
+     * Implementations must apply the same deletion, expiry, encryption and opt-out
+     * eligibility rules as retrieval and must honor {@code admittedFrom}.
+     */
+    List<RagMessage> messagesAroundSeq(
+            UUID conversationId, long centerSeq, int radius, Instant admittedFrom);
+
+    /** Whether an opted-out author has eligible admitted messages matching any lexical term. */
+    boolean hasOptedOutLexicalCandidates(UUID conversationId, List<String> terms, Instant admittedFrom);
+
+    /** Whether an opted-out author has any eligible admitted text message in the conversation. */
+    boolean hasOptedOutMessages(UUID conversationId, Instant admittedFrom);
 
     /**
      * Whether the conversation holds any message created before {@code instant}. A member who

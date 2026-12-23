@@ -3,12 +3,14 @@ package com.nexachat.poll.dto;
 import java.util.UUID;
 
 /**
- * Flat vote projection used to build poll results in one query per page
- * without loading the vote entities or their lazy associations.
+ * Results projection. Public rows contain one voter each; anonymous rows
+ * contain no user ID and represent either an option count or a poll-wide
+ * distinct-voter count (null option ID).
  */
-public record PollVoteRow(
-        UUID pollId,
-        UUID optionId,
-        UUID userId
-) {
+public interface PollVoteRow {
+    UUID getPollId();
+    UUID getOptionId();
+    UUID getUserId();
+    Long getVoteCount();
+    Boolean getViewerSelected();
 }

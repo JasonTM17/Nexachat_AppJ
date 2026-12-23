@@ -7,6 +7,14 @@ import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallService;
 import com.nexachat.call.CallSignal;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.firebase.auth.FirebaseAdminClient;
+import com.nexachat.firebase.auth.FirebaseBridgeLock;
+import com.nexachat.firebase.auth.FirebaseRealtimeAuthService;
+import com.nexachat.firebase.auth.FirebaseRealtimeController;
+import com.nexachat.firebase.client.FirebaseRtdbClient;
+import com.nexachat.firebase.config.FirebaseDatabaseUrl;
+import com.nexachat.user.UserRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
@@ -18,9 +26,11 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.aop.support.AopUtils;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +43,7 @@ import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -53,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * probes for the server's authorization matrix. Every catalog row is bound to
  * an exact request and expected outcome through its unique probe ID.
  */
+@Import(AuthorizationRouteMatrixIT.MatrixFirebaseBridgeConfiguration.class)
 class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     private static final UUID PATH_ID = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -61,6 +73,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             "89504E470D0A1A0A0000000D4948445200000010000000100806000000");
     private static final String AUTHZ_MATRIX = "/authz-route-matrix.tsv";
     private static final String STOMP_MATRIX = "/stomp-authz-matrix.tsv";
+    /** Waits past the IT profile's nexachat.location-live.update-min-interval-ms. */
+    private static final long LIVE_UPDATE_PROBE_WAIT_MS = 1100;
     private static final Map<String, RoleScenario> REST_ROLE_SCENARIOS = Map.ofEntries(
             Map.entry("authenticated_self", roleScenario("AUTHENTICATED",
                     "anonymous=401; valid user reaches handler; self scope allowed; another user's scope denied",
@@ -68,11 +82,24 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.auth.AuthFlowIT", "protectedEndpointRequiresBearer"),
                     test("com.nexachat.contact.ContactConversationIT", "contactsLifecycle"),
                     test("com.nexachat.contact.ContactConversationIT", "nonOwnerCannotPatchAnotherUsersContactAlias"))),
+            Map.entry("authenticated_friends", roleScenario("AUTHENTICATED",
+                    "anonymous=401, only recipient may accept or decline, only sender may cancel",
+                    "requester, recipient and unrelated account",
+                    test("com.nexachat.friend.FriendFlowIT", "onlyRecipientCanAcceptAndOnlySenderCanCancel"),
+                    test("com.nexachat.presence.OnlineFriendsIT", "onlyVisibleMutualFriendsAppear"))),
             Map.entry("authenticated_public_feed", roleScenario("AUTHENTICATED",
                     "anonymous=401; any signed-in caller may read the public feed; only the author may delete their own post or comment",
                     "two signed-in users, one post and one comment",
                     test("com.nexachat.feed.FeedFlowIT", "anotherUserCanReadButNotDeleteAPost"),
-                    test("com.nexachat.feed.FeedFlowIT", "anotherUserCannotDeleteAComment"))),
+                    test("com.nexachat.feed.FeedFlowIT", "anotherUserCannotDeleteAComment"),
+                    test("com.nexachat.feed.FollowFlowIT", "followUnfollowUpdatesCountsNotificationsAndFeedFilter"),
+                    test("com.nexachat.feed.FollowFlowIT", "blockingRemovesFollowEdgesInBothDirections"))),
+            Map.entry("authenticated_private_notes", roleScenario("AUTHENTICATED",
+                    "anonymous=401; only the author can edit or remove their note; current audience can read and reply",
+                    "a note author, reciprocal and one-way contacts, and an unrelated account",
+                    test("com.nexachat.notes.NotesFlowIT", "appliesReciprocalAndDirectionalAudiencesAcrossBothAliases"),
+                    test("com.nexachat.notes.NotesFlowIT", "editsPreserveExpiryAndExpiredOrRemovedIdsNeverReactivate"),
+                    test("com.nexachat.notes.NotesFlowIT", "concurrentRepliesShareOneFreshChatAndDeliverOnlyTheEnteredText"))),
             Map.entry("authenticated_invite", roleScenario("AUTHENTICATED_INVITE",
                     "anonymous=401; valid invitee accepted or pending; removed or previously rejected invitee denied",
                     "group owner, invitee, pending requester, and active invite link",
@@ -162,8 +189,29 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     "request owner sees their own request; another member cannot see it",
                     "pending group request and a different authenticated member",
                     test("com.nexachat.invite.GroupInviteFlowIT", "endToEndInviteLinkAndApprovalFlow"))),
+            Map.entry("admin_login_audit", roleScenario("ADMIN_STAFF",
+                    "ADMIN=allowed; moderator and user=403; anonymous=401",
+                    "admin, moderator and user with a retained registration",
+                    test("com.nexachat.auth.AdminLoginAuditIT", "onlyAdminCanInspectAndCompare"))),
+            Map.entry("admin_message_monitor", roleScenario("ADMIN_STAFF",
+                    "ADMIN=allowed with purpose and reason for reveal; moderator and user=403; anonymous=401",
+                    "admin, moderator and user with a retained text message",
+                    test("com.nexachat.auth.AdminMessageMonitorIT",
+                            "listIsMetadataOnlyAndRevealIsBoundToSenderRoleReasonAndAudit"))),
+            Map.entry("admin_user_activity", roleScenario("ADMIN_STAFF",
+                    "active ADMIN=allowed with purpose; moderator and user=403; anonymous=401",
+                    "admin, moderator, ordinary user and a populated activity fixture",
+                    test("com.nexachat.auth.AdminUserActivityIT",
+                            "activityEndpointEnforcesAdminRoleAuditPaginationAndShapes"))),
+            Map.entry("admin_audit_export", roleScenario("ADMIN_STAFF",
+                    "active ADMIN=allowed; moderator and user=403; anonymous=401; stale admin=403",
+                    "admin, moderator and ordinary user with retained audit rows",
+                    test("com.nexachat.auth.AdminSecurityFeaturesIT",
+                            "auditExportRequiresLiveAdminFiltersAndAudits"),
+                    test("com.nexachat.auth.AdminSecurityFeaturesIT",
+                            "auditExportEscapesCsvNeutralizesFormulasAndRateLimits"))),
             Map.entry("admin_staff", roleScenario("ADMIN_STAFF",
-                    "staff account (ADMIN or MODERATOR role)=allowed; ordinary user=403; anonymous=401",
+                    "staff account (ADMIN or MODERATOR)=passes the /admin gate; ADMIN-only routes enforce live role inside controllers/services and return NOT_ADMIN to moderators; ordinary user=403; anonymous=401",
                     "configured admin-phone account, promoted moderator, and ordinary user",
                     test("com.nexachat.auth.AdminRouteAuthorizationIT",
                             "adminReadEndpointsAllowStaffAndDenyUsers"),
@@ -196,6 +244,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userErrors_authenticated_allowed"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userPresence_authenticated_allowed"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userCallQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_unauthenticated_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_anotherUsersPresenceQueue_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_unknownUserQueue_rejected"),
                     test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy")),
@@ -330,7 +380,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         List<Route> routes = readMatrix();
         String userPhone = ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551821");
         Registered user = register(userPhone);
-        Registered operator = register(ADMIN_PHONE);
+        Registered operator = registerAdmin(ADMIN_PHONE);
         Registered peer = register(ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551823"));
         var directResult = postJson("/api/v1/conversations/direct",
                         Map.of("userId", peer.userId().toString()), user.accessToken())
@@ -362,7 +412,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 }
             }
 
-            MockHttpServletRequestBuilder request = requestForProbe(route, directConversationId, callId);
+            AbstractMockHttpServletRequestBuilder<?> request = requestForProbe(route, directConversationId, callId);
             if (bearer != null) {
                 request.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer);
             }
@@ -417,7 +467,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     @Test
     void configuredOperatorAndOrdinaryUserHaveDifferentMetricsOutcomes() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered ordinary = register(ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551822"));
 
         getWithAuth("/actuator/metrics", admin.accessToken()).andExpect(status().isOk());
@@ -452,9 +502,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
             switch (route.policy()) {
                 case "CONVERSATION_MEMBER" -> {
+                    boolean uniformNotFound = Set.of("rest-063", "rest-077", "rest-186").contains(route.probeId());
                     for (Registered denied : List.of(routeFixtures.outsider(), routeFixtures.former(),
                             routeFixtures.banned())) {
-                        assertRoleStatus(route, routeFixtures, denied, 403, ApiErrorCode.NOT_MEMBER.getCode());
+                        if (uniformNotFound) {
+                            assertRoleStatus(route, routeFixtures, denied, 404,
+                                    ApiErrorCode.CONVERSATION_NOT_FOUND.getCode());
+                        } else {
+                            assertRoleStatus(route, routeFixtures, denied, 403, ApiErrorCode.NOT_MEMBER.getCode());
+                        }
                     }
                     if (route.path().equals("/api/v1/conversations/{conversationId}/leave")) {
                         assertRoleStatus(route, routeFixtures, routeFixtures.member(), 204, null);
@@ -491,8 +547,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     assertRoleSuccess(route, routeFixtures, author);
                 }
                 case "MESSAGE_CONVERSATION_MEMBER" -> {
-                    assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 403,
-                            ApiErrorCode.NOT_MEMBER.getCode());
+                    if ("rest-137".equals(route.probeId())) {
+                        // AI-13: message translate masks non-member as MESSAGE_NOT_FOUND (404)
+                        // so outsiders cannot probe foreign message UUIDs.
+                        assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 404,
+                                ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
+                    } else {
+                        assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 403,
+                                ApiErrorCode.NOT_MEMBER.getCode());
+                    }
                     assertRoleSuccess(route, routeFixtures, routeFixtures.member());
                 }
                 case "DIRECT_MEMBER_OR_GROUP_ADMIN" -> {
@@ -564,8 +627,13 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             // the membership row first and therefore mask an unknown id as
             // NOT_MEMBER. The streak read does the same, so an unknown
             // conversation is not an existence oracle.
-            boolean membershipFirst =
-                    (route.method().equals("POST") && route.path().endsWith("/messages"))
+            boolean membershipFirst = route.path().endsWith("/group-info")
+                            || route.path().contains("/group-call/")
+                            || (route.method().equals("POST") && route.path().endsWith("/messages"))
+                            || (route.method().equals("POST")
+                                    && route.path().endsWith("/scheduled-messages"))
+                            || ((route.method().equals("DELETE") || route.method().equals("PATCH"))
+                                    && route.path().contains("/scheduled-messages/"))
                             || ((route.method().equals("PATCH") || route.method().equals("DELETE"))
                                     && route.path().contains("/messages/{messageId}"))
                             || (route.method().equals("POST") && route.path().endsWith("/pins"))
@@ -623,7 +691,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 directPeer, requester, invitee, groupId, directId, callId,
                 groupMessageId, directMessageId, labelId, uploaded.id(), uploaded.url(),
                 inviteToken, requesterRequestId, groupMessageId, PATH_ID, PATH_ID, PATH_ID,
-                requesterRequestId);
+                requesterRequestId, PATH_ID);
     }
 
     private void removeMember(Registered owner, UUID conversationId, UUID userId) throws Exception {
@@ -726,6 +794,33 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         if (route.path().contains("/{reminderId}")) {
             prepared = prepared.withReminder(createReminder(fixtures.groupId(), fixtures.member()));
         }
+        if (route.path().contains("/{scheduledId}")) {
+            prepared = prepared.withScheduledId(createScheduledMessage(
+                    fixtures.groupId(), fixtures.member()));
+        }
+        if (route.path().contains("/location-live/")) {
+            // The registry keeps one active session per user per conversation, so
+            // each live-location route probes in its own group; update/stop are
+            // owner-scoped and additionally need a session the member actor owns.
+            prepared = prepared.withGroupId(createGroup(prepared.owner(),
+                    "Live location role probe " + route.probeId(),
+                    List.of(prepared.member().userId(), prepared.otherMember().userId())));
+            if (!route.path().endsWith("/start")) {
+                liveSessionProbeId = startLiveLocationSession(prepared);
+            }
+            if (route.path().endsWith("/update")) {
+                // Position updates are throttled by a minimum interval; wait it out
+                // so the probe measures authorization rather than the throttle.
+                Thread.sleep(LIVE_UPDATE_PROBE_WAIT_MS);
+            }
+        }
+        if (route.method().equals("GET") && route.path().endsWith("/wallpaper/photo")) {
+            mockMvc.perform(MockMvcRequestBuilders.multipart(
+                            "/api/v1/conversations/" + fixtures.groupId() + "/wallpaper/photo")
+                            .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + fixtures.member().accessToken()))
+                    .andExpect(status().isOk());
+        }
         if (route.policy().equals("AUTHENTICATED_INVITE") && route.method().equals("POST")) {
             String token = createInviteLink(fixtures.owner(), fixtures.groupId(), true);
             addMember(fixtures.owner(), fixtures.groupId(), fixtures.banned().userId());
@@ -770,6 +865,18 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 .path("id").asText());
     }
 
+    private UUID createScheduledMessage(UUID conversationId, Registered creator) throws Exception {
+        var result = postJson("/api/v1/conversations/" + conversationId + "/scheduled-messages",
+                        Map.of("clientMessageId", UUID.randomUUID().toString(),
+                                "body", "Authorization probe",
+                                "sendAt", Instant.now().plus(2, ChronoUnit.DAYS).toString()),
+                        creator.accessToken())
+                .andExpect(status().isCreated())
+                .andReturn();
+        return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("id").asText());
+    }
+
     private void assertRoleStatus(Route route, RoleFixtures fixtures, Registered actor,
                                  int expectedStatus, String expectedCode) throws Exception {
         var result = mockMvc.perform(roleRequest(route, fixtures, actor)).andReturn();
@@ -786,7 +893,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     }
 
     private void assertRoleSuccess(Route route, RoleFixtures fixtures, Registered actor) throws Exception {
+        if (route.path().contains("/group-call/")) {
+            probeGroupCall(route, fixtures, actor);
+            return;
+        }
         var result = mockMvc.perform(roleRequest(route, fixtures, actor)).andReturn();
+        if (isSummaryPath(route.path())) {
+            assertResponse(result, route, 400, "TOO_FEW_MESSAGES");
+            return;
+        }
         int expectedStatus = expectedRoleSuccessStatus(route);
         if (expectedStatus == 0) {
             assertThat(result.getResponse().getStatus())
@@ -803,6 +918,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     private int expectedRoleSuccessStatus(Route route) {
         if (route.policy().equals("AUTHENTICATED_INVITE") && route.method().equals("POST")) {
             return 0;
+        }
+        if (route.method().equals("POST") && route.path().equals("/api/v1/attachments/{id}/copy")) {
+            return 201;
         }
         if (route.policy().equals("CALL_PARTICIPANT") || route.policy().equals("FILE_OWNER_OR_MEMBER")
                 || route.policy().equals("SELF_GROUP_REQUEST") || route.method().equals("GET")) {
@@ -833,15 +951,17 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         // The disappearing-timer PUT returns the conversation update payload.
         if (route.path().endsWith("/disappearing")) return 200;
         if (route.policy().equals("CONVERSATION_MEMBER")) {
+            if (route.path().endsWith("/wallpaper/photo") && route.method().equals("POST")) return 200;
             if ((route.path().endsWith("/vote") && route.method().equals("DELETE"))
                     || (route.path().endsWith("/vote") && route.method().equals("PUT"))) return 200;
             if (route.path().endsWith("/messages") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/polls") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/reminders") && route.method().equals("POST")) return 201;
-            if (route.method().equals("POST") && !route.path().endsWith("/ask")
-                    && !route.path().endsWith("/summary")) return 204;
-            if (route.path().endsWith("/ask")) return 200;
-            if (route.path().endsWith("/summary")) return 400;
+            if (route.path().endsWith("/scheduled-messages") && route.method().equals("POST")) return 201;
+            if (route.path().endsWith("/ask") || route.path().endsWith("/ask/history/validate")) return 200;
+            // Live-location start/update/stop each answer with the session payload.
+            if (route.path().contains("/location-live/")) return 200;
+            if (route.method().equals("POST")) return 204;
             if (route.path().endsWith("/ai-opt-out")) return 200;
             if (route.path().endsWith("/e2ee")) return 200;
         }
@@ -851,16 +971,16 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         return 200;
     }
 
-    private MockHttpServletRequestBuilder roleRequest(Route route, RoleFixtures fixtures, Registered actor)
+    private AbstractMockHttpServletRequestBuilder<?> roleRequest(Route route, RoleFixtures fixtures, Registered actor)
             throws Exception {
         return roleRequest(route, fixtures, actor, rolePath(route, fixtures, actor));
     }
 
-    private MockHttpServletRequestBuilder roleRequest(Route route, RoleFixtures fixtures,
+    private AbstractMockHttpServletRequestBuilder<?> roleRequest(Route route, RoleFixtures fixtures,
                                                       Registered actor, String path)
             throws Exception {
         HttpMethod method = HttpMethod.valueOf(route.method());
-        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.request(method, path)
+        AbstractMockHttpServletRequestBuilder<?> request = MockMvcRequestBuilders.request(method, path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         if (path.equals("/api/v1/users/search")) request.param("q", "probe");
         if (route.path().endsWith("/messages/search")) request.param("q", "role");
@@ -879,7 +999,76 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         }
+        if (route.method().equals("POST") && route.path().endsWith("/wallpaper/photo")) {
+            return MockMvcRequestBuilders.multipart(path)
+                    .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
+        }
         return request;
+    }
+
+    /** Session created for the live-location update/stop probes; each probe owns one. */
+    private UUID liveSessionProbeId;
+
+    /**
+     * A parseable session id even when no probe session was prepared, so an
+     * unknown-conversation probe is characterized by the service rather than
+     * rejected as a malformed UUID.
+     */
+    private UUID probeSessionId() {
+        return liveSessionProbeId != null ? liveSessionProbeId : UUID.randomUUID();
+    }
+
+    private UUID startLiveLocationSession(RoleFixtures fixtures) throws Exception {
+        var result = mockMvc.perform(MockMvcRequestBuilders.post(
+                        "/api/v1/conversations/" + fixtures.groupId() + "/location-live/start")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + fixtures.member().accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "durationSeconds", 900, "lat", 21.0285, "lon", 105.8542))))
+                .andReturn();
+        String body = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus())
+                .as("live-location probe session must start: " + body)
+                .isEqualTo(200);
+        return UUID.fromString(objectMapper.readTree(body).path("sessionId").asText());
+    }
+
+    private void probeGroupCall(Route route, RoleFixtures fixtures, Registered actor) throws Exception {
+        String root = "/api/v1/conversations/" + fixtures.groupId() + "/group-call/";
+        if (route.method().equals("GET") && route.path().endsWith("/active")) {
+            JsonNode body = objectMapper.readTree(getWithAuth(root + "active", actor.accessToken())
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString());
+            assertThat(body.path("active").isBoolean()).isTrue();
+            assertThat(body.path("participants").isNumber()).isTrue();
+            assertThat(body.path("video").isBoolean()).isTrue();
+            return;
+        }
+        UUID session = joinProbe(root, actor);
+        try {
+            if (route.path().endsWith("/poll")) {
+                postJson(root + "poll", Map.of("sessionId", session), actor.accessToken()).andExpect(status().isOk());
+            } else if (route.path().endsWith("/signal")) {
+                UUID remote = joinProbe(root, fixtures.otherMember());
+                try {
+                    postJson(root + "signal", Map.of("sessionId", session, "to", remote, "payload", "{}"),
+                            actor.accessToken()).andExpect(status().isNoContent());
+                } finally {
+                    postJson(root + "leave", Map.of("sessionId", remote), fixtures.otherMember().accessToken())
+                            .andExpect(status().isNoContent());
+                }
+            }
+        } finally {
+            postJson(root + "leave", Map.of("sessionId", session), actor.accessToken())
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    private UUID joinProbe(String root, Registered actor) throws Exception {
+        var response = postJson(root + "join", Map.of("video", false), actor.accessToken())
+                .andExpect(status().isOk()).andReturn().getResponse();
+        return UUID.fromString(objectMapper.readTree(response.getContentAsString()).path("sessionId").asText());
     }
 
     private String rolePath(Route route, RoleFixtures fixtures, Registered actor) {
@@ -902,6 +1091,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 .replace("{callId}", fixtures.callId().toString())
                 .replace("{pollId}", fixtures.pollId().toString())
                 .replace("{reminderId}", fixtures.reminderId().toString())
+                .replace("{scheduledId}", fixtures.scheduledId().toString())
                 .replace("{requestId}", fixtures.requestId().toString())
                 .replace("{token}", fixtures.inviteToken())
                 .replace("{emoji}", PROBE_REACTION_EMOJI);
@@ -910,6 +1100,13 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     private Object roleBody(Route route, RoleFixtures fixtures, Registered actor) {
         String path = route.path();
+        if (path.endsWith("/group-info") && route.method().equals("PATCH")) return Map.of("savePhotos", "NEVER");
+        if (path.endsWith("/group-call/active")) return null;
+        if (path.endsWith("/group-call/join")) return Map.of("video", false);
+        if (path.endsWith("/group-call/signal")) {
+            return Map.of("sessionId", UUID.randomUUID(), "to", UUID.randomUUID(), "payload", "{}");
+        }
+        if (path.contains("/group-call/")) return Map.of("sessionId", UUID.randomUUID());
         if (route.method().equals("POST") && path.endsWith("/translate")) {
             return Map.of("targetLang", "en");
         }
@@ -958,6 +1155,14 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             return Map.of("title", "per-route authorization probe",
                     "remindAt", Instant.now().plus(2, ChronoUnit.DAYS).toString());
         }
+        if (route.method().equals("POST") && path.endsWith("/scheduled-messages")) {
+            return Map.of("clientMessageId", UUID.randomUUID().toString(),
+                    "body", "per-route authorization probe",
+                    "sendAt", Instant.now().plus(2, ChronoUnit.DAYS).toString());
+        }
+        if (route.method().equals("PATCH") && path.contains("/scheduled-messages/")) {
+            return Map.of("body", "updated authorization probe");
+        }
         if (route.method().equals("PATCH") && path.contains("/reminders/")) {
             return Map.of("title", "updated authorization probe");
         }
@@ -970,13 +1175,29 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             return Map.of("emoji", "👍");
         }
         if (route.method().equals("POST") && path.endsWith("/ask")) return Map.of("question", "role probe");
-        if (route.method().equals("POST") && path.endsWith("/summary")) {
+        if (route.method().equals("POST") && path.endsWith("/ask/history/validate")) {
+            return Map.of("receipts", List.of("fixture"));
+        }
+        if (route.method().equals("POST") && isSummaryPath(path)) {
             return Map.of("scope", "LAST_N", "limit", 5);
         }
         if (route.path().equals("/api/v1/users/me") && route.method().equals("DELETE")) {
             return Map.of("password", "wrong-role-probe");
         }
+        if (route.method().equals("POST") && path.endsWith("/location-live/start")) {
+            return Map.of("durationSeconds", 900, "lat", 21.0285, "lon", 105.8542);
+        }
+        if (route.method().equals("POST") && path.endsWith("/location-live/update")) {
+            return Map.of("sessionId", probeSessionId().toString(), "lat", 21.0291, "lon", 105.855);
+        }
+        if (route.method().equals("POST") && path.endsWith("/location-live/stop")) {
+            return Map.of("sessionId", probeSessionId().toString());
+        }
         return null;
+    }
+
+    private static boolean isSummaryPath(String path) {
+        return path.endsWith("/summary") || path.endsWith("/summary/local");
     }
 
     private static Registered actorForMemberRoute(Route route, RoleFixtures fixtures) {
@@ -996,42 +1217,49 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                                 UUID baseMessageId, UUID directMessageId, UUID labelId,
                                 UUID attachmentId, String fileUrl, String inviteToken,
                                 UUID baseRequestId, UUID messageId, UUID pollId,
-                                UUID pollOptionId, UUID reminderId, UUID requestId) {
+                                UUID pollOptionId, UUID reminderId, UUID requestId,
+                                UUID scheduledId) {
         private RoleFixtures withMessageId(UUID value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, inviteToken, baseRequestId, value, pollId,
-                    pollOptionId, reminderId, requestId);
+                    pollOptionId, reminderId, requestId, scheduledId);
         }
         private RoleFixtures withPoll(PollFixture value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, inviteToken, baseRequestId, messageId, value.id(),
-                    value.optionId(), reminderId, requestId);
+                    value.optionId(), reminderId, requestId, scheduledId);
         }
         private RoleFixtures withReminder(UUID value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, inviteToken, baseRequestId, messageId, pollId,
-                    pollOptionId, value, requestId);
+                    pollOptionId, value, requestId, scheduledId);
         }
         private RoleFixtures withInviteToken(String value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, value, baseRequestId, messageId, pollId,
-                    pollOptionId, reminderId, requestId);
+                    pollOptionId, reminderId, requestId, scheduledId);
         }
         private RoleFixtures withRequestId(UUID value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, inviteToken, baseRequestId, messageId, pollId,
-                    pollOptionId, reminderId, value);
+                    pollOptionId, reminderId, value, scheduledId);
+        }
+        private RoleFixtures withScheduledId(UUID value) {
+            return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
+                    requester, invitee, groupId, directId, callId, baseMessageId, directMessageId,
+                    labelId, attachmentId, fileUrl, inviteToken, baseRequestId, messageId, pollId,
+                    pollOptionId, reminderId, requestId, value);
         }
         private RoleFixtures withGroupId(UUID value) {
             return new RoleFixtures(owner, member, otherMember, outsider, former, banned, directPeer,
                     requester, invitee, value, directId, callId, baseMessageId, directMessageId,
                     labelId, attachmentId, fileUrl, inviteToken, baseRequestId, messageId, pollId,
-                    pollOptionId, reminderId, requestId);
+                    pollOptionId, reminderId, requestId, scheduledId);
         }
     }
 
@@ -1078,6 +1306,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered owner, String title, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), register(ItPhoneRanges.nextPhone(AuthorizationRouteMatrixIT.class)).userId());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         var result = postJson("/api/v1/conversations/group",
                         Map.of("title", title, "memberIds", ids), owner.accessToken())
@@ -1114,7 +1345,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 body.get("refreshToken").asText());
     }
 
-    private MockHttpServletRequestBuilder withBearer(Route route, String token) {
+    private AbstractMockHttpServletRequestBuilder<?> withBearer(Route route, String token) {
         return requestFor(route).header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     }
 
@@ -1134,19 +1365,23 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 .isEqualTo(expectedCode);
     }
 
-    private MockHttpServletRequestBuilder requestFor(Route route) {
+    private AbstractMockHttpServletRequestBuilder<?> requestFor(Route route) {
         String path = route.path()
                 .replace("/**", "/matrix-no-file")
                 .replaceAll("\\{[^}]+}", PATH_ID.toString());
         HttpMethod method = route.method().equals("ANY") ? HttpMethod.GET : HttpMethod.valueOf(route.method());
-        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.request(method, path);
-        if (Set.of("POST", "PUT", "PATCH").contains(method.name())) {
+        AbstractMockHttpServletRequestBuilder<?> request = MockMvcRequestBuilders.request(method, path);
+        // The Firebase token probe must reach the bridge handler: a "{}" body
+        // cannot bind to the controller's optional Void body and would stop at
+        // a 400 before exercising issue().
+        if (Set.of("POST", "PUT", "PATCH").contains(method.name())
+                && !path.equals("/api/v1/realtime/firebase-token")) {
             request.contentType(MediaType.APPLICATION_JSON).content("{}");
         }
         return request;
     }
 
-    private MockHttpServletRequestBuilder requestForProbe(Route route,
+    private AbstractMockHttpServletRequestBuilder<?> requestForProbe(Route route,
                                                            UUID directConversationId,
                                                            UUID callId) {
         String path = route.path();
@@ -1157,7 +1392,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             path = path.replace("{id}", directConversationId.toString());
         }
         if (route.method().equals("POST")
-                && (path.equals("/api/v1/attachments") || path.endsWith("/avatar"))) {
+                && (path.equals("/api/v1/attachments") || path.endsWith("/avatar") || path.endsWith("/cover")
+                        || path.endsWith("/notes/me/image") || path.endsWith("/wallpaper/photo"))) {
             path = path.replace("/**", "/matrix-no-file")
                     .replaceAll("\\{[^}]+}", PATH_ID.toString());
             return MockMvcRequestBuilders.multipart(path)
@@ -1255,5 +1491,75 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     }
 
     private record TestEvidence(String className, String methodName) {
+    }
+    /**
+     * Registers the opt-in Firebase bridge controller with faked provider
+     * clients so the route matrix can catalog and probe its routes without a
+     * Google service account or a reachable RTDB. Mirrors the fakes used by
+     * {@code FirebaseLeaseRevocationRaceIT}.
+     */
+    static class MatrixFirebaseBridgeConfiguration {
+
+        @Bean
+        FirebaseBridgeLock matrixFirebaseBridgeLock() {
+            return new FirebaseBridgeLock();
+        }
+
+        @Bean
+        FirebaseRealtimeAuthService matrixFirebaseRealtimeAuthService(UserRepository users,
+                                                                      ConversationMemberRepository members,
+                                                                      FirebaseBridgeLock matrixFirebaseBridgeLock) {
+            return new FirebaseRealtimeAuthService(users, members, new MatrixFakeFirebaseAdminClient(),
+                    new MatrixFakeFirebaseRtdbClient(), matrixFirebaseBridgeLock,
+                    FirebaseDatabaseUrl.parse("https://matrix-test.firebaseio.com"), Clock.systemUTC());
+        }
+
+        @Bean
+        FirebaseRealtimeController matrixFirebaseRealtimeController(
+                FirebaseRealtimeAuthService matrixFirebaseRealtimeAuthService) {
+            return new FirebaseRealtimeController(matrixFirebaseRealtimeAuthService);
+        }
+    }
+
+    static final class MatrixFakeFirebaseAdminClient implements FirebaseAdminClient {
+
+        @Override
+        public String createCustomToken(String uid, Map<String, Object> additionalClaims) {
+            return "matrix-fake-custom-token";
+        }
+
+        @Override
+        public void revokeRefreshTokens(String uid) {
+            // The faked auth provider records no token material.
+        }
+    }
+
+    static final class MatrixFakeFirebaseRtdbClient implements FirebaseRtdbClient {
+
+        @Override
+        public boolean isAdministrativelyDisabled() {
+            return false;
+        }
+
+        @Override
+        public Long readSessionLease(UUID userId, UUID bridgeId) {
+            return null;
+        }
+
+        @Override
+        public void writeSessionLease(UUID userId, UUID bridgeId, long leaseUntilMillis,
+                                      Map<UUID, Long> conversationLeaseUntilMillis) {
+            // No-op: the matrix only needs the handler to reach a working provider.
+        }
+
+        @Override
+        public void deleteBridge(UUID userId, UUID bridgeId) {
+            // No-op: revoking an unknown bridge stays idempotent like the real client.
+        }
+
+        @Override
+        public void revokeUser(UUID userId, List<UUID> conversationIds) {
+            // No-op.
+        }
     }
 }

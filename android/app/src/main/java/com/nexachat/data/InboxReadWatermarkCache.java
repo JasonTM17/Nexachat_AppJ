@@ -35,4 +35,8 @@ public final class InboxReadWatermarkCache {
         Long seq = byConversation.get(conversationId);
         return seq == null ? 0L : seq;
     }
+
+    public void clear() {
+        byConversation.clear();
+    }
 }

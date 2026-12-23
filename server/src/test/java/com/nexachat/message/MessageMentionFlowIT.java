@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -201,6 +201,51 @@ class MessageMentionFlowIT {
         assertError("NOT_MEMBER", 403,
                 mockMvc.perform(get("/api/v1/conversations/{id}/messages", groupId)
                         .header("Authorization", bearer(bob))));
+    }
+
+    @Test
+    void contentOnlyEditRequiresResentMentionsAndStripsDepartedMention() throws Exception {
+        UUID groupId = openGroup(alice, bob, carol);
+        UUID bobMessage = UUID.fromString(objectMapper.readTree(send(groupId, alice, "Hi @Bob",
+                        List.of(mention(bob, 3, 4)), false)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .get("id").asText());
+
+        // Content moved without resent mentions: old offsets would highlight
+        // the wrong range, so the edit is refused instead of silently kept.
+        assertError("VALIDATION_FAILED", 400,
+                editContentOnly(groupId, bobMessage, alice, "Hello @Bob"));
+
+        // Resending the mention with its new offsets succeeds.
+        JsonNode edited = objectMapper.readTree(edit(groupId, bobMessage, alice,
+                        "Hello @Bob", List.of(mention(bob, 6, 4)), false)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertMentions(edited, List.of(new ExpectedMention(bob.id(), 6, 4)));
+
+        // A brand-new mention of a non-member is still refused.
+        assertError("VALIDATION_FAILED", 400,
+                edit(groupId, bobMessage, alice, "Hello @Dave",
+                        List.of(mention(dave, 6, 5)), false));
+
+        UUID departedMessage = UUID.fromString(objectMapper.readTree(send(groupId, alice, "Bye @Bob",
+                        List.of(mention(bob, 4, 4)), false)
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .get("id").asText());
+        mockMvc.perform(delete("/api/v1/conversations/{conversationId}/members/{userId}",
+                        groupId, bob.id())
+                        .header("Authorization", bearer(alice)))
+                .andExpect(status().isNoContent());
+
+        // Bob has left. A text-only edit of a message whose only mention was
+        // Bob must succeed and strip the now-invalid mention metadata.
+        JsonNode stripped = objectMapper.readTree(editContentOnly(groupId, departedMessage, alice,
+                        "Bye @Bob!")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertThat(stripped.get("content").asText()).isEqualTo("Bye @Bob!");
+        assertThat(stripped.get("mentions")).isEmpty();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM message_mentions WHERE message_id = ?",
+                Integer.class, departedMessage)).isZero();
     }
 
     @Test

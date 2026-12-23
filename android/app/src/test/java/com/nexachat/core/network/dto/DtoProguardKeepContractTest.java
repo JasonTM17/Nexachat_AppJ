@@ -9,6 +9,8 @@ import com.nexachat.feature.ask.AskCitation;
 import com.nexachat.feature.ask.AskRequest;
 import com.nexachat.feature.ask.AskResponse;
 import com.nexachat.feature.ask.AskUsage;
+import com.nexachat.feature.feed.dto.FeedPostDto;
+import com.nexachat.feature.groupcall.GroupCallActiveDto;
 import com.nexachat.summary.SummaryRequest;
 import com.nexachat.summary.SummaryResponse;
 import com.squareup.moshi.Json;
@@ -39,6 +41,8 @@ public final class DtoProguardKeepContractTest {
             AskResponse.class,
             AskCitation.class,
             AskUsage.class,
+            FeedPostDto.class,
+            GroupCallActiveDto.class,
             SummaryRequest.class,
             SummaryResponse.class
     );
@@ -74,6 +78,28 @@ public final class DtoProguardKeepContractTest {
                 "AskResponse.answer must rely on reflective field retention",
                 unannotatedFields.contains("AskResponse.answer")
         );
+        assertTrue(
+                "AskResponse.suggestedQuestions must rely on reflective field retention",
+                unannotatedFields.contains("AskResponse.suggestedQuestions")
+        );
+        assertTrue(
+                "AskResponse.clarificationHint must rely on reflective field retention",
+                unannotatedFields.contains("AskResponse.clarificationHint")
+        );
+        assertTrue(
+                "AskCitation.role must rely on reflective field retention",
+                unannotatedFields.contains("AskCitation.role")
+        );
+        assertTrue(
+                "GroupCallActiveDto.active/participants/video must rely on reflective field retention",
+                unannotatedFields.contains("GroupCallActiveDto.active")
+                        && unannotatedFields.contains("GroupCallActiveDto.participants")
+                        && unannotatedFields.contains("GroupCallActiveDto.video")
+        );
+        assertTrue(
+                "FeedPostDto.id must rely on reflective field retention",
+                unannotatedFields.contains("FeedPostDto.id")
+        );
     }
 
     @Test
@@ -100,8 +126,26 @@ public final class DtoProguardKeepContractTest {
                 rulesContent.contains("com.nexachat.feature.ask.AskResponse")
         );
         assertTrue(
+                "Must keep AskCitation with its role field",
+                rulesContent.contains("-keep class com.nexachat.feature.ask.AskCitation { *; }")
+        );
+        assertTrue(
                 "Must keep com.nexachat.summary.**",
                 rulesContent.contains("-keep class com.nexachat.summary.**")
+        );
+        assertTrue(
+                "Must keep reflective GroupCallActiveDto (active/participants/video fields)",
+                rulesContent.contains("-keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }")
+        );
+        assertTrue(
+                "Must keep GroupInfoDto including additive callActive/callVideo fields",
+                rulesContent.contains("-keep class com.nexachat.feature.group.GroupInfoDto { *; }")
+        );
+        assertTrue(
+                "Must keep moved feature.feed.dto wire beans",
+                rulesContent.contains("-keep class com.nexachat.feature.feed.dto.FeedPostDto { *; }")
+                        && rulesContent.contains(
+                                "-keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto$AppUpdateDto { *; }")
         );
         assertTrue(
                 "Must keep WorkManager ListenableWorker constructors",
@@ -141,6 +185,13 @@ public final class DtoProguardKeepContractTest {
         assertNotNull(response);
         assertEquals("The plan was accepted", response.getAnswer());
         assertEquals("LEXICAL", response.getMode());
+
+        AskResponse additive = moshi.adapter(AskResponse.class).fromJson(
+                "{\"answer\":\"Saved\",\"mode\":\"CACHE\",\"suggestedQuestions\":[\"When?\"],"
+                        + "\"clarificationHint\":\"Try again\"}");
+        assertNotNull(additive);
+        assertEquals(List.of("When?"), additive.getSuggestedQuestions());
+        assertEquals("Try again", additive.getClarificationHint());
     }
 
     @Test

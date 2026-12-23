@@ -50,15 +50,16 @@ USERS = {
     "admin": ("+84900000590", TAG + " Admin"),
 }
 
-# Smallest PNG prefix the server's magic-byte sniffer accepts (same bytes as FeedFlowIT).
+# Complete 16x16 image without metadata, matching FeedImageFixtures.png().
 PNG_BYTES = bytes.fromhex(
-    "89504E470D0A1A0A" "0000000D4948445200000010000000100806000000"
+    "89504e470d0a1a0a0000000d49484452000000100000001008060000001ff3ff61"
+    "0000001249444154785e63601805a360148c020800000410000166c1640b"
+    "0000000049454e44ae426082"
 )
 NOT_AN_IMAGE = b"this is plain text pretending to be a png"
 
 DISTINCT_EMOJIS = ["\U0001F44D", "\u2764\uFE0F", "\U0001F602", "\U0001F62E",
                    "\U0001F622", "\U0001F525", "\U0001F44F", "\U0001F389"]
-NINTH_EMOJI = "\U0001F92F"
 MAX_POST_BODY = 1000
 MAX_COMMENT_BODY = 500
 POSTS_PER_MINUTE = 3
@@ -476,21 +477,24 @@ def scenario_reactions(ctx: Ctx) -> None:
     expect_error(ctx.react("reactor", str(uuid.uuid4()), thumbs), 404, "POST_NOT_FOUND",
                  "react on unknown post")
 
-    # Distinct-emoji cap on a fresh post (8 per user per post).
-    cap_post = ctx.new_post("blocker", "reaction cap post")["id"]
+    # One reaction per user per post: switching replaces the previous emoji.
+    one_post = ctx.new_post("blocker", "single reaction post")["id"]
     for emoji in DISTINCT_EMOJIS:
-        expect_status(ctx.react("reactor", cap_post, emoji), 200, "distinct emoji " + emoji)
-    expect_status(ctx.react("reactor", cap_post, thumbs), 200, "re-add placed emoji under cap")
-    # A cap rejection must not consume the 60/min reaction bucket: 70 rapid
-    # rejections would exhaust it (and turn into 429) if they did.
+        resp = ctx.react("reactor", one_post, emoji)
+        expect_status(resp, 200, "switch reaction " + emoji)
+        reactions = resp.json().get("reactions") or []
+        entry = reaction_entry(reactions, emoji)
+        check(len(reactions) == 1 and entry is not None
+              and entry["count"] == 1 and entry["mine"] is True,
+              "expected only the active reaction after switch: %s" % reactions)
+    # Invalid-emoji rejections must not consume the 60/min reaction bucket:
+    # 70 rapid rejections would exhaust it (and turn into 429) if they did.
     for attempt in range(70):
-        rejected = ctx.react("reactor", cap_post, NINTH_EMOJI)
+        rejected = ctx.react("reactor", one_post, "x" * 17)
         expect_error(rejected, 400, "VALIDATION_FAILED",
-                     "9th distinct emoji (attempt %d)" % (attempt + 1))
-    after = ctx.react("reactor", cap_post, DISTINCT_EMOJIS[1], add=False)
-    expect_status(after, 200, "reaction still allowed after cap rejections")
-    final = ctx.react("reactor", cap_post, NINTH_EMOJI)
-    expect_status(final, 200, "9th emoji fits once one was removed")
+                     "17-character emoji (attempt %d)" % (attempt + 1))
+    after = ctx.react("reactor", one_post, thumbs)
+    expect_status(after, 200, "reaction still allowed after invalid-emoji rejections")
 
 
 def scenario_delete_post(ctx: Ctx) -> None:

@@ -10,6 +10,8 @@ import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -118,8 +120,10 @@ public final class NewScreensAccessibilityUnitTest {
         File chatFragment = new File(resDir.getParentFile(),
                 "java/com/nexachat/feature/chat/ChatFragment.java");
         assertTrue("ChatFragment.java must exist", chatFragment.isFile());
-        String source = new String(java.nio.file.Files.readAllBytes(chatFragment.toPath()),
-                java.nio.charset.StandardCharsets.UTF_8);
+        String chat = new String(Files.readAllBytes(chatFragment.toPath()), StandardCharsets.UTF_8);
+        assertTrue(chat.contains("composer.bind();"));
+        File composer = new File(chatFragment.getParentFile(), "ChatComposer.java");
+        String source = new String(Files.readAllBytes(composer.toPath()), StandardCharsets.UTF_8);
         int handlerStart = source.indexOf("binding.composerBar.sendButton.setOnClickListener");
         int handlerEnd = source.indexOf(
                 "binding.composerBar.messageInput.setOnEditorActionListener", handlerStart);
@@ -135,7 +139,7 @@ public final class NewScreensAccessibilityUnitTest {
                 countOccurrences(sendBranch, "announceForAccessibility("));
         assertTrue("send branch must announce the sending state",
                 sendBranch.contains("binding.composerBar.sendButton.announceForAccessibility("
-                        + "getString(R.string.cd_sending));"));
+                        + "fragment.getString(R.string.cd_sending));"));
     }
 
     private int countOccurrences(String source, String needle) {
@@ -171,6 +175,20 @@ public final class NewScreensAccessibilityUnitTest {
     }
 
     @Test
+    public void languageChoicesScrollWithoutMovingTheToolbar() throws Exception {
+        Document doc = loadXml(new File(resDir, "layout/fragment_language_settings.xml"));
+        Element root = doc.getDocumentElement();
+        Element scroll = findElementById(root, "languageScroll");
+        assertNotNull("language choices need a scroll container", scroll);
+        assertEquals("androidx.core.widget.NestedScrollView", scroll.getTagName());
+        assertNotNull("the options must be reachable inside the scroller",
+                findElementById(scroll, "languageOptions"));
+        Element toolbar = findElementById(root, "languageToolbar");
+        assertNotNull(toolbar);
+        assertEquals(root, toolbar.getParentNode());
+    }
+
+    @Test
     public void vietnameseStringsPolishedForNewScreens() throws Exception {
         File viStringsFile = new File(resDir, "values-vi/strings.xml");
         Document doc = loadXml(viStringsFile);
@@ -184,8 +202,10 @@ public final class NewScreensAccessibilityUnitTest {
         assertEquals("Phiên đã hết hạn, hãy đăng nhập lại.", map.get("session_expired_sign_in_again"));
         assertEquals("Mã 6 chữ số", map.get("recovery_email_otp_label"));
         assertEquals("Mã không đúng hoặc đã hết hạn", map.get("recovery_email_code_invalid"));
-        assertEquals("Mã không đúng hoặc đã hết hạn", map.get("forgot_password_code_invalid"));
-        assertEquals("Đổi", map.get("forgot_password_change_phone"));
+        assertEquals("Nếu tài khoản có email đã xác minh, hãy kiểm tra hộp thư để lấy mã mới nhất.",
+                map.get("forgot_password_neutral_sent"));
+        assertEquals("Hãy kiểm tra mã 6 chữ số hoặc yêu cầu mã mới.", map.get("forgot_password_code_invalid"));
+        assertEquals("Đổi email hoặc số điện thoại", map.get("forgot_password_change_phone"));
         assertEquals("Hãy đặt mật khẩu trước khi gỡ phương thức đăng nhập này.", map.get("error_last_sign_in_method"));
     }
 }

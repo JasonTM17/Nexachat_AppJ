@@ -6,8 +6,10 @@ import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.google.UserIdentityRepository;
 import com.nexachat.auth.JwtService;
 import com.nexachat.auth.RefreshTokenRepository;
+import com.nexachat.call.CallRecordRepository;
 import com.nexachat.contact.ContactRepository;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationPinWriteRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.invite.GroupInviteBanRepository;
 import com.nexachat.invite.GroupInviteLinkRepository;
@@ -21,6 +23,7 @@ import com.nexachat.message.ReactionEventRepository;
 import com.nexachat.message.RequestIdempotencyRepository;
 import com.nexachat.report.ReportRepository;
 import com.nexachat.reminder.ConversationReminderRepository;
+import com.nexachat.scheduled.ScheduledMessageRepository;
 import com.nexachat.poll.PollOptionRepository;
 import com.nexachat.poll.PollRepository;
 import com.nexachat.poll.PollVoteRepository;
@@ -56,6 +59,9 @@ class NexaChatApplicationTests {
     private UserIdentityRepository userIdentityRepository;
 
     @MockitoBean
+    private CallRecordRepository callRecordRepository;
+
+    @MockitoBean
     private ContactRepository contactRepository;
 
     @MockitoBean
@@ -63,6 +69,9 @@ class NexaChatApplicationTests {
 
     @MockitoBean
     private ConversationMemberRepository conversationMemberRepository;
+
+    @MockitoBean
+    private ConversationPinWriteRepository conversationPinWriteRepository;
 
     @MockitoBean
     private MessageRepository messageRepository;
@@ -93,6 +102,9 @@ class NexaChatApplicationTests {
 
     @MockitoBean
     private ConversationReminderRepository conversationReminderRepository;
+
+    @MockitoBean
+    private ScheduledMessageRepository scheduledMessageRepository;
 
     @MockitoBean
     private ArchiveRepository archiveRepository;
@@ -133,6 +145,8 @@ class NexaChatApplicationTests {
     @Test
     void contextLoads() {
         assertThat(applicationContext.getBean(JwtService.class)).isNotNull();
+        assertThat(applicationContext.getBean(com.nexachat.admin.AdminProperties.class)
+                .alerts().referenceOnly()).isTrue();
         assertThat(jwtProperties.secret()).isNotBlank();
     }
 }

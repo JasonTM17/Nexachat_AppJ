@@ -1,28 +1,75 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_title">Public feed</string>
-    <string name="feed_entry_cd">Public feed</string>
+    <string name="feed_title">Feed</string>
+    <string name="feed_post_detail_title">Post</string>
     <string name="feed_compose_title">New post</string>
+    <string name="feed_edit_post_title">Edit post</string>
     <string name="feed_compose_hint">Write a post</string>
     <string name="feed_compose_add_image">Add photo</string>
+    <string name="feed_compose_add_video">Add video</string>
     <string name="feed_compose_remove_image">Remove photo</string>
+    <string name="feed_compose_remove_video">Remove video</string>
     <string name="feed_compose_submit">Post</string>
+    <string name="feed_compose_save">Save</string>
     <string name="feed_compose_counter" translatable="false">%1$d/%2$d</string>
+    <string name="feed_compose_video_caption_required">Add a caption to post a video</string>
+    <string name="feed_compose_discard_title">Discard this post?</string>
+    <string name="feed_compose_discard_body">Your text and attached media will be lost.</string>
+    <string name="feed_compose_keep_editing">Keep editing</string>
+    <string name="feed_compose_discard">Discard</string>
+    <string name="feed_compose_busy_wait">Posting. Please wait…</string>
+    <string name="feed_compose_photo_position">Photo %1$d/%2$d. Tap for the next photo.</string>
+    <string name="feed_compose_remove_photo_position">Remove photo %1$d/%2$d</string>
+    <string name="feed_video_badge">MP4 Video</string>
+    <string name="feed_video_disabled">Video uploads are currently disabled</string>
+    <string name="feed_video_too_large">Video exceeds the 25 MB limit</string>
+    <string name="feed_video_invalid_type">Choose a valid MP4 video</string>
+    <string name="feed_video_failed">Couldn\'t upload the video</string>
+    <string name="feed_video_play_error">Couldn\'t play this video</string>
+    <string name="feed_video_mute">Mute video</string>
+    <string name="feed_video_unmute">Unmute video</string>
+    <string name="feed_pause_video">Pause video</string>
     <string name="feed_empty">No posts yet</string>
     <string name="feed_empty_hint">Be the first to share something public.</string>
+    <string name="feed_empty_filtered">No matching posts</string>
+    <string name="feed_empty_filtered_hint">Try a different keyword or clear the filter.</string>
     <string name="feed_error">Couldn\'t load the feed</string>
-    <string name="feed_notice_title">Posts here are public</string>
-    <string name="feed_notice_body">Anyone on NexaChat can read them.</string>
+    <string name="feed_search_hint">Search posts…</string>
+    <string name="feed_filter_author_chip">Posts by %1$s</string>
+    <string name="feed_edited_parens">(edited)</string>
+    <string name="feed_editing_comment">Editing comment</string>
+    <string name="feed_post_edited">Post updated</string>
+    <string name="feed_comment_edited">Comment updated</string>
+    <string name="feed_only_me">Only me</string>
+    <string name="feed_audience_friends">Friends</string>
+    <string name="feed_audience_only_me">Only me</string>
+    <string name="feed_notice_title">Who can see your posts?</string>
+    <string name="feed_notice_body">Everyone on NexaChat by default. Choose Friends or Only me before posting.</string>
     <string name="feed_notice_ok">Got it</string>
     <string name="feed_post_deleted">Post deleted</string>
+    <string name="feed_post_delete_failed">Couldn\'t delete the post</string>
     <string name="feed_comment_deleted">Comment deleted</string>
     <string name="feed_delete_post">Delete post</string>
     <string name="feed_delete_comment">Delete comment</string>
     <string name="feed_delete_post_title">Delete this post?</string>
     <string name="feed_delete_comment_title">Delete this comment?</string>
-    <string name="feed_delete_body">It disappears for everyone.</string>
+    <string name="feed_delete_body">The post disappears for everyone.</string>
+    <string name="feed_delete_comment_body">The comment disappears for everyone.</string>
     <string name="feed_delete_confirm">Delete</string>
     <string name="feed_cancel">Cancel</string>
+    <string name="feed_message_author">Message author</string>
+    <string name="feed_open_chat_error">Couldn&#8217;t open the chat</string>
+    <string name="feed_author_add_friend">Add friend</string>
+    <string name="feed_author_friends">Friends</string>
+    <string name="feed_author_request_sent">Request sent</string>
+    <string name="feed_author_request_respond">Respond in Activity</string>
+    <string name="feed_author_friend_request_failed">Couldn\'t send friend request. Try again.</string>
+    <string name="feed_author_friend_request_rate_limited">Too many friend requests. Try again later.</string>
+    <string name="feed_author_friend_request_unavailable">Can\'t send a friend request to this account.</string>
+    <string name="feed_author_filter_posts">Filter posts by author</string>
+    <string name="feed_author_voice_call">Voice call</string>
+    <string name="feed_author_video_call">Video call</string>
+    <string name="feed_author_unavailable">Author unavailable</string>
     <string name="feed_report">Report</string>
     <string name="feed_report_sent">Report sent</string>
     <string name="feed_comment_hint">Add a comment</string>
@@ -30,21 +77,36 @@
     <string name="feed_react_cd">React</string>
     <string name="feed_post_image_cd">Post photo</string>
     <string name="feed_post_failed">Couldn\'t post. Try again</string>
+    <string name="feed_restricted_post_failed">Could not post for this audience. Your selection was not changed to public.</string>
     <string name="feed_comment_failed">Couldn\'t send. Try again</string>
     <string name="feed_image_failed">Couldn\'t upload the photo</string>
     <string name="feed_rate_limited">Too many posts. Try again later</string>
     <string name="feed_comment_rate_limited">Too many comments. Try again later</string>
     <string name="feed_reaction_pill" translatable="false">%1$s %2$d</string>
+    <string name="feed_reaction_action" translatable="false">%1$s %2$s</string>
     <string name="feed_comment_cd" translatable="false">%1$s: %2$s</string>
+    <string name="feed_comment_cd_with_meta" translatable="false">%1$s, %2$s: %3$s</string>
     <string name="feed_comments_empty">No comments yet</string>
     <string name="feed_comments_empty_cta">Add a comment</string>
-    <string name="feed_comment_count_zero">No comments</string>
+    <string name="feed_comment_count_zero">Comment</string>
     <plurals name="feed_comment_count">
         <item quantity="one">%d comment</item>
         <item quantity="other">%d comments</item>
     </plurals>
-    <plurals name="feed_reaction_count_cd">
-        <item quantity="one">%1$s, %2$d reaction</item>
-        <item quantity="other">%1$s, %2$d reactions</item>
+    <plurals name="feed_author_post_count">
+        <item quantity="one">%d post</item>
+        <item quantity="other">%d posts</item>
     </plurals>
+    <plurals name="feed_reaction_count_cd">
+        <item quantity="one">View people who reacted %1$s, %2$d reaction</item>
+        <item quantity="other">View people who reacted %1$s, %2$d reactions</item>
+    </plurals>
+    <string name="feed_my_posts">My posts</string>
+    <string name="feed_people">People who reacted %1$s</string>
+    <string name="feed_people_empty">No reactions yet</string>
+    <string name="feed_people_error">Could not load reactions</string>
+    <string name="feed_people_more">Show more</string>
+    <string name="video_reactions_cd">View reactions (%1$d)</string>
+    <string name="feed_remove_reaction">Remove %1$s</string>
+    <string name="feed_people_loading">Loading people who reacted</string>
 </resources>

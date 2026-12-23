@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ApiException } from '../api';
 import { useI18n } from '../i18n';
 import { timeLocale } from '../lib/locale';
 
@@ -8,9 +10,11 @@ export function Loading() {
 }
 
 export function Empty({
+  title,
   hint,
   onClearFilters,
 }: {
+  title?: string;
   hint?: string;
   onClearFilters?: () => void;
 }) {
@@ -18,7 +22,7 @@ export function Empty({
   return (
     <div className="empty">
       <div className="state-icon" aria-hidden="true">◌</div>
-      <p className="state-title">{t('common.empty')}</p>
+      <p className="state-title">{title ?? t('common.empty')}</p>
       <p className="state-hint">{hint ?? t('common.empty.hint')}</p>
       {onClearFilters && (
         <button className="btn ghost" onClick={onClearFilters}>
@@ -29,21 +33,80 @@ export function Empty({
   );
 }
 
+// Convert API errors into localized guidance without printing a raw code,
+// HTTP status, or server message in an operator's workflow.
+export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation') {
+  const { lang, t } = useI18n();
+  return useCallback(
+    (error: unknown) => {
+      if (error instanceof TypeError) return t('common.error.network');
+      if (!(error instanceof ApiException)) return t('common.error.hint');
+      if (error.code === 'TIMEOUT') return t('common.error.timeout');
+      if (error.status === 0) return t('common.error.network');
+      if (error.status === 429) {
+        if (error.retryAfterSeconds === undefined) {
+          return t(surface === 'login' ? 'login.error.rateLimited' : 'common.error.rateLimited');
+        }
+        const wait = new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
+          style: 'unit', unit: 'second', unitDisplay: 'long',
+        }).format(error.retryAfterSeconds);
+        return t(surface === 'login' ? 'login.error.rateLimitedWait' : 'common.error.rateLimitedWait', { wait });
+      }
+      if (surface === 'login') {
+        if (error.code === 'ACCOUNT_SUSPENDED') return t('login.error.suspended');
+        if (error.status === 403) return t('login.error.staff');
+        if (error.code === 'INVALID_CREDENTIALS'
+          || (error.status === 401 && error.code === 'UNKNOWN')) return t('login.error.invalid');
+        if (error.status === 401) return t('login.notice.sessionExpired');
+        if (error.status === 400) return t('common.error.badRequest');
+        return t('login.error.server');
+      }
+      if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
+      if (error.code === 'REPORT_RESOLUTION_CONFLICT') return t('reports.error.resolutionConflict');
+      if (error.code === 'ADMIN_OPS_SETTINGS_CONFLICT') return t('ops.error.conflict');
+      if (error.code === 'E2EE_SETTINGS_CONFLICT') return t('e2ee.conflict');
+      if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
+      if (error.code === 'STEP_UP_CANCELLED') return t('stepUp.cancelled');
+      if (error.code === 'STEP_UP_REQUIRED' || error.status === 428) return t('stepUp.required');
+      if (error.code === 'WRONG_PASSWORD') return t('stepUp.error.wrongPassword');
+      if (error.code === 'MFA_CODE_INVALID') return t('mfa.codeInvalid');
+      if (error.code === 'MFA_NOT_ENROLLED') return t('mfa.notEnrolled');
+      if (error.code === 'MFA_ALREADY_ENABLED') return t('mfa.alreadyEnabled');
+      if (error.code === 'MALFORMED_RESPONSE') return t('common.error.malformed');
+      if (error.status === 400 || error.status === 422) return t('common.error.badRequest');
+      if (error.status === 401) return t('common.error.unauthorized');
+      if (error.status === 403) return t('common.error.forbidden');
+      if (error.status === 404) return t('common.error.notFound');
+      if (error.status === 409) return t('common.error.conflict');
+      if (error.status >= 500) return t('common.error.server');
+      return t('common.error.hint');
+    },
+    [lang, surface, t],
+  );
+}
+
 export function ErrorBlock({
   onRetry,
   hint,
+  error,
+  retrying = false,
 }: {
   onRetry?: () => void;
   hint?: string;
+  error?: unknown;
+  retrying?: boolean;
 }) {
   const { t } = useI18n();
+  const formatError = useApiErrorMessage();
   return (
-    <div className="error-block" role="alert">
+    <div className="error-block" role="alert" aria-busy={retrying || undefined}>
       <div className="state-icon" aria-hidden="true">!</div>
       <p className="state-title">{t('common.error')}</p>
-      <p className="state-hint">{hint ?? t('common.error.hint')}</p>
+      <p className="state-hint">
+        {error ? formatError(error) : (hint ?? t('common.error.hint'))}
+      </p>
       {onRetry && (
-        <button className="btn ghost" onClick={onRetry}>
+        <button className="btn ghost" onClick={onRetry} disabled={retrying}>
           {t('common.retry')}
         </button>
       )}
@@ -73,61 +136,129 @@ export function Chip({
   );
 }
 
-// Layers register here on mount so the document-level Escape handler can close
-// only the topmost one (e.g. a ConfirmDialog over a Drawer must not dismiss both).
-const modalStack: { close: () => void }[] = [];
+// Layers register here on mount so Escape, Tab focus trap, body scroll lock,
+// and background inertness are owned centrally by only the topmost layer.
+// Stacked unmounts in the same commit never restore a stale `inert: true` state.
+type ModalLayerEntry = { element: HTMLElement; close: () => void; focus: () => void };
+const modalStack: ModalLayerEntry[] = [];
+const originalInertRecords = new Map<HTMLElement, { hadInert: boolean; prevAria: string | null }>();
+let originalBodyOverflow: string | null = null;
 
-function useEscapeToClose(open: boolean, close: () => void) {
+function restoreAllModalBackground() {
+  for (const [node, record] of originalInertRecords) {
+    node.inert = record.hadInert;
+    if (record.hadInert) node.setAttribute('inert', '');
+    else node.removeAttribute('inert');
+    if (record.prevAria === null) node.removeAttribute('aria-hidden');
+    else node.setAttribute('aria-hidden', record.prevAria);
+  }
+  originalInertRecords.clear();
+  if (originalBodyOverflow !== null) {
+    document.body.style.overflow = originalBodyOverflow;
+    originalBodyOverflow = null;
+  }
+}
+
+function syncModalBackground() {
+  if (modalStack.length === 0) {
+    restoreAllModalBackground();
+    return;
+  }
+  if (originalBodyOverflow === null) {
+    originalBodyOverflow = document.body.style.overflow;
+  }
+  document.body.style.overflow = 'hidden';
+
+  const top = modalStack[modalStack.length - 1].element;
+  const keepInert = new Set<HTMLElement>();
+  let node: HTMLElement | null = top;
+  while (node && node !== document.body) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (!parent) break;
+    for (const sibling of Array.from(parent.children)) {
+      if (sibling === node || !(sibling instanceof HTMLElement)) continue;
+      const tag = sibling.tagName;
+      if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
+      if (sibling.classList.contains('drawer-backdrop') || sibling.classList.contains('toast')) continue;
+      keepInert.add(sibling);
+    }
+    node = parent;
+  }
+
+  for (const [el, record] of Array.from(originalInertRecords.entries())) {
+    if (!keepInert.has(el)) {
+      el.inert = record.hadInert;
+      if (record.hadInert) el.setAttribute('inert', '');
+      else el.removeAttribute('inert');
+      if (record.prevAria === null) el.removeAttribute('aria-hidden');
+      else el.setAttribute('aria-hidden', record.prevAria);
+      originalInertRecords.delete(el);
+    }
+  }
+
+  for (const sibling of keepInert) {
+    if (!originalInertRecords.has(sibling)) {
+      originalInertRecords.set(sibling, {
+        hadInert: sibling.inert === true || sibling.hasAttribute('inert'),
+        prevAria: sibling.getAttribute('aria-hidden'),
+      });
+    }
+    sibling.inert = true;
+    sibling.setAttribute('inert', '');
+    sibling.setAttribute('aria-hidden', 'true');
+  }
+}
+
+const FOCUSABLE =
+  'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]):not([disabled])';
+
+function isVisible(element: HTMLElement): boolean {
+  return element.offsetParent !== null || element.getClientRects().length > 0;
+}
+
+export function useModalLayer(
+  close: () => void,
+  ref: RefObject<HTMLElement | null>,
+  initialFocus?: RefObject<HTMLElement | null>,
+) {
   // Callers pass inline closures, so `close` changes identity every render — keep
   // it in a ref and register once per open-cycle, or a re-render would re-push
   // the layer on top of a dialog stacked above it.
   const closeRef = useRef(close);
   closeRef.current = close;
-  useEffect(() => {
-    if (!open) return;
-    const layer = { close: () => closeRef.current() };
+  useLayoutEffect(() => {
+    const layerElement = ref.current;
+    if (!layerElement) return;
+    const opener = document.activeElement;
+    const layer: ModalLayerEntry = {
+      element: layerElement,
+      close: () => closeRef.current(),
+      focus: () => layerElement.focus({ preventScroll: true }),
+    };
     modalStack.push(layer);
+    const isTop = () => modalStack[modalStack.length - 1] === layer;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      const top = modalStack[modalStack.length - 1];
-      if (top !== layer) return;
-      e.stopPropagation();
-      // Do NOT pop before close(): if close() is a guarded no-op (e.g. busy
-      // dialog), the layer must stay on top or the next Escape reaches the
-      // layer underneath while this one is still rendered. The unmount
-      // cleanup below removes the layer once close() actually fires.
-      layer.close();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      const i = modalStack.indexOf(layer);
-      if (i !== -1) modalStack.splice(i, 1);
-    };
-  }, [open]);
-}
-
-const FOCUSABLE =
-  'a[href],button:not([disabled]),textarea,input,select,[tabindex]:not([tabindex="-1"])';
-
-// Keep Tab cycling inside the layer and hand focus back to whatever opened it.
-function useModalFocus(ref: RefObject<HTMLElement | null>) {
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
+      if (!isTop()) return;
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        layer.close();
+        return;
+      }
       if (e.key !== 'Tab') return;
-      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-        (n) => n.offsetParent !== null,
-      );
-      if (items.length === 0) return;
+      const el = ref.current;
+      if (!el) return;
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(isVisible);
+      if (items.length === 0) {
+        e.preventDefault();
+        el.focus();
+        return;
+      }
       const first = items[0];
       const last = items[items.length - 1];
       if (!el.contains(document.activeElement)) {
         e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === el)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -136,11 +267,28 @@ function useModalFocus(ref: RefObject<HTMLElement | null>) {
       }
     };
     document.addEventListener('keydown', onKey, true);
+    syncModalBackground();
+
+    const target = initialFocus?.current;
+    if (target && !target.matches(':disabled')) target.focus();
+    else layerElement.focus();
+
     return () => {
       document.removeEventListener('keydown', onKey, true);
-      previous?.focus?.();
+      const wasTop = isTop();
+      const i = modalStack.indexOf(layer);
+      if (i !== -1) modalStack.splice(i, 1);
+      syncModalBackground();
+      const active = document.activeElement;
+      if (wasTop && (active === document.body || layerElement.contains(active))) {
+        if (opener instanceof HTMLElement && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        } else {
+          modalStack[modalStack.length - 1]?.focus();
+        }
+      }
     };
-  }, [ref]);
+  }, [ref, initialFocus]);
 }
 
 export function Drawer({
@@ -156,12 +304,8 @@ export function Drawer({
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDivElement>(null);
-  useEscapeToClose(true, onClose);
-  useModalFocus(ref);
-  useEffect(() => {
-    ref.current?.focus();
-  }, []);
-  return (
+  useModalLayer(onClose, ref);
+  return createPortal(
     <>
       <div className="drawer-backdrop" onClick={onClose} />
       <div
@@ -185,27 +329,34 @@ export function Drawer({
         {sub && <div className="sub">{sub}</div>}
         {children}
       </div>
-    </>
+    </>,
+    document.body,
   );
 }
 
 export function ConfirmDialog({
   title,
-  requireReason,
+  requireReason = false,
+  allowReason = false,
   onConfirm,
   onCancel,
   confirmDanger,
   maxReasonLength,
   busy,
+  confirmDisabled,
   children,
 }: {
   title: string;
   requireReason?: boolean;
+  // Renders the reason textarea without making it mandatory (for reversible
+  // actions whose audit reason is useful but optional).
+  allowReason?: boolean;
   maxReasonLength?: number;
   onConfirm: (reason: string) => void;
   onCancel: () => void;
   confirmDanger?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -215,7 +366,7 @@ export function ConfirmDialog({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const submit = () => {
-    if (busyRef.current) return;
+    if (busyRef.current || confirmDisabled) return;
     const reason = reasonRef.current?.value.trim() ?? '';
     if (requireReason && !reason) {
       setReasonError(true);
@@ -224,48 +375,50 @@ export function ConfirmDialog({
     }
     onConfirm(reason);
   };
-  useEffect(() => {
-    // With a required reason the textarea takes focus; without one there is
-    // no field at all, so land focus on the dialog container (mirroring the
-    // Drawer) — otherwise focus never enters the dialog.
-    if (reasonRef.current) reasonRef.current.focus();
-    else dialogRef.current?.focus();
-  }, []);
-  useModalFocus(dialogRef);
-  useEscapeToClose(true, () => {
-    if (!busyRef.current) onCancel();
-  });
-  return (
+  const titleId = useId();
+  const descId = useId();
+  const reasonId = useId();
+  const reasonErrorId = useId();
+  useModalLayer(
+    () => {
+      if (!busyRef.current) onCancel();
+    },
+    dialogRef,
+    reasonRef,
+  );
+  return createPortal(
     <div className="dialog-backdrop">
       <div
         className="dialog"
         role="alertdialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
+        aria-describedby={children ? descId : undefined}
         aria-busy={busy || undefined}
         tabIndex={-1}
         ref={dialogRef}
       >
-        <h3>{title}</h3>
-        {children}
-        {requireReason !== false && (
+        <h2 id={titleId}>{title}</h2>
+        {children && <div id={descId}>{children}</div>}
+        {(requireReason || allowReason) && (
           <div className="field">
-            <label htmlFor="confirm-reason">{t('common.reason')} *</label>
+            <label htmlFor={reasonId}>
+              {t('common.reason')}{requireReason ? ' *' : ''}
+            </label>
             <textarea
-              id="confirm-reason"
+              id={reasonId}
               className="textarea"
               rows={2}
               ref={reasonRef}
               maxLength={maxReasonLength}
-              autoFocus
-              required
+              required={requireReason}
               disabled={busy}
               aria-invalid={reasonError || undefined}
-              aria-describedby={reasonError ? 'confirm-reason-error' : undefined}
+              aria-describedby={reasonError ? reasonErrorId : undefined}
               onInput={() => reasonError && setReasonError(false)}
             />
             {reasonError && (
-              <div className="form-error" id="confirm-reason-error" role="alert">
+              <div className="form-error" id={reasonErrorId} role="alert">
                 {t('common.reason.required')}
               </div>
             )}
@@ -278,13 +431,108 @@ export function ConfirmDialog({
           <button
             className={`btn ${confirmDanger ? 'danger' : 'primary'}`}
             onClick={submit}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
           >
             {t('common.confirm')}
           </button>
         </div>
       </div>
+    </div>,
+    document.body,
+  );
+}
+
+// Small reusable mutation acknowledgement: visible, transient, and polite for
+// screen readers without taking focus away from the operator's current task.
+export function useToast(durationMs = 4_000) {
+  const [message, setMessage] = useState<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const show = useCallback(
+    (next: string) => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+      setMessage(next);
+      timerRef.current = setTimeout(() => setMessage(null), durationMs);
+    },
+    [durationMs],
+  );
+  useEffect(
+    () => () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    },
+    [],
+  );
+  return { message, show };
+}
+
+export function Toast({ message }: { message: string | null }) {
+  // Keep the live region mounted even while idle: screen readers reliably
+  // announce text inserted into an existing role=status region, unlike a
+  // region created already containing its first message.
+  const node = (
+    <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+      {message ? <div className="toast">{message}</div> : null}
     </div>
+  );
+  return typeof document !== 'undefined' && document.body ? createPortal(node, document.body) : node;
+}
+
+// Standard live-queue header used by polling pages: an explicit refresh
+// affordance, last-success clock, and a stale marker that never discards the
+// last good data underneath it.
+export function RefreshControl({
+  updatedAt,
+  onRefresh,
+  refreshing = false,
+  stale = false,
+}: {
+  updatedAt: Date | null;
+  onRefresh: () => void;
+  refreshing?: boolean;
+  stale?: boolean;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="page-head">
+      <div className="page-head-meta">
+        {updatedAt && <span>{t('common.updatedAt', { time: fmtClock(updatedAt) })}</span>}
+        {stale && <span role="alert"><Chip tone="high">{t('common.stale')}</Chip></span>}
+      </div>
+      <button className="btn ghost sm" onClick={onRefresh} disabled={refreshing}>
+        {t('common.refresh')}
+      </button>
+    </div>
+  );
+}
+
+// Page-level select-all checkbox whose mixed state is reflected natively via
+// the indeterminate DOM property (screen readers announce "mixed").
+export function SelectAllCheckbox({
+  checked,
+  indeterminate,
+  onChange,
+  label,
+  disabled,
+}: {
+  checked: boolean;
+  indeterminate: boolean;
+  onChange: () => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = indeterminate;
+  }, [indeterminate]);
+  return (
+    <input
+      ref={ref}
+      type="checkbox"
+      className="checkbox"
+      aria-label={label}
+      checked={checked}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 
@@ -331,11 +579,16 @@ export function fmtTime(iso: string | null | undefined): string {
   if (!iso) return '—';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
+  // Moderation actions are audited across year and timezone boundaries; the
+  // short old stamp ("Nov 17, 08:00") was ambiguous in both dimensions.
   return d.toLocaleString(timeLocale(), {
+    year: 'numeric',
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    second: '2-digit',
+    timeZoneName: 'short',
   });
 }
 
@@ -359,7 +612,7 @@ export function truncateJson(value: string, max = 80): string {
 }
 
 export function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) return `${fmtNum(bytes)} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = bytes;
   let i = -1;
@@ -367,5 +620,9 @@ export function fmtBytes(bytes: number): string {
     v /= 1024;
     i++;
   } while (v >= 1024 && i < units.length - 1);
-  return `${v.toFixed(1)} ${units[i]}`;
+  const formatted = new Intl.NumberFormat(timeLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(v);
+  return `${formatted} ${units[i]}`;
 }

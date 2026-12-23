@@ -92,21 +92,36 @@ final class InviteRequestAdapter
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         JoinRequestResponse request = getItem(position);
-        String name = request.user == null || request.user.displayName == null
-                ? "" : request.user.displayName;
+        android.content.Context context = holder.itemView.getContext();
+        String name = requesterName(request.user,
+                context.getString(R.string.invite_requester_unknown));
         holder.avatar.setName(name);
         holder.avatar.setAvatarUrl(request.user == null ? null : request.user.avatarUrl);
+        // The row is one tap target: the avatar's own label would repeat the
+        // requester name already announced from the row text.
+        holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.name.setText(name);
-        holder.time.setText(holder.itemView.getContext().getString(
+        holder.time.setText(context.getString(
                 R.string.invite_request_time, formatDate(holder, request.createdAt)));
         holder.approve.setEnabled(actionsEnabled);
         holder.reject.setEnabled(actionsEnabled);
+        holder.approve.setContentDescription(
+                context.getString(R.string.invite_approve_for, name));
+        holder.reject.setContentDescription(
+                context.getString(R.string.invite_reject_for, name));
         holder.approve.setOnClickListener(v -> {
             if (request.id != null) listener.onReview(request.id, true);
         });
         holder.reject.setOnClickListener(v -> {
             if (request.id != null) listener.onReview(request.id, false);
         });
+    }
+
+    static String requesterName(
+            @androidx.annotation.Nullable JoinRequestResponse.UserSummary user,
+            @NonNull String unknownFallback) {
+        String raw = user == null || user.displayName == null ? "" : user.displayName.trim();
+        return raw.isEmpty() ? unknownFallback : raw;
     }
 
     private static String formatDate(Holder holder, String raw) {

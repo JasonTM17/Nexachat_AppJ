@@ -342,6 +342,9 @@ class BarrierTests(unittest.TestCase):
         self.assertEqual([], barrier.held())
         for port in (barrier.port, barrier.control_port):
             with socket.socket() as sock:
+                # The barrier closed first, so the released connection sits in
+                # TIME_WAIT on Linux; rebinding still proves no listener holds it.
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 sock.bind(("127.0.0.1", port))
                 sock.listen()
         # ThreadPoolExecutor's reusable worker is expected to remain until teardown.

@@ -61,8 +61,9 @@ class SecurityRound3IT extends SecurityITBase {
     void groupAvatarRejectsOffOriginUrl() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400013"));
         Registered member = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400014"));
+        Registered spectator = register(ItPhoneRanges.nextPhone(SecurityRound3IT.class));
         var created = postJson("/api/v1/conversations/group",
-                Map.of("title", "sec3", "memberIds", List.of(member.userId().toString())),
+                Map.of("title", "sec3", "memberIds", List.of(member.userId().toString(), spectator.userId().toString())),
                 owner.accessToken())
                 .andExpect(status().isCreated())
                 .andReturn();

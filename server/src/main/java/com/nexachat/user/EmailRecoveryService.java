@@ -1,9 +1,11 @@
 package com.nexachat.user;
 
+import com.nexachat.auth.google.GoogleSignInService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.mail.MailSender;
 import com.nexachat.recovery.EmailOtpService;
+import com.nexachat.recovery.OtpMail;
 import com.nexachat.recovery.OtpPurpose;
 import com.nexachat.recovery.OtpMailDispatcher;
 import com.nexachat.auth.RateLimitService;
@@ -18,6 +20,7 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 public class EmailRecoveryService {
@@ -43,8 +46,21 @@ public class EmailRecoveryService {
         this.rateLimitService = rateLimitService;
     }
 
-    public void requestVerification(UUID userId, String email) {
+    public void requestVerification(UUID userId, String email, String password) {
         otpService.requireHumanAccount(userId);
+        // Step-up re-authentication runs synchronously, before any cooldown, budget,
+        // OTP or mail work: an access token alone must not move the recovery address.
+        String verifiedPasswordHash = otpService.requireEmailChangePassword(userId, password);
+        dispatchVerification(userId, email, normalized ->
+                otpService.beginEmailVerification(userId, normalized, verifiedPasswordHash));
+    }
+
+    public void requestGoogleVerification(UUID userId, String email, GoogleSignInService.RecoveryProof proof) {
+        dispatchVerification(userId, email, normalized ->
+                otpService.beginGoogleEmailVerification(userId, normalized, proof));
+    }
+
+    private void dispatchVerification(UUID userId, String email, Function<String, OtpMail> issue) {
         requireMailAvailable();
         String normalizedEmail = EmailOtpService.normalizeEmail(email);
         otpService.requireEmailVerificationCooldown(userId);
@@ -54,7 +70,7 @@ public class EmailRecoveryService {
                 EMAIL_REQUEST_CAPACITY);
         mailDispatcher.dispatchEmailVerification(
                 () -> addressAllowed
-                        ? Optional.of(otpService.beginEmailVerification(userId, normalizedEmail))
+                        ? Optional.of(issue.apply(normalizedEmail))
                         : Optional.empty(),
                 mail -> otpService.cancel(mail.otpId()));
     }
@@ -74,9 +90,9 @@ public class EmailRecoveryService {
         return otpService.verifyEmail(userId, code);
     }
 
-    public void remove(UUID userId) {
+    public void remove(UUID userId, String currentPassword) {
         otpService.requireHumanAccount(userId);
-        otpService.removeEmail(userId);
+        otpService.removeEmail(userId, currentPassword);
     }
 
     /**

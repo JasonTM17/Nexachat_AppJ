@@ -1,5 +1,7 @@
 package com.nexachat.call;
 
+import com.nexachat.admin.UserAccountSuspendedEvent;
+import com.nexachat.user.UserAccountDeletedEvent;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,8 +33,12 @@ public class CallTimeoutScheduler {
     private final long disconnectGraceMs;
     private final ScheduledExecutorService scheduler;
     private final ConcurrentHashMap<UUID, ScheduledFuture<?>> scheduledCalls = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<UUID, ScheduledFuture<?>> scheduledDisconnects = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UUID, PendingDisconnect> scheduledDisconnects = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<UUID, Integer> persistenceRetries = new ConcurrentHashMap<>();
+
+    private static final class PendingDisconnect {
+        volatile ScheduledFuture<?> future;
+    }
 
     @Autowired
     public CallTimeoutScheduler(CallService callService, CallRegistry registry,
@@ -110,7 +116,8 @@ public class CallTimeoutScheduler {
         int attempt = persistenceRetries.merge(callId, 1, Integer::sum);
         if (attempt > MAX_PERSISTENCE_RETRIES) {
             persistenceRetries.remove(callId);
-            log.warn("Stopped retrying call timeout persistence for {} after {} failed attempts",
+            registry.evictStuck(callId);
+            log.error("Evicted stuck call {} from registry after {} failed timeout persistence attempts",
                     callId, attempt);
             return;
         }
@@ -120,6 +127,16 @@ public class CallTimeoutScheduler {
     static long backoffMillis(int failedAttempt) {
         int exponent = Math.min(Math.max(failedAttempt, 1), MAX_PERSISTENCE_RETRIES) - 1;
         return PERSISTENCE_RETRY_DELAY_MILLIS << exponent;
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCallAccepted(CallAcceptedEvent event) {
+        persistenceRetries.remove(event.callId());
+        ScheduledFuture<?> future = scheduledCalls.remove(event.callId());
+        if (future != null) {
+            future.cancel(false);
+        }
+        cancelScheduledDisconnect(event.acceptingUserId());
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -133,6 +150,39 @@ public class CallTimeoutScheduler {
             cancelScheduledDisconnect(session.callerId());
             cancelScheduledDisconnect(session.calleeId());
         });
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onAccountSuspended(UserAccountSuspendedEvent event) {
+        endAccountCall(event.userId());
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onAccountDeleted(UserAccountDeletedEvent event) {
+        endAccountCall(event.userId());
+    }
+
+    private void endAccountCall(UUID userId) {
+        cancelScheduledDisconnect(userId);
+        // The committing thread still holds its JDBC connection. Queue the work
+        // on the call executor so deletion never waits for a second connection.
+        registry.activeCallForUser(userId).ifPresent(call ->
+                scheduleAccountDisconnect(userId, call.callId(), 0));
+    }
+
+    private void scheduleAccountDisconnect(UUID userId, UUID callId, int attempt) {
+        scheduler.schedule(() -> {
+            try {
+                callService.disconnectIfCurrent(userId, callId);
+            } catch (RuntimeException failure) {
+                if (attempt < MAX_PERSISTENCE_RETRIES) {
+                    scheduleAccountDisconnect(userId, callId, attempt + 1);
+                } else {
+                    log.error("Could not persist account disconnect for call {}", callId);
+                    registry.evictStuck(callId);
+                }
+            }
+        }, attempt == 0 ? 0 : backoffMillis(attempt), TimeUnit.MILLISECONDS);
     }
 
     /**
@@ -151,22 +201,32 @@ public class CallTimeoutScheduler {
             log.info("Scheduling {}ms disconnect grace window for user {} in active call {}",
                     delayMillis, userId, active.get().callId());
         }
-        ScheduledFuture<?> previous = scheduledDisconnects.remove(userId);
-        if (previous != null) {
-            previous.cancel(false);
-            log.info("Cancelled prior pending disconnect future for user {}", userId);
-        }
-        ScheduledFuture<?> future = scheduler.schedule(() -> {
-            scheduledDisconnects.remove(userId);
-            cleanup.run();
-        }, delayMillis, TimeUnit.MILLISECONDS);
-        scheduledDisconnects.put(userId, future);
+        long finalDelayMillis = delayMillis;
+        PendingDisconnect next = new PendingDisconnect();
+        scheduledDisconnects.compute(userId, (key, previous) -> {
+            if (previous != null) {
+                ScheduledFuture<?> previousFuture = previous.future;
+                if (previousFuture != null) {
+                    previousFuture.cancel(false);
+                }
+                log.info("Cancelled prior pending disconnect future for user {}", userId);
+            }
+            next.future = scheduler.schedule(() -> {
+                if (scheduledDisconnects.remove(userId, next)) {
+                    cleanup.run();
+                }
+            }, finalDelayMillis, TimeUnit.MILLISECONDS);
+            return next;
+        });
     }
 
     public void cancelScheduledDisconnect(UUID userId) {
-        ScheduledFuture<?> future = scheduledDisconnects.remove(userId);
-        if (future != null) {
-            future.cancel(false);
+        PendingDisconnect pending = scheduledDisconnects.remove(userId);
+        if (pending != null) {
+            ScheduledFuture<?> future = pending.future;
+            if (future != null) {
+                future.cancel(false);
+            }
             log.info("Cancelled pending disconnect grace window for user {}", userId);
         }
     }
@@ -185,8 +245,11 @@ public class CallTimeoutScheduler {
             future.cancel(false);
         }
         scheduledCalls.clear();
-        for (ScheduledFuture<?> future : scheduledDisconnects.values()) {
-            future.cancel(false);
+        for (PendingDisconnect pending : scheduledDisconnects.values()) {
+            ScheduledFuture<?> future = pending.future;
+            if (future != null) {
+                future.cancel(false);
+            }
         }
         scheduledDisconnects.clear();
         scheduler.shutdownNow();

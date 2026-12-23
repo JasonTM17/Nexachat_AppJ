@@ -50,12 +50,44 @@ public final class AppSettingsViewModelTest {
         verify(repository).setChatColor(ChatColor.ROSE);
     }
 
+    @Test
+    public void mirrorsAmoledBlackFromRepositoryAndPersistsSelection() {
+        SettingsRepository repository = mockSettingsRepository();
+        BehaviorProcessor<Boolean> amoled = BehaviorProcessor.createDefault(false);
+        when(repository.getAmoledBlack()).thenReturn(amoled);
+
+        AppSettingsViewModel viewModel = new AppSettingsViewModel(repository);
+        assertEquals(false, viewModel.getAmoledBlack().getValue());
+
+        amoled.onNext(true);
+        assertEquals(true, viewModel.getAmoledBlack().getValue());
+
+        viewModel.setAmoledBlack(true);
+        verify(repository).setAmoledBlack(true);
+    }
+
+    @Test
+    public void appColorIsSeededBeforeFirstLayoutAndChangesIndependently() {
+        SettingsRepository repository = mockSettingsRepository();
+        when(repository.currentAppColor()).thenReturn(ChatColor.BLUE);
+        when(repository.getAppColor()).thenReturn(BehaviorProcessor.createDefault(ChatColor.BLUE));
+        var settings = new AppSettingsViewModel(repository);
+        assertEquals(ChatColor.BLUE, settings.getAppColor().getValue());
+        settings.setAppColor(ChatColor.TEAL);
+        verify(repository).setAppColor(ChatColor.TEAL);
+        assertEquals(ChatColor.PLUM, settings.getChatColor().getValue());
+    }
+
     private static SettingsRepository mockSettingsRepository() {
         SettingsRepository repository = mock(SettingsRepository.class);
+        when(repository.currentAppColor()).thenReturn(ChatColor.PLUM);
+        when(repository.getAppColor()).thenReturn(BehaviorProcessor.createDefault(ChatColor.PLUM));
         when(repository.getThemeMode())
                 .thenReturn(BehaviorProcessor.createDefault(ThemeMode.SYSTEM));
         when(repository.getChatColor())
                 .thenReturn(BehaviorProcessor.createDefault(ChatColor.PLUM));
+        when(repository.getAmoledBlack())
+                .thenReturn(BehaviorProcessor.createDefault(false));
         return repository;
     }
 }

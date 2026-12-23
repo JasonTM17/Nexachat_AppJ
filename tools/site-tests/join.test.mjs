@@ -22,6 +22,7 @@ function stubEl() {
     hasAttribute(k) { return this.attrs.has(k); },
     getAttribute(k) { return this.attrs.get(k) ?? null; },
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
+    focus() { this.focused = true; },
   };
 }
 
@@ -30,6 +31,8 @@ function runJoinPage({ pathname, search = '', hash = '', readyState = 'complete'
     'invite-valid': stubEl(),
     'invite-invalid': stubEl(),
     'btn-open-app': stubEl(),
+    'join-skip': stubEl(),
+    main: stubEl(),
   };
   els['invite-valid'].setAttribute('hidden', '');
   els['invite-invalid'].setAttribute('hidden', '');
@@ -52,6 +55,17 @@ test('valid 43-char token reveals the valid state and deep-links the token', () 
   assert.equal(els['invite-invalid'].hasAttribute('hidden'), true);
   assert.equal(els['btn-open-app'].getAttribute('href'), `nexachat://join/${VALID_TOKEN}`);
   assert.equal(els['btn-open-app'].getAttribute('rel'), 'noreferrer');
+});
+
+test('the skip link focuses main without adding a fragment to the invite URL', () => {
+  const els = runJoinPage({ pathname: '/join/' + VALID_TOKEN });
+  let defaultPrevented = false;
+  const listeners = els['join-skip'].listeners.click ?? [];
+  assert.equal(listeners.length, 1);
+  listeners[0]({ preventDefault() { defaultPrevented = true; } });
+  assert.equal(defaultPrevented, true);
+  assert.equal(els.main.focused, true);
+  assert.equal(els['invite-valid'].hasAttribute('hidden'), false);
 });
 
 test('invalid token shapes reveal only the invalid state', () => {
@@ -80,4 +94,20 @@ test('query string or fragment suppresses the token (deep-link hygiene)', () => 
 test('loading documents defer init until DOMContentLoaded', () => {
   const els = runJoinPage({ pathname: `/join/${VALID_TOKEN}`, readyState: 'loading' });
   assert.equal(els['invite-valid'].hasAttribute('hidden'), false);
+});
+
+test('join/index.html places /social/ navigation inside footer nav, outside #app-fallback', () => {
+  const html = readFileSync(new URL('../../site/join/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('<span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span>'));
+  const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
+  assert.match(css, /html:not\(\[data-lang\]\)\s+body:not\(:has\(#lang-en\)\)\s+\.site-footer\s+a\[lang='en'\]/);
+  assert.match(css, /html:not\(\[data-lang\]\)\s+\.skip-link-sep/);
+  const fallbackMatch = html.match(/<p\b[^>]*\bid="app-fallback"[^>]*>([\s\S]*?)<\/p>/);
+  assert.ok(fallbackMatch, '#app-fallback must exist');
+  assert.equal(fallbackMatch[1].includes('/social/'), false, '#app-fallback must not contain /social/ links');
+
+  const footerNavMatch = html.match(/<footer\b[^>]*>[\s\S]*?<nav\b[^>]*>([\s\S]*?)<\/nav>[\s\S]*?<\/footer>/);
+  assert.ok(footerNavMatch, '<footer><nav> must exist');
+  assert.match(footerNavMatch[1], /<a\b[^>]*href="\/social\/#lang-vi"[^>]*lang="vi"/);
+  assert.match(footerNavMatch[1], /<a\b[^>]*href="\/social\/#lang-en"[^>]*lang="en"/);
 });

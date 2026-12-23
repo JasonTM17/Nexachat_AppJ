@@ -1,0 +1,192 @@
+const STORAGE_KEY = 'nexachat-lang';
+const SOCIAL_STORAGE_KEY = 'social.language';
+const LANGUAGES = new Set(['vi', 'en']);
+
+export function languageFromHash(hash) {
+  const match = /^#lang-(vi|en)$/.exec(String(hash || ''));
+  return match ? match[1] : null;
+}
+
+export function preferredLanguage(stored, hasPane) {
+  return LANGUAGES.has(stored) && hasPane(stored) ? stored : null;
+}
+
+function readStored() {
+  try {
+    const primary = localStorage.getItem(STORAGE_KEY);
+    if (LANGUAGES.has(primary)) return primary;
+    const shared = localStorage.getItem(SOCIAL_STORAGE_KEY);
+    return LANGUAGES.has(shared) ? shared : null;
+  } catch {
+    return null;
+  }
+}
+
+function store(language) {
+  try {
+    localStorage.setItem(STORAGE_KEY, language);
+    localStorage.setItem(SOCIAL_STORAGE_KEY, language);
+  } catch {
+    // Storage can be unavailable in private browsing; the page still works.
+  }
+}
+
+function paneFor(language) {
+  return typeof document === 'undefined' ? null : document.getElementById('lang-' + language);
+}
+
+function isLandingPage() {
+  return document.documentElement.hasAttribute?.('data-landing');
+}
+
+// Keep real section anchors, query parameters and any existing history state.
+function clearLandingFragment() {
+  const url = new URL(location.href);
+  url.hash = '';
+  history.replaceState(history.state, '', url.href);
+}
+
+// The inactive landing pane keeps its hero image in data-src so it does not
+// download until that language is actually shown. Vietnamese stays a static
+// src in the HTML for the no-JS and no-lang.js fallback.
+function hydrateHeroImage(language) {
+  const pane = paneFor(language);
+  if (!pane || typeof pane.querySelectorAll !== 'function') return;
+  const images = pane.querySelectorAll('img[data-src]');
+  if (!images.length) return;
+  // Match the theme source before setting src so a dark-mode visitor fetches
+  // only the dark variant, not the light one first.
+  const dark = document.documentElement.dataset?.theme === 'dark';
+  for (const source of pane.querySelectorAll('.hero__social-preview source')) {
+    const srcset = source.getAttribute?.('data-srcset');
+    if (srcset) {
+      source.setAttribute('srcset', srcset);
+      source.removeAttribute('data-srcset');
+    }
+    source.media = dark ? 'all' : 'not all';
+  }
+  for (const img of images) {
+    const src = img.getAttribute('data-src');
+    if (!src) continue;
+    const srcset = img.getAttribute('data-srcset');
+    if (srcset) {
+      img.setAttribute('srcset', srcset);
+      img.removeAttribute('data-srcset');
+    }
+    img.setAttribute('src', src);
+    img.removeAttribute('data-src');
+  }
+}
+
+function applyDocumentLanguage(language) {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  const resolved = language === 'en' ? 'en' : 'vi';
+  document.documentElement.dataset.lang = resolved;
+  document.documentElement.lang = resolved;
+  try {
+    if (typeof window !== 'undefined') window.nexachatDesktop?.setLanguage?.(resolved);
+  } catch { /* Desktop bridge is optional. */ }
+  for (const link of document.querySelectorAll?.('.language-switch a[href^="#lang-"]') || []) {
+    if (languageFromHash(link.getAttribute?.('href')) === resolved) link.setAttribute('aria-current', 'true');
+    else link.removeAttribute('aria-current');
+  }
+  if (isLandingPage()) {
+    hydrateHeroImage(resolved);
+    const toggle = document.getElementById('home-theme');
+    if (toggle) {
+      toggle.title = resolved === 'en' ? 'Dark mode' : 'Giao diện tối';
+      toggle.setAttribute('aria-label', toggle.title);
+    }
+    for (const link of document.querySelectorAll('.home-lang')) {
+      if (link.lang === resolved) link.setAttribute('aria-current', 'true');
+      else link.removeAttribute('aria-current');
+    }
+    if (languageFromHash(location.hash)) clearLandingFragment();
+  }
+  const nextTitle = resolved === 'en'
+    ? document.documentElement.dataset?.titleEn
+    : document.documentElement.dataset?.titleVi;
+  if (nextTitle) {
+    document.title = nextTitle;
+  }
+}
+
+function resolveActiveLanguage() {
+  const fromHash = languageFromHash(location.hash);
+  if (fromHash) return fromHash;
+  const hashId = location.hash ? location.hash.slice(1) : '';
+  if (hashId) {
+    const target = document.getElementById(hashId);
+    if (target && paneFor('en')?.contains(target)) return 'en';
+    if (target && paneFor('vi')?.contains(target)) return 'vi';
+  }
+  const stored = readStored();
+  if (LANGUAGES.has(stored)) return stored;
+  return 'vi';
+}
+
+if (typeof document !== 'undefined') {
+  const fromHash = languageFromHash(location.hash);
+  if (fromHash) {
+    store(fromHash);
+    applyDocumentLanguage(fromHash);
+    if (typeof window !== 'undefined') {
+      const resetTop = () => window.scrollTo?.(0, 0);
+      window.requestAnimationFrame?.(resetTop);
+      window.setTimeout?.(resetTop, 0);
+      window.addEventListener?.('load', resetTop, { once: true });
+    }
+  } else {
+    const stored = readStored();
+    const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
+    const pane = preferred && paneFor(preferred);
+    if (!location.hash && pane) {
+      // Apply through data-lang without writing #lang-* to the URL: replacing
+      // the hash here makes Chrome scroll past the header and focus the pane.
+      applyDocumentLanguage(preferred);
+    } else {
+      applyDocumentLanguage(resolveActiveLanguage());
+    }
+  }
+
+  window.addEventListener('hashchange', () => {
+    const next = resolveActiveLanguage();
+    const isLangHash = Boolean(languageFromHash(location.hash));
+    if (isLangHash) store(next);
+    applyDocumentLanguage(next);
+    if (isLangHash && typeof window !== 'undefined') {
+      const resetTop = () => window.scrollTo?.(0, 0);
+      window.requestAnimationFrame?.(resetTop);
+      window.setTimeout?.(resetTop, 0);
+    }
+  });
+
+  document.addEventListener('click', (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target?.closest?.('a[href$="#lang-vi"], a[href$="#lang-en"]');
+    const href = link?.getAttribute?.('href') || '';
+    const language = link && languageFromHash(href);
+    if (language) {
+      store(language);
+      applyDocumentLanguage(language);
+      if (link.classList?.contains?.('skip-link')) {
+        const target = paneFor(language);
+        target?.scrollIntoView?.();
+        target?.focus?.();
+        return;
+      }
+      if (href.startsWith('#lang-') && typeof history !== 'undefined' && history.replaceState) {
+        event.preventDefault?.();
+        if (!isLandingPage()) {
+          history.replaceState(history.state, '', href);
+        } else if (location.hash) {
+          // Keep unrelated anchors. A section in the other pane would override
+          // the new language on reload.
+          const target = document.getElementById(location.hash.slice(1));
+          const previousPane = paneFor(language === 'vi' ? 'en' : 'vi');
+          if (target && previousPane?.contains(target)) clearLandingFragment();
+        }
+      }
+    }
+  });
+}

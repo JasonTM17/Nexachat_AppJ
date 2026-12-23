@@ -58,6 +58,20 @@ public class MessageAttachment {
     @Column(name = "storage_key", nullable = false, length = 120, unique = true)
     private String storageKey;
 
+    @Column(name = "presign_upload_id", updatable = false)
+    private UUID presignUploadId;
+
+    public void recordPresignedUpload(UUID uploadId) {
+        if (id != null || presignUploadId != null) {
+            throw new IllegalStateException("Upload already recorded");
+        }
+        presignUploadId = java.util.Objects.requireNonNull(uploadId);
+    }
+
+    public UUID getPresignUploadId() {
+        return presignUploadId;
+    }
+
     @Column(name = "original_name", nullable = false)
     private String originalName;
 

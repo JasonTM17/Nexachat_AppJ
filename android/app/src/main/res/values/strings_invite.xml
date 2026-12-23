@@ -41,6 +41,9 @@
     <string name="invite_request_time">Requested %1$s</string>
     <string name="invite_approve">Approve</string>
     <string name="invite_reject">Reject</string>
+    <string name="invite_approve_for">Approve %1$s</string>
+    <string name="invite_reject_for">Reject %1$s</string>
+    <string name="invite_requester_unknown">Unknown member</string>
     <string name="invite_copy_done">Invite link copied</string>
     <string name="invite_share_chooser">Share group invite</string>
     <string name="invite_group_avatar_cd">Group avatar</string>
@@ -61,7 +64,7 @@
     <string name="invite_open_chat">Open group chat</string>
     <string name="invite_retry">Try again</string>
     <string name="invite_sign_in">Sign in</string>
-    <string name="invite_sign_in_required">Sign in to open this invite, then open the link again.</string>
+    <string name="invite_sign_in_required">Sign in to view this group invitation.</string>
     <string name="invite_unavailable">This invite is unavailable.</string>
     <string name="invite_not_allowed">You can’t join using this invite.</string>
     <string name="invite_rate_limited">Too many attempts. Try again later.</string>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_name_too_long">
+        <item quantity="one">Use %1$d character or fewer for the group name.</item>
+        <item quantity="other">Use %1$d characters or fewer for the group name.</item>
+    </plurals>
+    <plurals name="group_members_minimum">
+        <item quantity="one">Choose at least %1$d contact (%2$d including you)</item>
+        <item quantity="other">Choose at least %1$d contacts (%2$d including you)</item>
+    </plurals>
+    <string name="group_create_progress">Creating group…</string>
+    <plurals name="group_create_selection">
+        <item quantity="one">Create group · %1$d selected</item>
+        <item quantity="other">Create group · %1$d selected</item>
+    </plurals>
+</resources>
+

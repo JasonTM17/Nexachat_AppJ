@@ -20,6 +20,10 @@ public final class ConversationUpdateDto {
     @Nullable private final Boolean e2eeEnabled;
     /** Timer in seconds (0 = off); null when the server omits it (leave local state). */
     @Nullable private Integer disappearingSeconds;
+    /** Shared wallpaper preset or {@code photo:<token>} key; null when omitted/reset. */
+    @Nullable private String wallpaperKey;
+    /** Shared wallpaper scrim dim (0..100); null when omitted. */
+    @Nullable private Integer wallpaperDim;
 
     public ConversationUpdateDto() {
         this(null, null, null, null, List.of());
@@ -57,6 +61,14 @@ public final class ConversationUpdateDto {
     @Nullable public Integer getDisappearingSeconds() { return disappearingSeconds; }
     public void setDisappearingSeconds(@Nullable Integer disappearingSeconds) {
         this.disappearingSeconds = disappearingSeconds;
+    }
+    @Nullable public String getWallpaperKey() { return wallpaperKey; }
+    public void setWallpaperKey(@Nullable String wallpaperKey) {
+        this.wallpaperKey = wallpaperKey;
+    }
+    @Nullable public Integer getWallpaperDim() { return wallpaperDim; }
+    public void setWallpaperDim(@Nullable Integer wallpaperDim) {
+        this.wallpaperDim = wallpaperDim;
     }
     @NonNull public List<ConversationMemberDto> getMembers() {
         return members == null ? List.of() : members;

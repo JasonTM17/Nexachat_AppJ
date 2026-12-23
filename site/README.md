@@ -2,7 +2,15 @@
 
 This directory contains the static site for `nexachat.io.vn`, deployed on Vercel: a bilingual landing page (`index.html`, `style.css`, screenshots in `assets/`), the download, privacy, terms and account-deletion pages, the invite-link page under `join/`, and the committed admin-console bundle under `admin/` (rebuilt with `admin-web/scripts/build-site-bundle.sh`; CI fails when the committed copy drifts). The marketing pages have no build step and no third-party requests; the strict CSP in `vercel.json` allows only same-origin styles, scripts and images.
 
-The landing page switches language with CSS only: `/` shows Vietnamese and `/#lang-en` shows English (`:target`). Keep both panes in sync when editing copy.
+The landing page defaults to white even on dark systems. Its header toggle remembers dark mode in `nexa.homeTheme` separately from Social. With storage blocked, the toggle works for the current page. Vietnamese is the default. The language selector remembers the visitor’s choice at `/`. Old `/#lang-vi` and `/#lang-en` links select a language and normalize to the same path without reloading. Query parameters and direct section links still work. With JavaScript disabled, CSS uses the language fragment. Keep both panes in sync when editing copy.
+
+The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The feed preview uses a Social screenshot with synthetic content. The phone illustrates a sample conversation.
+
+The public pages, Social and Web Admin share the locally hosted [Manrope](https://fonts.google.com/specimen/Manrope) heading face and [Source Sans 3](https://fonts.google.com/specimen/Source+Sans+3) body face. The Latin, Latin Extended and Vietnamese WOFF2 files and their SIL Open Font License notices live under `assets/fonts/`. The Admin build consumes the same stylesheet from source.
+
+`/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md). Web Social (and the Electron desktop wrapper that loads it) reads the anonymous `appUpdate` release metadata and shows a localized update notice with a fixed link to the official download page when the running release is older; a dismissed notice snoozes that release for 24 hours. The Web release marker lives in `site/social/social-update.js` and must match the newest `CHANGELOG.md` release heading.
+
+On Social, the friends sidebar can reuse the last server response for up to 30 seconds when you return to the feed. The page keeps it in memory for the current account only, refreshes in the background and discards the copy on logout, account or friendship changes, or a failed request. Only the server decides who appears offline.
 
 ## Digital Asset Links (`.well-known/assetlinks.json`)
 
@@ -43,6 +51,21 @@ When deploying the app to Google Play with Google Play App Signing enabled, Goog
 6. Redeploy the site to Vercel:
    ```bash
    vercel deploy --prod --yes
+
+   A production deployment becoming `READY` does not guarantee the custom domain already
+   serves it: alias promotion on this project has been observed to lag by more than an hour
+   (2026-12-11: `f8d6b39c` was created at 13:37Z and its alias updated at 14:56Z; `4f7dd669`
+   was `READY` at 17:06Z while `nexachat.io.vn` still served the previous build at 18:05Z).
+   Confirm which revision is live by comparing the served `ETag` with the md5 of the committed
+   file (`curl -sD - -o /dev/null https://nexachat.io.vn/social/social.css` versus
+   `git show HEAD:site/social/social.css | md5sum`), and read the current target with
+   `GET /v4/aliases?domain=nexachat.io.vn`. To promote immediately, call
+   `POST /v13/deployments/{deploymentUid}/aliases?teamId={teamId}` with the body
+   `{"alias": "nexachat.io.vn"}`: the documented plural form `{"aliases": [...]}` returns a
+   misleading `invalid_alias` error mentioning `.vercel.app`, and `vercel alias set` /
+   `vercel promote` fail for this token with "Deployment belongs to a different team" and
+   "You don't have access to the domain". Only the apex needs promoting; `www` keeps its
+   domain-level 308 redirect to the apex.
    ```
 
 ### Security Policy: Never Add Debug Key
@@ -66,7 +89,40 @@ In `site/vercel.json`, the deployment ignore command is configured as:
 ```
 This ensures multi-commit pushes do not mistakenly skip builds when changes touch `site/`, while skipping builds safely when only non-site files change. See [docs/operations/domain-and-app-links.md](../docs/operations/domain-and-app-links.md#8-vercel-build-skip-ignorecommand) for details.
 
+## Vercel cache headers and 404 limitation
+
+`site/vercel.json` sets long-lived immutable caching on content-hashed
+`/admin/assets/(.*)` files and `public, max-age=0, stale-while-revalidate=604800`
+on unversioned `/social/*.js|css` and other static assets. Vercel `headers`
+rules match by request path only and cannot be conditioned on the response
+status, so a **missing** file under those patterns (for example an old hashed
+admin chunk requested by a stale cached `index.html`/open tab after a deploy,
+or a removed Social asset) can also receive the long-lived/SWR
+`Cache-Control` on its 404 response and stay cached at the browser or CDN
+edge. Static `vercel.json` configuration cannot express "only cache 200
+responses" for these patterns; `site/check.py` pins the header patterns so they
+must not be loosened ad hoc. Keep the admin bundle content-hashed (the build
+already emits `index-<hash>.js|css`; never rename it to an unversioned path) and
+clear/purge the deploy alias or hard-refresh a client that cached an old 404.
+The Admin Ops/Release dashboard and release notes surface version drift; treat
+this 404 caching behavior as a platform limitation documented in
+`docs/quality/known-limitations.md`.
+
 ## Site Validation & Testing
 
 - **Static site checks:** `python site/check.py` validates HTML validity, link resolution, digital asset links JSON/fingerprints, security headers in `vercel.json`, token formats, and ignore-command execution.
 - **JavaScript unit tests:** `cd tools/site-tests && npm test` runs headless Node tests verifying `site/delete-account.js` form validation, OTP state transitions, rate-limit handling, and URL parameter safety. See [tools/site-tests/README.md](../tools/site-tests/README.md).
+
+## AI-agent and scanner policy files
+
+The public site publishes machine-readable and human-readable opt-out files: `robots.txt` (AI/agent `Disallow: /` groups, the draft shared `__usage_ai-training` preference token, wildcard disallows for private routes, scanner targets and traps), `ai.txt`, `llms.txt` (a policy notice, not a content index), bilingual `ai-policy.md` and `security.md`, and RFC 9116 `security.txt` in both `.well-known/security.txt` and the root copy. `site/vercel.json` serves the `.md` files as `text/markdown; charset=utf-8`, the text files as `text/plain`, and adds `X-Robots-Tag: noindex, nofollow, noai, noimageai` to admin, invite and API response routes. Keep the two `security.txt` copies identical and `Expires` in the future; `site/check.py` enforces both.
+
+`site/.vercelignore` excludes internal tooling and repository documentation (`check.py`, `README.md`, caches) from the deployed static output; do not remove it or place secrets/internal scripts in `site/`. The trap paths `/agent-trap/`, `/bot-trap/` and `/crawler-check` are never linked from a real page and are denied at the Vercel edge together with common vulnerability-scanner paths (`/.env`, `/.git`, `wp-*`, `phpmyadmin`, `actuator`, `*.sql`/`*.php` probes outside `/api/`, `/social/`, `/join/`, `/admin/`). Those edge rules and the per-IP rate limit on `POST /api/social/v1/session/*` live in the Vercel project firewall configuration, not in this repository; their state and reproduction steps are recorded in [docs/quality/security.md](../docs/quality/security.md) §10. Live verification: `python tools/site-tests/ai_agent_waf_probe.py --groups agents,browsers,policy,allowed --delay 2` from a fresh IP, then `--groups scanner`; the scanner wave reports explicit `deny` and autonomous Vercel `challenge` counts (a fresh IP typically gets explicit deny first, then the challenge takes over after about 9–10 scanner-like probes; both block with 403). `--check-rate-limit` adds the burst check.
+
+## Social appearance
+
+Account settings offer public cover and avatar changes with local crop previews. JPEG, PNG and WebP input up to 5 MB is converted to JPEG before upload. Only the owner can update the image. Profile previews use the existing author endpoint and visibility rules. A cover shares the avatar file visibility model and is public to signed-in users who have its URL. Never place private information in a cover.
+
+Social wallpapers are stored in IndexedDB per account and browser. A conversation wallpaper is shared only after the explicit Apply action. Feed comments keep Enter for newlines and allow Ctrl+Enter or Cmd+Enter to submit.
+
+Run `python -B tools/site-tests/appearance_browser.py` with Chrome and Playwright for the fixture-based appearance checks.

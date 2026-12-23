@@ -71,7 +71,7 @@ public final class CompleteProfileFragment extends Fragment {
 
     private void openSignedInDestination() {
         AuthNav.openSignedIn(NavHostFragment.findNavController(this),
-                AuthNav.returnInviteToken(getArguments()));
+                getArguments());
     }
 
     @Nullable

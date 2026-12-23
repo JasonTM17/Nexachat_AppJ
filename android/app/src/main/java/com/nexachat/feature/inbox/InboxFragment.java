@@ -1,17 +1,33 @@
 package com.nexachat.feature.inbox;
 
+import com.nexachat.feature.notes.NotesRail;
+import com.nexachat.feature.notes.NotesRepository;
+import com.nexachat.feature.safety.ReportSheetFragment;
+import com.nexachat.feature.safety.SafetyRepository;
+import com.nexachat.feature.inbox.adapter.ConversationPreviewHelper;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+
 import android.content.Context;
-import android.content.res.ColorStateList;
+import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Layout;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.FocusFinder;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -22,26 +38,35 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.ItemTouchHelper;
+import com.nexachat.core.common.SafeNavigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.SettingsRepository;
 import com.nexachat.databinding.FragmentInboxBinding;
 import com.nexachat.feature.chat.ChatErrorIds;
 import com.nexachat.feature.inbox.adapter.ConversationListAdapter;
 import com.nexachat.feature.label.ConversationLabel;
+import com.nexachat.feature.label.LabelChipColors;
 import com.nexachat.feature.label.LabelDialogFragment;
-import com.nexachat.feature.label.LabelText;
 import com.nexachat.feature.label.LabelUiState;
 import com.nexachat.feature.label.LabelViewModel;
 import com.nexachat.feature.profile.ProfileViewModel;
@@ -57,7 +82,7 @@ import java.util.Set;
 
 /** Inbox conversation list backed by {@link InboxViewModel}. */
 @AndroidEntryPoint
-public final class InboxFragment extends Fragment {
+public final class InboxFragment extends Fragment implements ReportSheetFragment.Host {
 
     private static final int LOAD_MORE_REMAINING_ITEMS = 5;
     private static final int MENU_FEED = 1;
@@ -71,6 +96,34 @@ public final class InboxFragment extends Fragment {
     private ProfileViewModel profileViewModel;
     private StreakViewModel streakViewModel;
     @Inject StreakCheckInCoordinator streakCheckIn;
+    @Inject NotesRepository notesRepository;
+    @Inject SettingsRepository settingsRepository;
+    @Inject SafetyRepository safety;
+    @Inject com.nexachat.data.SessionOperationTracker operations;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
+    private final io.reactivex.rxjava3.disposables.SerialDisposable groupCallSubscription =
+            new io.reactivex.rxjava3.disposables.SerialDisposable();
+    private final SerialDisposable blockProbe = new SerialDisposable();
+    private final io.reactivex.rxjava3.disposables.CompositeDisposable blockChanges =
+            new io.reactivex.rxjava3.disposables.CompositeDisposable();
+    /**
+     * Polite Android 13+ notification prompt registered at construction:
+     * {@code registerForActivityResult} must run before the fragment reaches
+     * CREATED, so the launcher cannot live inside {@link #onResume()}.
+     */
+    @Nullable private NotesRail notesRail;
+    private final ActivityResultLauncher<String> notificationPermissionRequest =
+            registerForActivityResult(
+                    new ActivityResultContracts.RequestPermission(),
+                    this::onNotificationPermissionResult);
+    private final ActivityResultLauncher<PickVisualMediaRequest> notePhotoPicker =
+            registerForActivityResult(
+                    new ActivityResultContracts.PickVisualMedia(),
+                    uri -> {
+                        if (notesRail != null) {
+                            notesRail.onPhotoPickerResult(uri);
+                        }
+                    });
     private ConversationListAdapter adapter;
     private LinearLayoutManager layoutManager;
     @Nullable private RecyclerView.OnScrollListener paginationScrollListener;
@@ -79,11 +132,67 @@ public final class InboxFragment extends Fragment {
     @NonNull private Map<String, String> lastComposerDrafts = Map.of();
     private List<ConversationLabel> renderedLabels = List.of();
     private boolean labelFiltersInitialized;
+    private boolean syncingLabelFilters;
     @Nullable private String boundUserId;
     @Nullable private UserDto boundInboxUser;
     @Nullable private String identityLoadAttemptKey;
     @Nullable private ActiveNowStripBinder activeNowStripBinder;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
+    private final Handler autoRefreshHandler = new Handler(Looper.getMainLooper());
+    private final Runnable periodicRefresh = new Runnable() {
+        @Override
+        public void run() {
+            if (viewModel == null || binding == null || !isResumed()) {
+                return;
+            }
+            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+            if (binding != null && isResumed()) {
+                autoRefreshHandler.postDelayed(this, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+            }
+        }
+    };
+    @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
+    @Nullable private View headerFocusRootView;
+    @Nullable private AppBarLayout.OnOffsetChangedListener appBarOffsetListener;
+    @Nullable private View.OnLayoutChangeListener overlayViewportLayoutListener;
+    private int lastAppBarVerticalOffset;
+    private int lastAppBarHeight;
+    private boolean overlayViewportSyncPosted;
+    private boolean pendingEmptyHeaderNudge;
+    private boolean emptyStateVisible;
+    @Nullable private String lastEmptyStateScopeKey;
     private int lastPaginationErrorMessageId;
+    private boolean pullRefreshing;
+    private boolean pullRefreshSawLoading;
+    private final Runnable clearUnstartedPullRefresh = () -> {
+        if (binding == null || !pullRefreshing || pullRefreshSawLoading) {
+            return;
+        }
+        boolean labelFiltering = isLabelFilterSelected();
+        boolean inFlight = labelFiltering
+                ? lastLabelState.isFilterLoading()
+                : (lastState != null && lastState.isLoading());
+        if (inFlight) {
+            // retrySelectedFilter() no-ops when a label page is already in
+            // flight; latch sawLoading so the completing render clears the spinner.
+            pullRefreshSawLoading = true;
+            return;
+        }
+        pullRefreshing = false;
+        binding.swipeRefresh.setRefreshing(false);
+    };
+    private final Runnable overlayViewportSyncRunnable = () -> {
+        overlayViewportSyncPosted = false;
+        if (binding == null) {
+            return;
+        }
+        syncOverlayViewport();
+        if (pendingEmptyHeaderNudge) {
+            pendingEmptyHeaderNudge = false;
+            nudgeCollapsedHeaderForEmptyState();
+        }
+    };
 
     @Nullable
     @Override
@@ -96,22 +205,109 @@ public final class InboxFragment extends Fragment {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        maybePromptNotificationPermission();
+        if (viewModel != null) {
+            viewModel.refreshIfStale(InboxViewModel.RESUME_REFRESH_MIN_INTERVAL_MS);
+        }
+        schedulePeriodicRefresh();
+    }
+
+    /**
+     * Keeps the visible inbox in sync with peer avatar/name changes without
+     * leaving the screen. Removed in {@link #onPause()} and view teardown.
+     */
+    private void schedulePeriodicRefresh() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
+        autoRefreshHandler.postDelayed(periodicRefresh, InboxViewModel.PERIODIC_REFRESH_INTERVAL_MS);
+    }
+
+    /**
+     * Prompts for {@code POST_NOTIFICATIONS} once at authenticated inbox entry
+     * instead of hiding the toggle in Profile settings. The SettingsRepository
+     * cooldown records the prompt even on denial, so a denied user is not
+     * re-asked on every resume or navigation pop.
+     */
+    private void maybePromptNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(
+                        requireContext(), android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (!settingsRepository.shouldPromptNotificationPermission()) {
+                return;
+            }
+            settingsRepository.recordNotificationPermissionPrompt();
+            notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+            return;
+        }
+        maybePromptFullScreenIntent();
+    }
+
+    /**
+     * Android 14+ denies full-screen call alerts by default unless the user grants
+     * the special access. Offer it once after notification permission is granted
+     * (including existing installs that already granted it) so incoming calls can
+     * light up the lock screen while the app is closed.
+     */
+    private void maybePromptFullScreenIntent() {
+        if (getContext() == null || !isAdded()) {
+            return;
+        }
+        android.content.Context context = requireContext();
+        if (!com.nexachat.notification.NotificationReliability.shouldPromptFullScreenAfterGrant(
+                Build.VERSION.SDK_INT,
+                com.nexachat.notification.NotificationReliability.fullScreenIntentAllowed(context),
+                settingsRepository.shouldPromptFullScreenIntent())) {
+            return;
+        }
+        settingsRepository.recordFullScreenIntentPrompt();
+        dialogTracker.track(new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.notification_fullscreen_prompt_title)
+                .setMessage(R.string.notification_fullscreen_prompt_message)
+                .setPositiveButton(R.string.notification_fullscreen_prompt_open, (dialog, which) ->
+                        openNotificationSettingsSafely(
+                                com.nexachat.notification.NotificationReliability
+                                        .fullScreenIntentSettingsIntent(context)))
+                .setNegativeButton(R.string.notification_fullscreen_prompt_later, null)
+                .show());
+    }
+
+    private void onNotificationPermissionResult(boolean granted) {
+        if (!granted || getContext() == null || !isAdded()) {
+            return;
+        }
+        maybePromptFullScreenIntent();
+    }
+
+    private void openNotificationSettingsSafely(@NonNull Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            try {
+                startActivity(com.nexachat.notification.NotificationReliability
+                        .appNotificationSettingsIntent(requireContext()));
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // Settings screen unavailable on this device/profile.
+            }
+        }
+    }
+
+    @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(InboxViewModel.class);
         labelViewModel = new ViewModelProvider(requireActivity()).get(LabelViewModel.class);
         profileViewModel = new ViewModelProvider(requireActivity()).get(ProfileViewModel.class);
         labelViewModel.load();
 
+        binding.loadingState.setLabel(getString(R.string.inbox_loading_conversations));
+        binding.loadingState.setSkeletonEnabled(true);
+        fitInboxToolbar();
         binding.inboxUserAvatar.setContentDescription(getString(R.string.profile_title));
         binding.inboxUserAvatar.setOnlineStatus(null);
-        binding.inboxUserAvatar.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.profileFragment));
+        binding.inboxUserAvatar.setOnClickListener(v -> openProfileTab());
         profileViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderInboxIdentity);
         ensureSessionIdentity();
-        binding.inboxContactsButton.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.contactsFragment));
-        binding.inboxPublicButton.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.publicFeedFragment));
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         StreakMilestoneSheet.bind(this, streakViewModel);
         streakCheckIn.onAppForeground();
@@ -138,12 +334,37 @@ public final class InboxFragment extends Fragment {
             }
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
-        binding.swipeRefresh.setOnRefreshListener(viewModel::refresh);
+        NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
+        notes.setPhotoPickerLauncher(() -> {
+            try {
+                notePhotoPicker.launch(new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build());
+            } catch (android.content.ActivityNotFoundException ignored) {
+                if (binding != null) {
+                    inboxSnackbar(getString(R.string.error_attachment_open), Snackbar.LENGTH_SHORT)
+                            .show();
+                }
+            }
+        });
+        notesRail = notes;
+        binding.swipeRefresh.setOnRefreshListener(() -> {
+            pullRefreshing = true;
+            pullRefreshSawLoading = false;
+            binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            binding.swipeRefresh.postDelayed(clearUnstartedPullRefresh, 1500L);
+            if (isLabelFilterSelected()) {
+                labelViewModel.retrySelectedFilter();
+            } else {
+                viewModel.refresh();
+            }
+            notes.refresh();
+        });
         binding.inboxSearchPill.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
 
         binding.activeNowViewAll.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.contactsFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.contactsFragment));
         updateActiveNowHeaderLayout();
         activeNowStripBinder = new ActiveNowStripBinder(
                 binding.activeNowStrip,
@@ -151,6 +372,31 @@ public final class InboxFragment extends Fragment {
                 requireContext());
 
         applyFilterChipRowLayout();
+        expandAppBarForHeaderFocus();
+        expandAppBarForKeyboardTraversal();
+        appBarOffsetListener = (appBarLayout, verticalOffset) -> {
+            lastAppBarVerticalOffset = verticalOffset;
+            if (binding != null && binding.emptyState.isInLayout()) {
+                scheduleOverlayViewportSync();
+            } else {
+                syncOverlayViewport();
+            }
+        };
+        binding.appBar.addOnOffsetChangedListener(appBarOffsetListener);
+        overlayViewportLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int height = bottom - top;
+            if (height != (oldBottom - oldTop)) {
+                if (binding != null && v == binding.appBar) {
+                    if (emptyStateVisible && height > lastAppBarHeight) {
+                        pendingEmptyHeaderNudge = true;
+                    }
+                    lastAppBarHeight = height;
+                }
+                scheduleOverlayViewportSync();
+            }
+        };
+        binding.appBar.addOnLayoutChangeListener(overlayViewportLayoutListener);
+        binding.inboxListViewport.addOnLayoutChangeListener(overlayViewportLayoutListener);
         binding.inboxFilterChips.check(R.id.filterAllChip);
         updateFilterChipsUi(0);
         binding.inboxFilterChips.setOnCheckedStateChangeListener(
@@ -158,22 +404,30 @@ public final class InboxFragment extends Fragment {
                     if (checkedIds.isEmpty()) {
                         return;
                     }
+                    binding.appBar.setExpanded(true);
+                    revealFilter(group.findViewById(checkedIds.get(0)));
                     viewModel.selectFilter(filterForChip(checkedIds.get(0)));
                 });
         binding.labelFilterChips.setOnCheckedStateChangeListener((group, checkedIds) -> {
-            if (checkedIds.isEmpty()) return;
+            if (checkedIds.isEmpty() || syncingLabelFilters) return;
             View checked = group.findViewById(checkedIds.get(0));
             if (checked == null) return;
+            binding.appBar.setExpanded(true);
+            revealFilter(checked);
             Object tag = checked.getTag();
             if (ALL_LABEL_FILTER.equals(tag)) labelViewModel.selectFilter(null);
             else if (tag instanceof String labelId) labelViewModel.selectFilter(labelId);
         });
-        binding.createGroupFab.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
-        binding.inboxRefreshRetry.setOnClickListener(v -> viewModel.refresh());
+        configureGroupAction();
+        binding.inboxRefreshRetry.setOnClickListener(v -> {
+            if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
+                labelViewModel.retrySelectedFilter();
+            } else {
+                viewModel.refresh();
+            }
+        });
         binding.errorState.setOnRetry(() -> {
-            if (lastLabelState != null && lastLabelState.getSelectedFilterId() != null
-                    && lastLabelState.getFilterError() != LabelUiState.Error.NONE) {
+            if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
                 labelViewModel.retrySelectedFilter();
                 return;
             }
@@ -186,6 +440,7 @@ public final class InboxFragment extends Fragment {
         binding.emptyState.setTitle(getString(R.string.inbox_empty));
         binding.emptyState.setMessage(getString(R.string.inbox_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_empty_chat);
+        binding.inboxUserAvatar.setAvatarInsetDp(7);
         viewModel.getUiState()
                 .observe(getViewLifecycleOwner(), this::render);
         viewModel.getComposerDrafts()
@@ -198,16 +453,13 @@ public final class InboxFragment extends Fragment {
                 return;
             }
             if (event instanceof InboxErrorEvent failure) {
-                Snackbar.make(binding.getRoot(),
-                                ChatErrorIds.messageId(failure.getError()),
-                                Snackbar.LENGTH_LONG)
-                        .show();
+                inboxSnackbar(getText(ChatErrorIds.messageId(failure.getError()))).show();
                 return;
             }
             if (event instanceof InboxPreferenceSuccess success) {
-                Snackbar snackbar = Snackbar.make(
-                        binding.getRoot(), success.getMessageId(), Snackbar.LENGTH_LONG);
+                Snackbar snackbar = inboxSnackbar(getText(success.getMessageId()));
                 if (success.getUndo() != null) {
+                    snackbar.setDuration(SnackbarDurations.UNDO_MS);
                     snackbar.setAction(R.string.action_undo, ignored -> success.getUndo().run());
                 }
                 snackbar.show();
@@ -215,12 +467,9 @@ public final class InboxFragment extends Fragment {
             }
             if (event instanceof InboxGroupRemovalEvent removal) {
                 String groupTitle = removal.getGroupTitle();
-                Snackbar.make(binding.getRoot(),
-                                groupTitle == null || groupTitle.isBlank()
-                                        ? getString(R.string.inbox_removed_from_group)
-                                        : getString(R.string.inbox_removed_from_group_named, groupTitle),
-                                Snackbar.LENGTH_LONG)
-                        .show();
+                inboxSnackbar(groupTitle == null || groupTitle.isBlank()
+                        ? getString(R.string.inbox_removed_from_group)
+                        : getString(R.string.inbox_removed_from_group_named, groupTitle)).show();
             }
         });
         viewModel.getPinError().observe(getViewLifecycleOwner(), error -> {
@@ -247,6 +496,11 @@ public final class InboxFragment extends Fragment {
         binding.inboxUserAvatar.setAvatarUrl(
                 boundInboxUser == null ? null : boundInboxUser.getAvatarUrl());
         binding.inboxUserAvatar.setOnlineStatus(null);
+        if (notesRail != null) {
+            notesRail.setSelfProfile(
+                    boundInboxUser == null ? null : boundInboxUser.getDisplayName(),
+                    boundInboxUser == null ? null : boundInboxUser.getAvatarUrl());
+        }
         ensureSessionIdentity();
         if (lastState != null) {
             renderActiveNowStrip(lastState.getConversations());
@@ -297,56 +551,69 @@ public final class InboxFragment extends Fragment {
             group.removeAllViews();
             labelFiltersInitialized = true;
             renderedLabels = List.copyOf(state.getLabels());
-            Chip all = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+            LayoutInflater chipInflater = LayoutInflater.from(requireContext());
+            boolean night = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            int dotSizePx = Math.round(8f * getResources().getDisplayMetrics().density);
+            Chip all = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
             all.setId(View.generateViewId());
             all.setCheckable(true);
-            // Chips built in code never pick up android:clickable from the
-            // style (the constructor arg is a defStyleAttr, not a style), and
-            // setCheckable alone does not make them clickable — without this
-            // every tap is swallowed by the scroll container and the label
-            // filter can never be selected.
             all.setClickable(true);
-            all.setCheckedIconVisible(true);
+            all.setCheckedIconVisible(false);
             all.setText(R.string.label_filter_all);
             all.setTag(ALL_LABEL_FILTER);
             InboxFilterChipColourRules.apply(all, requireContext());
             group.addView(all, new ChipGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             for (ConversationLabel label : state.getLabels()) {
-                Chip chip = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+                Chip chip = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
                 chip.setId(View.generateViewId());
                 chip.setCheckable(true);
                 chip.setClickable(true);
-                chip.setCheckedIconVisible(true);
-                chip.setCheckedIconTint(ColorStateList.valueOf(Color.WHITE));
+                chip.setCheckedIconVisible(false);
                 chip.setText(label.getName());
                 chip.setTag(label.getId());
-                chip.setTextColor(Color.WHITE);
-                chip.setChipBackgroundColor(ColorStateList.valueOf(label.getColor().getBackgroundColor()));
+                InboxFilterChipColourRules.apply(chip, requireContext());
+                chip.setCheckedIconVisible(false);
+                android.graphics.drawable.GradientDrawable dot =
+                        new android.graphics.drawable.GradientDrawable();
+                dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setColor(LabelChipColors.accentDotArgb(
+                        label.getColor().getBackgroundColor(), night));
+                chip.setChipIcon(dot);
+                chip.setChipIconSize(dotSizePx);
+                chip.setChipIconTint(null);
+                chip.setChipIconVisible(true);
                 chip.setContentDescription(getString(R.string.label_filter_description, label.getName()));
                 group.addView(chip, new ChipGroup.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
-            Chip manage = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+            Chip manage = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
             manage.setId(View.generateViewId());
             manage.setCheckable(false);
+            manage.setClickable(true);
             manage.setText(R.string.label_manage);
+            InboxFilterChipColourRules.apply(manage, requireContext());
+            manage.setCheckedIconVisible(false);
             manage.setContentDescription(getString(R.string.label_manage_description));
             manage.setOnClickListener(v -> LabelDialogFragment.show(requireActivity(), null));
             group.addView(manage, new ChipGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
 
-        for (int index = 0; index < group.getChildCount(); index++) {
-            View child = group.getChildAt(index);
-            if (!(child instanceof Chip chip) || !chip.isCheckable()) continue;
-            boolean selected = state.getSelectedFilterId() == null
-                    ? ALL_LABEL_FILTER.equals(chip.getTag())
-                    : state.getSelectedFilterId().equals(chip.getTag());
-            chip.setChecked(selected);
-            if (ALL_LABEL_FILTER.equals(chip.getTag())) {
-                InboxFilterChipColourRules.apply(chip, requireContext());
+        syncingLabelFilters = true;
+        try {
+            for (int index = 0; index < group.getChildCount(); index++) {
+                View child = group.getChildAt(index);
+                if (!(child instanceof Chip chip) || !chip.isCheckable()) continue;
+                boolean selected = state.getSelectedFilterId() == null
+                        ? ALL_LABEL_FILTER.equals(chip.getTag())
+                        : state.getSelectedFilterId().equals(chip.getTag());
+                chip.setChecked(selected);
             }
+        } finally {
+            syncingLabelFilters = false;
         }
     }
 
@@ -361,15 +628,15 @@ public final class InboxFragment extends Fragment {
 
     private boolean onInboxMenuItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_FEED) {
-            NavHostFragment.findNavController(this).navigate(R.id.publicFeedFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.publicFeedFragment);
             return true;
         }
         if (item.getItemId() == MENU_NEW_GROUP) {
-            NavHostFragment.findNavController(this).navigate(R.id.groupCreateFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment);
             return true;
         }
         if (item.getItemId() == MENU_STARRED) {
-            NavHostFragment.findNavController(this).navigate(R.id.starredMessagesFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.starredMessagesFragment);
             return true;
         }
         return false;
@@ -378,7 +645,7 @@ public final class InboxFragment extends Fragment {
     private void openConversation(@NonNull String conversationId) {
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+        SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.chatFragment, args);
     }
 
     private void ensureAdapter(@Nullable String currentUserId) {
@@ -402,6 +669,14 @@ public final class InboxFragment extends Fragment {
                 getString(R.string.time_just_now),
                 getString(R.string.time_yesterday));
         adapter.setComposerDrafts(lastComposerDrafts);
+        adapter.setActiveGroupCalls(groupCallEvents.snapshot());
+        groupCallSubscription.set(groupCallEvents.observeAll()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(calls -> {
+                    if (adapter != null) {
+                        adapter.setActiveGroupCalls(calls);
+                    }
+                }, ignored -> { }));
         binding.conversationList.setAdapter(adapter);
     }
 
@@ -412,11 +687,87 @@ public final class InboxFragment extends Fragment {
         }
     }
 
+    @Override public void onReportSent() {
+        if (binding != null) inboxSnackbar(getText(R.string.report_sent_snackbar)).show();
+    }
+
+    private void showBlockFailure(long session) {
+        if (binding != null && operations.isCurrent(session)) {
+            inboxSnackbar(getText(R.string.error_generic)).show();
+        }
+    }
+
+    private void confirmBlock(ConversationSummary row, String peer, boolean blocked, long session) {
+        if (binding == null || !isResumed() || !operations.isCurrent(session)) return;
+        String name = ConversationPreviewHelper.displayTitle(requireContext(), row);
+        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(getString(blocked ? R.string.inbox_unblock_dialog : R.string.block_user_dialog_title, name))
+                .setNegativeButton(R.string.action_cancel, null);
+        if (!blocked) dialog.setMessage(R.string.block_user_dialog_body);
+        dialogTracker.track(dialog.setPositiveButton(blocked ? R.string.unblock_user : R.string.block_user,
+                (popup, which) -> {
+                    if (!operations.isCurrent(session)) return;
+                    blockChanges.add((blocked ? safety.unblockUser(peer) : safety.blockUser(peer))
+                            .subscribeOn(Schedulers.io())
+                            .observeOn(AndroidSchedulers.mainThread())
+                            .subscribe(() -> {
+                                if (binding == null || !operations.isCurrent(session)) return;
+                                inboxSnackbar(getText(blocked ? R.string.user_unblocked_snackbar
+                                        : R.string.user_blocked_snackbar)).show();
+                                viewModel.refresh();
+                            }, failure -> showBlockFailure(session)));
+                }).show());
+    }
+
     private void showPreferenceActions(@NonNull ConversationSummary conversation) {
-        ConversationPreferenceMenu.showInboxActions(
+        blockProbe.set(null);
+        long session = operations.currentGeneration();
+        dialogTracker.track(ConversationPreferenceMenu.showInboxActions(
                 requireContext(),
                 conversation,
                 new ConversationPreferenceMenu.Listener() {
+                    @Override
+                    public void onMuteOptions() {
+                        dialogTracker.track(ConversationPreferenceMenu.showMutePresets(requireContext(), false, this));
+                    }
+
+                    @Override
+                    public void onBlockOptions() {
+                        String peer = conversation.getOtherUserId();
+                        if (!operations.isCurrent(session) || conversation.isGroup()
+                                || peer == null || peer.isBlank()) return;
+                        blockProbe.set(safety.blockStatus(peer)
+                                .subscribeOn(Schedulers.io())
+                                .observeOn(AndroidSchedulers.mainThread())
+                                .subscribe(blocked -> confirmBlock(conversation, peer, blocked, session),
+                                        error -> showBlockFailure(session)));
+                    }
+
+                    @Override
+                    public void onRemoveLocal() {
+                        String account = signedInUserId();
+                        if (account == null || !operations.isCurrent(session)) return;
+                        String title = ConversationPreviewHelper.displayTitle(requireContext(), conversation);
+                        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                                .setTitle(R.string.chat_remove_local)
+                                .setMessage(getString(R.string.chat_remove_local_detail, title))
+                                .setNegativeButton(R.string.action_cancel, null)
+                                .setPositiveButton(R.string.chat_remove_confirm, (dialog, which) -> {
+                                    if (binding == null || !operations.isCurrent(session)
+                                            || !account.equals(signedInUserId())) return;
+                                    viewModel.hideConversationFromLocalInbox(
+                                            conversation.getId(), conversation.getLastMessageSeq());
+                                }).show());
+                    }
+
+                    @Override
+                    public void onReport() {
+                        if (!operations.isCurrent(session) || getChildFragmentManager().isStateSaved()
+                                || getChildFragmentManager().findFragmentByTag(ReportSheetFragment.TAG) != null) return;
+                        ReportSheetFragment.forConversation(conversation.getId())
+                                .show(getChildFragmentManager(), ReportSheetFragment.TAG);
+                    }
+
                     @Override
                     public void onTogglePin(boolean pin) {
                         viewModel.togglePin(conversation);
@@ -455,13 +806,14 @@ public final class InboxFragment extends Fragment {
                     public void onMarkRead() {
                         viewModel.markConversationRead(conversation.getId());
                     }
-                }, () -> LabelDialogFragment.show(requireActivity(), conversation.getId()));
+                }, () -> LabelDialogFragment.show(requireActivity(), conversation.getId())));
     }
 
-    private void render(@NonNull InboxUiState state) {
-        if (binding == null) {
-            return;
-        }
+    private void render(@NonNull InboxUiState source) {
+        if (binding == null) return;
+        // InboxViewModel already applies local-inbox hiding (and its one-time restore
+        // side effect) when building state, so render never touches SharedPreferences.
+        InboxUiState state = source;
         String previousUserId = lastState == null ? null : lastState.getCurrentUserId();
         lastState = state;
         ensureAdapter(state.getCurrentUserId());
@@ -477,31 +829,52 @@ public final class InboxFragment extends Fragment {
         if (lastLabelState != null) adapter.setLabelDefinitions(lastLabelState.getLabels());
         List<ConversationSummary> rows = state.getConversations();
         List<ConversationSummary> visibleRows = state.getVisibleConversations();
-        boolean labelFiltering = lastLabelState != null
-                && lastLabelState.getSelectedFilterId() != null;
+        boolean labelFiltering = isLabelFilterSelected();
         boolean labelFilterLoading = labelFiltering && lastLabelState.isFilterLoading();
-        boolean labelFilterError = labelFiltering
-                && lastLabelState.getFilterError() != LabelUiState.Error.NONE
-                && !lastLabelState.isFilterLoading();
-        if (labelFiltering && !labelFilterLoading && !labelFilterError) {
+        LabelUiState.Error labelError = selectedLabelFilterError();
+        boolean labelFilterError = labelError != LabelUiState.Error.NONE;
+        int labelErrorMessage = switch (labelError) {
+            case OFFLINE -> R.string.inbox_network_retry;
+            case RATE_LIMITED -> R.string.error_rate_limited;
+            default -> R.string.error_generic;
+        };
+        if (labelFiltering) {
             Set<String> filteredIds = lastLabelState.getFilteredConversationIds();
             visibleRows = visibleRows.stream().filter(row -> filteredIds.contains(row.getId())).toList();
-        } else if (labelFiltering) {
-            visibleRows = List.of();
         }
         submitRowsPreservingPosition(visibleRows);
         syncFilterChip(state.getSelectedFilter());
         updateFilterChipsUi(state.getTotalUnread());
-        renderActiveNowStrip(rows);
-        binding.swipeRefresh.setRefreshing(state.isLoading() && !rows.isEmpty());
-
+        boolean showSocialRails = InboxOverlayViewportRules.showSocialRails(
+                state.getSelectedFilter(), labelFiltering) && !isLandscape();
+        binding.inboxNotes.setVisibility(showSocialRails ? View.VISIBLE : View.GONE);
+        renderActiveNowStrip(rows, showSocialRails);
         boolean showList = !visibleRows.isEmpty();
-        boolean showLoading = labelFilterLoading || (!labelFilterError && !showList
-                && (state.isLoading() || (state.isLoadingMore() && state.hasMore())));
-        ApiError error = state.getError() != null ? state.getError() : state.getNextPageError();
-        boolean showError = labelFilterError || (!showLoading && error != null && !showList);
+        // Keep the first row readable during reconnect and background refresh.
+        boolean syncing = showList && (labelFiltering ? labelFilterLoading : state.isLoading());
+        binding.inboxSyncProgress.setVisibility(syncing ? View.VISIBLE : View.INVISIBLE);
+        boolean loading = labelFiltering ? labelFilterLoading
+                : state.isLoading() || (state.isLoadingMore() && state.hasMore());
+        if (pullRefreshing) {
+            boolean refreshInFlight = labelFiltering ? labelFilterLoading : state.isLoading();
+            if (refreshInFlight) {
+                pullRefreshSawLoading = true;
+                binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            } else if (pullRefreshSawLoading) {
+                pullRefreshing = false;
+                pullRefreshSawLoading = false;
+                binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+                binding.swipeRefresh.setRefreshing(false);
+            }
+        }
+        ApiError inboxError = state.getError();
+        ApiError error = inboxError != null ? inboxError : state.getNextPageError();
+        boolean showLoading = !showList && loading;
+        boolean showError = !showLoading && !showList
+                && (labelFiltering ? labelFilterError : error != null);
         boolean showEmpty = !showLoading && !showError && !showList;
-        boolean showRefreshError = showList && !state.isLoading() && state.getError() != null;
+        boolean showRefreshError = showList
+                && (labelFiltering ? labelFilterError : !state.isLoading() && inboxError != null);
 
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.conversationList.setVisibility(showList ? View.VISIBLE : View.GONE);
@@ -511,8 +884,23 @@ public final class InboxFragment extends Fragment {
         binding.swipeRefresh.setVisibility(View.VISIBLE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(showError ? View.VISIBLE : View.GONE);
+        String emptyScopeKey = !showEmpty ? null
+                : (labelFiltering ? "label:" + lastLabelState.getSelectedFilterId() : state.getSelectedFilter().name());
+        boolean shouldNudgeEmptyHeader = showEmpty
+                && (!emptyStateVisible || !Objects.equals(lastEmptyStateScopeKey, emptyScopeKey));
+        emptyStateVisible = showEmpty;
+        lastEmptyStateScopeKey = emptyScopeKey;
+        if (binding.emptyState.isInLayout()) {
+            scheduleOverlayViewportSync();
+        } else {
+            syncOverlayViewport();
+        }
+        if (shouldNudgeEmptyHeader) {
+            pendingEmptyHeaderNudge = true;
+            scheduleOverlayViewportSync();
+        }
         if (showRefreshError) {
-            int message = ChatErrorIds.messageId(state.getError());
+            int message = labelFilterError ? labelErrorMessage : inboxErrorMessage(inboxError);
             String text = getString(message);
             if (!TextUtils.equals(binding.inboxRefreshErrorMessage.getText(), text)) {
                 binding.inboxRefreshErrorMessage.setText(text);
@@ -537,7 +925,7 @@ public final class InboxFragment extends Fragment {
                 if (state.getSelectedFilter() == InboxFilter.ALL) {
                     binding.emptyState.setAction(
                             R.string.inbox_new_chat,
-                            () -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                            () -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
                 } else {
                     binding.emptyState.clearAction();
                 }
@@ -545,13 +933,26 @@ public final class InboxFragment extends Fragment {
         } else {
             binding.emptyState.clearAction();
         }
-        if (labelFilterError) {
-            binding.errorState.setMessage(getString(LabelText.errorMessage(lastLabelState.getFilterError())));
-        } else if (showError && error != null) {
-            binding.errorState.setMessage(getString(ChatErrorIds.messageId(error)));
+        if (showError) {
+            int message = labelFilterError ? labelErrorMessage : inboxErrorMessage(error);
+            binding.errorState.setMessage(getString(message));
         }
-        if (showList) showPaginationError(state);
+        if (showList && !labelFiltering) showPaginationError(state);
         else lastPaginationErrorMessageId = 0;
+    }
+
+    private boolean isLabelFilterSelected() {
+        return lastLabelState != null && lastLabelState.getSelectedFilterId() != null;
+    }
+
+    private LabelUiState.Error selectedLabelFilterError() {
+        return isLabelFilterSelected() && !lastLabelState.isFilterLoading()
+                ? lastLabelState.getFilterError() : LabelUiState.Error.NONE;
+    }
+
+    private static int inboxErrorMessage(ApiError error) {
+        return error instanceof ApiError.Network
+                ? R.string.inbox_network_retry : ChatErrorIds.messageId(error);
     }
 
     private void submitRowsPreservingPosition(@NonNull List<ConversationSummary> rows) {
@@ -559,18 +960,28 @@ public final class InboxFragment extends Fragment {
         if (adapter.getCurrentList().equals(rows)) return;
         int firstPosition = layoutManager == null ? RecyclerView.NO_POSITION
                 : layoutManager.findFirstVisibleItemPosition();
+        // A row restored at the very top (archive undo, a newer message bump)
+        // must become visible: re-anchoring to the displaced first item leaves
+        // it one row-height above the viewport — submitted but never laid out.
+        boolean atTop = firstPosition <= 0;
         String anchorId = null;
         int anchorOffset = 0;
-        if (firstPosition != RecyclerView.NO_POSITION && firstPosition < adapter.getItemCount()) {
+        if (!atTop && firstPosition < adapter.getItemCount()) {
             anchorId = adapter.getCurrentList().get(firstPosition).getId();
             View anchor = layoutManager.findViewByPosition(firstPosition);
             if (anchor != null) anchorOffset = anchor.getTop() - binding.conversationList.getPaddingTop();
         }
         final String preservedId = anchorId;
         final int preservedOffset = anchorOffset;
+        final boolean scrollToTop = atTop;
         adapter.submitList(rows, () -> {
             if (binding == null) return;
-            if (preservedId != null && layoutManager != null) {
+            if (scrollToTop) {
+                if (layoutManager != null) {
+                    layoutManager.scrollToPositionWithOffset(0, binding.conversationList.getPaddingTop());
+                }
+                binding.appBar.setExpanded(true, false);
+            } else if (preservedId != null && layoutManager != null) {
                 List<ConversationSummary> current = adapter.getCurrentList();
                 for (int i = 0; i < current.size(); i++) {
                     if (preservedId.equals(current.get(i).getId())) {
@@ -585,7 +996,7 @@ public final class InboxFragment extends Fragment {
 
     private void maybeLoadMore() {
         if (binding == null || adapter == null || lastState == null
-                || (lastLabelState != null && lastLabelState.getSelectedFilterId() != null)
+                || isLabelFilterSelected()
                 || !lastState.hasMore()
                 || lastState.isLoading()
                 || lastState.isLoadingMore()
@@ -617,9 +1028,34 @@ public final class InboxFragment extends Fragment {
         int messageId = ChatErrorIds.messageId(error);
         if (lastPaginationErrorMessageId == messageId || binding == null) return;
         lastPaginationErrorMessageId = messageId;
-        Snackbar.make(binding.getRoot(), messageId, Snackbar.LENGTH_LONG)
+        inboxSnackbar(getText(messageId))
                 .setAction(R.string.action_retry, ignored -> viewModel.loadNextPage())
                 .show();
+    }
+
+    private void configureGroupAction() {
+        // Keep the New group shortcut beside the search pill so a floating button
+        // never covers a conversation row's timestamp or unread badge above the bottom nav.
+        binding.createGroupFab.setVisibility(View.GONE);
+        binding.createGroupInline.setVisibility(View.VISIBLE);
+        binding.inboxSearchPill.setNextFocusForwardId(R.id.createGroupInline);
+        binding.conversationList.setPaddingRelative(binding.conversationList.getPaddingStart(),
+                binding.conversationList.getPaddingTop(), binding.conversationList.getPaddingEnd(),
+                getResources().getDimensionPixelSize(R.dimen.space_md));
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(
+                binding.createGroupInline, getText(R.string.inbox_new_group));
+        binding.createGroupInline.setOnClickListener(
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment));
+    }
+
+    private Snackbar inboxSnackbar(CharSequence message) {
+        return inboxSnackbar(message, Snackbar.LENGTH_LONG);
+    }
+
+    private Snackbar inboxSnackbar(CharSequence message, int duration) {
+        Snackbar snackbar = Snackbar.make(binding.getRoot(), message, duration);
+        return binding.createGroupFab.getVisibility() == View.VISIBLE
+                ? snackbar.setAnchorView(binding.createGroupFab) : snackbar;
     }
 
     private void updateFilterChipsUi(int totalUnread) {
@@ -655,10 +1091,138 @@ public final class InboxFragment extends Fragment {
      * re-run on every width change because the first runnable can beat the first
      * layout pass and measure a zero viewport.
      */
+    /**
+     * Re-expands the collapsed header when a control inside it receives focus.
+     * TalkBack and keyboard users can land on a filter chip while the app bar
+     * is still hidden under the list; expanding on focus keeps the control
+     * visible instead of leaving a focused, clipped node in the tree.
+     */
+    private void expandAppBarForHeaderFocus() {
+        headerFocusRootView = binding.getRoot();
+        headerFocusListener = (oldFocus, newFocus) -> {
+            if (binding == null) {
+                return;
+            }
+            for (View view = newFocus; view != null; ) {
+                if (view == binding.appBar) {
+                    binding.appBar.setExpanded(true);
+                    return;
+                }
+                view = view.getParent() instanceof View parent ? parent : null;
+            }
+        };
+        headerFocusRootView.getViewTreeObserver().addOnGlobalFocusChangeListener(headerFocusListener);
+    }
+
+    /**
+     * Restores a keyboard path through the header. Three separate blockers
+     * made header controls unreachable from {@code conversationList}:
+     *
+     * <p>1) Material's {@code AppBarLayout} is a keyboard navigation cluster
+     * with {@code touchscreenBlocksFocus}, so {@code requestFocus} on any
+     * descendant that is not {@code focusableInTouchMode} returns false —
+     * every header control (search pill, filter chips, toolbar buttons) was
+     * permanently unfocusable whether the bar was expanded or collapsed. The
+     * cluster grouping stays; only the touchscreen block is cleared.
+     *
+     * <p>2) On this platform build the directional focus search never
+     * resolves a downward target out of the toolbar, and user-specified
+     * {@code nextFocusDown}/{@code nextFocusForward}/{@code nextClusterForward}
+     * lookups fail the same way. The unhandled DOWN listener on the app bar
+     * therefore re-resolves the XML-wired {@code nextFocusDownId} manually
+     * (only when the framework dead-ends), and a shared key listener performs
+     * the wired {@code nextFocusForwardId} jump for TAB at each segment
+     * boundary (last toolbar button, search pill, last filter chip).
+     *
+     * <p>3) With the bar collapsed, header children are also pruned from the
+     * focus tree, so DPAD_UP from the top conversation row can have no
+     * target and surfaces here as an unhandled key. The listener only
+     * consumes that dead-end case: any real upward target (a row above, or
+     * the off-screen-but-laid-out header chips/pill via the root-wide
+     * finder) belongs to ordinary traversal — expand, then hand focus to
+     * the search pill.
+     */
+    private void expandAppBarForKeyboardTraversal() {
+        binding.appBar.setTouchscreenBlocksFocus(false);
+        ViewCompat.addOnUnhandledKeyEventListener(binding.appBar,
+                (view, event) -> {
+                    if (binding == null
+                            || event.getAction() != KeyEvent.ACTION_DOWN
+                            || event.getKeyCode() != KeyEvent.KEYCODE_DPAD_DOWN) {
+                        return false;
+                    }
+                    View focused = binding.getRoot().findFocus();
+                    if (focused == null
+                            || focused.getNextFocusDownId() == View.NO_ID) {
+                        return false;
+                    }
+                    View next = binding.getRoot().findViewById(
+                            focused.getNextFocusDownId());
+                    return next != null && next.requestFocus();
+                });
+        // The appBar cluster wraps TAB inside itself and never reaches the
+        // nextFocusForward resolution on this framework build, so the views
+        // that close a forward segment get an explicit key path instead.
+        View.OnKeyListener forwardTab = (v, keyCode, event) -> {
+            if (binding == null
+                    || event.getAction() != KeyEvent.ACTION_DOWN
+                    || keyCode != KeyEvent.KEYCODE_TAB
+                    || event.isShiftPressed()
+                    || v.getNextFocusForwardId() == View.NO_ID) {
+                return false;
+            }
+            View next = binding.getRoot().findViewById(v.getNextFocusForwardId());
+            return next != null && next.requestFocus();
+        };
+        binding.moreButton.setOnKeyListener(forwardTab);
+        binding.inboxSearchPill.setOnKeyListener(forwardTab);
+        binding.createGroupInline.setOnKeyListener(forwardTab);
+        binding.activeNowViewAll.setOnKeyListener(forwardTab);
+        binding.filterArchivedChip.setOnKeyListener(forwardTab);
+        ViewCompat.addOnUnhandledKeyEventListener(binding.conversationList,
+                (view, event) -> {
+                    if (binding == null
+                            || event.getAction() != KeyEvent.ACTION_DOWN
+                            || event.getKeyCode() != KeyEvent.KEYCODE_DPAD_UP) {
+                        return false;
+                    }
+                    View focused = binding.conversationList.getFocusedChild();
+                    if (focused == null) {
+                        return false;
+                    }
+                    View next = focused.focusSearch(View.FOCUS_UP);
+                    if (next == null) {
+                        next = FocusFinder.getInstance()
+                                .findNextFocus(binding.getRoot(), focused, View.FOCUS_UP);
+                    }
+                    if (next != null && next != focused) {
+                        return false;
+                    }
+                    binding.appBar.setExpanded(true);
+                    binding.inboxSearchPill.post(() -> {
+                        if (binding != null) {
+                            binding.inboxSearchPill.requestFocus();
+                        }
+                    });
+                    return true;
+                });
+    }
+
+    private static void revealFilter(@Nullable View chip) {
+        if (chip == null) return;
+        chip.post(() -> {
+            if (!chip.isAttachedToWindow()) return;
+            int gap = chip.getResources().getDimensionPixelSize(R.dimen.space_sm);
+            chip.requestRectangleOnScreen(new android.graphics.Rect(
+                    -gap, 0, chip.getWidth() + gap, chip.getHeight()), false);
+        });
+    }
+
     private void applyFilterChipRowLayout() {
         if (binding == null || !InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(
                 getResources().getConfiguration().fontScale,
-                getResources().getConfiguration().screenWidthDp)) {
+                getResources().getConfiguration().screenWidthDp,
+                getResources().getConfiguration().screenHeightDp)) {
             return;
         }
         WidthDrivenLayoutAction action = new WidthDrivenLayoutAction(
@@ -701,6 +1265,28 @@ public final class InboxFragment extends Fragment {
             params.width = widthPx;
             group.setLayoutParams(params);
         }
+    }
+
+    /** Keeps the brand on one line when the actions can take their own row. */
+    private void fitInboxToolbar() {
+        FragmentInboxBinding current = binding;
+        LinearLayout content = current.inboxToolbarContent;
+        content.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (binding != current) return;
+            TextView title = current.inboxBrandTitle;
+            LinearLayout.LayoutParams titleParams = (LinearLayout.LayoutParams) title.getLayoutParams();
+            int brandWidth = current.inboxBrandMark.getMeasuredWidth() + titleParams.getMarginStart()
+                    + (int) Math.ceil(Layout.getDesiredWidth(title.getText(), title.getPaint()));
+            boolean stack = brandWidth + current.inboxToolbarActions.getMeasuredWidth() > right - left;
+            int orientation = stack ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL;
+            if (content.getOrientation() == orientation) return;
+            content.setOrientation(orientation);
+            LinearLayout.LayoutParams brand = (LinearLayout.LayoutParams) current.inboxBrand.getLayoutParams();
+            brand.width = stack ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
+            brand.weight = stack ? 0f : 1f;
+            current.inboxBrand.setLayoutParams(brand);
+        });
     }
 
     /**
@@ -787,8 +1373,42 @@ public final class InboxFragment extends Fragment {
         return width;
     }
 
+    /**
+     * Opens Profile as the top-level tab through the host dock, so returning
+     * to Chats restores the Inbox rather than a Profile pushed onto its stack.
+     */
+    private void openProfileTab() {
+        if (!isAdded()) {
+            return;
+        }
+        android.app.Activity activity = getActivity();
+        if (activity instanceof com.nexachat.core.ui.NexaHostActivity host
+                && host.selectBottomNavDestination(R.id.profileFragment)) {
+            return;
+        }
+        SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment, null,
+                com.nexachat.core.ui.BottomNavPolicy.buildTabSwitchNavOptions());
+    }
+
+    private boolean isLandscape() {
+        return getResources().getConfiguration().orientation
+                == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+    }
+
     private void renderActiveNowStrip(@NonNull List<ConversationSummary> rows) {
+        boolean showSocialRails = (lastState == null || InboxOverlayViewportRules.showSocialRails(
+                lastState.getSelectedFilter(), isLabelFilterSelected())) && !isLandscape();
+        renderActiveNowStrip(rows, showSocialRails);
+    }
+
+    private void renderActiveNowStrip(
+            @NonNull List<ConversationSummary> rows,
+            boolean showSocialRails) {
         if (binding == null || activeNowStripBinder == null) {
+            return;
+        }
+        if (!showSocialRails) {
+            binding.activeNowSection.setVisibility(View.GONE);
             return;
         }
         float fontScale = getResources().getConfiguration().fontScale;
@@ -801,9 +1421,85 @@ public final class InboxFragment extends Fragment {
         activeNowStripBinder.bind(
                 boundInboxUser,
                 rows,
-                () -> NavHostFragment.findNavController(this).navigate(R.id.profileFragment),
+                () -> openProfileTab(),
                 row -> openConversation(row.getId()),
                 fontScale);
+    }
+
+    private void syncOverlayViewport() {
+        if (binding == null) {
+            return;
+        }
+        int viewportHeight = binding.inboxListViewport.getHeight();
+        int appBarHeight = binding.appBar.getHeight();
+        int visibleHeader = Math.max(0, appBarHeight + lastAppBarVerticalOffset);
+        int fabClearance = binding.createGroupFab.getVisibility() == View.VISIBLE
+                ? getResources().getDimensionPixelSize(R.dimen.fab_clearance)
+                : 0;
+        int bottomPad = InboxOverlayViewportRules.computeOverlayPaddingBottom(
+                viewportHeight, visibleHeader, fabClearance, dpToPx(96));
+        applyOverlayBottomPadding(binding.emptyState, bottomPad);
+        applyOverlayBottomPadding(binding.loadingState, bottomPad);
+        applyOverlayBottomPadding(binding.errorState, bottomPad);
+        binding.emptyState.setCompact(InboxOverlayViewportRules.shouldUseCompactEmptyState(
+                viewportHeight, visibleHeader, fabClearance, dpToPx(240)));
+    }
+
+    private void scheduleOverlayViewportSync() {
+        if (binding == null || overlayViewportSyncPosted) {
+            return;
+        }
+        overlayViewportSyncPosted = true;
+        binding.inboxListViewport.post(overlayViewportSyncRunnable);
+    }
+
+    private void nudgeCollapsedHeaderForEmptyState() {
+        if (binding == null || !emptyStateVisible) {
+            return;
+        }
+        int viewportHeight = binding.inboxListViewport.getHeight();
+        int visibleHeader = Math.max(0, binding.appBar.getHeight() + lastAppBarVerticalOffset);
+        int delta = InboxOverlayViewportRules.requiredHeaderCollapseDelta(
+                viewportHeight, visibleHeader, dpToPx(240));
+        if (delta <= 0) {
+            return;
+        }
+        int totalScrollRange = binding.appBar.getTotalScrollRange();
+        if (totalScrollRange <= 0) {
+            return;
+        }
+        if (delta >= totalScrollRange + lastAppBarVerticalOffset) {
+            binding.appBar.setExpanded(false, false);
+            return;
+        }
+        ViewGroup.LayoutParams rawParams = binding.appBar.getLayoutParams();
+        if (rawParams instanceof CoordinatorLayout.LayoutParams params
+                && params.getBehavior() instanceof AppBarLayout.Behavior behavior) {
+            int[] consumed = new int[2];
+            behavior.onNestedPreScroll(
+                    binding.getRoot(),
+                    binding.appBar,
+                    binding.inboxListViewport,
+                    0,
+                    delta,
+                    consumed,
+                    ViewCompat.TYPE_NON_TOUCH);
+            syncOverlayViewport();
+        }
+    }
+
+    private static void applyOverlayBottomPadding(@NonNull View view, int bottomPad) {
+        if (view.getPaddingBottom() != bottomPad) {
+            view.setPaddingRelative(
+                    view.getPaddingStart(),
+                    view.getPaddingTop(),
+                    view.getPaddingEnd(),
+                    bottomPad);
+        }
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     private void attachSwipeGestureHelper() {
@@ -989,6 +1685,7 @@ public final class InboxFragment extends Fragment {
 
     @Override
     public void onPause() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
         if (streakViewModel != null) {
             streakViewModel.onScreenHidden();
         }
@@ -997,15 +1694,49 @@ public final class InboxFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        autoRefreshHandler.removeCallbacks(periodicRefresh);
+        blockProbe.set(null);
+        blockChanges.clear();
+        dialogTracker.dismissAll();
+        if (headerFocusRootView != null && headerFocusListener != null) {
+            android.view.ViewTreeObserver vto = headerFocusRootView.getViewTreeObserver();
+            if (vto.isAlive()) {
+                vto.removeOnGlobalFocusChangeListener(headerFocusListener);
+            }
+        }
+        headerFocusListener = null;
+        headerFocusRootView = null;
         if (binding != null) {
+            if (appBarOffsetListener != null) {
+                binding.appBar.removeOnOffsetChangedListener(appBarOffsetListener);
+            }
+            if (overlayViewportLayoutListener != null) {
+                binding.appBar.removeOnLayoutChangeListener(overlayViewportLayoutListener);
+                binding.inboxListViewport.removeOnLayoutChangeListener(overlayViewportLayoutListener);
+            }
+            binding.inboxListViewport.removeCallbacks(overlayViewportSyncRunnable);
+            binding.swipeRefresh.removeCallbacks(clearUnstartedPullRefresh);
+            binding.swipeRefresh.setRefreshing(false);
             if (paginationScrollListener != null) {
                 binding.conversationList.removeOnScrollListener(paginationScrollListener);
             }
             binding.conversationList.setAdapter(null);
         }
+        pullRefreshing = false;
+        pullRefreshSawLoading = false;
+        appBarOffsetListener = null;
+        overlayViewportLayoutListener = null;
+        lastAppBarVerticalOffset = 0;
+        lastAppBarHeight = 0;
+        overlayViewportSyncPosted = false;
+        pendingEmptyHeaderNudge = false;
+        emptyStateVisible = false;
+        lastEmptyStateScopeKey = null;
         paginationScrollListener = null;
         layoutManager = null;
         adapter = null;
+        activeNowStripBinder = null;
+        notesRail = null;
         boundUserId = null;
         boundInboxUser = null;
         identityLoadAttemptKey = null;
@@ -1014,6 +1745,7 @@ public final class InboxFragment extends Fragment {
         renderedLabels = List.of();
         labelFiltersInitialized = false;
         lastPaginationErrorMessageId = 0;
+        groupCallSubscription.set(null);
         super.onDestroyView();
         binding = null;
     }

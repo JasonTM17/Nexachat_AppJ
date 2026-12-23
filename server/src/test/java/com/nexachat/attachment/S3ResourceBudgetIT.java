@@ -3,6 +3,7 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.MessageAttachment;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -28,9 +29,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -86,6 +89,18 @@ class S3ResourceBudgetIT {
         client = new S3StorageConfiguration().s3StorageClient(properties);
         storage = new S3StorageService(client, properties);
         attachmentService = Mockito.mock(AttachmentService.class);
+        // B-H1 fail-closed serving requires an attachment row for attachments/ keys;
+        // admit every test key with empty metadata so the sniff/range paths stay intact.
+        Mockito.when(attachmentService.assertStorageKeyReadable(Mockito.anyString(), Mockito.any()))
+                .thenAnswer(invocation -> {
+                    MessageAttachment attachment = Mockito.mock(MessageAttachment.class);
+                    Mockito.when(attachment.getStorageKey()).thenReturn(invocation.getArgument(0));
+                    Mockito.when(attachment.getId()).thenReturn(UUID.randomUUID());
+                    Mockito.when(attachment.getCreatedAt()).thenReturn(Instant.EPOCH);
+                    Mockito.when(attachment.getSizeBytes()).thenReturn(0L);
+                    Mockito.when(attachment.getMimeType()).thenReturn(null);
+                    return Optional.of(attachment);
+                });
         controller = new FileController(storage, attachmentService);
     }
 
@@ -154,7 +169,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void fullDownloadStreamsTheBodyAndSniffsTheTailWithOneBoundedRange() throws Exception {
+    void fullDownloadStreamsTheBodyInOneUpstreamRead() throws Exception {
         byte[] voice = isoBmff(8 * MIB, "soun");
         String key = "attachments/voice.m4a";
         fixture.put(key, voice);
@@ -165,13 +180,9 @@ class S3ResourceBudgetIT {
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.header("Content-Type")).isEqualTo("audio/mp4");
         assertThat(response.body()).containsExactly(voice);
-        assertThat(fixture.calls()).hasSize(2);
+        assertThat(fixture.calls()).hasSize(1);
         assertThat(fixture.calls().get(0).range()).isNull();
-        assertThat(fixture.calls().get(1).range())
-                .isEqualTo("bytes=" + (size - SNIFF_WINDOW) + "-" + (size - 1));
-        assertThat(fixture.upstreamBytes())
-                .isLessThanOrEqualTo(size + SNIFF_WINDOW)
-                .isLessThan(size * 2);
+        assertThat(fixture.upstreamBytes()).isEqualTo(size);
     }
 
     @Test
@@ -290,7 +301,7 @@ class S3ResourceBudgetIT {
         fixture.failRangeGets(10);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
-                () -> controller.serve(request(key, null), new JwtPrincipal(UUID.randomUUID())));
+                () -> controller.serve(request(key, "bytes=0-1023"), new JwtPrincipal(UUID.randomUUID())));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
         awaitIdle();
@@ -365,7 +376,7 @@ class S3ResourceBudgetIT {
                     ("{\"error\":{\"code\":\"RANGE_NOT_SATISFIABLE\"}}").getBytes());
         }
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
-        servletResponse.setStatus(response.getStatusCodeValue());
+        servletResponse.setStatus(response.getStatusCode().value());
         response.getHeaders().forEach((name, values) ->
                 values.forEach(value -> servletResponse.addHeader(name, value)));
         byte[] body = null;
@@ -376,7 +387,7 @@ class S3ResourceBudgetIT {
                     new ServletServerHttpResponse(servletResponse));
             body = servletResponse.getContentAsByteArray();
         }
-        return new Captured(response.getStatusCodeValue(), servletResponse, body);
+        return new Captured(response.getStatusCode().value(), servletResponse, body);
     }
 
     private static MockHttpServletRequest request(String key, String range) {

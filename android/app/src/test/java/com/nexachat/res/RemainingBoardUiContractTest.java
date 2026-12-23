@@ -72,7 +72,10 @@ public final class RemainingBoardUiContractTest {
         Element fab = findElementById(
                 parse(new File(resDir, "layout/" + layoutName)).getDocumentElement(), id);
         assertNotNull(layoutName + " missing @" + id, fab);
-        assertEquals("@color/brand_fill", attr(fab, "backgroundTint"));
+        assertEquals("?attr/nexaAccentFill", attr(fab, "backgroundTint"));
+        String defaults = new String(java.nio.file.Files.readAllBytes(
+                new File(resDir, "values/styles_nexachat.xml").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(defaults.contains("<item name=\"nexaAccentFill\">@color/brand_fill</item>"));
         assertEquals("@color/brand_on_fill", attr(fab, "tint"));
     }
 

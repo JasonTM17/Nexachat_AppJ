@@ -1,28 +1,74 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="feed_title">Bảng tin công khai</string>
-    <string name="feed_entry_cd">Bảng tin công khai</string>
+    <string name="feed_title">Bảng tin</string>
+    <string name="feed_post_detail_title">Bài viết</string>
     <string name="feed_compose_title">Bài viết mới</string>
+    <string name="feed_edit_post_title">Chỉnh sửa bài viết</string>
     <string name="feed_compose_hint">Viết bài</string>
     <string name="feed_compose_add_image">Thêm ảnh</string>
+    <string name="feed_compose_add_video">Thêm video</string>
     <string name="feed_compose_remove_image">Bỏ ảnh</string>
+    <string name="feed_compose_remove_video">Bỏ video</string>
     <string name="feed_compose_submit">Đăng</string>
-    <string name="feed_compose_counter" translatable="false">%1$d/%2$d</string>
+    <string name="feed_compose_save">Lưu</string>
+    <string name="feed_compose_video_caption_required">Thêm chú thích để đăng video</string>
+    <string name="feed_compose_discard_title">Bỏ bài viết này?</string>
+    <string name="feed_compose_discard_body">Nội dung và ảnh/video đã chọn sẽ bị mất.</string>
+    <string name="feed_compose_keep_editing">Tiếp tục sửa</string>
+    <string name="feed_compose_discard">Bỏ</string>
+    <string name="feed_compose_busy_wait">Đang đăng bài. Vui lòng đợi…</string>
+    <string name="feed_compose_photo_position">Ảnh %1$d/%2$d. Nhấn để xem ảnh tiếp theo.</string>
+    <string name="feed_compose_remove_photo_position">Xoá ảnh %1$d/%2$d</string>
+    <string name="feed_video_badge">Video MP4</string>
+    <string name="feed_video_disabled">Tải lên video hiện đang tắt</string>
+    <string name="feed_video_too_large">Video vượt quá giới hạn 25 MB</string>
+    <string name="feed_video_invalid_type">Hãy chọn video MP4 hợp lệ</string>
+    <string name="feed_video_failed">Không tải được video lên</string>
+    <string name="feed_video_play_error">Không phát được video này</string>
+    <string name="feed_video_mute">Tắt tiếng video</string>
+    <string name="feed_video_unmute">Bật tiếng video</string>
+    <string name="feed_pause_video">Tạm dừng video</string>
     <string name="feed_empty">Chưa có bài viết nào</string>
-    <string name="feed_empty_hint">Hãy là người đầu tiên đăng bài công khai.</string>
+    <string name="feed_empty_hint">Đăng bài công khai đầu tiên.</string>
+    <string name="feed_empty_filtered">Không có bài viết phù hợp</string>
+    <string name="feed_empty_filtered_hint">Thử từ khóa khác hoặc xóa bộ lọc.</string>
     <string name="feed_error">Không tải được bảng tin</string>
-    <string name="feed_notice_title">Bài viết ở đây là công khai</string>
-    <string name="feed_notice_body">Mọi người trên NexaChat đều đọc được.</string>
+    <string name="feed_search_hint">Tìm bài viết</string>
+    <string name="feed_filter_author_chip">Bài viết của %1$s</string>
+    <string name="feed_edited_parens">(đã chỉnh sửa)</string>
+    <string name="feed_editing_comment">Đang sửa bình luận</string>
+    <string name="feed_post_edited">Đã cập nhật bài viết</string>
+    <string name="feed_comment_edited">Đã cập nhật bình luận</string>
+    <string name="feed_only_me">Chỉ mình tôi</string>
+    <string name="feed_audience_friends">Bạn bè</string>
+    <string name="feed_audience_only_me">Chỉ mình tôi</string>
+    <string name="feed_notice_title">Ai có thể xem bài viết?</string>
+    <string name="feed_notice_body">Mặc định là mọi người trên NexaChat. Bạn có thể chọn Bạn bè hoặc Chỉ mình tôi trước khi đăng.</string>
     <string name="feed_notice_ok">Đã hiểu</string>
     <string name="feed_post_deleted">Đã xoá bài viết</string>
+    <string name="feed_post_delete_failed">Không xoá được bài viết</string>
     <string name="feed_comment_deleted">Đã xoá bình luận</string>
     <string name="feed_delete_post">Xoá bài viết</string>
     <string name="feed_delete_comment">Xoá bình luận</string>
     <string name="feed_delete_post_title">Xoá bài viết này?</string>
     <string name="feed_delete_comment_title">Xoá bình luận này?</string>
     <string name="feed_delete_body">Bài viết sẽ biến mất với mọi người.</string>
+    <string name="feed_delete_comment_body">Bình luận sẽ biến mất với mọi người.</string>
     <string name="feed_delete_confirm">Xoá</string>
     <string name="feed_cancel">Huỷ</string>
+    <string name="feed_message_author">Nhắn tin cho tác giả</string>
+    <string name="feed_open_chat_error">Không mở được cuộc trò chuyện</string>
+    <string name="feed_author_add_friend">Thêm bạn</string>
+    <string name="feed_author_friends">Đã là bạn</string>
+    <string name="feed_author_request_sent">Đã gửi lời mời</string>
+    <string name="feed_author_request_respond">Phản hồi trong Hoạt động</string>
+    <string name="feed_author_friend_request_failed">Không gửi được lời mời kết bạn. Thử lại nhé.</string>
+    <string name="feed_author_friend_request_rate_limited">Bạn đã gửi quá nhiều lời mời kết bạn. Hãy thử lại sau.</string>
+    <string name="feed_author_friend_request_unavailable">Không thể gửi lời mời kết bạn tới tài khoản này.</string>
+    <string name="feed_author_filter_posts">Lọc bài viết theo tác giả</string>
+    <string name="feed_author_voice_call">Gọi thoại</string>
+    <string name="feed_author_video_call">Gọi video</string>
+    <string name="feed_author_unavailable">Không tìm thấy tác giả</string>
     <string name="feed_report">Báo cáo</string>
     <string name="feed_report_sent">Đã gửi báo cáo</string>
     <string name="feed_comment_hint">Viết bình luận</string>
@@ -30,19 +76,29 @@
     <string name="feed_react_cd">Bày tỏ cảm xúc</string>
     <string name="feed_post_image_cd">Ảnh của bài viết</string>
     <string name="feed_post_failed">Không đăng được. Hãy thử lại</string>
+    <string name="feed_restricted_post_failed">Chưa đăng được với người xem đã chọn. Bài viết không được chuyển sang công khai.</string>
     <string name="feed_comment_failed">Không gửi được. Hãy thử lại</string>
     <string name="feed_image_failed">Không tải được ảnh lên</string>
     <string name="feed_rate_limited">Bạn đăng quá nhiều. Hãy thử lại sau</string>
     <string name="feed_comment_rate_limited">Bạn bình luận quá nhiều. Hãy thử lại sau</string>
-    <string name="feed_reaction_pill" translatable="false">%1$s %2$d</string>
-    <string name="feed_comment_cd" translatable="false">%1$s: %2$s</string>
     <string name="feed_comments_empty">Chưa có bình luận nào</string>
     <string name="feed_comments_empty_cta">Thêm bình luận</string>
-    <string name="feed_comment_count_zero">Chưa có bình luận</string>
+    <string name="feed_comment_count_zero">Bình luận</string>
     <plurals name="feed_comment_count">
         <item quantity="other">%d bình luận</item>
     </plurals>
-    <plurals name="feed_reaction_count_cd">
-        <item quantity="other">%1$s, %2$d cảm xúc</item>
+    <plurals name="feed_author_post_count">
+        <item quantity="other">%d bài viết</item>
     </plurals>
+    <plurals name="feed_reaction_count_cd">
+        <item quantity="other">Xem người đã thả %1$s, %2$d lượt</item>
+    </plurals>
+    <string name="feed_my_posts">Bài viết của tôi</string>
+    <string name="feed_people">Người đã thả %1$s</string>
+    <string name="feed_people_empty">Chưa có ai thả cảm xúc</string>
+    <string name="feed_people_error">Không tải được danh sách cảm xúc</string>
+    <string name="feed_people_more">Xem thêm</string>
+    <string name="video_reactions_cd">Xem cảm xúc (%1$d)</string>
+    <string name="feed_remove_reaction">Gỡ cảm xúc %1$s</string>
+    <string name="feed_people_loading">Đang tải danh sách người đã thả cảm xúc</string>
 </resources>

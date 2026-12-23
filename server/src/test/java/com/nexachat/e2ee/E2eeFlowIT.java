@@ -7,10 +7,11 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import com.nexachat.auth.AuthService;
+import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -83,11 +84,16 @@ class E2eeFlowIT {
     @Autowired
     private AuthService authService;
     @Autowired
+    private JwtService jwtService;
+    @Autowired
     private E2eeDeviceService e2eeDeviceService;
+    @Autowired
+    private com.nexachat.message.MessageService messageService;
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 
-    private record TestUser(UUID id, String displayName, String accessToken) {
+    private record TestUser(UUID id, String displayName, String accessToken,
+            String refreshToken) {
     }
 
     private TestUser alice;
@@ -119,7 +125,8 @@ class E2eeFlowIT {
         String phone = ItPhoneRanges.nextPhone(E2eeFlowIT.class);
         AuthResponse response = authService.register(
                 new RegisterRequest(phone, "secret123", displayName), null);
-        return new TestUser(response.user().id(), displayName, response.accessToken());
+        return new TestUser(response.user().id(), displayName, response.accessToken(),
+                response.refreshToken());
     }
 
     private ResultActions putDevice(TestUser user, UUID deviceId, String publicKey) throws Exception {
@@ -127,6 +134,22 @@ class E2eeFlowIT {
                 .header("Authorization", "Bearer " + user.accessToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("publicKey", publicKey))));
+    }
+
+    private ResultActions putDevice(TestUser user, UUID deviceId, String publicKey,
+            String signingPublicKey) throws Exception {
+        return mockMvc.perform(put("/api/v1/e2ee/devices/" + deviceId)
+                .header("Authorization", "Bearer " + user.accessToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of(
+                        "publicKey", publicKey,
+                        "signingPublicKey", signingPublicKey))));
+    }
+
+    private static String signingKey(int seed) {
+        byte[] key = new byte[32];
+        key[0] = (byte) seed;
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(key);
     }
 
     /** Two fresh users, one active device each, and their direct conversation. */
@@ -170,12 +193,30 @@ class E2eeFlowIT {
                 .andExpect(jsonPath("$.enabled").value(true));
     }
 
+    private void disableE2ee(UUID conversationId, String token) throws Exception {
+        mockMvc.perform(put("/api/v1/conversations/" + conversationId + "/e2ee")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("enabled", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enabled").value(false));
+    }
+
     private ResultActions send(UUID conversationId, TestUser sender, Map<String, Object> body)
             throws Exception {
         return mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
                 .header("Authorization", "Bearer " + sender.accessToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));
+    }
+
+    private Map<String, Object> encryptedSendV2(UUID clientMessageId, String content,
+            UUID... deviceIds) {
+        Map<String, Object> body = new java.util.HashMap<>(
+                encryptedSend(clientMessageId, deviceIds));
+        body.put("content", content);
+        body.put("encryption", "E2EE_V2");
+        return body;
     }
 
     private Map<String, Object> encryptedSend(UUID clientMessageId, UUID... deviceIds) {
@@ -246,7 +287,272 @@ class E2eeFlowIT {
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
+    @Test
+    void registrationWaitingOnRevocationCannotRestoreAnOldSession() throws Exception {
+        TestUser user = registerUser("key-race");
+        UUID deviceId = UUID.randomUUID();
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try (Connection gate = lockConnection()) {
+            // Model the password transaction just before commit. The JWT filter can
+            // still see the old version, but registration must wait for the row.
+            int pid;
+            try (PreparedStatement revoke = gate.prepareStatement(
+                    "UPDATE users SET access_token_version = access_token_version + 1"
+                            + " WHERE id = ? RETURNING pg_backend_pid()")) {
+                revoke.setObject(1, user.id());
+                try (var rows = revoke.executeQuery()) {
+                    assertThat(rows.next()).isTrue();
+                    pid = rows.getInt(1);
+                }
+            }
+            Future<MvcResult> pending = pool.submit(() ->
+                    putDevice(user, deviceId, publicKey(44)).andReturn());
+            com.nexachat.testutil.TestWaits.until("registration waits on revocation",
+                    () -> backendsBlockedBy(pid) >= 1);
+            gate.commit();
+
+            assertThat(pending.get(30, TimeUnit.SECONDS).getResponse().getStatus()).isEqualTo(401);
+            assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM e2ee_devices WHERE id = ?",
+                    Integer.class, deviceId)).isZero();
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void passwordChangeKeepsCallerDeviceAndRevokesEveryOtherE2eeDevice() throws Exception {
+        TestUser user = registerUser("pw-change-keep");
+        UUID keep = UUID.randomUUID();
+        UUID other = UUID.randomUUID();
+        putDevice(user, keep, publicKey(41)).andExpect(status().isOk());
+        putDevice(user, other, publicKey(42)).andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                        .header("Authorization", "Bearer " + user.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "oldPassword", "secret123",
+                                "newPassword", "newpass1234",
+                                "refreshToken", user.refreshToken(),
+                                "e2eeDeviceId", keep.toString()))))
+                .andExpect(status().isNoContent());
+
+        assertThat(revokedAt(keep)).isNull();
+        assertThat(revokedAt(other)).isNotNull();
+    }
+
+    @Test
+    void passwordChangeWithoutCallerDeviceIdRevokesAllE2eeDevices() throws Exception {
+        TestUser user = registerUser("pw-change-all");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(43)).andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                        .header("Authorization", "Bearer " + user.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "oldPassword", "secret123",
+                                "newPassword", "newpass1234",
+                                "refreshToken", user.refreshToken()))))
+                .andExpect(status().isNoContent());
+
+        assertThat(revokedAt(device)).isNotNull();
+    }
+
+    private java.sql.Timestamp revokedAt(UUID deviceId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT revoked_at FROM e2ee_devices WHERE id = ?",
+                java.sql.Timestamp.class, deviceId);
+    }
+
     // ---------- conversation toggle ----------
+
+    @Test
+    void deviceSigningKeyIsOptionalAddableOnceAndConflictsOnChange() throws Exception {
+        TestUser user = registerUser("v2-signing");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(51)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").doesNotExist());
+        putDevice(user, device, publicKey(51), signingKey(52)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").value(signingKey(52)));
+        // Old v1-style retry leaves the added signing key intact.
+        putDevice(user, device, publicKey(51)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.signingPublicKey").value(signingKey(52)));
+        // Rotating only the signing key under the same device id is a conflict.
+        putDevice(user, device, publicKey(51), signingKey(53))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_DEVICE_CONFLICT"));
+    }
+
+    @Test
+    void v2ActivationRequiresSigningKeysAndRejectsV1Wire() throws Exception {
+        Pair pair = newPair("v2-signed");
+        UUID aDevice = pair.aDevice();
+        UUID bDevice = pair.bDevice();
+        // Both devices need a signing key before the conversation can pick v2.
+        putDevice(pair.a(), aDevice, publicKey(20), signingKey(55))
+                .andExpect(status().isOk());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        putDevice(pair.b(), bDevice, publicKey(21), signingKey(57))
+                .andExpect(status().isOk());
+        // Already enabled: idempotent toggle stays on v1; re-enable picks v2.
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        disableE2ee(pair.conversationId(), pair.a().accessToken());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(2));
+
+        // A v1 wire send is refused once the conversation requires V2.
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), aDevice, bDevice))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        // A well-formed e2ee2: wire is accepted and persisted as E2EE_V2.
+        UUID clientMessageId = UUID.randomUUID();
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(clientMessageId, "e2ee2:" + "A".repeat(200),
+                        aDevice, bDevice))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V2"));
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee1:wrong-scheme",
+                        aDevice, bDevice))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        send(pair.conversationId(), pair.a(),
+                Map.of("clientMessageId", UUID.randomUUID().toString(),
+                        "type", "TEXT", "content", "plain in v2"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_REQUIRED"));
+    }
+
+    private Pair newSignedPair(String tag) throws Exception {
+        Pair pair = newPair(tag);
+        putDevice(pair.a(), pair.aDevice(), publicKey(20), signingKey(55))
+                .andExpect(status().isOk());
+        putDevice(pair.b(), pair.bDevice(), publicKey(21), signingKey(57))
+                .andExpect(status().isOk());
+        enableE2ee(pair);
+        return pair;
+    }
+
+    @Test
+    void v2AcceptsMaximumCiphertext() throws Exception {
+        Pair pair = newSignedPair("v2-limit");
+        // 30,000 plaintext bytes, 60 bytes of encryption overhead and a 112-byte signature block.
+        String content = "e2ee2:" + Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(new byte[30_172]);
+        send(pair.conversationId(), pair.a(), encryptedSendV2(UUID.randomUUID(), content,
+                        pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.content").value(content));
+    }
+
+    private UUID sendSignedMessage(Pair pair) throws Exception {
+        MvcResult sent = send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee2:" + "A".repeat(240),
+                        pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated()).andReturn();
+        return UUID.fromString(objectMapper.readTree(sent.getResponse().getContentAsString())
+                .get("id").asText());
+    }
+
+    @Test
+    void v2RecallClearsContent() throws Exception {
+        Pair pair = newSignedPair("v2-recall");
+        UUID id = sendSignedMessage(pair);
+        mockMvc.perform(delete("/api/v1/conversations/{conversationId}/messages/{messageId}",
+                        pair.conversationId(), id)
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isNoContent());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT content IS NULL AND deleted_at IS NOT NULL FROM messages WHERE id = ?",
+                Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void v2ExpiryClearsContent() throws Exception {
+        UUID id = sendSignedMessage(newSignedPair("v2-expiry"));
+        jdbcTemplate.update("UPDATE messages SET expires_at = now() - interval '1 minute' WHERE id = ?", id);
+        assertThat(messageService.expireMessage(id)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT content IS NULL AND deleted_at IS NOT NULL FROM messages WHERE id = ?",
+                Boolean.class, id)).isTrue();
+    }
+
+    @Test
+    void v2RejectsNewUnsignedDeviceEvenWithFullEnvelopes() throws Exception {
+        Pair pair = newSignedPair("v2-stale");
+        UUID legacy = UUID.randomUUID();
+        putDevice(pair.b(), legacy, publicKey(62)).andExpect(status().isOk());
+        send(pair.conversationId(), pair.a(),
+                encryptedSendV2(UUID.randomUUID(), "e2ee2:" + "A".repeat(240),
+                        pair.aDevice(), pair.bDevice(), legacy))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_STALE_DEVICES"));
+    }
+
+    @Test
+    void signingKeyUpgradeCannotUndoConcurrentRevocation() throws Exception {
+        TestUser user = registerUser("v2-race");
+        UUID device = UUID.randomUUID();
+        putDevice(user, device, publicKey(60)).andExpect(status().isOk());
+        var principal = jwtService.parseAccessToken(user.accessToken());
+        ExecutorService pool = Executors.newSingleThreadExecutor();
+        try {
+            var transaction = new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+            Future<?> revocation = transaction.execute(status -> {
+                // Hold the upgrade before Hibernate flushes its previously active device.
+                e2eeDeviceService.register(principal, device, publicKey(60), signingKey(61));
+                int pid = jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<?> pending = pool.submit(() -> e2eeDeviceService.revoke(user.id(), device));
+                com.nexachat.testutil.TestWaits.until("revocation committed or waiting on upgrade",
+                        () -> pending.isDone() || backendsBlockedBy(pid) > 0);
+                return pending;
+            });
+            revocation.get(30, TimeUnit.SECONDS);
+            assertThat(revokedAt(device)).isNotNull();
+            putDevice(user, device, publicKey(60), signingKey(61)).andExpect(status().isConflict());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void legacyV1HistoryKeepsConversationOnV1AfterReenable() throws Exception {
+        Pair pair = newPair("v2-history");
+        putDevice(pair.a(), pair.aDevice(), publicKey(20), signingKey(58))
+                .andExpect(status().isOk());
+        enableE2ee(pair); // b is still v1-only, so the activation picks v1
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"));
+        putDevice(pair.b(), pair.bDevice(), publicKey(21), signingKey(59))
+                .andExpect(status().isOk());
+        disableE2ee(pair.conversationId(), pair.a().accessToken());
+        enableE2ee(pair);
+        mockMvc.perform(get("/api/v1/conversations/" + pair.conversationId() + "/e2ee")
+                        .header("Authorization", "Bearer " + pair.a().accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.version").value(1));
+        send(pair.conversationId(), pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"));
+    }
+
 
     @Test
     void toggleRequiresDevicesAndDirectMembership() throws Exception {
@@ -320,11 +626,12 @@ class E2eeFlowIT {
 
     @Test
     void groupConversationRejectsE2ee() throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult group = mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                Map.of("title", "grp", "memberIds", List.of(bob.id().toString())))))
+                                Map.of("title", "grp", "memberIds", List.of(bob.id().toString(), spectator.id().toString())))))
                 .andExpect(status().is2xxSuccessful())
                 .andReturn();
         String groupId = objectMapper.readTree(group.getResponse().getContentAsString())
@@ -475,6 +782,43 @@ class E2eeFlowIT {
     }
 
     @Test
+    void sendRejectedWhenMemberHasNoActiveDevice() throws Exception {
+        Pair pair = newEncryptedPair("zero-device");
+        UUID conversationId = pair.conversationId();
+        // Baseline: both members have an active device → accepted.
+        send(conversationId, pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated());
+
+        // Bob revokes his ONLY device. The chat stays E2EE-enabled, but no
+        // envelope can reach Bob anymore. A refreshed directory now lists
+        // only Alice's device; the old check compared against that shrunken
+        // set and accepted the send even though Bob could never decrypt it.
+        mockMvc.perform(delete("/api/v1/e2ee/devices/" + pair.bDevice())
+                        .header("Authorization", "Bearer " + pair.b().accessToken()))
+                .andExpect(status().isNoContent());
+        UUID rejected = UUID.randomUUID();
+        send(conversationId, pair.a(), encryptedSend(rejected, pair.aDevice()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("E2EE_PEER_NOT_READY"));
+
+        // The refusal happened before persistence: no row and no pointer move.
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM messages WHERE client_message_id = ?",
+                Integer.class, rejected)).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM messages WHERE conversation_id = ? AND type <> 'SYSTEM'",
+                Integer.class, conversationId)).isEqualTo(1);
+
+        // Bob enrolls a fresh device: sending works again with the new set.
+        UUID bobReplacement = UUID.randomUUID();
+        putDevice(pair.b(), bobReplacement, publicKey(44)).andExpect(status().isOk());
+        send(conversationId, pair.a(),
+                encryptedSend(UUID.randomUUID(), pair.aDevice(), bobReplacement))
+                .andExpect(status().isCreated());
+    }
+
+    @Test
     void sendRacingDeviceRegistrationCannotMissCommittedDevice() throws Exception {
         Pair pair = newEncryptedPair("race");
         UUID bobSecondDevice = UUID.randomUUID();
@@ -491,7 +835,7 @@ class E2eeFlowIT {
                 new org.springframework.transaction.support.TransactionTemplate(
                         transactionManager).executeWithoutResult(status -> {
                             e2eeDeviceService.register(
-                                    pair.b().id(), bobSecondDevice, publicKey(43));
+                                    jwtService.parseAccessToken(pair.b().accessToken()), bobSecondDevice, publicKey(43));
                             registrationPid.set(jdbcTemplate.queryForObject(
                                     "SELECT pg_backend_pid()", Integer.class));
                             registered.countDown();
@@ -671,6 +1015,47 @@ class E2eeFlowIT {
                 .isEqualTo(pair.bDevice().toString());
     }
 
+    @Test
+    void encryptedSendAcceptsWorstCaseCiphertextForMaxPlaintext() throws Exception {
+        Pair pair = newEncryptedPair("long-wire");
+        // A 10,000-char Java string is at most 30,000 UTF-8 bytes; the E2EE
+        // wire form (ephemeral public + nonce + AES-GCM ciphertext/tag) is then
+        // e2ee1: + base64url of at most 30,060 bytes = 40,086 characters.
+        String content = "e2ee1:" + "A".repeat(40_080);
+        assertThat(content).hasSize(40_086);
+        MvcResult result = send(pair.conversationId(), pair.a(),
+                        encryptedSendWithContent(UUID.randomUUID(), content,
+                                pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.encryption").value("E2EE_V1"))
+                .andReturn();
+        String messageId = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("id").asText();
+        String stored = jdbcTemplate.queryForObject(
+                "SELECT content FROM messages WHERE id = ?", String.class,
+                UUID.fromString(messageId));
+        assertThat(stored).isEqualTo(content);
+    }
+
+    @Test
+    void encryptedSendRejectsCiphertextAboveExtendedWireLimit() throws Exception {
+        Pair pair = newEncryptedPair("over-wire");
+        send(pair.conversationId(), pair.a(),
+                        encryptedSendWithContent(UUID.randomUUID(),
+                                "e2ee1:" + "A".repeat(41_000),
+                                pair.aDevice(), pair.bDevice()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+    }
+
+    private Map<String, Object> encryptedSendWithContent(UUID clientMessageId,
+            String content, UUID... deviceIds) {
+        Map<String, Object> body = new java.util.HashMap<>(
+                encryptedSend(clientMessageId, deviceIds));
+        body.put("content", content);
+        return body;
+    }
+
     // ---------- exclusions ----------
 
     @Test
@@ -770,21 +1155,21 @@ class E2eeFlowIT {
         Pair pair = newEncryptedPair("ai-nonmember");
         TestUser outsider = registerUser("outsider");
         UUID conversationId = pair.conversationId();
-        // Membership must win over the e2ee check so outsiders cannot probe
-        // whether a conversation is encrypted.
+        // Membership must win over the e2ee check and normalize to 404 so
+        // outsiders cannot probe whether a conversation exists or is encrypted.
         mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/summary")
                         .header("Authorization", "Bearer " + outsider.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 Map.of("scope", "LAST_N", "limit", 50))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
         mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/ask")
                         .header("Authorization", "Bearer " + outsider.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("question", "hi?"))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test
@@ -848,7 +1233,7 @@ class E2eeFlowIT {
         jdbcTemplate.update("UPDATE users SET deleted_at = now() WHERE id = ?",
                 ghost.id());
         ApiException thrown = org.assertj.core.api.Assertions.catchThrowableOfType(
-                () -> e2eeDeviceService.register(ghost.id(), UUID.randomUUID(),
+                () -> e2eeDeviceService.register(jwtService.parseAccessToken(ghost.accessToken()), UUID.randomUUID(),
                         publicKey(50)),
                 ApiException.class);
         assertThat(thrown).isNotNull();

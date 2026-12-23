@@ -5,6 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.core.ui.ReactionExtraCatalog;
+import com.nexachat.core.ui.ReactionSet;
 import java.util.List;
 import org.junit.Test;
 
@@ -15,6 +17,18 @@ public final class FeedRulesTest {
         assertNull(FeedRules.normalize(null));
         assertNull(FeedRules.normalize(""));
         assertNull(FeedRules.normalize("   \n\t "));
+    }
+
+    @Test public void normalizeSearchQueryTrimsAndCapsAtMaxLength() {
+        assertNull(FeedRules.normalizeSearchQuery(null));
+        assertNull(FeedRules.normalizeSearchQuery("   "));
+        assertNull(FeedRules.normalizeSearchQuery(" \u3000 "));
+        assertEquals("xin chào", FeedRules.normalizeSearchQuery("  xin chào  "));
+        assertEquals("xin chào", FeedRules.normalizeSearchQuery("\u3000xin chào\u3000"));
+        assertEquals(64, FeedRules.MAX_SEARCH_LENGTH);
+        assertEquals(64, FeedRules.normalizeSearchQuery("x".repeat(150)).length());
+        assertEquals("ab", FeedRules.normalizeSearchQuery("a\0b"));
+        assertNull(FeedRules.normalizeSearchQuery("\0\0"));
     }
 
     @Test public void lengthCountsTheTrimmedBody() {
@@ -29,6 +43,20 @@ public final class FeedRulesTest {
         assertTrue(FeedRules.canSubmitPost("hello", false));
         assertTrue(FeedRules.canSubmitPost(null, true));
         assertTrue(FeedRules.canSubmitPost("   ", true));
+    }
+
+    @Test public void aVideoPostRequiresANonBlankCaption() {
+        assertFalse(FeedRules.canSubmitPost(null, false, true));
+        assertFalse(FeedRules.canSubmitPost("   ", false, true));
+        assertTrue(FeedRules.canSubmitPost("caption", false, true));
+        assertFalse(FeedRules.canSubmitPost("a".repeat(FeedRules.MAX_POST_LENGTH + 1), false, true));
+    }
+
+    @Test public void editingAPostRequiresANonBlankCaptionWithinLimit() {
+        assertFalse(FeedRules.canSubmitEditedPost(null));
+        assertFalse(FeedRules.canSubmitEditedPost("   "));
+        assertTrue(FeedRules.canSubmitEditedPost("updated"));
+        assertFalse(FeedRules.canSubmitEditedPost("a".repeat(FeedRules.MAX_POST_LENGTH + 1)));
     }
 
     @Test public void aPostBodyMustFitTheServerLimit() {
@@ -61,6 +89,71 @@ public final class FeedRulesTest {
         assertFalse(FeedRules.isRateLimited(new FeedApiException(404, "POST_NOT_FOUND")));
     }
 
+    @Test public void videoErrorMatchersRecognizeServerCodes() {
+        assertTrue(FeedRules.isSocialFeatureDisabled(
+                new FeedApiException(403, "SOCIAL_FEATURE_DISABLED")));
+        assertFalse(FeedRules.isSocialFeatureDisabled(new FeedApiException(403, "FORBIDDEN")));
+        assertTrue(FeedRules.isFileTooLarge(new FeedApiException(413, "FILE_TOO_LARGE")));
+        assertTrue(FeedRules.isMimeNotAllowed(new FeedApiException(415, "MIME_NOT_ALLOWED")));
+        assertTrue(FeedRules.isMp4Mime("video/mp4"));
+        assertTrue(FeedRules.isMp4Mime("VIDEO/MP4"));
+        assertTrue(FeedRules.isMp4Mime("video/mp4; codecs=\"avc1.42E01E, mp4a.40.2\""));
+        assertTrue(FeedRules.isMp4Mime(" application/mp4 ; charset=utf-8 "));
+        assertFalse(FeedRules.isMp4Mime("video/webm"));
+        assertFalse(FeedRules.isMp4Mime("video/webm; codecs=\"vp9\""));
+        assertTrue(FeedRules.hasIsoBmffFtypBox(new byte[]{0, 0, 0, 20, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm'}));
+        assertFalse(FeedRules.hasIsoBmffFtypBox(new byte[]{0, 0, 0, 1}));
+    }
+
+    @Test public void nonstandardReactionsCanOnlyBeRemovedByTheirOwner() {
+        for (String emoji : List.of("🦖", "🛸")) {
+            var owned = List.of(new FeedRepository.Reaction(emoji, 2, true));
+            assertEquals(emoji, FeedRules.removalOnlyEmoji(owned));
+            assertTrue(FeedRules.canToggleReaction(owned, emoji));
+            var others = FeedRules.toggle(owned, emoji, false);
+            assertEquals(List.of(new FeedRepository.Reaction(emoji, 1, false)), others);
+            assertNull(FeedRules.removalOnlyEmoji(others));
+            assertFalse(FeedRules.canToggleReaction(others, emoji));
+            assertFalse(FeedRules.canToggleReaction(List.of(), emoji));
+        }
+        assertNull(FeedRules.removalOnlyEmoji(List.of(new FeedRepository.Reaction("❤️", 1, true))));
+        assertTrue(FeedRules.canToggleReaction(List.of(), "❤️"));
+    }
+
+    @Test public void extraCatalogReactionsAreSupportedAndRemovable() {
+        for (String emoji : List.of("✨", "🏆", "🧡", "🔥")) {
+            assertTrue(emoji, FeedRules.isReactionSupported(emoji));
+            var owned = List.of(new FeedRepository.Reaction(emoji, 2, true));
+            // Extra-catalog reactions are first-class picker choices, not undo-only tiles.
+            assertNull(FeedRules.removalOnlyEmoji(owned));
+            assertTrue(FeedRules.canToggleReaction(List.of(), emoji));
+            assertTrue(FeedRules.canToggleReaction(owned, emoji));
+            var others = FeedRules.toggle(owned, emoji, false);
+            assertEquals(List.of(new FeedRepository.Reaction(emoji, 1, false)), others);
+            assertTrue("a supported emoji stays selectable even when someone else owns it",
+                    FeedRules.canToggleReaction(others, emoji));
+        }
+        for (String emoji : ReactionExtraCatalog.all()) {
+            assertTrue(emoji, FeedRules.isReactionSupported(emoji));
+            assertTrue(emoji, FeedRules.canToggleReaction(List.of(), emoji));
+        }
+    }
+
+    @Test public void primaryReactionsStaySupportedAndUnchanged() {
+        String[] expected = {"👍", "❤️", "😂", "😮", "😢", "🙏"};
+        assertEquals(expected.length, ReactionSet.size());
+        for (int i = 0; i < expected.length; i++) {
+            assertEquals(expected[i], ReactionSet.emoji(i));
+            assertTrue(expected[i], FeedRules.isReactionSupported(expected[i]));
+            assertTrue(FeedRules.canToggleReaction(List.of(), expected[i]));
+            assertNull(FeedRules.removalOnlyEmoji(
+                    List.of(new FeedRepository.Reaction(expected[i], 1, true))));
+        }
+        assertFalse(FeedRules.isReactionSupported(null));
+        assertFalse(FeedRules.isReactionSupported(""));
+        assertFalse(FeedRules.isReactionSupported("🦖"));
+    }
+
     @Test public void hasReactionReadsOnlyTheCallersOwnReaction() {
         List<FeedRepository.Reaction> reactions = List.of(
                 new FeedRepository.Reaction("\uD83D\uDC4D", 4, false),
@@ -91,6 +184,41 @@ public final class FeedRulesTest {
 
         assertEquals(List.of(
                 new FeedRepository.Reaction("\uD83D\uDC4D", 4, false),
+                new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
+    }
+
+    @Test public void switchingReactionReplacesTheCallersPreviousEmoji() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 4, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 2, false)),
+                "\u2764\uFE0F", true);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 3, false),
+                new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
+    }
+
+    @Test public void switchingDropsAPreviousSoleReaction() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 1, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 1, false)),
+                "\u2764\uFE0F", true);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\u2764\uFE0F", 2, true)), next);
+    }
+
+    @Test public void removingAnEmojiDoesNotTouchAnotherMineReactionFromStaleState() {
+        List<FeedRepository.Reaction> next = FeedRules.toggle(
+                List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 2, true),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 3, true)),
+                "\uD83D\uDC4D", false);
+
+        assertEquals(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 1, false),
                 new FeedRepository.Reaction("\u2764\uFE0F", 3, true)), next);
     }
 

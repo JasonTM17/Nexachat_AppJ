@@ -57,7 +57,10 @@ public final class GroupBoardFragment extends Fragment {
                 ? 0
                 : TabRules.clampSelectedTab(
                         savedInstanceState.getInt(STATE_TAB, 0), isGroup);
-        if (savedInstanceState == null) {
+        // The child FragmentManager survives NavController back-stack returns, so a
+        // plain savedInstanceState check re-adds TAG_REMINDERS/TAG_POLLS and duplicates
+        // the tabs. Re-add only when the reminders tab is actually gone.
+        if (getChildFragmentManager().findFragmentByTag(TAG_REMINDERS) == null) {
             addTabs();
         }
         binding.boardTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
@@ -91,10 +94,13 @@ public final class GroupBoardFragment extends Fragment {
     }
 
     private void addTabs() {
+        FragmentManager manager = getChildFragmentManager();
+        if (!isAdded() || manager.isStateSaved()) {
+            return;
+        }
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, argumentsConversationId());
         args.putBoolean(ARG_IS_GROUP, argumentsIsGroup());
-        FragmentManager manager = getChildFragmentManager();
         FragmentTransaction transaction = manager.beginTransaction();
         transaction.add(R.id.boardContent, ReminderFragment.class, args, TAG_REMINDERS);
         // Polls only exist for groups; on a direct-chat board the tab would be
@@ -105,7 +111,7 @@ public final class GroupBoardFragment extends Fragment {
         transaction.commitNow();
         Fragment reminders = manager.findFragmentByTag(TAG_REMINDERS);
         Fragment polls = manager.findFragmentByTag(TAG_POLLS);
-        if (reminders != null && polls != null) {
+        if (reminders != null && polls != null && !manager.isStateSaved()) {
             manager.beginTransaction()
                     .hide(polls)
                     .setMaxLifecycle(reminders, Lifecycle.State.RESUMED)
@@ -116,6 +122,9 @@ public final class GroupBoardFragment extends Fragment {
 
     private void showTab(int position) {
         FragmentManager manager = getChildFragmentManager();
+        if (!isAdded() || manager.isStateSaved()) {
+            return;
+        }
         Fragment reminders = manager.findFragmentByTag(TAG_REMINDERS);
         Fragment polls = manager.findFragmentByTag(TAG_POLLS);
         if (reminders == null) {

@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'">
+  <title>NexaChat Desktop</title>
+  <link rel="stylesheet" href="offline.css">
+  <script defer src="offline.js"></script>
+</head>
+<body>
+  <main class="card">
+    <img src="assets/icon.svg" alt="" width="56" height="56">
+    <h1 id="offline-heading">Chưa thể kết nối với NexaChat</h1>
+    <p id="offline-instruction">Kiểm tra kết nối mạng rồi chọn Thử lại.</p>
+    <p id="offline-status" class="status" role="status" aria-live="polite"></p>
+    <button id="retry-btn" type="button">Thử lại</button>
+  </main>
+</body>
+</html>

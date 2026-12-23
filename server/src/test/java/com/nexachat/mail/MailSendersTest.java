@@ -14,6 +14,7 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -145,6 +146,93 @@ class MailSendersTest {
         MailProperties unconfigured = new MailProperties("smtp", "", null, null);
         assertThat(new SmtpMailSender(javaMailSender, unconfigured).isAvailable()).isFalse();
         assertThat(new ResendMailSender(RestClient.builder().build(), "", "").isAvailable()).isFalse();
+    }
+
+    @Test
+    void resendSendsWelcomeEmailWithGoogleTagsAndIdempotencyKey() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
+
+        server.expect(requestTo(ENDPOINT))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer test-api-key"))
+                .andExpect(header("Idempotency-Key", "welcome-google-u1"))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("\"to\":[\"new@example.com\"]"),
+                        org.hamcrest.Matchers.containsString("Chào mừng bạn đến với NexaChat"),
+                        org.hamcrest.Matchers.containsString("\"value\":\"welcome\""),
+                        org.hamcrest.Matchers.containsString("\"value\":\"google\""),
+                        org.hamcrest.Matchers.containsString("https://nexachat.io.vn"))))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        sender.sendWelcome(new WelcomeEmail(
+                "new@example.com", "Minh Anh", Instant.parse("2026-12-23T09:00:00Z"),
+                VIETNAMESE, "welcome-google-u1"));
+        server.verify();
+    }
+
+    @Test
+    void resendSendsAnnouncementEmailWithCategoryTagAndIdempotencyKey() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
+
+        server.expect(requestTo(ENDPOINT))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header(HttpHeaders.AUTHORIZATION, "Bearer test-api-key"))
+                .andExpect(header("Idempotency-Key", "announce-rev-9-u1"))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("\"to\":[\"member@example.com\"]"),
+                        org.hamcrest.Matchers.containsString("v1.3.0"),
+                        org.hamcrest.Matchers.containsString("\"Auto-Submitted\":\"auto-generated\""),
+                        org.hamcrest.Matchers.containsString("\"value\":\"announcement\""),
+                        org.hamcrest.Matchers.containsString("\"value\":\"app_update\""),
+                        org.hamcrest.Matchers.containsString("https://nexachat.io.vn/app.apk"))))
+                .andRespond(withSuccess("{}", MediaType.APPLICATION_JSON));
+
+        sender.sendAnnouncement(new AnnouncementEmail(
+                "member@example.com", "Minh Anh", AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật lớn", "Nội dung VI", "Big update", "Body EN",
+                "1.3.0", "Notes", "https://nexachat.io.vn/app.apk",
+                Instant.parse("2026-12-23T10:00:00Z"), "announce-rev-9-u1"));
+        server.verify();
+    }
+
+    @Test
+    void smtpSendsWelcomeAndAnnouncementMultipartBodies() throws Exception {
+        JavaMailSender javaMailSender = mock(JavaMailSender.class);
+        MimeMessage welcomeMessage = new MimeMessage(Session.getInstance(new Properties()));
+        MimeMessage announcementMessage = new MimeMessage(Session.getInstance(new Properties()));
+        when(javaMailSender.createMimeMessage()).thenReturn(welcomeMessage, announcementMessage);
+        MailProperties properties = new MailProperties("smtp", "",
+                new MailProperties.Smtp("smtp.gmail.com", 587, "account", "app-password",
+                        "NexaChat <mail@example.com>"),
+                new MailProperties.Resend(""));
+        SmtpMailSender sender = new SmtpMailSender(javaMailSender, properties);
+
+        sender.sendWelcome(new WelcomeEmail(
+                "new@example.com", "Alex", Instant.parse("2026-12-23T09:00:00Z"),
+                Locale.ENGLISH, "welcome-google-u2"));
+        sender.sendAnnouncement(new AnnouncementEmail(
+                "member@example.com", "Alex", AnnouncementEmailCategory.IMPORTANT,
+                "Thông báo bảo trì", "Nội dung VI", "Maintenance", "Body EN",
+                null, null, null, Instant.parse("2026-12-23T10:00:00Z"), "announce-rev-1-u2"));
+
+        verify(javaMailSender).send(welcomeMessage);
+        verify(javaMailSender).send(announcementMessage);
+
+        welcomeMessage.saveChanges();
+        List<String> welcomeBodies = new ArrayList<>();
+        collectTextParts(welcomeMessage, welcomeBodies);
+        assertThat(welcomeBodies).hasSize(2);
+        assertThat(welcomeBodies).allSatisfy(b -> assertThat(b).contains("Welcome to NexaChat, Alex!"));
+
+        announcementMessage.saveChanges();
+        List<String> announcementBodies = new ArrayList<>();
+        collectTextParts(announcementMessage, announcementBodies);
+        assertThat(announcementBodies).hasSize(2);
+        assertThat(announcementBodies).allSatisfy(b -> assertThat(b).contains("Thông báo bảo trì", "Maintenance"));
     }
 
     private static void collectTextParts(Part part, List<String> output) throws Exception {

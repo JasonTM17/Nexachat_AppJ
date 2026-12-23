@@ -38,6 +38,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -78,8 +79,7 @@ class MessageServiceTest {
         lenient().when(messageRepository.findAdmittedReplyRefsByIdIn(any(), any())).thenReturn(List.of());
         lenient().when(conversationRepository.findByIdForUpdate(any()))
                 .thenReturn(Optional.of(mock(Conversation.class)));
-        lenient().when(conversationRepository.incrementChangeVersion(any())).thenReturn(1);
-        lenient().when(conversationRepository.findChangeVersion(any())).thenReturn(1L);
+        lenient().when(conversationRepository.incrementAndGetChangeVersion(any())).thenReturn(1L);
         lenient().when(storageService.resolveUrl(anyString())).thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
     }
 
@@ -113,6 +113,8 @@ class MessageServiceTest {
         when(messageRepository.insertIgnoringDuplicateKey(any(), any(), any(), any(), any(), any(), anyBoolean()))
                 .thenReturn(1);
         stubNewSendWithReadBack(stored);
+        lenient().when(memberRepository.findAdmittedUserIds(eq(conversationId), any()))
+                .thenReturn(List.of(senderId, UUID.randomUUID()));
 
         MessageService.SendResult result = messageService.send(senderId, conversationId, request());
 
@@ -127,7 +129,7 @@ class MessageServiceTest {
         verify(messageRepository).insertIgnoringDuplicateKey(
                 conversationId, senderId, clientMessageId, "TEXT", "hello", null, false);
         verify(conversationRepository).advanceLastMessage(conversationId, stored.id(), 42L);
-        verify(conversationRepository).incrementChangeVersion(conversationId);
+        verify(conversationRepository).incrementAndGetChangeVersion(conversationId);
         verify(memberRepository).advanceReadWatermark(conversationId, senderId, 42L);
 
         ArgumentCaptor<MessageCreatedEvent> event = ArgumentCaptor.forClass(MessageCreatedEvent.class);
@@ -135,6 +137,11 @@ class MessageServiceTest {
         assertThat(event.getValue().conversationId()).isEqualTo(conversationId);
         assertThat(event.getValue().message().seq()).isEqualTo(42);
         assertThat(event.getValue().replay()).isFalse();
+        // GH#313 fan-out snapshot: the event carries the member list admitted
+        // at the stored row's creation time and the peer-suppression probe
+        // result, both computed in-transaction under the conversation lock.
+        assertThat(event.getValue().admittedUserIds()).hasSize(2).contains(senderId);
+        assertThat(event.getValue().peerSuppressedSenderId()).isNull();
     }
 
     @Test
@@ -149,6 +156,35 @@ class MessageServiceTest {
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
         verify(messageRepository, never()).insertIgnoringDuplicateKey(
                 any(), any(), any(), any(), any(), any(), anyBoolean());
+    }
+
+    /**
+     * Canary for the duplicate-looking {@code requireMember} pair in
+     * {@link MessageService#send}: the pre-lock check passes, then the member
+     * is revoked before the conversation lock is granted — only the under-lock
+     * recheck can observe that and refuse the send. This test fails if anyone
+     * removes the second requireMember call (the insert then runs for a
+     * revoked sender and nothing throws).
+     */
+    @Test
+    void send_membershipRevokedBetweenPreCheckAndLock_underLockRecheckThrowsNotMember() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
+                .thenReturn(true)    // pre-lock fast-fail check passes
+                .thenReturn(false);  // under-lock recheck sees the revocation
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> messageService.send(senderId, conversationId, request()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+        verify(messageRepository, never()).insertIgnoringDuplicateKey(
+                any(), any(), any(), any(), any(), any(), anyBoolean());
+        verify(eventPublisher, never()).publishEvent(any());
+        // Pin both membership probes so an upstream refactor that drops (or
+        // doubles) a requireMember call changes this count and defangs the
+        // canary loudly instead of silently.
+        verify(memberRepository, times(2)).existsByConversation_IdAndUser_Id(
+                conversationId, senderId);
     }
 
     @Test
@@ -206,7 +242,7 @@ class MessageServiceTest {
         assertThat(result.message().seq()).isEqualTo(stored.seq());
         // No state mutation on the dedup path…
         verify(conversationRepository, never()).advanceLastMessage(any(), any(), anyLong());
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         // …but the retry signal is re-broadcast so the sender can reach SENT.
         ArgumentCaptor<MessageCreatedEvent> event = ArgumentCaptor.forClass(MessageCreatedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
@@ -229,7 +265,7 @@ class MessageServiceTest {
         // The transaction-scoped key lock lets this recheck observe the winner
         // before allocating a version or attempting another insert.
         verify(conversationRepository, never()).advanceLastMessage(any(), any(), anyLong());
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         verify(messageRepository, never()).insertIgnoringDuplicateKey(any(), any(), any(), any(), any(), any(), anyBoolean());
         ArgumentCaptor<MessageCreatedEvent> event = ArgumentCaptor.forClass(MessageCreatedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
@@ -250,7 +286,7 @@ class MessageServiceTest {
                 () -> messageService.send(senderId, conversationId, request()));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         verify(eventPublisher, never()).publishEvent(any());
     }
 
@@ -464,14 +500,14 @@ class MessageServiceTest {
 
     @Test
     void markRead_happy_advancesWatermarkAndPublishes() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findReadWatermark(conversationId, senderId)).thenReturn(88L);
 
         messageService.markRead(senderId, conversationId, new ReadRequest(88L));
 
+        verify(messageRepository).findMaxSeqByConversationId(conversationId, senderId);
         verify(memberRepository).advanceReadWatermark(conversationId, senderId, 88L);
         ArgumentCaptor<MessageReadEvent> event = ArgumentCaptor.forClass(MessageReadEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
@@ -481,10 +517,9 @@ class MessageServiceTest {
 
     @Test
     void markRead_lowerRequestBroadcastsPersistedWatermark() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findReadWatermark(conversationId, senderId)).thenReturn(50L);
 
         messageService.markRead(senderId, conversationId, new ReadRequest(40L));
@@ -497,10 +532,9 @@ class MessageServiceTest {
 
     @Test
     void markRead_futureSeq_throwsValidationWithoutAdvancing() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(100L);
+        when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> messageService.markRead(senderId, conversationId, new ReadRequest(101L)));
@@ -546,7 +580,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_happy_returnsPageWithCursor() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         List<MessageRow> rows = List.of(row(35), row(34), row(33), row(32)); // limit 3 + 1 look-ahead
@@ -563,7 +596,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_lastPage_hasMoreFalse() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findPageRows(eq(senderId), eq(conversationId), eq(33L), any(Pageable.class)))
@@ -578,7 +610,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_emptyPage_nextBeforeSeqNull() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         when(messageRepository.findPageRows(eq(senderId), eq(conversationId), any(), any(Pageable.class)))
@@ -611,12 +642,11 @@ class MessageServiceTest {
                 () -> messageService.getHistory(senderId, conversationId, null, null, 30));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
-        verify(memberRepository, never()).existsByConversation_IdAndUser_Id(any(), any());
+        verify(memberRepository).existsByConversation_IdAndUser_Id(conversationId, senderId);
     }
 
     @Test
     void getHistory_afterSeq_returnsForwardPageOldestFirst() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
         // Forward page: rows arrive ASC; page size +1 look-ahead still detects hasMore.
@@ -635,7 +665,6 @@ class MessageServiceTest {
 
     @Test
     void getHistory_beforeAndAfterSeq_throwsValidation() {
-        when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, senderId))
                 .thenReturn(true);
 

@@ -9,8 +9,12 @@ import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.PinUpdateDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
+import com.nexachat.core.network.dto.ScheduledMessageUpdateDto;
+import com.nexachat.core.network.stomp.dto.ActivityCreatedDto;
+import com.nexachat.core.network.stomp.dto.GroupCallUpdateDto;
 import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.SendMessageRequest;
+import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
 import com.nexachat.core.network.stomp.dto.MessageDeletedDto;
 import com.nexachat.core.network.stomp.dto.PresenceEventDto;
 import com.nexachat.core.network.stomp.dto.ReadUpdateDto;
@@ -60,6 +64,7 @@ public final class RealtimeSession {
     public static final String USER_INBOX_DESTINATION = "/user/queue/inbox";
     public static final String USER_ERRORS_DESTINATION = "/user/queue/errors";
     public static final String USER_PRESENCE_DESTINATION = "/user/queue/presence";
+    public static final String USER_ACTIVITY_DESTINATION = "/user/queue/activity";
 
     public static final String EVENT_MESSAGE_CREATED = "MESSAGE_CREATED";
     public static final String EVENT_MESSAGE_UPDATED = "MESSAGE_UPDATED";
@@ -72,6 +77,10 @@ public final class RealtimeSession {
     public static final String EVENT_CONVERSATION_UPDATED = "CONVERSATION_UPDATED";
     public static final String EVENT_REACTION_UPDATED = "REACTION_UPDATED";
     public static final String EVENT_PIN_UPDATED = "PIN_UPDATED";
+    public static final String EVENT_SCHEDULED_MESSAGE_UPDATED = "SCHEDULED_MESSAGE_UPDATED";
+    public static final String EVENT_LOCATION_LIVE_UPDATED = "LOCATION_LIVE_UPDATED";
+    public static final String EVENT_ACTIVITY_CREATED = "ACTIVITY_CREATED";
+    public static final String EVENT_GROUP_CALL_UPDATED = "GROUP_CALL_UPDATED";
 
     /** First parked re-arm delay; doubles per round up to {@link #PARKED_RETRY_MAX_MS}. */
     public static final long PARKED_RETRY_BASE_MS = 5_000L;
@@ -104,6 +113,10 @@ public final class RealtimeSession {
     private final JsonAdapter<MessageDeletedDto> messageDeletedAdapter;
     private final JsonAdapter<PresenceEventDto> presenceAdapter;
     private final JsonAdapter<ConversationUpdateDto> conversationUpdateAdapter;
+    private final JsonAdapter<ScheduledMessageUpdateDto> scheduledMessageUpdateAdapter;
+    private final JsonAdapter<ActivityCreatedDto> activityCreatedAdapter;
+    private final JsonAdapter<GroupCallUpdateDto> groupCallUpdateAdapter;
+    private final JsonAdapter<LiveLocationFrameDto> liveLocationAdapter;
 
     private final FlowableProcessor<EpochPublication<StompClient.State>> state =
             BehaviorProcessor.<EpochPublication<StompClient.State>>createDefault(
@@ -121,6 +134,8 @@ public final class RealtimeSession {
             PublishProcessor.<EpochPublication<ChatEvent>>create().toSerialized();
     private final FlowableProcessor<EpochPublication<Object>> resyncRequests =
             PublishProcessor.<EpochPublication<Object>>create().toSerialized();
+    private final FlowableProcessor<Runnable> connectionRequests =
+            PublishProcessor.<Runnable>create().toSerialized();
     private final FlowableProcessor<Object> rearmRequests = PublishProcessor.create().toSerialized();
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final SerialDisposable connection = new SerialDisposable();
@@ -141,6 +156,8 @@ public final class RealtimeSession {
     /** Consecutive auth-suspect failures since the last successful CONNECT. */
     /** Set by the attempt's state listener so finishAttempt resolves auth before retrying. */
     private volatile boolean authFailurePending;
+    /** Bounds pre-CONNECTED handshake-timeout auth recovery to once per backoff cycle. */
+    private volatile boolean handshakeAuthRecoveredInCycle;
     @Nullable private volatile String attemptAccessToken;
 
     /** Conversation destinations owned by the current account. */
@@ -204,21 +221,37 @@ public final class RealtimeSession {
         messageDeletedAdapter = moshi.adapter(MessageDeletedDto.class);
         presenceAdapter = moshi.adapter(PresenceEventDto.class);
         conversationUpdateAdapter = moshi.adapter(ConversationUpdateDto.class);
+        scheduledMessageUpdateAdapter = moshi.adapter(ScheduledMessageUpdateDto.class);
+        activityCreatedAdapter = moshi.adapter(ActivityCreatedDto.class);
+        groupCallUpdateAdapter = moshi.adapter(GroupCallUpdateDto.class);
+        liveLocationAdapter = moshi.adapter(LiveLocationFrameDto.class);
 
-        subscriptions.add(tokenStore.getHasValidRefresh()
+        // DataStore and the session dispatcher can run concurrently. Serialize both transitions
+        // so an old close cannot cancel the next socket, without locking across refresher calls.
+        Flowable<Runnable> tokenChanges = tokenStore.getHasValidRefresh()
                 .distinctUntilChanged()
-                .subscribe(present -> {
+                .map(present -> () -> {
                     tokensPresent = present;
                     applySessionSignals();
-                }));
-        subscriptions.add(tokenRefresher.sessionSignals().subscribe(this::onSessionSignal));
+                });
+        Flowable<Runnable> sessionChanges = tokenRefresher.sessionSignals()
+                .map(signal -> () -> onSessionSignal(signal));
+        // Foreground and retry wakes can arrive even from cancellation callbacks during
+        // retirement. Coalesce redundant wakes and run them after the transition completes.
+        subscriptions.add(Flowable.merge(connectionRequests.onBackpressureLatest(), tokenChanges, sessionChanges)
+                .subscribe(Runnable::run));
         subscriptions.add(foreground.getIsForeground()
                 .distinctUntilChanged()
                 .subscribe(stompClient::setInForeground));
         subscriptions.add(networkMonitor.getIsOnline()
-                .filter(Boolean::booleanValue)
-                .subscribe(ignored -> {
-                    if (hasSession && sessionAdmitted && !isCurrentlyOpen()) {
+                .distinctUntilChanged()
+                .skipWhile(online -> !online)
+                .subscribe(online -> {
+                    if (!hasSession || !sessionAdmitted) return;
+                    if (!online) {
+                        // A socket on the lost route can stay open until its heartbeat expires.
+                        stompClient.cancelOnNetworkLoss();
+                    } else if (!isCurrentlyOpen()) {
                         ensureConnected();
                     }
                 }));
@@ -393,12 +426,12 @@ public final class RealtimeSession {
      */
     private void launchConnectionLoop() {
         retirePriorSessionEpoch();
+        long epoch = tokenRefresher.sessionEpoch();
+        if (!tokenRefresher.isSessionCurrent(epoch)) {
+            return;
+        }
         synchronized (this) {
             if (!hasSession || !sessionAdmitted || !tokensPresent || isCurrentlyOpen() || attemptActive) {
-                return;
-            }
-            long epoch = tokenRefresher.sessionEpoch();
-            if (!tokenRefresher.isSessionCurrent(epoch)) {
                 return;
             }
             attemptActive = true;
@@ -426,7 +459,7 @@ public final class RealtimeSession {
     /** Starts the loop if needed and wakes it after retry-budget exhaustion. */
     public void ensureConnected() {
         rearmRequests.onNext(new Object());
-        launchConnectionLoop();
+        connectionRequests.onNext(this::launchConnectionLoop);
     }
 
     /** Re-arms a socket that died while the app was backgrounded. */
@@ -513,12 +546,13 @@ public final class RealtimeSession {
                     if (connectionState instanceof StompClient.State.Open) {
                         failures = 0;
                         parkedRounds = 0;
+                        handshakeAuthRecoveredInCycle = false;
                         publishOpenState(true, sessionEpoch, attemptId);
                         resubscribeWanted();
                         publishResyncRequest(sessionEpoch, attemptId);
                     } else {
                         publishOpenState(false, sessionEpoch, attemptId);
-                        if (isAuthSuspectFailure(connectionState)) {
+                        if (shouldTriggerAuthRecovery(connectionState)) {
                             authFailurePending = true;
                         }
                         if ((connectionState instanceof StompClient.State.Failed
@@ -580,12 +614,25 @@ public final class RealtimeSession {
         return sessionCurrent && ran.get();
     }
 
-    /** Only explicit STOMP authentication failures trigger token recovery. */
-    private static boolean isAuthSuspectFailure(StompClient.State state) {
+    /**
+     * Explicit STOMP authentication failures always trigger token recovery. A
+     * pre-CONNECTED drop/timeout after WebSocket upgrade attempts token recovery
+     * at most once per backoff cycle when refresh credentials are present.
+     */
+    private boolean shouldTriggerAuthRecovery(StompClient.State state) {
         if (!(state instanceof StompClient.State.Failed failed)) {
             return false;
         }
-        return failed.isAuth();
+        if (failed.isAuth()) {
+            return true;
+        }
+        if (failed.isConnectHandshakingTimeout()
+                && tokensPresent
+                && !handshakeAuthRecoveredInCycle) {
+            handshakeAuthRecoveredInCycle = true;
+            return true;
+        }
+        return false;
     }
 
     private void finishAttempt(long sessionEpoch, long attemptId) {
@@ -608,7 +655,7 @@ public final class RealtimeSession {
                 Disposable timer = reconnectScheduler.scheduleDirect(
                         () -> {
                             if (isAttemptLive(sessionEpoch, attemptId)) {
-                                launchConnectionLoop();
+                                connectionRequests.onNext(this::launchConnectionLoop);
                             }
                         },
                         reconnectPolicy.delayMillis(failures),
@@ -618,6 +665,7 @@ public final class RealtimeSession {
             }
             failures = 0;
             parkedRounds++;
+            handshakeAuthRecoveredInCycle = false;
             publishState(new StompClient.State.Failed(StompClient.REASON_OFFLINE),
                     sessionEpoch, attemptId);
             long delay = reconnectPolicy.parkedDelayMillis(parkedRounds);
@@ -636,7 +684,7 @@ public final class RealtimeSession {
                     .subscribe(
                             ignored -> {
                                 if (isAttemptLive(sessionEpoch, attemptId)) {
-                                    launchConnectionLoop();
+                                    connectionRequests.onNext(this::launchConnectionLoop);
                                 }
                             },
                             ignored -> { });
@@ -674,6 +722,7 @@ public final class RealtimeSession {
         stompClient.subscribe(USER_INBOX_DESTINATION);
         stompClient.subscribe(USER_ERRORS_DESTINATION);
         stompClient.subscribe(USER_PRESENCE_DESTINATION);
+        stompClient.subscribe(USER_ACTIVITY_DESTINATION);
         for (String destination : wantedSubscriptions) {
             stompClient.subscribe(destination);
         }
@@ -746,7 +795,9 @@ public final class RealtimeSession {
             publishEvent(attemptEpoch, attemptId,
                     new ChatEvent.SendRejected(
                             error == null ? null : error.getCode(),
-                            error == null ? null : error.getClientMessageId()));
+                            error == null ? null : error.getClientMessageId(),
+                            error == null ? null : error.getCallId(),
+                            error == null ? null : error.getConversationId()));
             return;
         }
 
@@ -842,7 +893,9 @@ public final class RealtimeSession {
                                 : conversationUpdate.getMemberIds(),
                         conversationUpdate == null ? null : conversationUpdate.getE2eeEnabled(),
                         conversationUpdate == null ? null : conversationUpdate.getTitle(),
-                        conversationUpdate == null ? null : conversationUpdate.getDisappearingSeconds());
+                        conversationUpdate == null ? null : conversationUpdate.getDisappearingSeconds(),
+                        conversationUpdate == null ? null : conversationUpdate.getWallpaperKey(),
+                        conversationUpdate == null ? null : conversationUpdate.getWallpaperDim());
             case EVENT_REACTION_UPDATED: {
                 ReactionUpdateDto update = parse(reactionAdapter, payload);
                 return new ChatEvent.ReactionUpdated(
@@ -856,6 +909,59 @@ public final class RealtimeSession {
                         conversationId,
                         update == null ? null : update.getMessageId(),
                         update == null ? null : update.getPinned());
+            }
+            case EVENT_SCHEDULED_MESSAGE_UPDATED: {
+                ScheduledMessageUpdateDto update = parse(scheduledMessageUpdateAdapter, payload);
+                return new ChatEvent.ScheduledMessageUpdated(
+                        conversationId,
+                        update == null ? null : update.getScheduledId(),
+                        update == null ? null : update.getClientMessageId(),
+                        update == null ? null : update.getStatus(),
+                        update == null ? null : update.getFailureCode(),
+                        update == null ? null : update.getSendAt(),
+                        update == null ? null : update.getSentMessageId());
+            }
+            case EVENT_LOCATION_LIVE_UPDATED: {
+                LiveLocationFrameDto frame = parse(liveLocationAdapter, payload);
+                if (frame == null) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.LocationLiveUpdated(
+                        frame, conversationId, envelope.getServerTs());
+            }
+            case EVENT_ACTIVITY_CREATED: {
+                ActivityCreatedDto activity = parse(activityCreatedAdapter, payload);
+                if (activity == null || activity.getKind() == null
+                        || activity.getKind().isBlank()) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.ActivityCreated(
+                        activity.getId(),
+                        activity.getKind(),
+                        activity.getActorId(),
+                        activity.getActorName(),
+                        activity.getActorAvatarUrl(),
+                        activity.getTargetId(),
+                        activity.getCreatedAt(),
+                        envelope.getServerTs());
+            }
+            case EVENT_GROUP_CALL_UPDATED: {
+                GroupCallUpdateDto update = parse(groupCallUpdateAdapter, payload);
+                if (update == null || conversationId == null || conversationId.isBlank()) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.GroupCallUpdated(
+                        conversationId,
+                        update.resolvedActive(),
+                        update.resolvedParticipants(),
+                        update.resolvedVideo(),
+                        update.resolvedStarted(),
+                        update.resolvedEnded(),
+                        update.getStarterUserId(),
+                        update.getStarterName(),
+                        update.getGroupName(),
+                        update.resolvedStartedAtMs(),
+                        envelope.getServerTs());
             }
             default:
                 return new ChatEvent.Unknown(eventType, conversationId);

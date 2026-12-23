@@ -520,6 +520,28 @@ class GoogleHttpFcmGatewayTest {
         assertThat(servers.fcmRequests()).hasSize(senders);
     }
 
+    @Test
+    void topicPushSendsTopicFieldAndRejectsInvalidTopics() throws Exception {
+        PushResult invalid = gateway.sendTopicDataPush("bad topic!", Map.of("type", "APP_UPDATE_AVAILABLE"), "HIGH", 60)
+                .get(5, TimeUnit.SECONDS);
+        assertThat(invalid.success()).isFalse();
+        assertThat(invalid.errorCode()).isEqualTo("INVALID_TARGET");
+        assertThat(servers.fcmRequests()).isEmpty();
+
+        PushResult valid = gateway.sendTopicDataPush(
+                "app_updates",
+                Map.of("type", "APP_UPDATE_AVAILABLE", "latestVersionCode", "1002100"),
+                "HIGH",
+                604800).get(10, TimeUnit.SECONDS);
+        assertThat(valid.success()).isTrue();
+        assertThat(servers.fcmRequests()).hasSize(1);
+        com.fasterxml.jackson.databind.JsonNode root = new ObjectMapper().readTree(servers.fcmRequests().get(0).body());
+        assertThat(root.path("message").path("topic").asText()).isEqualTo("app_updates");
+        assertThat(root.path("message").has("token")).isFalse();
+        assertThat(root.path("message").path("data").path("type").asText()).isEqualTo("APP_UPDATE_AVAILABLE");
+        assertThat(root.path("message").path("android").path("ttl").asText()).isEqualTo("604800s");
+    }
+
     private static String eventText(ch.qos.logback.classic.spi.ILoggingEvent event) {
         StringBuilder text = new StringBuilder(event.getFormattedMessage());
         if (event.getThrowableProxy() != null) {

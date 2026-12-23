@@ -20,6 +20,25 @@ are placed in audio calls exactly as before; any other value fails
 adds a camera video track and surfaces local preview plus remote video, while
 the signaling contract is unchanged apart from the media marker.
 
+`CALL_INVITE` also carries the caller's `callerDisplayName` and
+`callerAvatarUrl` (read through the user repository) and the conversation's
+authoritative `e2eeEnabled` flag. The server still rings E2EE conversations:
+Android may call there with unencrypted media by design, so the call gate is a
+web-client policy rather than a server refusal. A web session ignores an E2EE
+invite: it creates no incoming-call UI, does not accept, and sends no
+REJECT/END/CANCEL, so an Android session on the same account can still answer
+and the caller's ring continues until answer or timeout. The web client may
+show the existing informational Android-only notice. Older Android parsers
+ignore these additive fields.
+
+The web client fetches the authenticated ICE configuration for every peer
+connection and fails the call closed when the request fails or returns no
+usable server; it has no hard-coded public STUN fallback. After acceptance,
+either web endpoint ends the call and stops local tracks when no remote
+description or connected media path is established within 25 seconds. While a
+call is still ringing, the web callee fetches the stored INVITE offer before
+sending `ACCEPT`, because the server only serves that offer in `RINGING`.
+
 Each terminal call writes one `SYSTEM` conversation message through the server's
 existing system-message path. Its `content` is the stable, non-localized value
 `CALL|<END_REASON>|<durationSeconds>|<callerUserId>` (for example,
@@ -118,6 +137,9 @@ Server events are delivered to the authenticated participant's own
   "conversationId": "<uuid>",
   "fromUserId": "<uuid>",
   "serverTs": "<ISO-8601 instant>",
+  "e2eeEnabled": false,
+  "callerDisplayName": "Quyen Ngoc",
+  "callerAvatarUrl": "https://…/avatar.png",
   "payload": {
     "type": "INVITE|ACCEPT|REJECT|CANCEL|END|SDP|ICE",
     "callId": "<uuid>",
@@ -130,7 +152,9 @@ Server events are delivered to the authenticated participant's own
 ```
 
 Fields that do not apply to an event are null/omitted according to the server's
-Jackson configuration. End reasons and duration appear on terminal events.
+Jackson configuration. `e2eeEnabled`, `callerDisplayName`, and
+`callerAvatarUrl` are populated on `CALL_INVITE`; other events leave them
+null. End reasons and duration appear on terminal events.
 Malformed frames and call failures use the existing
 `/user/queue/errors` envelope, correlated to the rejected signal —
 for example
@@ -148,6 +172,8 @@ by the STOMP authorization interceptor before it reaches the controller.
   the same ICE configuration as `ice-config` for fast-path retrieval while a call
   is still in the registry (for example after an FCM `CALL_INVITE` wake). The
   caller and callee may call it; other users receive a domain failure.
+  Web callees fetch it before sending `ACCEPT`, because accepting moves the
+  registry state to `ACTIVE` and the route then returns `CALL_NOT_FOUND`.
   Success body: `{callId, sdp: {type, description}, iceConfig}` (`CallOfferResponse`).
   The offer is served only while the registry still holds it for that `callId`;
   after terminal eviction or when no offer was stored, the route fails with the
@@ -196,6 +222,17 @@ negotiated by the Android client; signaling does not carry audio bytes.
 - The default ICE configuration has public STUN only and no TURN. Strict NAT
   or mobile networks may not establish media; a shared LAN/Wi-Fi path is the
   expected demo environment.
+- Android gathers ICE candidates throughout the call so either device can
+  signal fresh candidates when its network changes. Only the original offerer
+  initiates an ICE restart when its signaling connection reopens.
+  Losing validated connectivity cancels the old STOMP socket, and the call
+  buffers candidates while signaling reconnects.
+- Android allows up to 30 seconds after signaling drops on an active call and
+  15 seconds during initial setup. The server independently allows 15 seconds
+  after it sees the user's last signaling session disconnect by default.
+- Once media connects, Android allows up to 30 seconds from the first ICE
+  disruption for it to recover. A native `FAILED` or `CHECKING` state during
+  renegotiation keeps the same deadline. Successful ICE recovery cancels it.
 - Video media (camera capture, local preview, remote rendering, camera
   toggle/switch) is implemented in the Android engine and UI; it has not been
   verified between two real Android devices. The signaling-to-media path
@@ -204,23 +241,36 @@ negotiated by the Android client; signaling does not carry audio bytes.
   signaling, asserting bidirectional decoded audio/video frames, including
   the INVITE-embedded offer fetched over `GET /calls/{id}/offer`). Answering
   a video offer without camera permission falls back to a voice-only accept.
-  Group calls are out of scope.
-- Call delivery while offline: token registration and server high-priority
-  `CALL_INVITE` FCM dispatch exist with OAuth2 service-account authentication
-  (`DefaultFcmPushService.java:82-99`, `NotificationEventListener.java:138-146`),
-  and the Android client implements payload hydration and incoming call UI
-  (`FcmMessageProcessor.java:159-200`, `IncomingCallActivity.java`). However,
-  live push delivery requires an external Firebase project and credentials
-  (`FCM_SERVICE_ACCOUNT_JSON` on the server and `google-services.json` on
-  Android, none bundled in the repository). Without external Firebase
-  credentials configured, an offline or backgrounded callee receives no
-  over-the-air ring notification; the ring expires as a missed call after the
-  45-second timeout and leaves a history row plus a localized chat line.
+  Group calls are out of scope for this 1:1 call document; their signaling-only
+  contract is in
+  [`api-contract.md`](api-contract.md#group-information-and-calls).
+- Call delivery while closed: token registration and server high-priority
+  FCM dispatch exist with OAuth2 service-account authentication
+  (`DefaultFcmPushService`, `NotificationEventListener`). A closed or
+  recents-swiped Android app receives `CALL_INVITE`, rings for the full
+  server-issued `ringExpiresAt` window, and receives `CALL_ENDED` terminal
+  pushes (`ACCEPTED`, `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED`, `FAILED`;
+  `BUSY` invitations never ring and are not pushed) so another device answering
+  or a caller cancelling dismisses the ring and a timeout can still post the
+  missed-call alert. A push-woken answer parks `ACCEPT` briefly while its STOMP
+  reconnect completes. However, live push delivery still requires an external
+  Firebase project and credentials (`FCM_SERVICE_ACCOUNT_JSON` on the server and
+  `google-services.json` on Android, none bundled in the repository). Without
+  external Firebase credentials configured, an offline or backgrounded callee
+  receives no over-the-air ring notification; the ring expires as a missed call
+  after the 45-second timeout and leaves a history row plus a localized chat
+  line. Android force-stop (Settings > Force stop) prevents FCM wakeup until the
+  user opens the app again.
 - If Android notification permission is denied while NexaChat is backgrounded,
   a direct activity launch may be blocked by Android; the incoming call may
   expire as missed.
 - Presence privacy settings do not affect calling. A user who hides presence
   can still place and receive calls.
+- Web calls are not offered in E2EE conversations; a web session ignores an
+  E2EE `CALL_INVITE` without ringing, accepting, or sending a terminal signal,
+  and may show the Android-only notice. This leaves the ringing call available
+  to an Android session on the same account. The server does not block those
+  calls because Android E2EE calls use unencrypted media by design.
 - The audio path has not been verified between two real devices: the live E2E
   and on-device verification exercised signaling, SDP/ICE relay, mute/speaker
   routing and teardown, but not an audio stream between two WebRTC endpoints.

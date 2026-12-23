@@ -10,6 +10,8 @@ import com.nexachat.message.CallSystemMessageWriter;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
@@ -20,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,7 +52,8 @@ public class CallService {
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
-    private final CallIceConfig iceConfig;
+    private final TurnCredentialsProvider turnCredentialsProvider;
+    private final GroupCallLeaseService groupCallLeases;
     private final ReentrantReadWriteLock registryAccessLock = new ReentrantReadWriteLock(true);
     private final ThreadLocal<MutationScope> mutationScope = new ThreadLocal<>();
 
@@ -61,8 +65,60 @@ public class CallService {
                        CallSystemMessageWriter systemMessageWriter,
                        UserRepository userRepository,
                        ApplicationEventPublisher eventPublisher,
-                       @Value("${nexachat.calls.ice-servers:stun:stun.l.google.com:19302}") String iceServers,
+                       String iceServers,
+                       String turnUrls,
+                       String turnUsername,
+                       String turnCredential,
+                       String turnSharedSecret,
                        UserBlockRepository blockRepository) {
+        this(registry, recordRepository, conversationRepository, memberRepository,
+                rateLimitService, systemMessageWriter, userRepository, eventPublisher,
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                TurnCredentials.DEFAULT_TTL_SECONDS, Clock.systemUTC(), blockRepository, null);
+    }
+
+    @Autowired
+    public CallService(CallRegistry registry,
+                       @Lazy CallRecordRepository recordRepository,
+                       ConversationRepository conversationRepository,
+                       ConversationMemberRepository memberRepository,
+                       RateLimitService rateLimitService,
+                       CallSystemMessageWriter systemMessageWriter,
+                       UserRepository userRepository,
+                       ApplicationEventPublisher eventPublisher,
+                       @Value("${nexachat.calls.ice-servers:stun:stun.l.google.com:19302}") String iceServers,
+                       @Value("${nexachat.calls.turn-urls:}") String turnUrls,
+                       @Value("${nexachat.calls.turn-username:}") String turnUsername,
+                       @Value("${nexachat.calls.turn-credential:}") String turnCredential,
+                       @Value("${nexachat.calls.turn-shared-secret:}") String turnSharedSecret,
+                       @Value("${nexachat.calls.ice-ttl-seconds:3600}") long iceTtlSeconds,
+                       ObjectProvider<Clock> clockProvider,
+                       UserBlockRepository blockRepository,
+                       GroupCallLeaseService groupCallLeases) {
+        this(registry, recordRepository, conversationRepository, memberRepository,
+                rateLimitService, systemMessageWriter, userRepository, eventPublisher,
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                iceTtlSeconds, clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                blockRepository, groupCallLeases);
+    }
+
+    public CallService(CallRegistry registry,
+                       CallRecordRepository recordRepository,
+                       ConversationRepository conversationRepository,
+                       ConversationMemberRepository memberRepository,
+                       RateLimitService rateLimitService,
+                       CallSystemMessageWriter systemMessageWriter,
+                       UserRepository userRepository,
+                       ApplicationEventPublisher eventPublisher,
+                       String iceServers,
+                       String turnUrls,
+                       String turnUsername,
+                       String turnCredential,
+                       String turnSharedSecret,
+                       long iceTtlSeconds,
+                       Clock clock,
+                       UserBlockRepository blockRepository,
+                       GroupCallLeaseService groupCallLeases) {
         this.registry = registry;
         this.recordRepository = recordRepository;
         this.conversationRepository = conversationRepository;
@@ -72,15 +128,13 @@ public class CallService {
         this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
         this.blockRepository = blockRepository;
-        List<String> urls = List.of(iceServers.split(",")).stream()
-                .map(String::trim).filter(url -> !url.isEmpty()).toList();
-        if (urls.isEmpty()) {
-            throw new IllegalArgumentException("At least one ICE server URL is required");
-        }
-        this.iceConfig = new CallIceConfig(List.of(new CallIceConfig.IceServer(urls)), 3600);
+        this.groupCallLeases = groupCallLeases;
+        this.turnCredentialsProvider = new TurnCredentialsProvider(
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                iceTtlSeconds, clock);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = CallException.class)
     public void signal(UUID conversationId, UUID actorId, CallSignal signal) {
         validateEnvelope(signal);
         if (signal.type() == CallSignal.Type.SDP || signal.type() == CallSignal.Type.ICE) {
@@ -103,8 +157,9 @@ public class CallService {
     }
 
     private void invite(UUID conversationId, UUID callerId, CallSignal signal) {
+        Conversation conversation = requireDirectConversation(conversationId);
         UUID calleeId = directPeer(conversationId, callerId);
-        requireActiveParticipants(callerId, calleeId);
+        Map<UUID, User> participants = requireActiveParticipants(callerId, calleeId);
         // V38 block policy: a blocked pair cannot ring each other. The caller's
         // own block is a typed BLOCKED (they created it); the callee's block
         // refuses with the same NOT_MEMBER a non-member gets — the callee's
@@ -115,10 +170,24 @@ public class CallService {
         if (blockRepository.existsByBlocker_IdAndBlocked_Id(calleeId, callerId)) {
             throw CallException.notMember();
         }
+        // B-01: a group-call seat and a direct call are mutually exclusive. The
+        // caller's own group lease is a typed conflict; a callee holding one is
+        // treated like any other busy callee below (CALL_BUSY, no ring).
+        if (hasActiveGroupCall(callerId)) {
+            throw CallException.invalidState();
+        }
+        boolean calleeBusyInGroupCall = hasActiveGroupCall(calleeId);
         consume(callerId, "invite", 20);
+        if (registry.hasCall(signal.callId())
+                || registry.activeCallForUser(callerId)
+                .filter(existing -> existing.state() != CallState.ACTIVE)
+                .isPresent()) {
+            throw CallException.invalidState();
+        }
         endStaleActiveCall(callerId, signal.callId());
         CallRegistry.Invitation invitation = registry.invite(signal.callId(), conversationId,
-                callerId, calleeId, CallMediaType.orAudio(signal.mediaType()), registry.now());
+                callerId, calleeId, CallMediaType.orAudio(signal.mediaType()), registry.now(),
+                calleeBusyInGroupCall);
         recordRollback(() -> registry.rollback(invitation));
         CallSession call = invitation.session();
         if (invitation.busy()) {
@@ -132,7 +201,9 @@ public class CallService {
             registry.saveOffer(signal.callId(), signal.sdp());
         }
         eventPublisher.publishEvent(new CallRingingEvent(call.callId()));
-        deliver(call.calleeId(), event("CALL_INVITE", call, call.callerId(), signal, null, null));
+        User caller = participants.get(callerId);
+        deliver(call.calleeId(), event("CALL_INVITE", call, call.callerId(), signal, null, null,
+                conversation.isE2eeEnabled(), caller.getDisplayName(), caller.getAvatarUrl()));
     }
 
     /**
@@ -156,6 +227,24 @@ public class CallService {
     }
 
     private void accept(UUID conversationId, UUID actorId, CallSignal signal) {
+        CallSession current = registry.requireParticipant(signal.callId(), conversationId, actorId);
+        if (!current.calleeId().equals(actorId) || current.state() != CallState.RINGING) {
+            throw CallException.invalidState();
+        }
+        if (blockRepository.existsBetweenEitherDirection(current.callerId(), current.calleeId())) {
+            registry.terminateBlocked(signal.callId(), conversationId, actorId, registry.now())
+                    .ifPresent(transition -> {
+                        recordRollback(() -> registry.rollback(transition));
+                        finish(transition.session(), "CALL_ENDED", actorId);
+                    });
+            commitMutationBeforeThrow();
+            throw CallException.notMember();
+        }
+        // A group-call seat acquired while the direct call was ringing makes the
+        // acceptance invalid; never let both calls become active for one user.
+        if (hasActiveGroupCall(current.callerId()) || hasActiveGroupCall(current.calleeId())) {
+            throw CallException.invalidState();
+        }
         CallRegistry.Transition transition = registry.accept(
                 signal.callId(), conversationId, actorId, registry.now());
         recordRollback(() -> registry.rollback(transition));
@@ -165,7 +254,7 @@ public class CallService {
             return;
         }
         persist(call);
-        eventPublisher.publishEvent(new CallTerminalEvent(call.callId()));
+        eventPublisher.publishEvent(new CallAcceptedEvent(call.callId(), actorId));
         deliver(call.callerId(), event("CALL_ACCEPTED", call, call.calleeId(), signal, null, null));
         deliver(call.calleeId(), event("CALL_ACCEPTED", call, call.callerId(), signal, null, null));
     }
@@ -225,14 +314,25 @@ public class CallService {
 
     @Transactional
     public void disconnect(UUID userId) {
-        withRegistryMutation(() -> registry.failForUser(userId, registry.now()).ifPresent(transition -> {
-            recordRollback(() -> registry.rollback(transition));
-            finish(transition.session(), "CALL_ENDED", userId);
-        }));
+        disconnectIfCurrent(userId, null);
+    }
+
+    @Transactional
+    public void disconnectIfCurrent(UUID userId, UUID expectedCallId) {
+        withRegistryMutation(() -> {
+            if (expectedCallId != null && registry.activeCallForUser(userId)
+                    .filter(call -> call.callId().equals(expectedCallId)).isEmpty()) {
+                return;
+            }
+            registry.failForUser(userId, registry.now()).ifPresent(transition -> {
+                recordRollback(() -> registry.rollback(transition));
+                finish(transition.session(), "CALL_ENDED", userId);
+            });
+        });
     }
 
     public CallIceConfig iceConfig() {
-        return iceConfig;
+        return turnCredentialsProvider.currentIceConfig();
     }
 
     /**
@@ -283,6 +383,9 @@ public class CallService {
         if (session.peerOf(userId) == null) {
             throw CallException.notMember();
         }
+        if (blockRepository.existsBetweenEitherDirection(session.callerId(), session.calleeId())) {
+            throw CallException.notMember();
+        }
         // The offer exists for the push-wake fast path while the call rings;
         // fetching it for an answered or ended call is meaningless.
         if (session.state() != CallState.RINGING) {
@@ -290,7 +393,7 @@ public class CallService {
         }
         CallSignal.Sdp sdp = registry.findOffer(callId)
                 .orElseThrow(CallException::notFound);
-        return new CallOfferResponse(callId, sdp, iceConfig);
+        return new CallOfferResponse(callId, sdp, turnCredentialsProvider.currentIceConfig());
     }
 
     private CallHistoryCursor decodeCursor(String cursor) {
@@ -328,12 +431,18 @@ public class CallService {
 
     private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
                             CallEndReason reason, Long durationSeconds) {
+        return event(eventType, call, fromUserId, signal, reason, durationSeconds, null, null, null);
+    }
+
+    private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
+                            CallEndReason reason, Long durationSeconds,
+                            Boolean e2eeEnabled, String callerDisplayName, String callerAvatarUrl) {
         CallEvent.Payload payload = new CallEvent.Payload(
                 signal == null ? null : signal.type().name(), call.callId(),
                 signal == null ? null : signal.sdp(), signal == null ? null : signal.candidate(),
                 reason == null ? null : reason.name(), durationSeconds, call.mediaType().name());
         return new CallEvent(eventType, call.callId(), call.conversationId(), fromUserId,
-                registry.now(), payload);
+                registry.now(), payload, e2eeEnabled, callerDisplayName, callerAvatarUrl);
     }
 
     private void deliver(UUID recipientId, CallEvent event) {
@@ -430,8 +539,15 @@ public class CallService {
         scope.rollbacks.add(rollback);
     }
 
+    private void commitMutationBeforeThrow() {
+        MutationScope scope = mutationScope.get();
+        if (scope != null) {
+            scope.rollbacks.clear();
+        }
+    }
+
     /** Locks both participants in UUID order and rejects missing or tombstoned accounts. */
-    private void requireActiveParticipants(UUID callerId, UUID calleeId) {
+    private Map<UUID, User> requireActiveParticipants(UUID callerId, UUID calleeId) {
         List<UUID> orderedIds = Stream.of(callerId, calleeId).distinct().sorted().toList();
         Map<UUID, User> users = userRepository.findActiveUsersByIdsForUpdate(orderedIds).stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
@@ -441,14 +557,19 @@ public class CallService {
                 throw CallException.notMember();
             }
         }
+        return users;
     }
 
-    private UUID directPeer(UUID conversationId, UUID callerId) {
+    private Conversation requireDirectConversation(UUID conversationId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(CallException::notMember);
         if (conversation.getType() != Conversation.Type.DIRECT) {
             throw CallException.notMember();
         }
+        return conversation;
+    }
+
+    private UUID directPeer(UUID conversationId, UUID callerId) {
         List<UUID> memberIds = memberRepository.findMemberUserIds(conversationId);
         if (memberIds.size() != 2 || !memberIds.contains(callerId)) {
             throw CallException.notMember();
@@ -461,10 +582,16 @@ public class CallService {
     }
 
     private void consume(UUID userId, String action, long capacity) {
-        if (!rateLimitService.tryConsume("call:" + action + ":" + userId,
-                capacity, Duration.ofMinutes(1)).allowed()) {
-            throw CallException.rateLimited();
+        RateLimitService.Consumption consumption = rateLimitService.tryConsume(
+                "call:" + action + ":" + userId, capacity, Duration.ofMinutes(1));
+        if (!consumption.allowed()) {
+            throw CallException.rateLimited(consumption.retryAfterSeconds());
         }
+    }
+
+    /** True when the account holds an active group-call lease (B-01). */
+    private boolean hasActiveGroupCall(UUID userId) {
+        return groupCallLeases != null && groupCallLeases.hasActiveLease(userId);
     }
 
     private static void validateEnvelope(CallSignal signal) {

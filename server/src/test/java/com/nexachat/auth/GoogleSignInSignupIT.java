@@ -22,7 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+@org.springframework.context.annotation.Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
 class GoogleSignInSignupIT extends SecurityITBase {
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private AccountRecoveryFlowTest.CapturingMailSender mail;
 
     private static final String SIGNUP_SUBJECT = "google-subject-signup-only";
     private static final JwksServer JWKS = JwksServer.start(List.of(GoogleTestKeys.keyA()));
@@ -43,8 +47,89 @@ class GoogleSignInSignupIT extends SecurityITBase {
 
     @BeforeEach
     void cleanGoogleTables() {
+        mail.clear();
         jdbcTemplate.update("DELETE FROM google_signin_nonces");
         jdbcTemplate.update("DELETE FROM user_identities");
+    }
+
+    private static final String NEW_EMAIL = "new-owner@example.com";
+
+    @Test
+    void recoveryNeedsFreshSubjectBoundProofAndNewMailboxCode() throws Exception {
+        String access = signUpGoogleOnly();
+        String nonce = recoveryNonce(access, NEW_EMAIL);
+        String token = tokenForNewSubject(nonce);
+        requestEmail(access, NEW_EMAIL, nonce, token).andExpect(status().isAccepted());
+        var otp = mail.take();
+        assertThat(otp).isNotNull();
+        assertThat(otp.recipient()).isEqualTo(NEW_EMAIL);
+        getWithAuth("/api/v1/users/me", access)
+                .andExpect(jsonPath("$.email").value(GoogleTestKeys.EMAIL.toLowerCase()));
+        requestEmail(access, NEW_EMAIL, nonce, token).andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        postJson("/api/v1/users/me/email/verify", Map.of("code", otp.code()), access)
+                .andExpect(status().isOk());
+        getWithAuth("/api/v1/users/me", access).andExpect(jsonPath("$.email").value(NEW_EMAIL));
+    }
+
+    @Test
+    void recoveryRejectsStaleProofWrongSubjectSameEmailAndCrossPurposeOrSessionReuse() throws Exception {
+        String access = signUpGoogleOnly();
+        String nonce = recoveryNonce(access, NEW_EMAIL);
+        requestEmail(access, NEW_EMAIL, nonce, GoogleTestKeys.token(nonce))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        String stale = recoveryNonce(access, NEW_EMAIL);
+        jdbcTemplate.update("UPDATE google_signin_nonces SET created_at = now() - interval '10 minutes', "
+                + "expires_at = now() - interval '1 minute' WHERE nonce_hash = ?",
+                com.nexachat.auth.google.GoogleNonceService.sha256Hex(stale));
+        requestEmail(access, NEW_EMAIL, stale, tokenForNewSubject(stale))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        String link = recoveryNonce(access, null);
+        requestEmail(access, NEW_EMAIL, link, tokenForNewSubject(link))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        String bound = recoveryNonce(access, NEW_EMAIL);
+        requestEmail(access, "other@example.com", bound, tokenForNewSubject(bound))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        String secondSession = signUpGoogleOnly();
+        requestEmail(secondSession, NEW_EMAIL, bound, tokenForNewSubject(bound))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        assertThat(mail.messages()).isEmpty();
+    }
+
+    @Test
+    void googleProofCannotBypassPasswordOrReplaceTheLinkNonce() throws Exception {
+        String access = signUpGoogleOnly();
+        String nonce = recoveryNonce(access, NEW_EMAIL);
+        jdbcTemplate.update("UPDATE users SET password_hash = 'now-set' WHERE email = ?",
+                GoogleTestKeys.EMAIL.toLowerCase());
+        requestEmail(access, NEW_EMAIL, nonce, tokenForNewSubject(nonce))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .post("/api/v1/auth/identities/google/nonce").header("Authorization", "Bearer " + access))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.nonce").isString());
+        assertThat(mail.messages()).isEmpty();
+    }
+
+    private String signUpGoogleOnly() throws Exception {
+        String nonce = issueNonce();
+        var result = postJson("/api/v1/auth/google",
+                Map.of("idToken", tokenForNewSubject(nonce), "nonce", nonce))
+                .andExpect(status().is2xxSuccessful()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("accessToken").asText();
+    }
+
+    private String recoveryNonce(String access, String email) throws Exception {
+        var result = postJson("/api/v1/auth/identities/google/nonce",
+                email == null ? Map.of() : Map.of("recoveryEmail", email), access)
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("nonce").asText();
+    }
+
+    private org.springframework.test.web.servlet.ResultActions requestEmail(
+            String access, String email, String nonce, String token) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/v1/users/me/email").header("Authorization", "Bearer " + access)
+                .contentType("application/json").content(objectMapper.writeValueAsString(Map.of(
+                        "email", email, "googleIdToken", token, "googleNonce", nonce))));
     }
 
     @Test
@@ -80,6 +165,9 @@ class GoogleSignInSignupIT extends SecurityITBase {
                         Map.of("idToken", tokenForNewSubject(againNonce), "nonce", againNonce))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.newAccount").doesNotExist());
+        assertThat(jdbcTemplate.queryForList(
+                "SELECT registration FROM account_login_events WHERE method = 'GOOGLE' ORDER BY occurred_at",
+                Boolean.class)).containsExactly(true, false);
     }
 
     @Test

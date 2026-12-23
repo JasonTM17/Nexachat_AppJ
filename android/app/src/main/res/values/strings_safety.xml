@@ -40,4 +40,18 @@
     <string name="cd_starred_message_row">Message from %1$s: %2$s</string>
     <string name="cd_contact_row">%1$s, %2$s</string>
     <string name="cd_contact_row_name_only">%1$s</string>
+    <!-- Moderation notices -->
+    <string name="notices_title">Notices</string>
+    <string name="notices_kind_warning">Staff warning</string>
+    <string name="notices_kind_generic">Notice</string>
+    <string name="notices_badge_new">New</string>
+    <string name="notices_mark_read">Mark as read</string>
+    <string name="notices_empty">No notices</string>
+    <string name="notices_empty_hint">Staff warnings about your account will appear here.</string>
+    <string name="notices_error">Could not load notices. Check your connection and try again.</string>
+    <string name="notices_mark_read_failed">Could not mark as read. Please try again.</string>
+    <plurals name="notices_unread_badge">
+        <item quantity="one">%d new</item>
+        <item quantity="other">%d new</item>
+    </plurals>
 </resources>

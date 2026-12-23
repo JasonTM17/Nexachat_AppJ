@@ -6,6 +6,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.retention.RetentionJobRunner;
 import com.nexachat.retention.RetentionProperties;
 import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,8 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class FeedRetentionIT extends FeatureItSupport {
 
-    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A"
-            + "0000000D4948445200000010000000100806000000");
+    private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     @Autowired
     private RetentionJobRunner retentionJobRunner;
@@ -45,15 +45,6 @@ class FeedRetentionIT extends FeatureItSupport {
     private StorageService storageService;
     @Autowired
     private PasswordEncoder passwordEncoder;
-
-    private static byte[] hex(String value) {
-        byte[] bytes = new byte[value.length() / 2];
-        for (int index = 0; index < bytes.length; index++) {
-            bytes[index] = (byte) Integer.parseInt(
-                    value.substring(index * 2, index * 2 + 2), 16);
-        }
-        return bytes;
-    }
 
     @AfterEach
     void restoreRetentionDefaults() {
@@ -92,6 +83,13 @@ class FeedRetentionIT extends FeatureItSupport {
         return jdbcTemplate.queryForObject(
                 "SELECT storage_key FROM public_images WHERE id = ?", String.class,
                 UUID.fromString(imageId));
+    }
+
+    private int pendingStorageDeletes(String storageKey) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, storageKey);
+        return count == null ? 0 : count;
     }
 
     @Test
@@ -224,7 +222,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void aFailedObjectDeleteKeepsTheUnboundImageRowForTheNextRun() throws Exception {
+    void aFailedObjectDeleteQueuesTheObjectAfterTheUnboundImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Upload Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -236,25 +234,29 @@ class FeedRetentionIT extends FeatureItSupport {
 
         RetentionJobRunner.JobRunResult failed = runFeedRetention();
 
+        assertThat(failed.rowsAffected()).isEqualTo(1);
         assertThat(failed.errors()).isEqualTo(1);
         assertThat(failed.filesDeleted()).isZero();
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
-                UUID.fromString(imageId))).isEqualTo(1);
+                UUID.fromString(imageId))).isZero();
         assertThat(storageService.exists(storageKey)).isTrue();
+        assertThat(pendingStorageDeletes(storageKey)).isEqualTo(1);
 
         reset(storageService);
         RetentionJobRunner.JobRunResult retried = runFeedRetention();
 
+        assertThat(retried.rowsAffected()).isZero();
         assertThat(retried.errors()).isZero();
         assertThat(retried.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
+        assertThat(pendingStorageDeletes(storageKey)).isZero();
         assertThatThrownBy(() -> storageService.open(storageKey))
                 .isInstanceOf(ApiException.class);
     }
 
     @Test
-    void aFailedObjectDeleteKeepsAPurgedPostsImageRowForTheNextRun() throws Exception {
+    void aFailedObjectDeleteQueuesTheObjectAfterAPurgedPostsImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Purge Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -277,8 +279,9 @@ class FeedRetentionIT extends FeatureItSupport {
         assertThat(failed.filesDeleted()).isZero();
         assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", postId)).isZero();
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
-                UUID.fromString(imageId))).isEqualTo(1);
+                UUID.fromString(imageId))).isZero();
         assertThat(storageService.exists(storageKey)).isTrue();
+        assertThat(pendingStorageDeletes(storageKey)).isEqualTo(1);
 
         reset(storageService);
         RetentionJobRunner.JobRunResult retried = runFeedRetention();
@@ -287,6 +290,7 @@ class FeedRetentionIT extends FeatureItSupport {
         assertThat(retried.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
+        assertThat(pendingStorageDeletes(storageKey)).isZero();
         assertThatThrownBy(() -> storageService.open(storageKey))
                 .isInstanceOf(ApiException.class);
     }
@@ -299,15 +303,96 @@ class FeedRetentionIT extends FeatureItSupport {
         jdbcTemplate.update(
                 "UPDATE public_images SET created_at = now() - interval '25 hours' WHERE id = ?",
                 UUID.fromString(imageId));
-        assertThat(storageService.deleteIfExists(storageKey)).isTrue();
+        storageService.deleteIfExists(storageKey);
 
         RetentionJobRunner.JobRunResult result = runFeedRetention();
 
         assertThat(result.errors()).isZero();
-        // The object was already absent, so nothing was actually removed.
-        assertThat(result.filesDeleted()).isZero();
+        assertThat(result.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
+    }
+
+    @Test
+    void unhiddenPostBetweenCandidateScanAndDeleteIsPreserved() throws Exception {
+        Actor author = newUser("Unhidden Race Author");
+        Actor moderator = withRole(newUser("Unhidden Race Moderator"), "MODERATOR");
+        String image1 = uploadImage(author);
+        String key1 = storageKeyOf(image1);
+        String image2 = uploadImage(author);
+        String key2 = storageKeyOf(image2);
+        UUID post1 = createPost(author, "stay hidden", image1);
+        UUID post2 = createPost(author, "restore before purge", image2);
+        postAs(moderator, "/api/v1/admin/feed/posts/" + post1 + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        postAs(moderator, "/api/v1/admin/feed/posts/" + post2 + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '41 days' WHERE id = ?",
+                post1);
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '40 days' WHERE id = ?",
+                post2);
+
+        org.mockito.Mockito.doAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE public_posts SET hidden_at = NULL WHERE id = ?", post2);
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(key1);
+
+        RetentionJobRunner.JobRunResult result = runFeedRetention();
+
+        assertThat(result.errors()).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", post1)).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", post2)).isEqualTo(1);
+        assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
+                UUID.fromString(image2))).isEqualTo(1);
+        assertThat(storageService.exists(key2)).isTrue();
+    }
+
+    @Test
+    void unhideBetweenCommentDeleteAndPostDeleteRollsBackCommentDeletion() throws Exception {
+        Actor author = newUser("Unhide Comment Author");
+        Actor moderator = withRole(newUser("Unhide Comment Moderator"), "MODERATOR");
+        UUID postId = createPost(author, "race comment post", null);
+        postAs(author, "/api/v1/feed/posts/" + postId + "/comments",
+                Map.of("body", "keep this comment", "clientCommentId", UUID.randomUUID().toString()))
+                .andExpect(status().isCreated());
+        postAs(moderator, "/api/v1/admin/feed/posts/" + postId + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '41 days' WHERE id = ?", postId);
+
+        // Unhide the post in the window after the cleaner deleted its child
+        // comments but before the guarded post delete runs, and make that
+        // delete match nothing (the post is no longer hidden).
+        jdbcTemplate.execute("DROP TRIGGER IF EXISTS feed_retention_unhide_race ON public_posts");
+        jdbcTemplate.execute("""
+                CREATE OR REPLACE FUNCTION feed_retention_unhide_race() RETURNS trigger
+                LANGUAGE plpgsql AS $$
+                BEGIN
+                    IF OLD.id = '%s'::uuid THEN
+                        UPDATE public_posts SET hidden_at = NULL WHERE id = OLD.id;
+                        RETURN NULL;
+                    END IF;
+                    RETURN OLD;
+                END;
+                $$
+                """.formatted(postId));
+        jdbcTemplate.execute("CREATE TRIGGER feed_retention_unhide_race BEFORE DELETE ON public_posts "
+                + "FOR EACH ROW EXECUTE FUNCTION feed_retention_unhide_race()");
+        RetentionJobRunner.JobRunResult result;
+        try {
+            result = runFeedRetention();
+        } finally {
+            jdbcTemplate.execute("DROP TRIGGER IF EXISTS feed_retention_unhide_race ON public_posts");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS feed_retention_unhide_race()");
+        }
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", postId)).isEqualTo(1);
+        assertThat(countRows("SELECT count(*) FROM public_comments WHERE post_id = ?", postId))
+                .isEqualTo(1);
     }
 
     @Test

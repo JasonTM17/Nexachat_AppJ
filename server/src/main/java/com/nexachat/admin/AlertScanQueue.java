@@ -3,6 +3,7 @@ package com.nexachat.admin;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -36,6 +37,7 @@ public class AlertScanQueue {
 
     private final BlockingQueue<ScanTask> queue;
     private final AdminProperties properties;
+    private final AdminOpsSettingsService runtimeSettings;
     private final AlertScanService scanService;
     private final MeterRegistry meterRegistry;
     private final AtomicLong dropped = new AtomicLong();
@@ -44,14 +46,32 @@ public class AlertScanQueue {
     private final AtomicLong optOutSkips = new AtomicLong();
     private final AtomicLong failures = new AtomicLong();
 
+    /** Legacy constructor: uses {@link AdminProperties} for the pipeline enabled flag only. */
     public AlertScanQueue(AdminProperties properties,
                           AlertScanService scanService,
                           MeterRegistry meterRegistry) {
+        this(properties, null, scanService, meterRegistry);
+    }
+
+    @Autowired
+    public AlertScanQueue(AdminProperties properties,
+                          AdminOpsSettingsService runtimeSettings,
+                          AlertScanService scanService,
+                          MeterRegistry meterRegistry) {
         this.properties = properties;
+        this.runtimeSettings = runtimeSettings;
         this.scanService = scanService;
         this.meterRegistry = meterRegistry;
         this.queue = new ArrayBlockingQueue<>(Math.max(64, properties.alerts().queueCapacity()));
         meterRegistry.gauge("nexachat.admin.alerts.queue.depth", queue, BlockingQueue::size);
+    }
+
+    /** Effective kill switch: runtime DB override when wired, else AdminProperties. */
+    private boolean enabled() {
+        if (runtimeSettings != null) {
+            return runtimeSettings.runtimeAlertPipeline().enabled();
+        }
+        return properties.alerts().enabled();
     }
 
     /**
@@ -59,7 +79,7 @@ public class AlertScanQueue {
      * logs nothing (the listener fires per message); the drop is counted here.
      */
     public boolean enqueue(ScanTask task) {
-        if (!properties.alerts().enabled()) {
+        if (!enabled()) {
             return false;
         }
         boolean accepted = queue.offer(task);
@@ -76,7 +96,7 @@ public class AlertScanQueue {
     /** Bounded drain on a fixed delay; one batch keeps latency and memory flat. */
     @Scheduled(fixedDelayString = "${nexachat.admin.alerts.drain-interval-ms:500}")
     public void drain() {
-        if (!properties.alerts().enabled()) {
+        if (!enabled()) {
             return;
         }
         int batch = Math.max(1, properties.alerts().batchSize());
@@ -100,6 +120,11 @@ public class AlertScanQueue {
 
     public int depth() {
         return queue.size();
+    }
+
+    /** Fixed bounded capacity decided at construction time. */
+    public int capacity() {
+        return queue.size() + queue.remainingCapacity();
     }
 
     public long dropped() {

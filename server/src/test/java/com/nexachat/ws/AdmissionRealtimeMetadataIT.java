@@ -10,12 +10,12 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.user.SimpUserRegistry;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -145,6 +145,9 @@ class AdmissionRealtimeMetadataIT {
     }
 
     private UUID createGroup(TestUser creator, String title, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), registerUser("Minimum-roster fixture").id());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title, "memberIds", ids))
@@ -246,7 +249,7 @@ class AdmissionRealtimeMetadataIT {
 
     private WebSocketStompClient newStompClient() {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new MappingJackson2MessageConverter());
+        client.setMessageConverter(new JacksonJsonMessageConverter());
         client.setTaskScheduler(new ConcurrentTaskScheduler(stompTaskScheduler));
         client.setDefaultHeartbeat(new long[]{0, 0});
         stompClients.add(client);

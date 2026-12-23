@@ -1,6 +1,5 @@
 package com.nexachat.feature.poll;
 
-import android.app.Dialog;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -8,23 +7,23 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
-import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemPollOptionInputBinding;
-import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.databinding.SheetCreatePollBinding;
+import com.nexachat.feature.ui.ImeInsets;
+import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Create sheet for a group poll; validation mirrors the server bounds. */
-public final class PollCreateSheet extends BottomSheetDialogFragment {
+public final class PollCreateSheet extends NexaBottomSheetFragment {
 
     private static final int MAX_OPTIONS = 10;
     private static final int MIN_OPTIONS = 2;
@@ -33,23 +32,15 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
     private static final String STATE_MULTIPLE = "poll.multiple";
     private static final String STATE_ANONYMOUS = "poll.anonymous";
     private static final String STATE_EXPIRES = "poll.expires";
+    private static final String STATE_LOCAL_ERROR = "poll.localError";
+    private static final String EXPIRY_PICKER_TAG = "poll_expiry";
 
     private SheetCreatePollBinding binding;
     private PollViewModel viewModel;
     private final List<OptionRow> optionRows = new ArrayList<>();
     @Nullable private Instant closesAt;
+    @Nullable private PollValidation localValidationError;
     private boolean dismissed;
-
-    @NonNull
-    @Override
-    public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
-        BottomSheetDialog dialog = (BottomSheetDialog) super.onCreateDialog(savedInstanceState);
-        dialog.setOnShowListener(ignored -> {
-            dialog.getBehavior().setSkipCollapsed(true);
-            dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
-        });
-        return dialog;
-    }
 
     @Nullable
     @Override
@@ -65,8 +56,8 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         viewModel = new ViewModelProvider(requireParentFragment()).get(PollViewModel.class);
-        viewModel.clearCreateState();
         if (savedInstanceState == null) {
+            viewModel.clearCreateState();
             addOptionRow();
             addOptionRow();
         } else {
@@ -82,13 +73,17 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
         });
         binding.pollCreateSubmit.setOnClickListener(ignored -> submit());
         renderExpiry();
-        ImeInsets.applyBottomPadding(binding.getRoot());
+        reattachExpiryPickerListener();
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
 
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        if (localValidationError != null) {
+            outState.putString(STATE_LOCAL_ERROR, localValidationError.name());
+        }
         if (binding == null) {
             return;
         }
@@ -114,13 +109,26 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
 
     @Override
     public void onDismiss(@NonNull android.content.DialogInterface dialog) {
-        if (viewModel != null) {
+        android.app.Activity activity = getActivity();
+        if (viewModel != null && (activity == null || !activity.isChangingConfigurations())) {
             viewModel.clearCreateState();
         }
         super.onDismiss(dialog);
     }
 
     private void restoreForm(@NonNull Bundle state) {
+        String savedLocalError = state.getString(STATE_LOCAL_ERROR);
+        localValidationError = null;
+        if (savedLocalError != null) {
+            try {
+                PollValidation parsed = PollValidation.valueOf(savedLocalError);
+                if (parsed != PollValidation.OK) {
+                    localValidationError = parsed;
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Unknown saved validation value: fall back to no local error.
+            }
+        }
         ArrayList<String> options = state.getStringArrayList(STATE_OPTIONS);
         if (options == null || options.isEmpty()) {
             addOptionRow();
@@ -175,6 +183,10 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
     }
 
     private void pickExpiry() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(EXPIRY_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         Instant now = Instant.now();
         long today = PollTime.pickerDayMillis(now, zone);
@@ -189,11 +201,24 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
             builder.setSelection(PollTime.pickerDayMillis(closesAt, zone));
         }
         MaterialDatePicker<Long> picker = builder.build();
+        attachExpiryPickerListener(picker);
+        picker.show(fm, EXPIRY_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachExpiryPickerListener() {
+        Fragment existing = getChildFragmentManager().findFragmentByTag(EXPIRY_PICKER_TAG);
+        if (existing instanceof MaterialDatePicker<?> picker) {
+            attachExpiryPickerListener((MaterialDatePicker<Long>) picker);
+        }
+    }
+
+    private void attachExpiryPickerListener(@NonNull MaterialDatePicker<Long> picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(day -> {
-            closesAt = PollTime.endOfDay(day, zone);
+            closesAt = PollTime.endOfDay(day, ZoneId.systemDefault());
             renderExpiry();
         });
-        picker.show(getChildFragmentManager(), "poll_expiry");
     }
 
     private void renderExpiry() {
@@ -212,11 +237,14 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
         }
         binding.pollCreateSubmit.setEnabled(!state.isCreating());
         PollRepository.Failure createError = state.getCreateError();
-        if (createError == null) {
-            binding.pollCreateError.setVisibility(View.GONE);
-        } else {
+        if (createError != null) {
             binding.pollCreateError.setText(PollText.createError(createError));
             binding.pollCreateError.setVisibility(View.VISIBLE);
+        } else if (localValidationError != null) {
+            binding.pollCreateError.setText(PollText.validation(localValidationError));
+            binding.pollCreateError.setVisibility(View.VISIBLE);
+        } else {
+            binding.pollCreateError.setVisibility(View.GONE);
         }
         if (state.getCreatedPollId() != null && !dismissed) {
             dismissed = true;
@@ -243,6 +271,7 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
                 closesAt);
         PollValidation validation = draft.validate(Instant.now());
         if (validation != PollValidation.OK) {
+            localValidationError = validation;
             binding.pollCreateError.setText(PollText.validation(validation));
             binding.pollCreateError.setVisibility(View.VISIBLE);
             if (validation == PollValidation.QUESTION_REQUIRED
@@ -251,6 +280,7 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
             }
             return;
         }
+        localValidationError = null;
         binding.pollCreateError.setVisibility(View.GONE);
         viewModel.createPoll(draft);
     }

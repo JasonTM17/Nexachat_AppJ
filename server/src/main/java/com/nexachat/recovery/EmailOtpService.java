@@ -1,5 +1,6 @@
 package com.nexachat.recovery;
 
+import com.nexachat.auth.google.GoogleSignInService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
@@ -7,9 +8,14 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -32,23 +38,99 @@ public class EmailOtpService {
     private final OtpCodeHasher codeHasher;
     private final OtpAttemptRecorder attemptRecorder;
     private final Clock clock;
+    private final PasswordEncoder passwordEncoder;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public EmailOtpService(UserRepository userRepository,
                            EmailOtpRepository otpRepository,
                            OtpCodeHasher codeHasher,
                            OtpAttemptRecorder attemptRecorder,
                            Clock clock) {
+        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, null, null);
+    }
+
+    public EmailOtpService(UserRepository userRepository,
+                           EmailOtpRepository otpRepository,
+                           OtpCodeHasher codeHasher,
+                           OtpAttemptRecorder attemptRecorder,
+                           Clock clock,
+                           PasswordEncoder passwordEncoder) {
+        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, passwordEncoder, null);
+    }
+
+    @Autowired
+    public EmailOtpService(UserRepository userRepository,
+                           EmailOtpRepository otpRepository,
+                           OtpCodeHasher codeHasher,
+                           OtpAttemptRecorder attemptRecorder,
+                           Clock clock,
+                           PasswordEncoder passwordEncoder,
+                           ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.userRepository = userRepository;
         this.otpRepository = otpRepository;
         this.codeHasher = codeHasher;
         this.attemptRecorder = attemptRecorder;
         this.clock = clock;
+        this.passwordEncoder = passwordEncoder;
+        this.transactionManagerProvider = transactionManagerProvider;
+    }
+
+    /**
+     * Step-up re-authentication for a recovery-email change. Returns the verified
+     * password hash so {@link #beginEmailVerification(UUID, String, String)} can
+     * confirm under the user lock that the credential did not change between the
+     * synchronous check and the deferred OTP issuance.
+     *
+     * <p>An account with a password hash must present its current password; a
+     * missing or wrong password is {@code WRONG_PASSWORD}. Accounts without a
+     * password hash fail closed with {@code REAUTH_REQUIRED}: a stolen access
+     * token alone must never be enough to move the recovery address.</p>
+     */
+    public String requireEmailChangePassword(UUID userId, String password) {
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (snapshot.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        String hash = snapshot.getPasswordHash();
+        if (hash == null || hash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED,
+                    "Changing the recovery email requires re-authentication; this account has no password");
+        }
+        if (passwordEncoder == null) {
+            throw new IllegalStateException("PasswordEncoder is required to verify password");
+        }
+        if (password == null || password.isBlank() || !passwordEncoder.matches(password, hash)) {
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        return hash;
     }
 
     @Transactional
-    public OtpMail beginEmailVerification(UUID userId, String rawEmail) {
+    public OtpMail beginEmailVerification(UUID userId, String rawEmail, String verifiedPasswordHash) {
         User user = lockActiveUser(userId);
-        String email = normalizeEmail(rawEmail);
+        String currentHash = user.getPasswordHash();
+        if (currentHash == null || currentHash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED,
+                    "Changing the recovery email requires re-authentication; this account has no password");
+        }
+        if (verifiedPasswordHash == null || !currentHash.equals(verifiedPasswordHash)) {
+            // The password changed after the synchronous re-authentication: the old
+            // password must not authorize an OTP for the new address.
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        return issueEmailVerification(user, normalizeEmail(rawEmail));
+    }
+
+    @Transactional
+    public OtpMail beginGoogleEmailVerification(UUID userId, String email, GoogleSignInService.RecoveryProof proof) {
+        User user = lockActiveUser(userId);
+        proof.requireCurrent(user, email);
+        return issueEmailVerification(user, email);
+    }
+
+    private OtpMail issueEmailVerification(User user, String email) {
+        UUID userId = user.getId();
         if (userRepository.existsVerifiedEmailForOtherUser(email, userId)) {
             throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Recovery email is already in use");
         }
@@ -61,8 +143,13 @@ public class EmailOtpService {
         requireCooldownElapsed(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
     }
 
+    @Transactional(readOnly = true)
     public Optional<String> activeVerificationEmail(UUID userId) {
-        lockActiveUser(userId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (user.getDeletedAt() != null || user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         return otpRepository.findActiveForUser(userId, OtpPurpose.VERIFY_EMAIL)
                 .map(EmailOtpRecord::email);
     }
@@ -156,16 +243,60 @@ public class EmailOtpService {
         return email;
     }
 
-    @Transactional
-    public void removeEmail(UUID userId) {
-        User user = lockActiveUser(userId);
-        if (user.getPhone() == null && user.getPasswordHash() == null) {
-            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
-                    "The last sign-in method cannot be removed");
+    public void removeEmail(UUID userId, String currentPassword) {
+        // Phase 1: BCrypt verification outside transaction and FOR UPDATE row lock.
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (snapshot.getDeletedAt() != null || snapshot.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        user.removeEmail();
-        userRepository.save(user);
-        otpRepository.invalidateActive(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
+        if (snapshot.getPhone() == null) {
+            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                    "Add a phone number before removing the email");
+        }
+        String verifiedHash = snapshot.getPasswordHash();
+        if (verifiedHash != null && !verifiedHash.isBlank()) {
+            if (passwordEncoder == null) {
+                throw new IllegalStateException("PasswordEncoder is required to verify password");
+            }
+            if (currentPassword == null || !passwordEncoder.matches(currentPassword, verifiedHash)) {
+                throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+            }
+        }
+        // Phase 2: lock row, confirm password hash did not change concurrently, and remove email.
+        executeInTx(() -> {
+            User user = lockActiveUser(userId);
+            if (user.getPhone() == null) {
+                // A password hash is not an identifier: password login still needs a
+                // phone or verified email, so an email-only account would lock itself out.
+                throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                        "Add a phone number before removing the email");
+            }
+            String hash = user.getPasswordHash();
+            if (hash != null && !hash.isBlank()) {
+                if (verifiedHash == null || !verifiedHash.equals(hash)) {
+                    throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+                }
+            }
+            user.removeEmail();
+            userRepository.save(user);
+            otpRepository.invalidateActive(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
+            return null;
+        });
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return work.get();
+        }
+        return new TransactionTemplate(txManager).execute(status -> work.get());
+    }
+
+    /** Cheap rejection only. The caller must recheck and consume under the user lock. */
+    boolean matchesResetCode(User user, String code) {
+        return checkRecoveryCode(user, OtpPurpose.RESET_PASSWORD, code, false);
     }
 
     @Transactional
@@ -174,6 +305,10 @@ public class EmailOtpService {
             codeHasher.dummyCompare(purpose, code);
             return false;
         }
+        return checkRecoveryCode(user, purpose, code, true);
+    }
+
+    private boolean checkRecoveryCode(User user, OtpPurpose purpose, String code, boolean consume) {
         String email = switch (purpose) {
             case VERIFY_EMAIL, REGISTER_EMAIL -> null;
             case DELETE_ACCOUNT, RESET_PASSWORD -> user.hasVerifiedEmail() ? user.getEmail() : null;
@@ -187,10 +322,14 @@ public class EmailOtpService {
             codeHasher.dummyCompare(purpose, code);
             return false;
         }
-        return consumeCandidate(user, candidate, code);
+        return checkCandidate(user, candidate, code, consume);
     }
 
     private boolean consumeCandidate(User user, EmailOtpRecord candidate, String code) {
+        return checkCandidate(user, candidate, code, true);
+    }
+
+    private boolean checkCandidate(User user, EmailOtpRecord candidate, String code, boolean consume) {
         Instant now = clock.instant();
         if (!candidate.expiresAt().isAfter(now) || candidate.attempts() >= 5) {
             codeHasher.dummyCompare(candidate.purpose(), code);
@@ -200,7 +339,7 @@ public class EmailOtpService {
             attemptRecorder.recordWrongAttempt(candidate.id(), now);
             return false;
         }
-        return otpRepository.consume(candidate.id(), now);
+        return !consume || otpRepository.consume(candidate.id(), now);
     }
 
     @Transactional

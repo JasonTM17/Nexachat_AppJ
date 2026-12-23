@@ -1,18 +1,26 @@
 package com.nexachat.config;
 
+import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminProperties;
+import com.nexachat.admin.MessageMonitorDenialFilter;
+import com.nexachat.auth.QuotaStore;
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.BcryptBoundedPasswordEncoder;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
-import com.nexachat.bot.security.BotTokenAuthFilter;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.bot.security.BotTokenAuthFilter;
+import com.nexachat.social.SocialSessionController;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -21,6 +29,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.header.HeaderWriterFilter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -38,7 +47,8 @@ import java.util.List;
  *   <li>{@link JwtAuthFilter} runs before {@link UsernamePasswordAuthenticationFilter};
  *       failures are rendered by {@link AuthSecurityErrorHandler} as the standard
  *       error envelope (401 UNAUTHORIZED / TOKEN_EXPIRED / TOKEN_INVALID, 403 FORBIDDEN).</li>
- *   <li>bcrypt cost 12 (FR/NFR-3: ≥10, spec requires 12).</li>
+ *   <li>bcrypt cost 10 ({@link #PASSWORD_ENCODER_COST}); owner-approved reduction
+ *       from the original cost 12 to cut login latency, with rehash-on-login.</li>
  *   <li>CORS is an explicit per-environment allow-list; credentials are never
  *       enabled, so no origin can ride a logged-in browser session.</li>
  *   <li>Operator telemetry and non-health Actuator endpoints are restricted
@@ -58,6 +68,7 @@ public class SecurityConfig {
     private final AdminProperties adminProperties;
     private final BotTokenAuthFilter botTokenAuthFilter;
     private final ObjectMapper objectMapper;
+    private final Environment environment;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
                           AuthSecurityErrorHandler securityErrorHandler,
@@ -66,7 +77,8 @@ public class SecurityConfig {
                           SecurityProperties securityProperties,
                           AdminProperties adminProperties,
                           BotTokenAuthFilter botTokenAuthFilter,
-                          ObjectMapper objectMapper) {
+                          ObjectMapper objectMapper,
+                          Environment environment) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.securityErrorHandler = securityErrorHandler;
         this.securityHeadersFilter = securityHeadersFilter;
@@ -75,11 +87,33 @@ public class SecurityConfig {
         this.adminProperties = adminProperties;
         this.botTokenAuthFilter = botTokenAuthFilter;
         this.objectMapper = objectMapper;
+        this.environment = environment;
     }
+
+    private boolean isSwaggerExposed() {
+        if (environment.acceptsProfiles(Profiles.of("prod", "render"))) {
+            return false;
+        }
+        return Boolean.parseBoolean(environment.getProperty("nexachat.swagger.enabled", "false"));
+    }
+
+    /**
+     * Work factor for newly encoded passwords. Owner-approved on 2026-12-20:
+     * lowered from 12 to 10 after the production performance audit measured
+     * login p50 352 ms on Azure and 2.63 s on Render, dominated by bcrypt cost 12.
+     * Cost 10 is about 4x faster and still meets OWASP guidance (work factor >= 10).
+     *
+     * <p>Rehash strategy: existing cost-10/cost-12 hashes keep verifying unchanged.
+     * {@code AuthService.login} detects hashes whose embedded cost differs from
+     * this value (Spring's {@code upgradeEncoding} only flags weaker hashes) and
+     * re-encodes them at this cost on the next successful login, using a
+     * conditional update so a concurrent password change is never overwritten.
+     */
+    public static final int PASSWORD_ENCODER_COST = 10;
 
     @Bean
     public PasswordEncoder passwordEncoder() {
-        return new BcryptBoundedPasswordEncoder(new BCryptPasswordEncoder(12));
+        return new BcryptBoundedPasswordEncoder(new BCryptPasswordEncoder(PASSWORD_ENCODER_COST));
     }
 
     /**
@@ -126,12 +160,30 @@ public class SecurityConfig {
 
     @Bean
     @Order(2)
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuditService audit,
+                                                   RateLimitService fallbackLimits,
+                                                   ObjectProvider<QuotaStore> quotaStoreProvider,
+                                                   ClientIpResolver resolver) throws Exception {
+        QuotaStore quotaStore = quotaStoreProvider != null ? quotaStoreProvider.getIfAvailable() : null;
+        MessageMonitorDenialFilter monitorDenialFilter = quotaStore != null
+                ? new MessageMonitorDenialFilter(audit, quotaStore, resolver)
+                : new MessageMonitorDenialFilter(audit, fallbackLimits, resolver);
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
+                .authorizeHttpRequests(auth -> {
+                    if (isSwaggerExposed()) {
+                        auth.requestMatchers(HttpMethod.GET,
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml").permitAll();
+                    }
+                    auth
+                        // The exact Social logout action independently verifies the browser session proof.
+                        .requestMatchers(SocialSessionController::isProtectedLogout).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/register/email-code",
@@ -143,8 +195,22 @@ public class SecurityConfig {
                                 "/api/v1/account-deletion/request",
                                 "/api/v1/account-deletion/confirm",
                                 "/api/v1/auth/google",
-                                "/api/v1/auth/google/nonce").permitAll()
+                                "/api/v1/auth/google/nonce",
+                                "/api/social/v1/session/login",
+                                "/api/social/v1/session/register",
+                                "/api/social/v1/session/register/email",
+                                "/api/social/v1/session/google",
+                                "/api/social/v1/session/refresh",
+                                "/api/social/v1/session/restore").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                        // Minimal anonymous release metadata (releaseSha/version/builtAt only)
+                        // used by the Admin Ops/Release peer deployment checks.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/meta/runtime").permitAll()
+                        // The Social bootstrap is anonymous by design: the page
+                        // must learn whether the surface is enabled before it
+                        // offers login. It projects flags and published copy
+                        // only, never credentials or drafts.
+                        .requestMatchers(HttpMethod.GET, "/api/social/v1/config").permitAll()
                         // WS handshake stays unauthenticated at HTTP level: the
                         // JWT travels in the STOMP CONNECT header and is checked
                         // by StompAuthChannelInterceptor, never by this filter
@@ -153,19 +219,43 @@ public class SecurityConfig {
                         // The admin console requires a staff ROLE_* authority;
                         // the JwtAuthFilter carries it from the users.role
                         // column so a demotion applies on the next request.
-                        // Finer ADMIN-vs-MODERATOR splits are enforced inside
-                        // the admin services; anything reaching here without a
-                        // staff role fails closed.
-                        .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "MODERATOR")
-                        // Aggregate RAG counters are operator telemetry, not
-                        // user data: only the configured admin phones may read.
+                        // Matrix: all four staff roles may read (GET); only
+                        // ADMIN/MODERATOR may write, except the explicit
+                        // self-service MFA/step-up routes (all staff) and the
+                        // two low-risk SUPPORT actions (alert note, revoke
+                        // sessions of plain users — target role re-checked in
+                        // AdminUserService). Finer ADMIN/MODERATOR/AUDITOR/
+                        // SUPPORT splits and live actor checks are enforced in
+                        // the admin services; anything else fails closed.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/**")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/admin/step-up",
+                                "/api/v1/admin/step-up/**",
+                                "/api/v1/admin/mfa/**")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        // Staff self-service passkey revocation (password re-checked in the service).
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/mfa/passkeys/*")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/admin/alerts/*/notes",
+                                "/api/v1/admin/users/*/revoke-sessions")
+                            .hasAnyRole("ADMIN", "MODERATOR", "SUPPORT")
+                        .requestMatchers("/api/v1/admin/**")
+                            .hasAnyRole("ADMIN", "MODERATOR")
+                        // Aggregate RAG counters and actuator endpoints are
+                        // operator telemetry, not user data: only a staff
+                        // role with an allow-listed phone/email may read them.
                         .requestMatchers("/api/v1/rag/stats").access(ragStatsAuthorizationManager)
                         .requestMatchers("/actuator/**").access(ragStatsAuthorizationManager)
-                        .anyRequest().authenticated())
+                        .anyRequest().authenticated();
+                })
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(securityErrorHandler)
                         .accessDeniedHandler(securityErrorHandler))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                // Observe the translated HTTP status while the authenticated principal is still available.
+                .addFilterBefore(monitorDenialFilter, ExceptionTranslationFilter.class)
                 // After HeaderWriterFilter so the auth-only no-store policy can
                 // override the global cache header for credential responses.
                 .addFilterAfter(securityHeadersFilter, HeaderWriterFilter.class);
@@ -194,7 +284,9 @@ public class SecurityConfig {
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        config.setExposedHeaders(List.of("Authorization"));
+        // Retry-After rides the 429 responses the rate limiter emits; without
+        // exposing it here the admin console cannot read the backoff hint.
+        config.setExposedHeaders(List.of("Authorization", "Retry-After"));
         config.setAllowCredentials(false);
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -204,7 +296,8 @@ public class SecurityConfig {
         // The admin web console lives on its own origin (dev :5173, deployed
         // domain configured per environment). Its allow-list is deliberately
         // separate from the public web origins, and it additionally needs the
-        // session-issue routes so the login form can cross origins.
+        // session-issue routes so the login form can cross origins, plus the
+        // logout route so the console can revoke its refresh token on sign-out.
         List<String> adminOrigins = adminProperties.allowedOrigins();
         if (adminOrigins.contains("*")) {
             throw new IllegalStateException(
@@ -213,14 +306,18 @@ public class SecurityConfig {
         if (!adminOrigins.isEmpty()) {
             CorsConfiguration adminConfig = new CorsConfiguration();
             adminConfig.setAllowedOrigins(adminOrigins);
-            adminConfig.setAllowedMethods(List.of("GET", "POST", "PATCH", "DELETE", "OPTIONS"));
+            adminConfig.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
             adminConfig.setAllowedHeaders(List.of("*"));
-            adminConfig.setExposedHeaders(List.of("Authorization"));
+            adminConfig.setExposedHeaders(List.of("Authorization", "Retry-After"));
             adminConfig.setAllowCredentials(false);
             adminConfig.setMaxAge(3600L);
             source.registerCorsConfiguration("/api/v1/admin/**", adminConfig);
-            source.registerCorsConfiguration("/api/v1/auth/login", adminConfig);
-            source.registerCorsConfiguration("/api/v1/auth/refresh", adminConfig);
+            CorsConfiguration adminSession = new CorsConfiguration(adminConfig);
+            adminSession.setAllowCredentials(true);
+            adminSession.setAllowedMethods(List.of("POST", "OPTIONS"));
+            source.registerCorsConfiguration("/api/v1/auth/login", adminSession);
+            source.registerCorsConfiguration("/api/v1/auth/refresh", adminSession);
+            source.registerCorsConfiguration("/api/v1/auth/logout", adminSession);
         }
         return source;
     }

@@ -1,6 +1,7 @@
 package com.nexachat.reminder;
 
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.user.UserBlockRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
@@ -48,6 +49,7 @@ public class ReminderScheduler {
     private final ConversationMemberRepository memberRepository;
     private final ReminderPushSender pushSender;
     private final ConversationReminderRepository reminderRepository;
+    private final UserBlockRepository blockRepository;
     private final TaskScheduler taskScheduler;
     private final int batchSize;
     private final long claimLeaseSeconds;
@@ -66,12 +68,14 @@ public class ReminderScheduler {
                              ConversationMemberRepository memberRepository,
                              ReminderPushSender pushSender,
                              ConversationReminderRepository reminderRepository,
+                             UserBlockRepository blockRepository,
                              @Value("${nexachat.reminders.batch-size:10}") int batchSize,
                              @Value("${nexachat.reminders.claim-lease-seconds:600}") long claimLeaseSeconds,
                              @Value("${nexachat.reminders.enabled:true}") boolean enabled,
                              @Value("${nexachat.reminders.max-idle-ms:1000}") long maxIdleMillis) {
-        this(claimService, memberRepository, pushSender, reminderRepository, newTaskScheduler(),
-                batchSize, claimLeaseSeconds, enabled, maxIdleMillis, Clock.systemUTC());
+        this(claimService, memberRepository, pushSender, reminderRepository, blockRepository,
+                newTaskScheduler(), batchSize, claimLeaseSeconds, enabled, maxIdleMillis,
+                Clock.systemUTC());
     }
 
     ReminderScheduler(ReminderClaimService claimService,
@@ -84,10 +88,26 @@ public class ReminderScheduler {
                       boolean enabled,
                       long maxIdleMillis,
                       Clock clock) {
+        this(claimService, memberRepository, pushSender, reminderRepository, null, taskScheduler,
+                batchSize, claimLeaseSeconds, enabled, maxIdleMillis, clock);
+    }
+
+    ReminderScheduler(ReminderClaimService claimService,
+                      ConversationMemberRepository memberRepository,
+                      ReminderPushSender pushSender,
+                      ConversationReminderRepository reminderRepository,
+                      UserBlockRepository blockRepository,
+                      TaskScheduler taskScheduler,
+                      int batchSize,
+                      long claimLeaseSeconds,
+                      boolean enabled,
+                      long maxIdleMillis,
+                      Clock clock) {
         this.claimService = claimService;
         this.memberRepository = memberRepository;
         this.pushSender = pushSender;
         this.reminderRepository = reminderRepository;
+        this.blockRepository = blockRepository;
         this.taskScheduler = taskScheduler;
         this.batchSize = Math.max(1, batchSize);
         this.claimLeaseSeconds = Math.max(1L, claimLeaseSeconds);
@@ -125,7 +145,9 @@ public class ReminderScheduler {
                     continue;
                 }
                 ReminderDelivery delivery = snapshot.get();
-                List<UUID> memberIds = memberRepository.findMemberUserIds(delivery.conversationId());
+                List<UUID> memberIds = filterBlockedRecipients(
+                        delivery.createdById(),
+                        memberRepository.findMemberUserIds(delivery.conversationId()));
                 try {
                     pushSender.send(delivery, memberIds);
                 } catch (ReminderPushSender.RetryableDeliveryException failure) {
@@ -151,6 +173,20 @@ public class ReminderScheduler {
             log.info("Advanced {} due reminder(s)", advanced);
         }
         return advanced;
+    }
+
+    private List<UUID> filterBlockedRecipients(UUID creatorId, List<UUID> memberIds) {
+        if (blockRepository == null || creatorId == null || memberIds == null || memberIds.isEmpty()) {
+            return memberIds;
+        }
+        java.util.Set<UUID> blocked = new java.util.HashSet<>(
+                blockRepository.findRelatedIdsEitherDirection(creatorId, memberIds));
+        if (blocked.isEmpty()) {
+            return memberIds;
+        }
+        return memberIds.stream()
+                .filter(id -> !blocked.contains(id))
+                .toList();
     }
 
     /** Recompute from committed state after create, update or delete. */

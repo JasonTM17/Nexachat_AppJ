@@ -5,12 +5,24 @@ checks. Compose reads its settings from the ignored root `.env` file; use
 `.env.example` as a placeholder-only template and replace the password and JWT
 secret before starting the stack. Do not commit `.env` or signing files.
 
+## Temporary API maintenance during writer-incompatible migrations
+
+Set `NEXACHAT_MAINTENANCE_ONLY=true` only on a replica being drained. This starts
+a small HTTP listener on `PORT` (default 8080) without Spring, database access,
+scheduled tasks or Flyway. Only GET `/actuator/health/liveness` returns 200.
+Other requests return 503 with Retry-After. Verify the maintenance header and
+wait for the old replica to terminate. Stop all remaining writers and verify
+the final encrypted backup before starting the migrated primary. Unset the
+flag or set it to false and redeploy the same revision on the drained replica.
+Check full health and schema before promoting the website. Never restart a
+pre-V74 writer against V74 or newer, or a pre-V76 avatar sweep after covers
+are in use.
+
 ## Configuration
 
 Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 `NEXACHAT_RAG_ENABLED`) must be exactly `true` or `false` in the environment or
-`.env` file. Spring Boot 3.5 no longer treats values such as `1`, `yes`, or
-`on` as enabled.
+`.env` file. Use these literal values consistently across Compose and Spring Boot.
 
 | Variable | Required in production | Compose default | Placeholder example |
 |---|---|---|---|
@@ -18,13 +30,17 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `DATABASE_USER` | Yes | None; set in `.env` | `nexachat` |
 | `DATABASE_PASSWORD` | Yes | None; set in `.env` | `replace-with-a-local-only-password` |
 | `JWT_SECRET` | Yes; at least 32 UTF-8 bytes, not the repository development value, at least 8 distinct characters | None; set in `.env` | `replace-with-at-least-32-random-characters-before-running` |
-| `STORAGE_ROOT` | Required in production when provider is `local`; optional for `s3` | `/app/data/uploads` | `/app/data/uploads` |
-| `NEXACHAT_STORAGE_PROVIDER` | No (`local` or `s3`) | `local` | `local` |
+| `STORAGE_ROOT` | Required in production when provider is `local`; optional for `s3`/`azure` | `/app/data/uploads` | `/app/data/uploads` |
+| `NEXACHAT_STORAGE_PROVIDER` | No (`local`, `s3`, or `azure`) | `local` | `local` |
 | `NEXACHAT_STORAGE_S3_ENDPOINT` | Yes when provider is `s3` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_REGION` | Used when provider is `s3` | `auto` | `auto` |
 | `NEXACHAT_STORAGE_S3_BUCKET` | Yes when provider is `s3` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID` | Yes when provider is `s3`; secret store | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY` | Yes when provider is `s3`; secret store | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ENDPOINT` | No (defaults to `https://<account-name>.blob.core.windows.net`) | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME` | Yes when provider is `azure` | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY` | Yes when provider is `azure`; secret store | Empty | Not shown |
+| `NEXACHAT_STORAGE_AZURE_CONTAINER` | Yes when provider is `azure` | Empty | Not shown |
 | `NEXACHAT_STORAGE_S3_API_CALL_TIMEOUT` | No (overall S3 call deadline, including retries) | `60s` | `60s` |
 | `NEXACHAT_STORAGE_S3_API_CALL_ATTEMPT_TIMEOUT` | No (one S3 attempt; must not exceed the call deadline) | `30s` | `30s` |
 | `NEXACHAT_STORAGE_S3_CONNECTION_TIMEOUT` | No (S3 TCP connect deadline) | `5s` | `5s` |
@@ -35,6 +51,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `MANAGEMENT_EXPOSURE` | No (actuator endpoints to expose) | `health` | `health,metrics,prometheus` |
 | `MANAGEMENT_DISK_THRESHOLD` | No (local disk warning threshold; does not measure an S3 bucket) | `1GB` | `1GB` |
 | `NEXACHAT_CORS_ALLOWED_ORIGINS` | No (comma-separated browser origins; empty admits no web caller) | Empty | `https://web.nexachat.com` |
+| `NEXACHAT_ADMIN_ALLOWED_ORIGINS` | No (comma-separated browser origins of the admin console for `/api/v1/admin/**` and admin login/refresh; empty blocks every cross-origin admin caller) | Empty | `https://nexachat.io.vn` |
 | `NEXACHAT_MAIL_PROVIDER` | No (required only to enable recovery-email delivery; `smtp`, `resend`, or empty to disable) | Empty | `smtp` |
 | `MAIL_SMTP_HOST` | No (when SMTP is selected) | `smtp.gmail.com` | `smtp.gmail.com` |
 | `MAIL_SMTP_PORT` | No (when SMTP is selected; STARTTLS required) | `587` | `587` |
@@ -43,12 +60,13 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `MAIL_FROM` | No (sender address when SMTP is selected) | Empty | `NexaChat <mail@example.com>` |
 | `RESEND_API_KEY` | No (when Resend is selected; deployment secret store) | Empty | Not shown |
 | `RESEND_FROM` | No (sender on a verified domain when Resend is selected) | Empty | `NexaChat <no-reply@example.com>` |
-| `NEXACHAT_ADMIN_EMAILS` | No (comma-separated verified emails with the same admin access as `NEXACHAT_ADMIN_PHONES`) | Empty | `owner@example.com` |
-| `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones allowed to read `/api/v1/rag/stats`) | Empty | `+84900000001` |
+| `NEXACHAT_ADMIN_EMAILS` | No (comma-separated verified emails with the same operator-telemetry access as `NEXACHAT_ADMIN_PHONES`, subject to staff-role check) | Empty | `owner@example.com` |
+| `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones; startup bootstrap promotes operator-seeded accounts, and staff-role accounts with these phones/verified emails may read `/api/v1/rag/stats` and non-health actuator endpoints) | Empty | `+84900000001` |
 | `NEXACHAT_MAX_JSON_BODY_BYTES` | No (ceiling for JSON request bodies) | `1048576` (1 MiB) | `1048576` |
-| `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (TTL for token revocation cutoff cache) | `60` | `60` |
-| `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer) | Empty | `10.0.0.0/8,172.16.0.0/12` |
+| `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (validity cache TTL in seconds, `0` reads current validity from PostgreSQL) | `60` | `0` on a shared primary |
+| `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer; keep it to the exact proxy hop, never a broad RFC1918 range) | Empty | `127.0.0.1/32` (exact local Caddy hop; add `::1/128` or the specific Docker bridge subnet only if that is the real peer) |
 | `NEXACHAT_CLIENT_IP_HEADER` | No (header read for the client address when the peer is a trusted proxy; `X-Forwarded-For` is read right to left) | `X-Forwarded-For` | `CF-Connecting-IP` |
+| `NEXACHAT_VERCEL_ORIGIN_SECRET` | No (32+ byte shared secret or comma-separated rotation pair; Vercel's `site/vercel.json` route sets `X-NexaChat-Origin-Secret` on `/api/*` rewrites, and Render uses Vercel's `X-Vercel-Forwarded-For` visitor address only when it matches) | Empty | Same value in Vercel Production and Render |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES` | No (shared per-account failed-sign-in budget on `/auth/login`; `429 SIGN_IN_LOCKED` when exhausted, reset by a successful sign-in; values below 1 fail startup) | `10` | `10` |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_WINDOW_SECONDS` | No (refill window for the per-account budget; refills greedily, one attempt per `window/max-failures` after a drain) | `900` (15 min) | `900` |
 | `NEXACHAT_GOOGLE_SIGNIN_ENABLED` | No (optional "Sign in with Google"; all Google routes answer 404 while off) | `false` | `false` |
@@ -82,7 +100,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_SUMMARY_LLM_MAX_OUTPUT_TOKENS` | No | `4000` | `4000` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED` | No (optional fallback cloud LLM) | `false` | `false` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL` | Yes when fallback LLM enabled | `https://api.deepseek.com` | `https://api.deepseek.com` |
-| `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | Yes when fallback LLM enabled | `deepseek-flash` | `deepseek-flash` |
+| `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | Yes when fallback LLM enabled | `deepseek-chat` | `deepseek-chat` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY` | Yes when fallback LLM enabled | None | `your-deepseek-api-key` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` | No | `30000` | `30000` |
 | `NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED` | No (optional local Ollama/vLLM tier) | `false` | `false` |
@@ -92,14 +110,37 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_SUMMARY_LOCAL_LLM_TIMEOUT_MS` | No | `60000` | `60000` |
 | `NEXACHAT_RAG_ENABLED` | No (optional conversation RAG) | `true` | `true` |
 | `NEXACHAT_RAG_EMBEDDING_PROVIDER` | No | `lexical` | `lexical` (or `openai-compatible`) |
+| `NEXACHAT_RAG_ASK_PROVIDER_FIRST_ENABLED` | No (provider-first answer routing; `false` keeps legacy extractive-first routing) | `false` | `false` |
+| `NEXACHAT_RAG_ASK_DEADLINE_MS` | No (server ask deadline, kept below Android's 130 s read timeout) | `110000` | `110000` |
+| `NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS` | No (duplicate-question follower wait, bounded by the ask deadline) | `110000` | `110000` |
+| `NEXACHAT_RAG_BACKFILL_SWEEP_INTERVAL_MS` | No (periodic full wrap-around RAG backfill sweep; incremental/edited passes still run each `NEXACHAT_RAG_BACKFILL_INTERVAL_MS`) | `3600000` | `21600000` |
+
+Translation provider calls share the `NEXACHAT_SUMMARY_LLM_*` stack (primary,
+fallback and local timeouts/models/keys); translation-specific bounds use
+`NEXACHAT_TRANSLATE_*` (`application.yml` `nexachat.translate.*`). Expired
+translation cache rows and stale request windows are deleted only when global
+retention, dry-run off and the specific job flags are all enabled
+(`NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false`,
+`NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED=true`,
+`NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED=true`).
 
 Summary and ask requests spend the configured LLM tier timeouts sequentially
 within one client call, so `NEXACHAT_SUMMARY_LLM_TIMEOUT_MS` +
 `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` + `NEXACHAT_SUMMARY_LOCAL_LLM_TIMEOUT_MS`
 must sum below the Android AI read timeout of 130 s
 (`AiRequestTimeoutInterceptor`); the defaults (30 + 30 + 60 s) leave headroom.
-The `deepseek-flash` fallback model may default to a reasoning mode that
-consumes the 4000-token output budget (live behavior unverified).
+The `deepseek-chat` fallback model keeps completion inside the 4000-token output budget; do not switch to a reasoning-mode model such as `deepseek-flash` without raising that budget and handling `reasoning_content`.
+
+### Production database timeouts (Hikari/Flyway)
+
+The `prod` profile bounds pooled statements and lock waits with Hikari
+`connection-init-sql`: `NEXACHAT_DB_STATEMENT_TIMEOUT_MS` (default `10000`)
+and `NEXACHAT_DB_LOCK_TIMEOUT_MS` (default `3000`). Flyway in `prod` uses its
+own direct connection (`DATABASE_URL`/`DATABASE_USER`/`DATABASE_PASSWORD`) with
+`init-sqls` disabling both timeouts so long DDL is not cut off and session
+`SET` values do not leak into pooled connections. Existing `render` profile
+pool overrides remain unchanged; retention jobs set their own longer
+`SET LOCAL statement_timeout` where needed.
 
 ### Recovery email delivery
 
@@ -135,7 +176,7 @@ do not include codes, recipient addresses, phone numbers, or provider keys.
 To test OTP emails locally without external provider credentials, run [Mailpit](https://github.com/axllent/mailpit):
 
 ```bash
-docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
 Configure `.env`:
@@ -164,8 +205,9 @@ Compose starts the app with `SPRING_PROFILES_ACTIVE=prod,json-logs`. In
 
 - has no defaults for `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`,
   or `JWT_SECRET` (startup fails if one is unset); provider `local` also
-  requires `STORAGE_ROOT`, while provider `s3` requires its endpoint, bucket,
-  access key ID and secret access key,
+  requires `STORAGE_ROOT`, provider `s3` requires its endpoint, bucket,
+  access key ID and secret access key, and provider `azure` requires the
+  account name, account key and container (the endpoint is optional),
 - validates Flyway checksums (`validate-on-migrate: true`) and turns
   `spring.jpa.open-in-view` off,
 - caps Hikari at 10 connections per instance (two instances stay below the
@@ -176,7 +218,10 @@ Compose starts the app with `SPRING_PROFILES_ACTIVE=prod,json-logs`. In
 
 The `server/Dockerfile` runs as the non-root `nexachat` user and adds
 `-XX:+ExitOnOutOfMemoryError` to `JAVA_OPTS`, so a container is replaced rather
-than left alive after an OOM.
+than left alive after an OOM. A JVM OOM logs
+`Terminating due to java.lang.OutOfMemoryError: <pool>` and exits with code 3
+(Render `server_failed` events report `nonZeroExit: 3`); a cgroup kill reports
+exit code 137.
 
 The default Compose `app` service uses a read-only root filesystem: uploads
 persist only on the `app-uploads` volume mounted at `/app/data`, and a
@@ -201,18 +246,25 @@ production.
 ### File storage
 
 `NEXACHAT_STORAGE_PROVIDER` defaults to `local`, which stores files under
-`STORAGE_ROOT`. For persistent object storage, set it to `s3` and configure
+`STORAGE_ROOT`. Supported providers are `local`, `s3` (S3-compatible) and
+`azure` (Azure Blob Storage). For `s3`, configure
 `NEXACHAT_STORAGE_S3_ENDPOINT`, `NEXACHAT_STORAGE_S3_BUCKET`,
 `NEXACHAT_STORAGE_S3_ACCESS_KEY_ID`, and
-`NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`. The deployed production topology uses
-**Supabase Storage** (S3-compatible protocol, region `ap-southeast-1`, private
-bucket, path-style) with endpoint
-`https://<project-ref>.storage.supabase.co/storage/v1/s3`. **Cloudflare R2** is a
-supported alternative using region `auto` and endpoint
-`https://<account-id>.r2.cloudflarestorage.com`. Create an S3 access key / R2 API
-token limited to object read/write on this bucket and keep credentials in the runtime
-secret store. The server enforces path-style requests (`forcePathStyle(true)`)
-and keeps the bucket private.
+`NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY`. For `azure`, configure
+`NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME`,
+`NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY`, and
+`NEXACHAT_STORAGE_AZURE_CONTAINER`; `NEXACHAT_STORAGE_AZURE_ENDPOINT` is
+optional and defaults to `https://<account-name>.blob.core.windows.net`.
+
+The deployed production topology uses **Azure Blob Storage**
+(`NEXACHAT_STORAGE_PROVIDER=azure` in `render.yaml`; a private container shared
+with the primary Azure API). New uploads go to Azure. The former **Supabase
+Storage** S3-compatible bucket (region `ap-southeast-1`, private, path-style)
+retains historical files only. **Cloudflare R2** is a supported `s3`
+alternative using region `auto` and endpoint
+`https://<account-id>.r2.cloudflarestorage.com`. Keep S3/Azure credentials in
+the runtime secret store. The server enforces path-style requests
+(`forcePathStyle(true)`) for `s3` and keeps buckets/containers private.
 
 Multipart parts are written to disk before the controller runs
 (`spring.servlet.multipart.file-size-threshold: 0B`). They go to
@@ -230,8 +282,10 @@ the attempt deadline may not exceed the call deadline, and non-positive
 values fail startup.
 
 Downloads continue through `/api/v1/files/{key}` after the server's existing
-authorization checks; responses do not contain an S3/Supabase/R2 bucket URL. The avatar
-orphan sweep lists `avatars/` objects through paginated S3 ListObjectsV2 calls.
+authorization checks; responses do not contain a bucket/storage-provider URL.
+The avatar orphan sweep lists `avatars/` objects through the configured active
+provider (paginated S3 ListObjectsV2 calls for `s3`, paginated container list
+requests for `azure`, local directory listing for `local`).
 The Compose `app-uploads` volume is used only by the `local` provider.
 
 ### Feature configuration and retention
@@ -479,6 +533,17 @@ so the removal notice still reaches them. Avatar-only changes broadcast
 messages, receipts and live WebSocket events, and its `unreadCount` keeps
 advancing.
 
+Direct call delivery also sends a high-priority `CALL_ENDED` pointer after the
+call transitions: `ACCEPTED` clears other callee devices after one device
+answers, and `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED` or `FAILED` dismiss
+stale ringing and let a closed app surface the missed-call alert. The payload
+carries only ids, bounded caller name/call type, terminal reason, timestamp and
+a 120-second expiry; `BUSY` invitations never rang and are not pushed. Android
+background `NEW_MESSAGE` pointers enqueue the durable notification worker from
+the current-account audience, and the worker hydrates a missing conversation
+and fetches the message through retrying WorkManager execution instead of
+requiring a conversation row during the FCM callback.
+
 #### Reminder delivery
 
 By default, the scheduler starts after five seconds and polls once per second.
@@ -533,6 +598,10 @@ To verify a setup with one test push:
 4. From another account, send that user a message. The server dispatches a
    data-only push (`type=NEW_MESSAGE`) that the client uses to sync; message
    content never passes through FCM.
+
+For ordinary messages, the dispatcher selects current members who were admitted
+when the message was created. The same database query applies current mute
+settings. The subject of a removal notice can still receive that specific push.
 
 ### Android client (FCM)
 
@@ -621,29 +690,40 @@ NexaChat supports self-service account deletion across two channels:
 
 ### Access-token revocation
 
-Access tokens are HS256 JWTs with a 15-minute lifetime. Logout, logout-all and
-password change stamp `users.tokens_valid_after` (added by Flyway `V11`); the
-JWT filter rejects any token whose `iat` is at or before that cutoff, so a stolen
-access token stops working immediately instead of living out its lifetime.
+Access tokens are HS256 JWTs with a 15-minute default lifetime. Every access
+revocation advances `users.access_token_version` (Flyway V49) under the user
+row lock and updates `users.tokens_valid_after` (Flyway V11). Authentication
+requires the current signed version and an `iat` after the cutoff, including
+when two revocations share one timestamp.
 
-- The cutoff is stored at one-second resolution because JWT `iat` has no
-  sub-second precision: tokens whose `iat` is equal to the cutoff second fail
-  closed. A token minted in that same second after revocation may need a refresh
-  after the next second boundary.
-- The filter caches "account exists + cutoff" per user id in a bounded LRU
-  (`nexachat.security.validity-cache-ttl-seconds`, default 60, capped at the
-  access-token lifetime) so the hot path does no database work; a cache miss
-  falls back to a projection query.
-- Logout, logout-all and password change evict the cached entry, so revocation
-  is immediate on a single node. In a multi-node deployment each node keeps its
-  own cache, so revocation propagates within one TTL.
+- V49 sets existing accounts to version zero. Pre-upgrade tokens follow the
+  previous cutoff rule for version-zero accounts. The first revocation of
+  an account also expires every token of that account without a version.
+- Positive TTL values cache account validity, version, cutoff and role per
+  user in a bounded LRU. The default is 60 seconds and the TTL is capped at
+  the access-token lifetime. Logout, logout-all and password change evict the
+  local entry after commit.
+- With multiple instances, set `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0` on
+  every instance and use the same PostgreSQL primary. Each authenticated REST
+  request that starts after revocation commits reads current validity. With a
+  positive TTL, an instance can keep its own cached entry through the TTL.
+  Verify DB capacity and authenticated request latency before scaling out.
+  Older binaries clamp zero to one second, so verify the deployed image on
+  every instance before relying on this setting.
 - After the revocation transaction commits, the local `StompSessionRegistry`
   closes that user's tracked WebSocket sessions. The event is process-local;
   multi-instance deployments do not broadcast the close to other servers.
+- V49 is additive. Verify the database migration and use a single application
+  version for authorization. A pre-V49 binary understands only the timestamp
+  cutoff and can accept tokens already rejected because of their version.
+  Before rolling back to that binary, stop access-token issuance and retire
+  tokens under the existing signing key. Use a signing-key rotation or wait
+  until all previously issued access tokens have reached their latest possible
+  expiration before reopening access.
 
 Logout revokes only the presented refresh-token lineage. It leaves other
-lineages' cached replay responses intact, even though the account-wide access
-cutoff also invalidates their existing access JWTs. Logout-all and password
+lineages' cached replay responses intact. The account-wide access version
+invalidates their existing access JWTs. Logout-all and password
 change still invalidate replay responses for the sessions they revoke.
 
 ### Keyed refresh replay
@@ -674,7 +754,9 @@ not block the fallback request path.
 - CORS is an explicit allow-list from `nexachat.security.cors-allowed-origins`
   (env `NEXACHAT_CORS_ALLOWED_ORIGINS`, comma-separated). The default is empty:
   no cross-origin caller is admitted. `*` is rejected at startup. Credentials
-  are never enabled, so no origin can ride a logged-in browser session. The
+  are disabled on public and admin API routes and enabled only on the three
+  admin browser-session auth routes (`/api/v1/auth/login`, `/refresh`,
+  `/logout`) for exact origins from `NEXACHAT_ADMIN_ALLOWED_ORIGINS`. The
   native Android client sends no `Origin` header and is unaffected.
 - The WebSocket handshake (`/ws`) uses the same allow-list.
 - Every response carries `X-Content-Type-Options: nosniff`,
@@ -688,10 +770,106 @@ not block the fallback request path.
 
 `GET /api/v1/rag/stats` returns aggregate RAG counters (no message text,
 questions, vectors or user identifiers) but is operator telemetry, not user
-data. It is restricted to the E.164 numbers in
-`nexachat.security.admin-phones` (env `NEXACHAT_ADMIN_PHONES`); when the list
-is empty the endpoint is denied to everyone. The decision is re-evaluated per
-request from the user row, so removing a phone takes effect immediately.
+data. It is restricted to staff-role accounts whose phone is in
+`nexachat.security.admin-phones` (env `NEXACHAT_ADMIN_PHONES`) or whose
+verified email is in `NEXACHAT_ADMIN_EMAILS`; when both lists are empty the
+endpoint is denied to everyone. Non-health `/actuator/**` endpoints use the
+same authorization. The decision is re-evaluated per request from the user
+row, so removing a phone or email takes effect immediately, and a
+self-registered `USER` account cannot read operator telemetry by merely
+claiming a configured number. Startup also promotes operator-seeded
+`NEXACHAT_ADMIN_PHONES` accounts to ADMIN (see
+[known-limitations.md](../quality/known-limitations.md)).
+
+### Admin Ops/Release dashboard
+
+The admin console's Ops/Release page is backed by the following endpoints (all
+answers are `Cache-Control: no-store`):
+
+- `GET /api/v1/admin/ops/status` — staff (`ADMIN` or `MODERATOR`). Returns own
+  release metadata, Flyway current version/applied/failed counts and DB health,
+  app-update metadata (`latestVersionName`/`latestVersionCode`), effective alert
+  pipeline settings and queue/retention status, peer checks for Azure primary,
+  Render backup and the Vercel site (release/version, `appUpdate`, TLS
+  certificate expiry days), backup manifest freshness and restore-drill
+  evidence, plus a `driftFlags` list (`deploy_drift`, `version_drift`,
+  `peer_down`, `cert_expiring`, `backup_stale`, `restore_drill_missing`,
+  `restore_drill_stale`, `alert_pipeline_disabled`, `alert_pipeline_dry_run`,
+  `flyway_failed`, `database_down`). Outbound peers are probed in parallel with
+  short bounded timeouts and cached for `NEXACHAT_OPS_PROBE_CACHE_SECONDS`
+  (default 30 s); a down peer is reported as `DOWN`/`UNREACHABLE` and never
+  fails the endpoint.
+- `GET|PUT /api/v1/admin/ops/alert-pipeline` — `ADMIN` only. `PUT` body:
+  `{enabled, dryRun, referenceOnly, expectedRevision, reason}`. `reason` is
+  mandatory (≤500 chars); a stale `expectedRevision` answers
+  `409 ADMIN_OPS_SETTINGS_CONFLICT` and records an attempt audit row. Success
+  writes before/after audit action `ADMIN_OPS_ALERT_PIPELINE_UPDATE` and updates
+  runtime behavior without a restart: immediately on the handling instance and
+  on other instances within ~2 s (short hot-path cache; if the DB read fails the
+  last-known value or env/`AdminProperties` default is used). Runtime flags
+  drive enqueue/drain/process behavior; the stored row lives in
+  `admin_runtime_settings` (migration `V92`).
+- `GET|PUT /api/v1/admin/ops/release-expectation` — `GET` is staff-readable,
+  `PUT` is `ADMIN` only and audited as
+  `ADMIN_OPS_RELEASE_EXPECTATION_UPDATE` with the same revision guard. Body
+  `{sha, version, tag, expectedRevision, reason}`; `sha` must be 7–64 hex
+  characters and at least one field is required. When no row exists the
+  expected release derives from the instance's own release metadata.
+- `GET /api/v1/meta/runtime` — anonymous minimal deployment metadata
+  `{releaseSha, version, builtAt}` (sanitized; never hostnames, paths, env
+  values or secrets). Values come from `nexachat.build.*` /
+  `NEXACHAT_BUILD_SHA` / `SOURCE_COMMIT` / `GITHUB_SHA` /
+  `RENDER_GIT_COMMIT` / `VERCEL_GIT_COMMIT_SHA` (fallback `"unknown"`), and
+  `NEXACHAT_BUILD_BUILT_AT` / `BUILD_TIMESTAMP` / `SOURCE_DATE_EPOCH` for
+  `builtAt`.
+
+Ops configuration (`nexachat.admin.ops.*`, all optional; defaults in
+`application.yml`): `NEXACHAT_OPS_AZURE_API_URL`
+(`https://api.nexachat.io.vn`), `NEXACHAT_OPS_RENDER_API_URL`
+(`https://nexachat-api-rl1v.onrender.com`), `NEXACHAT_OPS_SITE_URL`
+(`https://nexachat.io.vn`), `NEXACHAT_OPS_BACKUP_DIR`,
+`NEXACHAT_OPS_RESTORE_DRILL_FILE`, `NEXACHAT_OPS_PROBE_CACHE_SECONDS` (30),
+`NEXACHAT_OPS_CONNECT_TIMEOUT_MS` (3000), `NEXACHAT_OPS_READ_TIMEOUT_MS`
+(4000), `NEXACHAT_OPS_CERT_EXPIRY_WARN_DAYS` (14),
+`NEXACHAT_OPS_BACKUP_STALE_HOURS` (24), `NEXACHAT_OPS_RESTORE_DRILL_MAX_AGE_DAYS`
+(90). Backup freshness and restore-drill evidence are reported only when the
+directory/file is configured; otherwise `configured=false`/`UNKNOWN` with no
+endpoint failure. See
+[backup-recovery.md](backup-recovery.md#scheduled-offsite-backup-automation-design-owner-operated)
+for the manifest/evidence layout and `tools/backup/verify_freshness.py`.
+
+For the Azure VM's untracked `.env` / `docker-compose.override.yml`, run the
+read-only key-name audit script (never prints secret values):
+
+```sh
+python tools/ops/vm_env_drift.py \
+  --env-file /opt/nexachat/.env \
+  --compose-file docker-compose.yml \
+  --override-file docker-compose.override.yml
+# optional running-container check:
+docker inspect nexachat-app --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  > /tmp/nexachat-container.env
+python tools/ops/vm_env_drift.py --env-file /opt/nexachat/.env \
+  --compose-file docker-compose.yml --override-file docker-compose.override.yml \
+  --container-env-file /tmp/nexachat-container.env
+```
+
+Exit codes: `0` no drift, `2` drift found (stale env keys not forwarded, compose
+keys missing from the env file, or container/env mismatch), `1` usage/read
+error. It is an audit helper only; production `.env` files are never edited by
+automation.
+
+### Vercel static cache caveat
+
+`site/vercel.json` applies immutable caching to `/admin/assets/(.*)` and
+`stale-while-revalidate` to unversioned `/social/*.js|css` and other static
+assets. Vercel header rules have no status condition, so a missing asset path
+(such as an old content-hashed admin chunk after a deploy) can cache its 404
+with the same header. Vercel's static config cannot condition headers on 404;
+the admin bundle stays content-hashed and this limitation is documented in
+`site/README.md` and `docs/quality/known-limitations.md`. After a deploy that
+changes the admin bundle, hard-refresh stale clients or purge the affected
+asset path if a cached 404 is reported.
 
 ### Reverse proxies and client IP for rate limits
 
@@ -712,7 +890,21 @@ left-most entry is never used. A single-value header such as `CF-Connecting-IP`
 (Render) must hold exactly one address; anything else falls back to the peer. The
 default empty list is safe for direct exposure; set it to the subnet your reverse
 proxy connects from when TLS terminates in front of the JVM. Render's values are in
-[deploy-render.md](deploy-render.md).
+[deploy-render.md](deploy-render.md#8-client-ip-behind-renders-proxy); its
+`10.0.0.0/8,::1/128` pair is a Render-platform-specific exception and must not
+be copied to other hosts. On the primary Azure VM, Caddy is the
+reverse proxy; set `NEXACHAT_TRUSTED_PROXY_CIDRS` to only the local Caddy-to-app
+peer (exact loopback address such as `127.0.0.1/32` (plus `::1/128` when Caddy
+connects over IPv6 loopback) or the specific Docker bridge subnet, not a broad
+RFC1918 range) and keep `NEXACHAT_CLIENT_IP_HEADER=X-Forwarded-For` when Caddy
+appends to it. Never copy a broad RFC1918 default as a shortcut: it trusts
+spoofed forwarding headers from any peer in that range. An empty CIDR list collapses every client into one per-IP bucket
+(e.g. 10 failed logins per 5 minutes platform-wide), and an overly broad CIDR
+trusts spoofed forwarding headers. Verify with the two-network probe in
+[deploy-azure.md](deploy-azure.md) after any edge change. Browser Social traffic
+proxied through Vercel additionally needs the same `NEXACHAT_VERCEL_ORIGIN_SECRET`
+as the Vercel production project; without it those requests share Vercel's
+egress bucket.
 
 ### Rate limits and body bounds
 
@@ -762,7 +954,9 @@ docker compose start db app
 ```
 
 Use `http://10.0.2.2:8080` from the Android emulator. A physical phone needs
-the LAN URL printed by `demo/lan-up.sh` or `demo/lan-up.ps1`; the scripts refuse
+the LAN URL printed by `demo/lan-up.sh`; the script binds the app to
+`0.0.0.0:8080` for that LAN exposure (override with `APP_BIND_ADDR`; a plain
+`docker compose up` keeps the loopback default) and refuses
 to start if a non-NexaChat process is listening on host port `8080` or `5433`.
 
 ## Production smoke test
@@ -824,16 +1018,29 @@ or request metadata.
 ## Observability
 
 The server exposes three observability surfaces. Only health is reachable by
-default, on the API port; metrics and Prometheus are opt-in and should be moved
-to a loopback-bound management port before exposure. Health remains public;
-every other exposed Actuator endpoint requires a valid JWT for a phone in
-`NEXACHAT_ADMIN_PHONES`:
+default, on the API port; metrics and Prometheus are opt-in. Health remains
+public; every other exposed Actuator endpoint requires a valid JWT for a
+staff-role account whose phone is in `NEXACHAT_ADMIN_PHONES` or whose verified
+email is in `NEXACHAT_ADMIN_EMAILS`:
 
 | Surface | Default | How to enable |
 |---|---|---|
 | Health (`/actuator/health`) | Exposed | Always |
 | Metrics (`/actuator/metrics`) | Hidden | `MANAGEMENT_EXPOSURE=health,metrics` |
 | Prometheus (`/actuator/prometheus`) | Hidden | `MANAGEMENT_EXPOSURE=health,metrics,prometheus` |
+
+Enabling `MANAGEMENT_EXPOSURE` does not remove the JWT check, and the
+repository ships no Prometheus/Grafana/log-shipping service or long-lived
+scraper token. A production scraper therefore needs one of: a loopback-bound
+management port (`MANAGEMENT_SERVER_PORT=8081`,
+`MANAGEMENT_SERVER_ADDRESS=127.0.0.1`) scraped by an agent on the same host
+(primary Azure VM or Render container), or an authenticated proxy/allow-listed
+forwarder that adds a valid staff token. A short-lived interactive admin token
+is not a practical scrape credential. Keep the management port off the public
+interface; `tools/observability/prometheus-alerts.yml` contains example rules
+only and nothing in the repository deploys or evaluates them. The only
+automated production check is the 10-minute GitHub Actions readiness canary,
+which files a GitHub issue (not a page) on failure.
 
 By default the actuator shares the application API port `8080` (so default container and host health checks against `http://localhost:8080/actuator/health` work without configuring an extra port). Operators can opt in to moving the management server to an isolated loopback port by setting `MANAGEMENT_SERVER_PORT=8081` and `MANAGEMENT_SERVER_ADDRESS=127.0.0.1`:
 
@@ -858,7 +1065,7 @@ point the Compose and Dockerfile health checks at it too.
   (details hidden).
 - `diskSpace` — free space at `nexachat.storage.root` with a configurable
   threshold (`MANAGEMENT_DISK_THRESHOLD`, default `1GB`). This checks local
-  runtime disk space; it does not measure S3/Supabase/R2 bucket capacity.
+  runtime disk space; it does not measure S3, Azure Blob or legacy Supabase bucket capacity.
 - `ping` — liveness.
 
 Two groups are exposed and both are public:
@@ -888,7 +1095,7 @@ addresses, message text or tokens are used as tag values. The names are:
 | `nexachat.ratelimit.rejections` | counter | `reason` (rule prefix) |
 | `nexachat.auth.failures` | counter | `reason` (`TOKEN_EXPIRED`/`TOKEN_INVALID`/`UNAUTHORIZED`/`FORBIDDEN`) |
 | `nexachat.repository.calls` | timer | `method`, `outcome` |
-| `nexachat.storage.operations` | counter | `operation` (`STORE`/`OPEN`/`OPEN_RANGE`/`DELETE`), `provider` (`local`/`s3`), `outcome` (`SUCCESS`/`FAILURE`) |
+| `nexachat.storage.operations` | counter | `operation` (`STORE`/`OPEN`/`OPEN_RANGE`/`DELETE`), `provider` (`local`/`s3`/`azure`), `outcome` (`SUCCESS`/`FAILURE`) |
 | `nexachat.storage.operation.duration` | timer | `operation`, `provider`, `outcome` |
 | `nexachat.storage.operation.bytes` | summary | `operation`, `provider`, `outcome` |
 | `nexachat.storage.stream.duration` | timer | `operation`, `provider`, `outcome` (`COMPLETE`/`CLOSED`/`FAILURE` for streams) |
@@ -902,8 +1109,11 @@ manual free-tier checks, in
 
 ### Scraping
 
-Prometheus scrapes the management port (loopback only by default). In Compose,
-map the port to the host loopback if you need local scraping:
+Prometheus scrapes the management port (loopback only by default). Requiring a
+staff JWT means the scraper must run beside the loopback port (agent/sidecar on
+the same host) or behind an authenticated proxy; never expose the management
+port publicly to work around the token check. In Compose, map the port to the
+host loopback if you need local scraping:
 
 ```yaml
 ports:
@@ -954,7 +1164,11 @@ The `traceId` comes from `X-Request-Id` (accepted when it matches
 `[A-Za-z0-9._-]{1,64}`, otherwise generated) and is echoed on the response.
 The JSON layout masks bearer tokens, JWTs, phone numbers, FCM registration
 tokens, API keys and `content`/`body`/`text`/`message` fields before writing.
-The same redaction is applied to exception text.
+The same redaction is applied to exception text. Only the `json-logs` profile
+installs this redacting layout; the default console pattern has no redaction
+filter, so the primary Azure VM must include `json-logs` in
+`SPRING_PROFILES_ACTIVE` ([deploy-azure.md](deploy-azure.md)). No central log
+shipping is configured in the repository.
 
 ### Slow repository calls
 
@@ -969,14 +1183,19 @@ Arguments are never logged, because they can carry user data or message text.
 
 ## Backup and restore
 
+This section covers the local Compose demo only. Production backup scope,
+shared Azure Blob + legacy Supabase S3 handling, the owner-action schedule and
+restore-drill checklist, and RPO/RTO recommendations live in
+[backup-recovery.md](backup-recovery.md) and
+[production-runbook.md](production-runbook.md).
+
 Create a timestamped SQL backup under the gitignored `demo/backups/` directory:
 
 ```sh
 bash demo/backup.sh
 ```
 
-PowerShell users can run `powershell.exe -NoProfile -File demo/backup.ps1`.
-Both scripts discover the database name and user from the running DB container,
+The script discovers the database name and user from the running DB container,
 keep existing backup files, and remove a partial temporary dump on failure.
 
 Restore is destructive to the current database contents. Stop the app first,
@@ -994,6 +1213,14 @@ docker compose start app
 Keep a second backup before restoring. The restore command was not run during
 this audit because it changes database data.
 
+For paired PostgreSQL and object-storage capture/restore beyond the local Compose
+demo, `tools/backup/backup.py` and `tools/backup/restore.py` support `local`, `s3`
+and `azure` storage (`azure` uses standard-library SharedKey REST GET; for the
+production Azure-new plus legacy-Supabase-S3 split set `BACKUP_LEGACY_S3_FALLBACK=1`
+with the legacy S3 env vars so Azure 404 keys fall back to the legacy bucket).
+See [backup-recovery.md](backup-recovery.md). Capture remains operator-run and
+restore remains local-fixture only.
+
 ## Troubleshooting
 
 If a port is in use, inspect the services first:
@@ -1002,7 +1229,7 @@ If a port is in use, inspect the services first:
 docker compose ps
 ```
 
-`demo/lan-up.sh` and `demo/lan-up.ps1` stop with an error when host port 8080
+`demo/lan-up.sh` stops with an error when host port 8080
 or 5433 belongs to a process outside this Compose project. Stop that process
 or choose another deployment host before retrying; do not remove the database
 volume to resolve a port conflict.
@@ -1023,9 +1250,9 @@ LAN address printed by the demo script and be on the same network.
 
 ## Upgrade
 
-Back up before replacing the app image. Flyway applies versioned migrations
-through V44 on app startup and they are forward-only: add a new SQL migration; never
-edit one already applied to a database. The full migration list with intent is in
+Back up before replacing the app image. Flyway applies the forward-only versioned
+migrations bundled with the server image on startup. Keep applied SQL intact
+and add a new migration for each schema change. The full migration list with intent is in
 [`docs/architecture/api-contract.md`](../architecture/api-contract.md#migration-history); the migrations after
 V11 introduce:
 
@@ -1067,9 +1294,21 @@ when verified email is the sign-in anchor,
 `e2ee_enabled` flag and message encryption columns, and
 `V35__backfill_unversioned_messages.sql` repairs rows left without a
 `change_version` by pre-V32 writes such as an old `demo/seed.sql`.
-Ensure every migration file V1–V20, `V22`, and `V24`–`V44` is present in the
-source tree before rebuilding the dev app container; the image packages the
-server migration resources used by Flyway at startup.
+`V48__message_embeddings_model_key.sql` widens the embedding primary key to
+`(message_id, model)`; because the old message-id-only key is stricter, existing
+rows cannot violate the new key. PostgreSQL holds the table lock for the full
+primary-key index rebuild, so deploy in a quiet window and stop or replace old
+writers together: a pre-V48 writer using `ON CONFLICT (message_id)` cannot run
+against the migrated schema. Once any message carries multiple model rows the
+change is effectively irreversible without deduplication, so rollback is a
+forward fix, not a key shrink.
+`V65__pending_storage_deletion_retry_backoff.sql` adds `attempts` and
+`next_attempt_at` (default `now()`) to `pending_storage_deletions`; existing
+queued keys remain immediately eligible.
+Before rebuilding the dev app container, verify it packages the
+[versioned migration resources](../../server/src/main/resources/db/migration/)
+from the target revision. The migration history records which version numbers
+are reserved.
 
 #### V29 and V30 migration lock impacts
 
@@ -1104,6 +1343,14 @@ export NEXACHAT_RETENTION_IDEMPOTENCY_ENABLED=true
 export NEXACHAT_RETENTION_DRY_RUN=true
 ```
 
+The same three-switch rule applies to translation cleanup: set
+`NEXACHAT_RETENTION_ENABLED=true`, `NEXACHAT_RETENTION_DRY_RUN=false` after
+review, and `NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED=true` /
+`NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED=true` as needed. The provider
+stack and timeouts for translation are the shared `NEXACHAT_SUMMARY_LLM_*`
+values; `NEXACHAT_RAG_ASK_PROVIDER_FIRST_ENABLED` (default `false`) selects
+provider-first RAG ask routing.
+
 After reviewing `nexachat.retention.rows.observed`, set
 `NEXACHAT_RETENTION_DRY_RUN=false` to delete eligible rows in batches. Restart
 the server after changing environment values. Supply these values to the server
@@ -1125,7 +1372,7 @@ below. Every job-level `enabled` switch defaults to `false`.
 | `nexachat.retention.interval-ms` | `NEXACHAT_RETENTION_INTERVAL_MS` | `3600000` | Scheduler delay; 60000–86400000 ms. |
 | `nexachat.retention.jobs.join-requests.enabled` | `NEXACHAT_RETENTION_JOIN_REQUESTS_ENABLED` | `false` | Remove only reviewed requests after the retention age. |
 | `nexachat.retention.jobs.join-requests.retention-days` | `NEXACHAT_RETENTION_JOIN_REQUESTS_RETENTION_DAYS` | `30` | Age from `reviewed_at`; 1–3650 days. Pending requests are preserved. |
-| `nexachat.retention.jobs.invite-bans.enabled` | `NEXACHAT_RETENTION_INVITE_BANS_ENABLED` | `false` | Remove link-specific bans after their invite reaches the grace age. Global bans are preserved. |
+| `nexachat.retention.jobs.invite-bans.enabled` | `NEXACHAT_RETENTION_INVITE_BANS_ENABLED` | `false` | Remove link-specific bans after the grace period only when the same user has no pending request on that link. Global bans are preserved. |
 | `nexachat.retention.jobs.invite-links.enabled` | `NEXACHAT_RETENTION_INVITE_LINKS_ENABLED` | `false` | Remove expired, revoked, or used-up links after grace, once requests and link-specific bans are gone. |
 | `nexachat.retention.jobs.invite-links.grace-days` | `NEXACHAT_RETENTION_INVITE_LINKS_GRACE_DAYS` | `30` | Grace after expiry/revocation/last use; 1–365 days. |
 | `nexachat.retention.jobs.idempotency.enabled` | `NEXACHAT_RETENTION_IDEMPOTENCY_ENABLED` | `false` | Remove expired request replay records. |
@@ -1140,7 +1387,7 @@ below. Every job-level `enabled` switch defaults to `false`.
 | `nexachat.retention.jobs.polls.retention-days` | `NEXACHAT_RETENTION_POLLS_RETENTION_DAYS` | `365` | Age from the earliest close, scheduled close, or deletion time; 1–3650 days. |
 | `nexachat.retention.jobs.call-records.enabled` | `NEXACHAT_RETENTION_CALL_RECORDS_ENABLED` | `false` | Remove only ended call records. |
 | `nexachat.retention.jobs.call-records.retention-days` | `NEXACHAT_RETENTION_CALL_RECORDS_RETENTION_DAYS` | `365` | Age since end; 1–3650 days. |
-| `nexachat.retention.jobs.attachments.enabled` | `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED` | `false` | Remove eligible attachment rows and stored files after safe-key/reference checks. |
+| `nexachat.retention.jobs.attachments.enabled` | `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED` | `false` | Remove eligible attachment rows after safe-key/reference checks and queue their objects for post-commit deletion. |
 | `nexachat.retention.jobs.attachments.unbound-hours` | `NEXACHAT_RETENTION_ATTACHMENTS_UNBOUND_HOURS` | `24` | Age for uploads not bound to a message; 1–8760 hours. |
 | `nexachat.retention.jobs.attachments.deleted-message-days` | `NEXACHAT_RETENTION_ATTACHMENTS_DELETED_MESSAGE_DAYS` | `30` | Age since message soft deletion; 1–3650 days. |
 | `nexachat.retention.jobs.message-tombstones.enabled` | `NEXACHAT_RETENTION_MESSAGE_TOMBSTONES_ENABLED` | `false` | Clear old tombstone content, mention flags, embeddings, and mention rows; message rows remain. |
@@ -1155,12 +1402,24 @@ below. Every job-level `enabled` switch defaults to `false`.
 | `nexachat.retention.jobs.rag-limits.enabled` | `NEXACHAT_RETENTION_RAG_LIMITS_ENABLED` | `false` | Remove expired RAG request windows. |
 | `nexachat.retention.jobs.rag-limits.minute-retention-days` | `NEXACHAT_RETENTION_RAG_LIMITS_MINUTE_DAYS` | `1` | Keep minute windows for 1–30 days. |
 | `nexachat.retention.jobs.rag-limits.day-retention-days` | `NEXACHAT_RETENTION_RAG_LIMITS_DAY_DAYS` | `2` | Keep day windows for 1–365 days. |
+| `nexachat.retention.jobs.translation-cache.enabled` | `NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED` | `false` | Remove expired translation cache rows (`message_translations.expires_at`). |
+| `nexachat.retention.jobs.translation-limits.enabled` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED` | `false` | Remove stale translation request windows. |
+| `nexachat.retention.jobs.translation-limits.minute-retention-days` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_MINUTE_DAYS` | `1` | Keep minute windows for 1-30 days. |
+| `nexachat.retention.jobs.translation-limits.day-retention-days` | `NEXACHAT_RETENTION_TRANSLATION_LIMITS_DAY_DAYS` | `2` | Keep day windows for 1-365 days. |
 
 The scheduler reports Micrometer counters `nexachat.retention.job.runs`
 (tagged by job and outcome), `nexachat.retention.rows.observed`,
 `nexachat.retention.rows.deleted`, `nexachat.retention.files.deleted`, and
 `nexachat.retention.job.errors`. Dry-run rows are reported as observed; deletion
 and file counters increase only when the corresponding removal succeeds.
+Attachment, public-feed image, and expired presigned-upload cleanup deletes
+the database row together with a `pending_storage_deletions` queue entry in one
+transaction, then removes the storage object only after that commit; a failed
+object delete stays queued and is retried by the next run of the job, so a
+rollback can never leave a DB row pointing at a missing object or delete an
+object whose reservation row survived. The first retry stays immediately
+eligible; after repeated failures a key backs off exponentially up to one day
+(V65) so a small set of failing objects cannot starve newer pending deletes.
 
 Message, conversation, and user rows are never removed by these jobs. Poll
 records stay as compact versioned tombstones so existing change-feed cursors
@@ -1219,7 +1478,9 @@ server-generated avatar are eligible; hand-placed files are ignored. Runs are
 serialized across instances with a PostgreSQL advisory lock.
 
 With the `s3` provider, the same sweep uses paginated `ListObjectsV2` requests
-for the `avatars/` prefix; age ordering and deletion limits remain unchanged.
+for the `avatars/` prefix; with the `azure` provider it uses paginated Azure
+container list requests for the same prefix. Age ordering and deletion limits
+remain unchanged.
 
 ```sh
 export NEXACHAT_AVATAR_SWEEP_ENABLED=true
@@ -1316,7 +1577,7 @@ and a committed-secret scan. Equivalent local commands are:
 
 ```sh
 (cd server && mvn -B verify)
-(cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon --no-parallel --max-workers=1)
+(cd android && ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDebug --no-daemon --no-parallel --max-workers=1)
 python tools/checks/check-markdown-links.py
 python site/check.py
 python tools/checks/check-android-strings.py
@@ -1350,7 +1611,7 @@ examples whose effects were intentionally not triggered during the audit.
 | `curl -fsS http://localhost:8080/actuator/health` | PASS — `{"status":"UP"}` |
 | `docker compose stop app db` / `docker compose start db app` | NOT_RUN — would change shared service state |
 | `docker compose logs --tail=200 -f app` / `docker compose logs --tail=200 db` | NOT_RUN — live log inspection not required |
-| `bash demo/backup.sh` / `powershell.exe -NoProfile -File demo/backup.ps1` | NOT_RUN — would create a local DB backup |
+| `bash demo/backup.sh` | NOT_RUN — would create a local DB backup |
 | Restore command above | NOT_RUN — writes/replaces database data |
 | `docker compose build app` / `docker compose up -d app` | NOT_RUN — would replace/restart the shared app |
 | `docker build --tag nexachat-app:ops-check ./server` | PASS — fresh source snapshot; image size 493 MB; Maven test execution skipped in image build |
@@ -1364,7 +1625,6 @@ examples whose effects were intentionally not triggered during the audit.
 | `python -B tools/checks/check-markdown-links.py docs/operations/operations.md` | PASS — no broken relative links |
 | `python -B tools/checks/check-markdown-links.py` | PASS — 56 relative links checked across 43 files |
 | `bash -n demo/*.sh tools/*.sh` | PASS |
-| PowerShell parser and `--help` checks for the four `.ps1` scripts | PASS |
 | Python syntax and `--help` checks for the root `tools/*.py` scripts | PASS |
 | `python -B tools/demo/test_seed_demo_chat.py` | PASS — 5 tests |
 | `shellcheck demo/*.sh tools/*.sh` | NOT_RUN — ShellCheck is not installed |
@@ -1372,3 +1632,61 @@ examples whose effects were intentionally not triggered during the audit.
 | GitHub Actions workflow run | NOT_RUN — static workflow configuration is not live CI evidence |
 | Database-readiness and log commands in Troubleshooting | NOT_RUN — conditional operator examples |
 | `git diff --check` | PASS — no whitespace errors; Git reported expected line-ending notices |
+
+## Investigating login activity
+
+In Admin → Users, open an account, select a purpose and time window, then **View history**.
+Only ADMIN can inspect these records. Choose **Other accounts using this IP** on a specific
+event to compare registrations, first/last use, frequency and suspension status. Open a
+match to review the account. A shared IP may reflect a household, mobile gateway, VPN
+or proxy. Check reports and other evidence before using existing moderation actions.
+
+V71 records successful phone/password, email/password and Google session issuance
+(including signup) from native and Social endpoints. No backfill, failures, token
+rotation, restore or account linking. The insert shares the login transaction.
+A database write failure rolls it back. The address is the one observed by the server.
+Configure trusted proxy CIDRs, overwritten client header and Vercel origin secret as in
+[Render routing](deploy-render.md). Test distinct clients after deployment. Known
+proxy fallback is recorded as unknown. An unconfigured proxy can look like a client.
+
+The server restricts reads to 30 days, runs hourly expiry and erases records on account
+deletion. POST under `/api/v1/admin/users/{userId}/login-history` for history or append
+`/{eventId}/shared-ip` for matches. Both accept JSON with purpose (FRAUD, IMPERSONATION,
+HARASSMENT or SECURITY), days (1–30), page (zero-based), returning items (up to 10)
+and hasMore. Reads use a separate per-admin bucket at the configured reveal rate and
+log LOGIN_HISTORY_VIEW or LOGIN_IP_COMPARE with actor, purpose, target, window and
+page. Target addresses are excluded from audit details. In Users, open the account,
+choose a reason and time range, then select **View history**. Compare from a known
+IP row and use **Login history** to return to the same page. Changing either filter
+clears results and requires another explicit read. Clear the panel before sharing
+a screen. Deploy the migrated server before the matching admin bundle.
+
+### V74 and V75 writer cutover
+
+Verify a restorable database backup and the immutable image first. Drain secondary
+instances before the last V73 writer stops. Check the live Render health path.
+If the service uses the blueprint readiness probe, record the original value
+and temporarily select /actuator/health/liveness before deploying maintenance.
+On Render set `NEXACHAT_MAINTENANCE_ONLY=true`
+for the new revision during the drain. This mode starts only the HTTP listener on
+PORT (default 8080). Only GET /actuator/health/liveness returns 200. All other routes
+return 503 with Retry-After. Verify the maintenance header and allow old requests to
+drain. Confirm that the previous Render deployment is deactivated.
+Stop the last old writer, take the final encrypted snapshot and verify it,
+then start one new primary. Require successful Flyway history through V75 and
+readiness before clearing NEXACHAT_MAINTENANCE_ONLY and deploying the same
+revision on the secondary. Verify readiness and restore the original health
+path if it was changed.
+If cutover stops before migration, restore the prior healthy revision. After migration
+use a V75-compatible image and fix forward. Keep the old upload writers offline.
+
+Set HARDEN_P2_QUOTA_STORE_MODE=enforce. Retention review uses NEXACHAT_RETENTION_ENABLED
+and NEXACHAT_RETENTION_DRY_RUN both true, with the ATTACHMENTS, PUBLIC_FEED and
+PRESIGNED_UPLOADS job switches enabled. Check dry-run metrics before considering
+any separate deletion decision. Keep E2EE v2 gated until device verification.
+
+The direct API rejects declared crawler products listed in denied-agent-products.txt.
+The parity test compares the list with site/robots.txt. Headless QA browsers remain
+supported. An ordinary browser identifier cannot establish who is using a client.
+Keep API authentication and rate limits in place. The weekly security contact
+workflow fails within 45 days of expiry so maintainers can review and renew both copies.

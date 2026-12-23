@@ -38,7 +38,8 @@ public class E2eeDeviceController {
     public E2eeDeviceResponse register(@AuthenticationPrincipal JwtPrincipal principal,
                                        @PathVariable UUID deviceId,
                                        @Valid @RequestBody RegisterE2eeDeviceRequest request) {
-        return deviceService.register(requireUserId(principal), deviceId, request.publicKey());
+        return deviceService.register(principal, deviceId, request.publicKey(),
+                request.signingPublicKey());
     }
 
     @DeleteMapping("/{deviceId}")

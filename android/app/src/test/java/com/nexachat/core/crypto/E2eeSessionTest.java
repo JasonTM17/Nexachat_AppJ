@@ -20,6 +20,7 @@ import static org.mockito.Mockito.when;
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.EncryptedMessage;
 import com.nexachat.core.crypto.E2eeCrypto.KeyPair;
+import com.nexachat.core.crypto.E2eeCrypto.SigningKeyPair;
 import com.nexachat.core.database.InMemoryKeysetTrustDao;
 import com.nexachat.core.network.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
@@ -45,6 +46,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -58,6 +61,7 @@ import okhttp3.ResponseBody;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.InOrder;
+import org.mockito.ArgumentCaptor;
 import retrofit2.Call;
 import retrofit2.Response;
 
@@ -192,6 +196,50 @@ public final class E2eeSessionTest {
 
         verify(keyStore).clear("u1");
         verify(keyStore).forgetCurrentUser();
+    }
+
+    @Test
+    public void revokeOtherDeviceCallsServerAndKeepsCurrentIdentity() throws Exception {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+        Call<Void> ok = mock(Call.class);
+        when(ok.execute()).thenReturn(Response.success(null));
+        when(api.revokeDevice("dev-other")).thenReturn(ok);
+
+        session.revokeOtherDevice("dev-other").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertComplete();
+
+        verify(api).revokeDevice("dev-other");
+        verify(keyStore, never()).clear(anyString());
+        verify(keyStore, never()).forgetCurrentUser();
+    }
+
+    @Test
+    public void revokeOtherDeviceRejectsCurrentDeviceWithoutCallingServer() {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+
+        session.revokeOtherDevice("dev-current").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_DEVICE_SELF".equals(error.getMessage()));
+
+        verify(api, never()).revokeDevice(anyString());
+        verify(keyStore, never()).clear(anyString());
+    }
+
+    @Test
+    public void revokeOtherDeviceSurfacesServerErrorCode() throws Exception {
+        when(keyStore.currentUserId()).thenReturn("u1");
+        when(keyStore.storedDeviceId("u1")).thenReturn("dev-current");
+        Call<Void> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.error(409, ResponseBody.create(
+                MediaType.get("application/json"),
+                "{\"error\":{\"code\":\"E2EE_DEVICE_CONFLICT\"}}")));
+        when(api.revokeDevice("dev-other")).thenReturn(call);
+
+        session.revokeOtherDevice("dev-other").test().awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_DEVICE_CONFLICT".equals(error.getMessage()));
     }
 
     @Test
@@ -478,10 +526,11 @@ public final class E2eeSessionTest {
         when(keyStore.deviceId("u1")).thenReturn("dev-shared");
         doAnswer(invocation -> {
             E2eeCrypto.KeyPair pair = invocation.getArgument(2);
+            E2eeCrypto.SigningKeyPair signing = invocation.getArgument(3);
             stored.set(new Identity(invocation.getArgument(1), pair.publicKey(),
-                    pair.privateKey()));
+                    pair.privateKey(), signing.publicKey(), signing.privateKey()));
             return null;
-        }).when(keyStore).put(eq("u1"), anyString(), any());
+        }).when(keyStore).put(eq("u1"), anyString(), any(), any());
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         try {
@@ -496,7 +545,7 @@ public final class E2eeSessionTest {
         } finally {
             pool.shutdownNow();
         }
-        verify(keyStore, times(1)).put(eq("u1"), anyString(), any());
+        verify(keyStore, times(1)).put(eq("u1"), anyString(), any(), any());
     }
 
     // ---- Boundary guards: null envelope entries must not crash ingest ----
@@ -898,9 +947,11 @@ public final class E2eeSessionTest {
         doAnswer(inv -> {
             String deviceId = inv.getArgument(1);
             E2eeCrypto.KeyPair pair = inv.getArgument(2);
-            stored.set(new Identity(deviceId, pair.publicKey(), pair.privateKey()));
+            E2eeCrypto.SigningKeyPair signing = inv.getArgument(3);
+            stored.set(new Identity(deviceId, pair.publicKey(), pair.privateKey(),
+                    signing.publicKey(), signing.privateKey()));
             return null;
-        }).when(keyStore).put(eq(USER_A), anyString(), any());
+        }).when(keyStore).put(eq(USER_A), anyString(), any(), any());
         when(keyStore.deviceId(USER_A)).thenReturn(DEV_NEW);
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -1096,6 +1147,145 @@ public final class E2eeSessionTest {
         }
     }
 
+    // ---- E2EE v2 sender-authenticated messages ----
+
+    @Test
+    public void v2EncryptSignsMessageAndRegistersSigningKey() throws Exception {
+        KeyPair me = E2eeCrypto.generateDeviceKeyPair();
+        KeyPair peer = E2eeCrypto.generateDeviceKeyPair();
+        SigningKeyPair meSign = E2eeCrypto.generateSigningKeyPair();
+        SigningKeyPair peerSign = E2eeCrypto.generateSigningKeyPair();
+        Identity identity = new Identity(DEV_ME, me.publicKey(), me.privateKey(),
+                meSign.publicKey(), meSign.privateKey());
+        ConversationE2eeDto state = new ConversationE2eeDto(true, List.of(
+                new MemberDeviceDto(USER_A, DEV_ME, E2eeCrypto.b64url(me.publicKey()),
+                        E2eeCrypto.b64url(meSign.publicKey())),
+                new MemberDeviceDto(USER_B, DEV_PEER, E2eeCrypto.b64url(peer.publicKey()),
+                        E2eeCrypto.b64url(peerSign.publicKey()))), true, 2);
+        stubEncryptSession(identity, state);
+
+        TestObserver<EncryptedMessage> observer = session
+                .encryptFor(CONV, "v2 hello", USER_A, "client-v2").test();
+        observer.awaitDone(5, TimeUnit.SECONDS).assertValueCount(1);
+        EncryptedMessage out = observer.values().get(0);
+        assertEquals(E2eeCrypto.ENCRYPTION_V2, out.encryption());
+        assertTrue(out.content().startsWith(E2eeCrypto.CONTENT_PREFIX_V2));
+        assertEquals("v2 hello", new E2eeCrypto().decryptV2(out.content(),
+                out.envelopes(), DEV_PEER, peer.privateKey(), CONV, USER_A,
+                "client-v2", Map.of(DEV_ME, meSign.publicKey())).orElseThrow());
+        ArgumentCaptor<RegisterDeviceRequest> request =
+                ArgumentCaptor.forClass(RegisterDeviceRequest.class);
+        verify(api).registerDevice(eq(DEV_ME), request.capture());
+        assertEquals(E2eeCrypto.b64url(meSign.publicKey()),
+                request.getValue().getSigningPublicKey());
+    }
+
+    @Test
+    public void v2DecryptNowUsesTofuUntilVerifiedThenPinsSigningKey() throws Exception {
+        KeyPair me = E2eeCrypto.generateDeviceKeyPair();
+        KeyPair sender = E2eeCrypto.generateDeviceKeyPair();
+        SigningKeyPair meSign = E2eeCrypto.generateSigningKeyPair();
+        SigningKeyPair senderSign = E2eeCrypto.generateSigningKeyPair();
+        Identity identity = new Identity(DEV_PEER, me.publicKey(), me.privateKey(),
+                meSign.publicKey(), meSign.privateKey());
+        when(keyStore.currentUserId()).thenReturn(USER_B);
+        when(keyStore.identity(USER_B)).thenReturn(identity);
+        E2eeCrypto crypto = new E2eeCrypto();
+        EncryptedMessage msg = crypto.encryptV2("pinned", CONV, USER_A, DEV_ME,
+                senderSign.privateKey(), "m-v2", List.of(
+                        new E2eeCrypto.DevicePublicKey(DEV_ME, sender.publicKey()),
+                        new E2eeCrypto.DevicePublicKey(DEV_PEER, me.publicKey())));
+        List<E2eeEnvelopeDto> envelopes = new ArrayList<>();
+        for (E2eeCrypto.Envelope envelope : msg.envelopes()) {
+            envelopes.add(new E2eeEnvelopeDto(envelope.deviceId(),
+                    envelope.wrappedKey()));
+        }
+
+        // No trust record yet: TOFU verifies the embedded signing key.
+        assertEquals("pinned", session.decryptNow(CONV, USER_A, "m-v2",
+                msg.content(), envelopes).orElseThrow());
+
+        byte[] transcript = KeysetCheck.transcriptV2(UUID.fromString(CONV), List.of(
+                new KeysetCheck.UserRoster(UUID.fromString(USER_A), List.of(
+                        new KeysetCheck.Device(UUID.fromString(DEV_ME),
+                                KeysetCheck.ALGORITHM_X25519, sender.publicKey(),
+                                senderSign.publicKey()))),
+                new KeysetCheck.UserRoster(UUID.fromString(USER_B), List.of(
+                        new KeysetCheck.Device(UUID.fromString(DEV_PEER),
+                                KeysetCheck.ALGORITHM_X25519, me.publicKey(),
+                                meSign.publicKey())))));
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(tokensFor(USER_B)));
+        session.markVerified(CONV, transcript).blockingAwait();
+        assertEquals("pinned", session.decryptNow(CONV, USER_A, "m-v2",
+                msg.content(), envelopes).orElseThrow());
+
+        // A validly self-signed message from a different signing key is
+        // rejected once the sender's v2 roster is pinned.
+        SigningKeyPair rogue = E2eeCrypto.generateSigningKeyPair();
+        EncryptedMessage forged = crypto.encryptV2("forged", CONV, USER_A, DEV_ME,
+                rogue.privateKey(), "m-v2-forged", List.of(
+                        new E2eeCrypto.DevicePublicKey(DEV_ME, sender.publicKey()),
+                        new E2eeCrypto.DevicePublicKey(DEV_PEER, me.publicKey())));
+        List<E2eeEnvelopeDto> forgedEnvelopes = new ArrayList<>();
+        for (E2eeCrypto.Envelope envelope : forged.envelopes()) {
+            forgedEnvelopes.add(new E2eeEnvelopeDto(envelope.deviceId(),
+                    envelope.wrappedKey()));
+        }
+        assertTrue(session.decryptNow(CONV, USER_A, "m-v2-forged",
+                forged.content(), forgedEnvelopes).isEmpty());
+
+        // Once the v2 keyset is pinned, a legacy v1 ciphertext is a downgrade.
+        EncryptedMessage legacy = crypto.encrypt("legacy", CONV, USER_A, "m-v1",
+                List.of(new E2eeCrypto.DevicePublicKey(DEV_ME, sender.publicKey()),
+                        new E2eeCrypto.DevicePublicKey(DEV_PEER, me.publicKey())));
+        List<E2eeEnvelopeDto> legacyEnvelopes = new ArrayList<>();
+        for (E2eeCrypto.Envelope envelope : legacy.envelopes()) {
+            legacyEnvelopes.add(new E2eeEnvelopeDto(envelope.deviceId(),
+                    envelope.wrappedKey()));
+        }
+        assertTrue(session.decryptNow(CONV, USER_A, "m-v1",
+                legacy.content(), legacyEnvelopes).isEmpty());
+    }
+
+    @Test
+    public void v2EncryptRejectsRosterWithoutSigningKey() throws Exception {
+        KeyPair me = E2eeCrypto.generateDeviceKeyPair();
+        KeyPair peer = E2eeCrypto.generateDeviceKeyPair();
+        SigningKeyPair meSign = E2eeCrypto.generateSigningKeyPair();
+        Identity identity = new Identity(DEV_ME, me.publicKey(), me.privateKey(),
+                meSign.publicKey(), meSign.privateKey());
+        ConversationE2eeDto state = new ConversationE2eeDto(true, List.of(
+                new MemberDeviceDto(USER_A, DEV_ME, E2eeCrypto.b64url(me.publicKey()),
+                        E2eeCrypto.b64url(meSign.publicKey())),
+                new MemberDeviceDto(USER_B, DEV_PEER, E2eeCrypto.b64url(peer.publicKey()))),
+                true, 2);
+        stubEncryptSession(identity, state);
+
+        session.encryptFor(CONV, "no signing key", USER_A, "client-missing").test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_STALE_DEVICES".equals(error.getMessage()));
+    }
+
+    @Test
+    public void v2EncryptRejectsLocalIdentityWithoutSigningKey() throws Exception {
+        KeyPair me = E2eeCrypto.generateDeviceKeyPair();
+        KeyPair peer = E2eeCrypto.generateDeviceKeyPair();
+        SigningKeyPair peerSign = E2eeCrypto.generateSigningKeyPair();
+        Identity identity = new Identity(DEV_ME, me.publicKey(), me.privateKey());
+        ConversationE2eeDto state = new ConversationE2eeDto(true, List.of(
+                new MemberDeviceDto(USER_A, DEV_ME, E2eeCrypto.b64url(me.publicKey()),
+                        E2eeCrypto.b64url(E2eeCrypto.generateSigningKeyPair().publicKey())),
+                new MemberDeviceDto(USER_B, DEV_PEER, E2eeCrypto.b64url(peer.publicKey()),
+                        E2eeCrypto.b64url(peerSign.publicKey()))), true, 2);
+        stubEncryptSession(identity, state);
+
+        session.encryptFor(CONV, "old identity", USER_A, "client-old").test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertError(error -> error instanceof E2eeSession.E2eeException
+                        && "E2EE_KEYSET_INVALID".equals(error.getMessage()));
+    }
+
     // ---- helpers ----
 
     /**
@@ -1183,5 +1373,20 @@ public final class E2eeSessionTest {
         String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ("{\"sub\":\"" + userId + "\"}").getBytes(StandardCharsets.UTF_8));
         return new Tokens("header." + payload + ".sig", 0L, "refresh");
+    }
+
+    @Test
+    public void decryptMessageWithNullSubjectCompletesEmptyWithoutNpe() {
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                "{}".getBytes(StandardCharsets.UTF_8));
+        when(tokenStore.readTokens())
+                .thenReturn(Maybe.just(new Tokens("header." + payload + ".sig", 0L, "refresh")));
+
+        session.decryptMessage(CONV, USER_B, "m-null-sub", "cipher", List.of())
+                .test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertComplete()
+                .assertNoValues();
+        verify(keyStore, org.mockito.Mockito.never()).identity(org.mockito.ArgumentMatchers.any());
     }
 }

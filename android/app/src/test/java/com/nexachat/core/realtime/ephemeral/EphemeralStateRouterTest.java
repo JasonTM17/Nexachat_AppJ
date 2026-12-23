@@ -61,9 +61,76 @@ public final class EphemeralStateRouterTest {
         when(realtimeSession.sendTyping(org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
     }
 
+    private final io.reactivex.rxjava3.disposables.CompositeDisposable subscriptions =
+            new io.reactivex.rxjava3.disposables.CompositeDisposable();
+
     @After
     public void tearDown() {
+        subscriptions.dispose();
         if (router != null) router.close();
+    }
+
+    @Test
+    public void constructorDoesNotSubscribeUntilForegroundAndForegroundIsIdempotent() {
+        createRouter(true);
+
+        assertFalse("STOMP events must stay cold before foreground", chatEvents.hasSubscribers());
+        assertFalse("session events must stay cold before foreground", sessionSignals.hasSubscribers());
+        assertFalse("lifecycle events must stay cold before foreground",
+                lifecycleSignals.hasSubscribers());
+        assertFalse("Firebase status must stay cold before foreground",
+                firebase.statuses.hasSubscribers());
+        assertFalse("Firebase presence must stay cold before foreground",
+                firebase.presenceEvents.hasSubscribers());
+        assertFalse("Firebase typing must stay cold before foreground",
+                firebase.typingEvents.hasSubscribers());
+
+        router.onAppForeground();
+        assertTrue(chatEvents.hasSubscribers());
+        assertTrue(sessionSignals.hasSubscribers());
+        assertTrue(lifecycleSignals.hasSubscribers());
+        assertTrue(firebase.statuses.hasSubscribers());
+        assertTrue(firebase.presenceEvents.hasSubscribers());
+        assertTrue(firebase.typingEvents.hasSubscribers());
+
+        // Repeated foreground callbacks (e.g. multiple activities resuming) must not duplicate.
+        router.onAppForeground();
+        subscriptions.add(router.typingEvents().subscribe(typing::add));
+        chatEvents.onNext(new ChatEvent.UserTyping("conversation-1", "peer-1", "Lan"));
+        assertEquals(1, typing.size());
+
+        router.onAppBackground();
+        assertFalse(chatEvents.hasSubscribers());
+        assertFalse(sessionSignals.hasSubscribers());
+        assertFalse(lifecycleSignals.hasSubscribers());
+        assertFalse(firebase.statuses.hasSubscribers());
+        assertFalse(firebase.presenceEvents.hasSubscribers());
+        assertFalse(firebase.typingEvents.hasSubscribers());
+
+        router.onAppForeground();
+        chatEvents.onNext(new ChatEvent.UserTyping("conversation-1", "peer-2", "Minh"));
+        assertEquals("one subscription per foreground, not duplicates", 2, typing.size());
+    }
+
+    @Test
+    public void closeDisposesSourcesAndLaterForegroundDoesNotResubscribe() {
+        createRouter(true);
+        router.onAppForeground();
+        assertTrue(sessionSignals.hasSubscribers());
+
+        router.close();
+
+        assertFalse(chatEvents.hasSubscribers());
+        assertFalse(sessionSignals.hasSubscribers());
+        assertFalse(lifecycleSignals.hasSubscribers());
+        assertFalse(firebase.statuses.hasSubscribers());
+        assertFalse(firebase.presenceEvents.hasSubscribers());
+        assertFalse(firebase.typingEvents.hasSubscribers());
+
+        router.onAppForeground();
+        assertFalse(chatEvents.hasSubscribers());
+        assertFalse(sessionSignals.hasSubscribers());
+        assertFalse(firebase.statuses.hasSubscribers());
     }
 
     @Test
@@ -78,8 +145,8 @@ public final class EphemeralStateRouterTest {
     @Test
     public void firebaseTakesOnlyEphemeralEventsAfterReadyAndFallbackRestoresStomp() {
         createRouter(true);
-        router.typingEvents().subscribe(typing::add);
-        router.presenceEvents().subscribe(presence::add);
+        subscriptions.add(router.typingEvents().subscribe(typing::add));
+        subscriptions.add(router.presenceEvents().subscribe(presence::add));
         router.onAppForeground();
 
         chatEvents.onNext(new ChatEvent.UserTyping("conversation-1", "peer-1", "Lan"));
@@ -107,7 +174,7 @@ public final class EphemeralStateRouterTest {
     @Test
     public void staleEpochAndGenerationCallbacksCannotSelectOrPublish() {
         createRouter(true);
-        router.typingEvents().subscribe(typing::add);
+        subscriptions.add(router.typingEvents().subscribe(typing::add));
         router.onAppForeground();
         long oldGeneration = firebase.generation;
 
@@ -169,7 +236,7 @@ public final class EphemeralStateRouterTest {
     private void createRouter(boolean enabled) {
         router = new EphemeralStateRouter(tokenRefresher, sessionEvents,
                 new StompEphemeralStateSource(realtimeSession, tokenRefresher), firebase, enabled);
-        router.selectionChanges().subscribe(selections::add);
+        subscriptions.add(router.selectionChanges().subscribe(selections::add));
     }
 
     private EphemeralTransport currentTransport() {

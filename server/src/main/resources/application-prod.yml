@@ -27,11 +27,6 @@ server:
     enabled: true
     mime-types: application/json,application/xml,text/html,text/xml,text/plain,application/javascript
     min-response-size: 1024
-  error:
-    include-exception: false
-    include-message: never
-    include-binding-errors: never
-    include-stacktrace: never
 
 logging:
   level:
@@ -39,13 +34,30 @@ logging:
     com.nexachat: INFO
 
 spring:
+  web:
+    error:
+      include-exception: false
+      include-message: never
+      include-binding-errors: never
+      include-stacktrace: never
   lifecycle:
     timeout-per-shutdown-phase: 20s
   jpa:
     open-in-view: false
   flyway:
     validate-on-migrate: true
-  jackson:
+    # Migrations run on a dedicated direct connection with session timeouts
+    # disabled: schema DDL can legitimately outlive the request-path timeout,
+    # and keeping it off the Hikari pool prevents SET session values from
+    # leaking into pooled application connections.
+    url: ${DATABASE_URL}
+    user: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    # Spring Boot joins init-sqls into one Flyway initSql string separated by
+    # spaces, so both SET statements must share one semicolon-terminated entry.
+    init-sqls:
+      - "SET statement_timeout = 0; SET lock_timeout = 0"
+  jackson2:
     deserialization:
       fail-on-unknown-properties: false
       fail-on-null-for-primitives: false
@@ -63,6 +75,11 @@ spring:
       validation-timeout: 5000
       max-lifetime: 1800000
       leak-detection-threshold: 60000
+      # Bound runaway statements and lock waits on every pooled connection so
+      # one pathological query cannot pin the small pool. Retention jobs set a
+      # longer SET LOCAL statement_timeout explicitly; Flyway runs on its own
+      # connection with timeouts disabled (see spring.flyway above).
+      connection-init-sql: "SET statement_timeout = ${NEXACHAT_DB_STATEMENT_TIMEOUT_MS:10000}; SET lock_timeout = ${NEXACHAT_DB_LOCK_TIMEOUT_MS:3000}"
   servlet:
     multipart:
       max-file-size: 25MB
@@ -82,3 +99,11 @@ nexachat:
   storage:
     # The local provider requires STORAGE_ROOT; S3 deployments do not use a local upload path.
     root: ${STORAGE_ROOT:./data/uploads}
+  swagger:
+    enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

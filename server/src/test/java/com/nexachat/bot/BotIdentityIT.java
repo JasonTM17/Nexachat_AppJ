@@ -15,8 +15,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Real PostgreSQL evidence for V49 dynamic bot identity, its SQL defenses,
- * fresh/V48 migration paths, real delivery counts and history tombstones.
+ * Real PostgreSQL evidence for V98 dynamic bot identity, its SQL defenses,
+ * fresh/V97 migration paths, real delivery counts and history tombstones.
  */
 class BotIdentityIT extends BotTestSupport {
 
@@ -29,7 +29,7 @@ class BotIdentityIT extends BotTestSupport {
     // ----------------------------------------------------------- migrations
 
     @Test
-    void freshDatabaseAppliesV49WithCompleteSchemaAndBuiltinSeeds() {
+    void freshDatabaseAppliesV98WithCompleteSchemaAndBuiltinSeeds() {
         try (PostgresTestDatabase database = PostgresTestDatabase.create("bot-identity-fresh")) {
             Flyway flyway = flyway(database, null);
             flyway.migrate();
@@ -37,7 +37,7 @@ class BotIdentityIT extends BotTestSupport {
 
             JdbcTemplate jdbc = new JdbcTemplate(database.dataSource());
             assertThat(jdbc.queryForObject(
-                    "SELECT count(*) FROM flyway_schema_history WHERE version = '49' AND success",
+                    "SELECT count(*) FROM flyway_schema_history WHERE version = '98' AND success",
                     Integer.class)).isEqualTo(1);
             for (String table : List.of("bots", "bot_commands", "bot_delivery",
                     "bot_updates", "bot_credential_operations")) {
@@ -109,8 +109,8 @@ class BotIdentityIT extends BotTestSupport {
     @Test
     void v48UpgradePreservesHistoryAndBackfillsKindEpochsAndRegistry() {
         try (PostgresTestDatabase database = PostgresTestDatabase.create("bot-identity-upgrade")) {
-            Flyway upToV48 = flyway(database, "48");
-            upToV48.migrate();
+            Flyway upToV97 = flyway(database, "97");
+            upToV97.migrate();
             JdbcTemplate jdbc = new JdbcTemplate(database.dataSource());
 
             UUID humanId = UUID.fromString("10000000-0000-4000-8000-000000000001");
@@ -134,7 +134,7 @@ class BotIdentityIT extends BotTestSupport {
             latest.validate();
 
             assertThat(jdbc.queryForObject(
-                    "SELECT count(*) FROM flyway_schema_history WHERE version = '49' AND success",
+                    "SELECT count(*) FROM flyway_schema_history WHERE version = '98' AND success",
                     Integer.class)).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT account_kind FROM users WHERE id = ?",
                     String.class, HELPER_ID)).isEqualTo("BOT");

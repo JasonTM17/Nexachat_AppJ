@@ -13,8 +13,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -310,8 +310,8 @@ class SummaryScopeApiIT {
         jdbcTemplate.update("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
                 conversationId, caller.getId());
         postSummary(caller, body("TODAY", null, "Asia/Ho_Chi_Minh"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
         // The remaining member still gets their own result.
         postSummary(peer, body("TODAY", null, "Asia/Ho_Chi_Minh")).andExpect(status().isOk());
     }

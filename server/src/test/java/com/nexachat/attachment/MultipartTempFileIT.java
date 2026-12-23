@@ -14,7 +14,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
+import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRestTemplate;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpEntity;
@@ -61,6 +62,7 @@ import static org.mockito.Mockito.when;
  * bean is mocked so a test can observe the part on disk while the controller
  * is still inside {@code store()} without writing a real object.</p>
  */
+@AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"it", "render"})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
@@ -82,6 +84,7 @@ class MultipartTempFileIT {
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
         registry.add("nexachat.storage.root", STORAGE_ROOT::toString);
+        registry.add("STORAGE_ROOT", STORAGE_ROOT::toString);
         registry.add("NEXACHAT_MULTIPART_TEMP_DIR", MULTIPART_DIR::toString);
     }
 

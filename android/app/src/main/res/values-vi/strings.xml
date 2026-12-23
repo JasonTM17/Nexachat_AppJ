@@ -7,29 +7,26 @@
     <!-- Auth -->
     <string name="auth_login_identifier_label">Email hoặc số điện thoại</string>
     <string name="auth_email_label">Địa chỉ email</string>
-    <string name="auth_email_placeholder" translatable="false">name@example.com</string>
     <string name="signup_send_code">Gửi mã</string>
     <string name="signup_change_email">Đổi email</string>
     <string name="cd_signup_code">Mã xác minh đăng ký</string>
     <string name="error_login_identifier_required">Nhập email hoặc số điện thoại</string>
-    <string name="error_login_identifier_invalid">Nhập email hoặc số điện thoại quốc tế hợp lệ</string>
-    <string name="auth_phone_label">Số điện thoại</string>
-    <string name="auth_phone_placeholder" translatable="false">+84 901 234 567</string>
+    <string name="error_login_identifier_invalid">Kiểm tra lại email hoặc số điện thoại</string>
     <string name="auth_password_label">Mật khẩu</string>
     <string name="auth_display_name_label">Tên hiển thị</string>
     <string name="auth_confirm_password_label">Nhập lại mật khẩu</string>
     <string name="auth_current_password_label">Mật khẩu hiện tại</string>
     <string name="auth_new_password_label">Mật khẩu mới</string>
     <string name="profile_password_changed">Đã đổi mật khẩu. Các thiết bị khác đã đăng xuất.</string>
+    <string name="profile_edit_title">Chỉnh sửa hồ sơ</string>
     <string name="profile_change_avatar">Đổi ảnh đại diện</string>
     <string name="group_change_avatar">Đổi ảnh nhóm</string>
     <string name="error_current_password_required">Nhập mật khẩu hiện tại</string>
     <string name="action_sign_in">Đăng nhập</string>
+    <string name="auth_mode_sign_up">Đăng ký</string>
     <string name="action_create_account">Tạo tài khoản</string>
-    <string name="auth_tagline">Tin nhắn, gọi điện và nhóm — riêng tư</string>
 
     <!-- Auth field validation -->
-    <string name="error_phone_required">Nhập số điện thoại</string>
     <string name="error_phone_invalid">Nhập số điện thoại quốc tế hợp lệ</string>
     <string name="error_password_short">Mật khẩu tối thiểu 8 ký tự</string>
     <string name="error_display_name_required">Nhập tên hiển thị</string>
@@ -42,15 +39,18 @@
     <string name="error_network">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="server_starting">Máy chủ đang khởi động, vui lòng chờ…</string>
     <string name="error_generic">Có lỗi xảy ra. Hãy thử lại.</string>
+    <string name="error_account_suspended">Tài khoản này đã bị tạm khóa.</string>
     <string name="error_not_member">Bạn không còn trong cuộc trò chuyện này</string>
 
     <!-- Inbox -->
     <string name="inbox_title">Tin nhắn</string>
     <string name="inbox_empty">Chưa có cuộc trò chuyện nào</string>
+    <string name="inbox_loading_conversations">Đang tải cuộc trò chuyện…</string>
+    <string name="inbox_network_retry">Không tải được cuộc trò chuyện. Hãy thử lại khi có mạng.</string>
     <string name="inbox_empty_hint">Nhấn Tin nhắn mới để tìm người trên NexaChat.</string>
     <string name="inbox_empty_unread">Không có tin chưa đọc</string>
     <string name="inbox_empty_groups">Chưa có nhóm nào</string>
-    <string name="inbox_search_hint">Tìm người</string>
+    <string name="inbox_search_hint">Tìm người hoặc tin nhắn</string>
     <string name="inbox_active_now_header">ĐANG HOẠT ĐỘNG</string>
     <string name="inbox_view_all">Xem tất cả</string>
     <string name="inbox_filter_all">Tất cả</string>
@@ -72,7 +72,10 @@
     <string name="conversation_marked_unread">Đã đánh dấu chưa đọc</string>
     <string name="conversation_marked_read">Đã đánh dấu đã đọc</string>
     <string name="inbox_preview_draft">Nháp: %1$s</string>
+    <!-- Own last message preview prefix, matching Web's "Bạn: " inbox prefix. -->
+    <string name="inbox_preview_you">Bạn: %1$s</string>
     <string name="conversation_muted">Đã tắt thông báo</string>
+    <string name="conversation_muted_forever">Đã tắt thông báo cho đến khi bạn bật lại</string>
     <string name="conversation_unmuted">Đã bật thông báo</string>
     <string name="conversation_archived">Đã lưu trữ</string>
     <string name="conversation_archived_snackbar">Đã lưu trữ cuộc trò chuyện</string>
@@ -92,9 +95,6 @@
     <string name="archive_filter_sender">Người gửi</string>
     <string name="archive_filter_date">Ngày</string>
     <string name="archive_filter_sender_value">Người gửi: %1$s</string>
-    <string name="archive_filter_date_value" translatable="false">%1$s – %2$s</string>
-    <string name="archive_details_format" translatable="false">%1$s · %2$s</string>
-    <string name="archive_file_details" translatable="false">%1$s · %2$s</string>
     <string name="archive_clear_filters">Xóa lọc</string>
     <string name="archive_empty">Chưa có nội dung nào</string>
     <string name="archive_empty_hint">Ảnh, tệp và liên kết trong cuộc trò chuyện này sẽ hiện ở đây.</string>
@@ -126,13 +126,12 @@
     <string name="a11y_contacts_section_jump">Chuyển đến liên hệ %1$s</string>
     <string name="a11y_contacts_section_other">Chuyển đến liên hệ khác</string>
     <string name="search_title">Tìm người</string>
-    <string name="search_label">SĐT hoặc tên</string>
     <string name="search_no_results">Không tìm thấy người dùng</string>
-    <string name="search_no_results_hint">Thử số điện thoại hoặc tên khác.</string>
-    <string name="search_press_to_find">Nhập SĐT hoặc tên, rồi nhấn tìm kiếm.</string>
-    <string name="add_by_phone_title">Thêm theo SĐT</string>
     <string name="contact_added">Đã thêm vào danh bạ</string>
     <string name="contact_alias_label">Biệt danh</string>
+    <string name="contact_alias_helper">Chỉ bạn thấy · Để trống để xóa biệt danh</string>
+    <string name="contact_alias_saved">Đã lưu biệt danh</string>
+    <string name="contact_alias_saving">Đang lưu…</string>
     <string name="action_search">Tìm người</string>
     <string name="action_add_contact">Thêm liên hệ</string>
     <string name="action_add">Thêm</string>
@@ -150,6 +149,9 @@
     <string name="loading_status">Đang tải</string>
     <string name="cd_back">Quay lại</string>
     <string name="cd_edit_name">Sửa tên</string>
+    <string name="cd_edit_bio">Sửa giới thiệu</string>
+    <string name="profile_bio_hint">Giới thiệu</string>
+    <string name="profile_bio_empty">Thêm giới thiệu</string>
 
     <!-- Contacts errors -->
     <string name="error_already_contact">Đã có trong danh bạ</string>
@@ -163,12 +165,11 @@
     <!-- Settings -->
     <string name="settings_language">Ngôn ngữ</string>
     <string name="language_system_default">Theo hệ thống</string>
-    <string name="language_name_vietnamese" translatable="false">Tiếng Việt</string>
-    <string name="language_name_english" translatable="false">English</string>
 
     <!-- Chat placeholder -->
     <string name="chat_title">Trò chuyện</string>
     <string name="chat_empty">Chưa có tin nhắn</string>
+    <string name="chat_loading_messages">Đang tải tin nhắn…</string>
     <string name="chat_empty_hint">Hãy chào để bắt đầu cuộc trò chuyện.</string>
     <string name="a11y_open_chat_actions">Tùy chọn tin nhắn</string>
 
@@ -195,6 +196,12 @@
     <string name="e2ee_error_unsupported">Mã hóa chỉ khả dụng trong trò chuyện trực tiếp.</string>
     <string name="e2ee_error_limit">Đã đạt giới hạn thiết bị. Hãy xóa một thiết bị trước.</string>
     <string name="e2ee_error_conflict">ID thiết bị này đã được đăng ký trên tài khoản khác.</string>
+    <string name="e2ee_error_v2_required">Chính sách máy chủ bắt buộc E2EE v2 có chữ ký. Hãy nhờ người liên hệ cập nhật NexaChat rồi thử lại.</string>
+    <string name="e2ee_protocol_v2">Giao thức: E2EE v2 (ký số Ed25519)</string>
+    <string name="e2ee_protocol_v1">Giao thức: E2EE v1 (cũ)</string>
+    <string name="e2ee_v2_required_hint">Chính sách máy chủ bắt buộc E2EE v2 có chữ ký khi bật mới.</string>
+    <string name="e2ee_device_badge_v2">v2 ký số</string>
+    <string name="e2ee_device_badge_v1">v1 cũ</string>
     <string name="e2ee_send_disabled_retry">Mã hóa đầu cuối đã tắt. Kiểm tra rồi gửi lại.</string>
     <string name="e2ee_composer_unsupported">Tính năng đa phương tiện chưa khả dụng trong trò chuyện mã hóa</string>
     <string name="cd_e2ee_lock">Đã mã hóa đầu-cuối</string>
@@ -204,6 +211,10 @@
     <string name="e2ee_peer_fallback">người liên hệ</string>
     <string name="e2ee_action_turn_on">Bật</string>
     <string name="e2ee_action_turn_off">Tắt</string>
+    <string name="e2ee_action_remove_device">Xóa</string>
+    <string name="e2ee_cd_remove_device">Xóa thiết bị %1$s</string>
+    <string name="e2ee_remove_device_confirm_title">Gỡ khóa mã hóa của thiết bị này?</string>
+    <string name="e2ee_remove_device_confirm_body">Thiết bị vẫn đăng nhập và có thể tự đăng ký khóa mới. Nếu bị mất máy, hãy chọn “Đăng xuất mọi thiết bị”. Bạn có thể cần đối chiếu lại mã bảo mật với người trò chuyện.</string>
     <string name="e2ee_verify_state_not_verified">Chưa xác minh</string>
     <string name="e2ee_verify_state_verified">Đã xác minh</string>
     <string name="e2ee_verify_state_changed">Đã thay đổi — hãy đối chiếu lại</string>
@@ -225,13 +236,11 @@
     <string name="message_not_sent">Chưa gửi</string>
 
     <string name="chat_typing">đang nhập…</string>
-    <string name="msg_seen">Đã xem</string>
     <string name="chat_offline">Mất kết nối</string>
     <string name="cd_send">Gửi</string>
-    <string name="cd_sending">Đang gửi</string>
     <string name="cd_group_info">Thông tin nhóm</string>
+    <string name="cd_view_profile">Xem trang cá nhân</string>
     <string name="cd_attach">Đính kèm</string>
-    <string name="cd_remove_attachment">Xóa tệp đính kèm</string>
     <string name="cd_open_attachment">Mở tệp đính kèm</string>
     <string name="cd_play_video">Phát video</string>
     <string name="cd_sent">Đã gửi</string>
@@ -242,7 +251,6 @@
     <!-- Message interactions -->
     <string name="action_reply">Trả lời</string>
     <string name="action_reply_desc">Trích dẫn tin nhắn này trong cuộc trò chuyện</string>
-    <string name="dialog_reaction_picker_title">Thả cảm xúc</string>
     <string name="a11y_reaction_chip_by_me">%1$s, %2$d, của bạn</string>
     <string name="action_pin">Ghim</string>
     <string name="action_pin_desc">Ghim lên đầu cuộc trò chuyện</string>
@@ -251,14 +259,12 @@
     <string name="action_pin_conversation">Ghim trò chuyện</string>
     <string name="action_unpin_conversation">Bỏ ghim trò chuyện</string>
     <string name="pinned_title">Đã ghim</string>
-    <string name="pinned_count" translatable="false">%1$d/%2$d</string>
     <plurals name="pinned_position">
         <item quantity="other">Đã ghim %1$d trong %2$d</item>
     </plurals>
     <string name="reply_unavailable">Tin nhắn không khả dụng</string>
     <string name="cd_cancel_reply">Hủy trả lời</string>
     <string name="cd_reply_quote">Trả lời %1$s: %2$s</string>
-    <string name="action_jump_to_message">Đi tới tin nhắn</string>
     <string name="error_pin_limit">Chỉ ghim được tối đa 3 tin nhắn</string>
     <string name="error_conversation_pin_limit">Chỉ ghim được tối đa 5 cuộc trò chuyện</string>
     <string name="cd_pinned_conversation">Đã ghim cuộc trò chuyện</string>
@@ -279,13 +285,54 @@
     <string name="location_permission_required">Cần quyền vị trí để chia sẻ vị trí của bạn</string>
     <string name="location_permission_rationale">Cần quyền vị trí để chia sẻ vị trí hiện tại của bạn.</string>
     <string name="location_unavailable">Không xác định được vị trí của bạn</string>
+    <string name="location_fetching">Đang lấy vị trí của bạn…</string>
     <string name="location_disabled">Hãy bật định vị để chia sẻ vị trí</string>
+    <!-- Vị trí trực tiếp: phiên của chính người chia sẻ, chỉ nằm trong bộ nhớ. -->
+    <string name="live_location_channel">Vị trí trực tiếp</string>
+    <string name="live_location_channel_description">Hiển thị khi bạn đang chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_notification_title">Đang chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_notification_text">Kết thúc sau %1$s</string>
+    <string name="live_location_notification_stop">Dừng chia sẻ</string>
+    <string name="live_location_notification_public_text">Thông báo đang chạy</string>
+    <string name="live_location_share_title">Chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_duration_15m">15 phút</string>
+    <string name="live_location_duration_1h">1 giờ</string>
+    <string name="live_location_duration_8h">8 giờ</string>
+    <string name="live_location_started">Bạn đang chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_start_failed">Không thể bắt đầu chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_unavailable">Hiện chưa thể chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_rate_limited">Quá nhiều lần thử. Hãy thử lại sau ít phút.</string>
+    <string name="live_location_blocked">Bạn không thể chia sẻ vị trí trực tiếp với người này</string>
+    <string name="live_location_stop_action">Dừng</string>
+    <string name="cd_live_location_stop">Dừng chia sẻ vị trí trực tiếp của bạn</string>
+    <string name="live_location_self_banner">Đang chia sẻ vị trí trực tiếp · còn %1$s</string>
+    <string name="live_location_peer_banner">Có người đang chia sẻ vị trí trực tiếp · còn %1$s</string>
+    <!-- Chọn vị trí: ghim đứng yên giữa màn hình, người dùng di chuyển bản đồ. -->
+    <string name="picker_title">Chọn vị trí</string>
+    <string name="picker_search_hint">Địa điểm, đường phố, thành phố</string>
+    <string name="picker_use_current">Vị trí của tôi</string>
+    <string name="picker_share">Gửi vị trí này</string>
+    <string name="picker_address_resolving">Đang tìm địa chỉ…</string>
+    <string name="picker_address_unavailable">Không có địa chỉ cho vị trí này</string>
+    <string name="picker_center_hint">Di chuyển bản đồ để đặt ghim</string>
+    <string name="picker_search_empty">Không tìm thấy địa điểm nào</string>
+    <string name="picker_location_unavailable">Không xác định được vị trí của bạn. Hãy di chuyển bản đồ.</string>
+    <string name="cd_picker_pin">Ghim đánh dấu vị trí bạn sẽ gửi</string>
+    <string name="viewer_open_external">Mở ứng dụng bản đồ</string>
+    <string name="viewer_live_active">Trực tiếp · còn %1$s</string>
+    <string name="viewer_live_ended">Đã kết thúc chia sẻ vị trí trực tiếp</string>
+    <string name="viewer_live_waiting">Đang chờ vị trí trực tiếp…</string>
     <string name="contact_pick_error">Không đọc được liên hệ đó</string>
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
     <string name="media_attachment">Đính kèm</string>
     <string name="error_attachment_open">Không có ứng dụng mở được tệp này</string>
-    <string name="error_attachment_too_large">Tệp vượt quá giới hạn 25 MB</string>
-    <string name="error_attachment_mime_not_allowed">Loại tệp này không được hỗ trợ</string>
+    <string name="error_attachment_too_large">Tệp vượt quá 25 MB. Hãy chọn tệp nhỏ hơn.</string>
+    <string name="error_staged_attachment_too_large">Tệp quá lớn. Hãy chọn tệp nhỏ hơn.</string>
+    <string name="action_unsent_attachment_options">Mở tùy chọn tệp chưa gửi</string>
+    <string name="action_discard_unsent_attachment">Bỏ tệp chưa gửi</string>
+    <string name="action_discard_unsent_attachment_desc">Bỏ mục này khỏi cuộc trò chuyện</string>
+    <string name="dialog_discard_unsent_attachment_body">Chỉ bỏ mục chưa gửi khỏi cuộc trò chuyện này. Tệp gốc vẫn còn trên thiết bị.</string>
+    <string name="error_attachment_mime_not_allowed">Định dạng tệp này chưa được hỗ trợ. Hãy chọn tệp khác.</string>
 
     <!-- Group -->
     <string name="group_create_title">Nhóm mới</string>
@@ -296,7 +343,6 @@
     <string name="group_members_label">Thành viên</string>
     <string name="group_add_member_empty">Tất cả liên hệ của bạn đã có trong nhóm này</string>
     <string name="group_role_admin">Quản trị viên</string>
-    <string name="group_member_self">%1$s (bạn)</string>
     <string name="group_remove_member_confirm">Xóa %1$s khỏi nhóm này?</string>
     <string name="cd_remove_member_named">Xóa %1$s khỏi nhóm</string>
     <string name="group_leave_confirm">Rời khỏi nhóm này?</string>
@@ -332,21 +378,16 @@
     <string name="action_delete_for_me_desc">Chỉ xóa tin nhắn với bạn</string>
     <string name="action_admin_delete">Gỡ tin nhắn</string>
     <string name="action_admin_delete_desc">Gỡ tin nhắn với tất cả thành viên</string>
-    <string name="action_more_options">Tùy chọn khác</string>
     <string name="attachment_picker_title">Đính kèm</string>
-    <string name="attachment_pick_image">Ảnh</string>
-    <string name="attachment_pick_file">Tệp</string>
     <string name="forwarded_snackbar">Đã chuyển tiếp</string>
+    <string name="chat_opening_message">Đang mở tin nhắn…</string>
     <string name="action_view">Xem</string>
 
     <!-- Message Edit -->
-    <string name="edit_message_title">Chỉnh sửa tin nhắn</string>
     <string name="cd_cancel_edit">Hủy chỉnh sửa</string>
     <string name="message_edited">Đã chỉnh sửa</string>
 
     <!-- Message Delete -->
-    <string name="dialog_delete_message_title">Xóa tin nhắn?</string>
-    <string name="dialog_delete_message_body">Xóa tin nhắn này với mọi người?</string>
     <string name="dialog_recall_message_title">Thu hồi tin nhắn?</string>
     <string name="dialog_recall_message_body">Thu hồi tin nhắn này với mọi người?</string>
     <string name="dialog_delete_for_me_title">Xóa ở phía tôi?</string>
@@ -358,10 +399,10 @@
 
     <!-- In-Chat Search -->
     <string name="search_in_chat_placeholder">Tìm trong trò chuyện…</string>
+    <string name="search_in_chat_loading">Đang tìm tin nhắn…</string>
     <string name="search_in_chat_no_results">Không tìm thấy tin nhắn</string>
     <string name="search_in_chat_empty_hint">Thử tên hoặc cụm từ khác.</string>
     <string name="search_in_chat_error">Không tìm kiếm được. Hãy thử lại.</string>
-    <string name="search_in_chat_too_short">Nhập ít nhất 2 ký tự</string>
     <string name="cd_search_in_chat">Tìm trong trò chuyện</string>
     <string name="cd_clear_search">Xóa tìm kiếm</string>
     <string name="cd_close_search">Đóng tìm kiếm</string>
@@ -372,14 +413,9 @@
     <string name="forward_title">Chuyển tiếp tin nhắn</string>
     <string name="forward_search_placeholder">Tìm cuộc trò chuyện…</string>
     <string name="forward_send">Gửi</string>
-    <string name="forward_no_matches">Không tìm thấy cuộc trò chuyện</string>
-
     <!-- Presence -->
-    <string name="presence_active_now">Đang hoạt động</string>
-    <string name="presence_offline">Không hoạt động</string>
-    <string name="presence_minutes_ago">Hoạt động %1$d phút trước</string>
-    <string name="presence_hours_ago">Hoạt động %1$d giờ trước</string>
-    <string name="presence_yesterday">Hoạt động hôm qua</string>
+    <string name="presence_active_now">Trực tuyến</string>
+    <string name="presence_offline">Ngoại tuyến</string>
     <string name="cd_online_status">Đang hoạt động</string>
 
     <!-- Settings: Appearance & Privacy -->
@@ -398,6 +434,9 @@
     <string name="theme_system">Hệ thống</string>
     <string name="theme_light">Sáng</string>
     <string name="theme_dark">Tối</string>
+    <string name="settings_amoled_black_title">Nền đen tuyệt đối</string>
+    <string name="settings_amoled_black_summary">Dùng màu đen tuyệt đối khi ở chế độ tối — dịu mắt và tiết kiệm pin trên màn hình OLED</string>
+    <string name="settings_app_color">Màu chủ đạo</string>
     <string name="settings_chat_color">Màu trò chuyện</string>
     <string name="chat_color_plum">Mận</string>
     <string name="chat_color_indigo">Chàm</string>
@@ -409,6 +448,10 @@
     <string name="chat_color_slate">Xám xanh</string>
     <string name="privacy_show_presence">Hiện trạng thái hoạt động</string>
     <string name="privacy_show_seen">Hiện trạng thái đã xem</string>
+    <string name="privacy_setting_saving">Đang lưu…</string>
+    <string name="privacy_setting_save_failed">Lưu thất bại. Hãy thử lại.</string>
+    <string name="privacy_retry_presence">Thử lưu lại trạng thái hoạt động</string>
+    <string name="privacy_retry_seen">Thử lưu lại trạng thái đã xem</string>
     <string name="cd_show_seen">Hiện trạng thái đã xem</string>
 
     <!-- Voice Recording -->
@@ -422,60 +465,126 @@
     <string name="voice_mic_rationale">Cần quyền micrô để ghi âm tin nhắn thoại.</string>
     <string name="voice_play">Phát tin nhắn thoại</string>
     <string name="voice_pause">Tạm dừng tin nhắn thoại</string>
+    <string name="voice_playback_speed">Tốc độ phát tin nhắn thoại</string>
     <string name="voice_loading">Đang tải tin nhắn thoại…</string>
     <string name="voice_status_playing">đang phát</string>
     <string name="voice_status_paused">đã tạm dừng</string>
     <string name="voice_status_ready">sẵn sàng</string>
     <string name="voice_status_loading">đang tải</string>
     <string name="voice_status_error">không khả dụng</string>
-    <string name="voice_duration_progress" translatable="false">%1$s / %2$s</string>
     <string name="voice_message_accessibility">Tin nhắn thoại, %1$s trên %2$s, %3$s</string>
     <string name="voice_zero_duration">0:00</string>
 
     <string name="voice_recording_duration_zero">00:00</string>
 
-    <string name="ask_action">Hỏi trong trò chuyện</string>
-    <string name="ask_title">Hỏi trong trò chuyện</string>
-    <string name="ask_empty_helper">Hỏi về cuộc trò chuyện này. Câu trả lời sẽ dẫn nguồn từ tin nhắn.</string>
-    <string name="ask_suggestions_label">Gợi ý câu hỏi</string>
-    <string name="ask_suggestion_decide">Chúng ta đã quyết định gì?</string>
-    <string name="ask_suggestion_when">Việc này diễn ra khi nào?</string>
-    <string name="ask_suggestion_who">Ai đang tham gia?</string>
-    <string name="ask_suggestion_next">Bước tiếp theo là gì?</string>
+    <string name="ask_title">Hỏi AI</string>
+    <string name="ask_empty_helper">Chỉ dựa trên tin nhắn trong cuộc trò chuyện này; chạm nguồn để mở tin nhắn gốc.</string>
+    <string name="ask_draft_helper">Chỉ dựa trên tin nhắn trong cuộc trò chuyện này. Thêm tên hoặc ngày để câu hỏi rõ hơn.</string>
+    <string name="ask_suggestions_label">Chọn câu hỏi để chỉnh sửa</string>
+    <string name="ask_starter_timing">Thời gian</string>
+    <string name="ask_suggestion_timing">%1$s lúc mấy giờ?</string>
+    <string name="ask_topic_timing">Họp dự án</string>
+    <string name="ask_starter_place">Địa điểm</string>
+    <string name="ask_suggestion_place">%1$s ở đâu?</string>
+    <string name="ask_topic_place">Liên hoan cuối năm</string>
+    <string name="ask_starter_people">Phụ trách</string>
+    <string name="ask_suggestion_people">Ai phụ trách %1$s?</string>
+    <string name="ask_topic_people">gửi bản thiết kế</string>
+    <string name="ask_starter_deadline">Hạn chót</string>
+    <string name="ask_suggestion_deadline">Hạn nộp %1$s là khi nào?</string>
+    <string name="ask_topic_deadline">báo cáo</string>
+    <string name="ask_starter_recent">Gần đây</string>
+    <string name="ask_suggestion_recent">Hai người vừa trao đổi gì về %1$s?</string>
+    <string name="ask_topic_recent">chuyện gần đây</string>
+    <string name="ask_suggestion_recent_peer">%1$s vừa nhắn gì gần nhất?</string>
+    <string name="ask_starter_media">Ảnh &amp; tệp</string>
+    <string name="ask_suggestion_media">Các ảnh, tệp hoặc liên kết đã gửi %1$s?</string>
+    <string name="ask_topic_media">gần đây</string>
+    <string name="ask_starter_personal_plan">Lịch hẹn</string>
+    <string name="ask_suggestion_personal_plan">Lịch hẹn %1$s vào lúc nào?</string>
+    <string name="ask_topic_personal_plan">gặp nhau tiếp theo</string>
+    <string name="ask_starter_reminder">Cần nhớ</string>
+    <string name="ask_suggestion_reminder">Có việc cần nhớ hay hẹn nhau %1$s không?</string>
+    <string name="ask_topic_reminder">tuần này</string>
     <string name="ask_follow_up_hint">Hỏi thêm</string>
     <string name="ask_question_hint">Câu hỏi</string>
     <string name="ask_send">Hỏi</string>
     <string name="ask_cancel">Hủy</string>
     <string name="ask_retry">Thử lại</string>
     <string name="ask_close_accessibility">Đóng hỏi đáp</string>
-    <string name="ask_loading">Đang tìm câu trả lời…</string>
-    <string name="ask_not_found">Không tìm thấy tin nhắn phù hợp.</string>
+    <string name="ask_loading">Đang tìm trong tin nhắn và soạn câu trả lời…</string>
+    <string name="ask_not_found">Chưa tìm thấy tin nhắn có đủ thông tin để trả lời. Thử thêm tên người, chủ đề hoặc thời điểm.</string>
+    <string name="ask_blocked">Câu hỏi này đã bị bộ lọc an toàn AI chặn.</string>
     <string name="ask_error_generic">Chưa trả lời được. Hãy thử lại.</string>
+    <string name="ask_error_offline">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
+    <string name="ask_e2ee_unavailable">Hỏi đáp AI không khả dụng trong trò chuyện được mã hóa.</string>
     <string name="ask_chat_unavailable">Cuộc trò chuyện không còn khả dụng.</string>
     <string name="ask_invalid_question">Nhập câu hỏi từ 1 đến 500 ký tự.</string>
     <string name="ask_consent_title">Bật AI để trả lời?</string>
+    <string name="ask_consent_message">NexaChat có thể gửi câu hỏi của bạn, các lượt hỏi đáp gần đây đã được xác minh và trích đoạn tin nhắn được phép sử dụng tới dịch vụ AI bên ngoài. NexaChat che một số thông tin như email và số điện thoại trước khi gửi.</string>
     <string name="ask_consent_required">Hãy bật quyền dùng AI để trả lời câu hỏi.</string>
     <string name="ask_rate_limited">Bạn hỏi quá nhanh. Hãy thử lại sau.</string>
     <plurals name="ask_rate_limited_retry">
         <item quantity="other">Thử lại sau %d giây.</item>
     </plurals>
     <string name="ask_question_counter">Câu hỏi: %1$d/500</string>
-    <string name="ask_from_message">Từ tin nhắn</string>
-    <string name="ask_citations_label">Nguồn</string>
-    <string name="ask_citation_accessibility">Mở tin nhắn: %1$s</string>
+    <string name="ask_follow_up_counter">Hỏi thêm: %1$d/500</string>
+    <string name="ask_new_thread_confirm_title">Bắt đầu phiên mới?</string>
+    <string name="ask_new_thread_confirm_message">Các câu hỏi và câu trả lời hiện tại sẽ bị xóa.</string>
+    <string name="ask_from_message">Trích từ trò chuyện</string>
+    <string name="ask_mode_ai">AI trả lời</string>
+    <string name="ask_mode_cache_from_ai">Câu trả lời đã lưu · từ AI</string>
+    <string name="ask_mode_cache_from_messages">Câu trả lời đã lưu · trích từ tin nhắn</string>
+    <string name="ask_citation_role_context">Ngữ cảnh</string>
+    <string name="ask_follow_up_label">Hỏi tiếp:</string>
+    <string name="ask_clarify_label">Thử hỏi:</string>
+    <string name="ask_edit_question_chip">Sửa câu hỏi</string>
+    <string name="ask_followup_fallback_detail">Còn điều gì khác được nhắc tới?</string>
+    <string name="ask_followup_fallback_who">Ai đã nói điều này?</string>
+    <string name="ask_fallback_when">Việc đó diễn ra khi nào?</string>
+    <string name="ask_fallback_who">Ai đã tham gia?</string>
+    <string name="ask_fallback_recent">Gần đây đã trao đổi những gì?</string>
+    <string name="ask_answer_card_label">Câu trả lời</string>
+    <plurals name="ask_based_on_messages">
+        <item quantity="other">Dựa trên %d tin nhắn</item>
+    </plurals>
+    <plurals name="ask_answer_ready">
+        <item quantity="other">Đã có câu trả lời · %d nguồn</item>
+    </plurals>
+    <string name="ask_citations_label">Tin nhắn nguồn</string>
+    <string name="ask_source_number">Nguồn %1$s</string>
+    <string name="ask_citation_label">Nguồn %1$s · %2$s</string>
+    <string name="ask_citation_accessibility">Nguồn %1$s. Mở tin nhắn: %2$s</string>
+    <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng.</string>
+    <string name="ask_history_checking">Đang xác minh câu trả lời trước…</string>
+    <string name="ask_history_check_failed">Chưa xác minh được câu trả lời trước. Bạn có thể thử lại hoặc đặt câu hỏi mới.</string>
+    <string name="ask_history_unavailable">Các câu trả lời trước không còn khả dụng.</string>
+    <string name="ask_history_retry">Thử xác minh lại</string>
+    <string name="ask_source_load_failed">Không mở được tin nhắn nguồn. Hãy thử lại.</string>
     <string name="ask_context_omitted">Một số tin nhắn trong trò chuyện này đã không được đưa vào.</string>
+    <string name="ask_mode_cache">Câu trả lời đã lưu</string>
+    <string name="ask_degraded_notice">Câu trả lời này có thể chưa đầy đủ.</string>
+    <string name="ask_evidence_omitted_notice">Một số tin nhắn liên quan đã không được đưa vào.</string>
+    <string name="ask_redacted_notice">Một số thông tin nhạy cảm đã được gỡ khỏi câu trả lời.</string>
+    <string name="ask_source_updated_notice">Tin nhắn nguồn đã cập nhật hoặc không còn khả dụng. Hãy hỏi lại để làm mới liên kết.</string>
+    <string name="ask_copy_answer">Sao chép</string>
+    <string name="ask_share_answer">Chia sẻ</string>
+    <string name="ask_regenerate_answer">Tạo lại</string>
+    <string name="ask_feedback_helpful">Đánh dấu câu trả lời hữu ích</string>
+    <string name="ask_feedback_not_helpful">Đánh dấu câu trả lời chưa hữu ích</string>
+    <string name="ask_new_thread">Phiên mới</string>
+    <string name="ask_copied">Đã sao chép câu trả lời</string>
     <string name="mention_all_picker">@all · Mọi người</string>
     <string name="mention_person_picker">Nhắc %1$s</string>
     <string name="mention_limit_exceeded">Chỉ nhắc tối đa 20 người mỗi tin nhắn. Nội dung đã được xóa.</string>
     <string name="message_mentions_you">Đã nhắc đến bạn</string>
     <string name="message_has_mentions">Có nhắc tên</string>
-    <string name="error_mention_validation">Lượt nhắc không hợp lệ. Hãy kiểm tra và thử lại.</string>
+    <string name="error_message_validation">Nội dung không hợp lệ. Hãy kiểm tra rồi thử lại.</string>
     <string name="error_mention_not_admin">Chỉ quản trị viên mới được nhắc @all.</string>
 
     <!-- Group board, reminders and polls -->
     <string name="group_board_title">Bảng tin nhóm</string>
     <string name="group_board_tab_reminders">Nhắc hẹn</string>
-    <string name="meta_separator" translatable="false"> · </string>
     <string name="group_board_tab_polls">Bình chọn</string>
 
     <string name="reminder_add">Nhắc hẹn mới</string>
@@ -508,12 +617,55 @@
     <string name="reminder_editor_title">Tiêu đề</string>
     <string name="reminder_editor_repeat">Lặp lại</string>
     <string name="reminder_repeat_field">Lặp lại: %1$s</string>
-    <string name="reminder_editor_save">Lưu nhắc hẹn</string>
+    <string name="reminder_editor_save">Lưu</string>
     <string name="reminder_date_picker">Chọn ngày nhắc hẹn</string>
     <string name="reminder_time_picker">Chọn giờ nhắc hẹn</string>
     <string name="reminder_date_field">Ngày: %1$s</string>
     <string name="reminder_time_field">Giờ: %1$s</string>
     <string name="cd_close">Đóng</string>
+
+    <string name="scheduled_menu_title">Tin nhắn đã lên lịch</string>
+    <string name="scheduled_editor_title">Lên lịch gửi</string>
+    <string name="scheduled_editor_title_edit">Sửa tin nhắn đã lên lịch</string>
+    <string name="scheduled_editor_message">Tin nhắn</string>
+    <string name="scheduled_editor_save">Lên lịch</string>
+    <string name="scheduled_date_picker">Chọn ngày gửi</string>
+    <string name="scheduled_time_picker">Chọn giờ gửi</string>
+    <string name="scheduled_date_field">Ngày: %1$s</string>
+    <string name="scheduled_time_field">Giờ: %1$s</string>
+    <string name="scheduled_loading">Đang tải tin nhắn đã lên lịch</string>
+    <string name="scheduled_empty">Chưa có tin nhắn nào được lên lịch</string>
+    <string name="scheduled_empty_hint">Tin nhắn bạn lên lịch trong cuộc trò chuyện này sẽ hiện ở đây.</string>
+    <string name="scheduled_error">Không tải được tin nhắn đã lên lịch</string>
+    <string name="scheduled_error_not_member">Bạn không còn quyền truy cập cuộc trò chuyện này.</string>
+    <string name="scheduled_error_forbidden">Bạn không thể thay đổi tin nhắn đã lên lịch này.</string>
+    <string name="scheduled_error_not_found">Tin nhắn đã lên lịch này không còn tồn tại.</string>
+    <string name="scheduled_error_validation">Kiểm tra lại tin nhắn đã lên lịch rồi thử lại.</string>
+    <string name="scheduled_error_limit">Cuộc trò chuyện này đã đạt số tin nhắn lên lịch tối đa. Hãy hủy bớt một tin nhắn.</string>
+    <string name="scheduled_error_conflict">Thao tác này xung đột với một thao tác trước đó. Thử lại.</string>
+    <string name="scheduled_error_dispatching">Tin nhắn này đang được gửi.</string>
+    <string name="scheduled_error_e2ee">Tin nhắn lên lịch không khả dụng trong cuộc trò chuyện được mã hóa.</string>
+    <string name="scheduled_error_body_required">Hãy viết tin nhắn trước</string>
+    <string name="scheduled_error_body_too_long">Tin nhắn quá dài</string>
+    <string name="scheduled_error_time_required">Chọn ngày và giờ</string>
+    <string name="scheduled_error_time_too_soon">Chọn thời điểm cách hiện tại ít nhất một phút</string>
+    <string name="scheduled_options">Tùy chọn tin nhắn đã lên lịch</string>
+    <string name="scheduled_action_cancel">Hủy tin nhắn</string>
+    <string name="scheduled_action_edit">Sửa tin nhắn</string>
+    <string name="scheduled_cancel_confirm">Hủy tin nhắn đã lên lịch này?</string>
+    <string name="scheduled_snackbar">Đã lên lịch gửi lúc %1$s</string>
+    <string name="scheduled_snackbar_updated">Đã cập nhật tin nhắn lên lịch lúc %1$s</string>
+    <string name="scheduled_status_pending">Đang chờ</string>
+    <string name="scheduled_status_sent">Đã gửi</string>
+    <string name="scheduled_status_canceled">Đã hủy</string>
+    <string name="scheduled_body_unavailable">Nội dung tin nhắn không khả dụng</string>
+    <string name="scheduled_failure_not_member">Bạn đã rời cuộc trò chuyện này.</string>
+    <string name="scheduled_failure_e2ee">Cuộc trò chuyện được mã hóa không thể gửi tin nhắn lên lịch.</string>
+    <string name="scheduled_failure_validation">Tin nhắn không hợp lệ.</string>
+    <string name="scheduled_failure_limit">Quá nhiều tin nhắn lên lịch.</string>
+    <string name="scheduled_failure_account_deleted">Tài khoản đã bị xóa.</string>
+    <string name="scheduled_failure_retries">Gửi thất bại sau nhiều lần thử.</string>
+    <string name="scheduled_failure_generic">Gửi thất bại.</string>
 
     <string name="poll_add">Bình chọn mới</string>
     <string name="poll_empty">Chưa có bình chọn nào</string>
@@ -527,6 +679,7 @@
     <string name="poll_open">Đang mở</string>
     <string name="poll_multiple">Chọn nhiều</string>
     <string name="poll_anonymous">Ẩn danh</string>
+    <string name="poll_unknown_voter">Thành viên chưa rõ tên</string>
     <string name="poll_closes">Kết thúc %1$s</string>
     <string name="poll_closed_on">Đã kết thúc %1$s</string>
     <string name="poll_vote">Bình chọn</string>
@@ -537,7 +690,6 @@
     <plurals name="poll_option_count">
         <item quantity="other">%d phiếu</item>
     </plurals>
-    <string name="poll_option_count_named" translatable="false">%1$s · %2$s</string>
     <string name="poll_manage">Tùy chọn bình chọn</string>
     <string name="poll_close">Đóng bình chọn</string>
     <string name="poll_close_confirm">Đóng bình chọn này? Không thể đổi phiếu sau khi đóng.</string>
@@ -545,6 +697,7 @@
     <string name="poll_delete_confirm">Xóa bình chọn này?</string>
     <string name="poll_create_title">Bình chọn mới</string>
     <string name="poll_question">Câu hỏi</string>
+    <string name="poll_option_default">Phương án bình chọn</string>
     <string name="poll_option_hint">Phương án %1$d</string>
     <string name="poll_add_option">Thêm phương án</string>
     <string name="poll_remove_option">Xóa phương án</string>
@@ -554,7 +707,7 @@
     <string name="poll_expiry_value">Kết thúc %1$s</string>
     <string name="poll_expiry_clear">Xóa thời hạn</string>
     <string name="poll_expiry_picker">Chọn ngày kết thúc</string>
-    <string name="poll_create">Tạo bình chọn</string>
+    <string name="poll_create">Tạo</string>
     <string name="poll_error_question">Nhập câu hỏi</string>
     <string name="poll_error_question_long">Câu hỏi quá dài</string>
     <string name="poll_error_options_min">Thêm ít nhất 2 phương án</string>
@@ -614,6 +767,7 @@
     <string name="session_expired_sign_in_again">Phiên đã hết hạn, hãy đăng nhập lại.</string>
 
     <!-- Cluster B message interactions -->
+    <string name="message_reactions_actions">Bày tỏ cảm xúc hoặc mở thao tác với tin nhắn</string>
     <string name="message_actions_title">Thao tác với tin nhắn</string>
     <string name="reaction_like">Thích</string>
     <string name="reaction_love">Yêu thích</string>
@@ -632,6 +786,7 @@
     <string name="media_zoom_out">Thu nhỏ</string>
     <string name="media_zoom_level">Thu phóng %1$d%%</string>
     <string name="media_saved">Đã lưu tệp</string>
+    <string name="media_saved_to_gallery">Đã lưu vào thư viện ảnh</string>
     <string name="media_save_failed">Không thể lưu tệp</string>
 
     <plurals name="chat_unread_divider">
@@ -665,22 +820,22 @@
     <string name="disappearing_duration_90d">90 ngày</string>
     <string name="cd_disappearing_messages_on">Tin nhắn tự xóa đang bật, %1$s</string>
     <string name="cd_disappearing_bubble">Tin nhắn tự xóa</string>
-    <string name="system_notice_with_time" translatable="false">%1$s · %2$s</string>
 
     <!-- Forgot password (brief 306 E4) -->
     <string name="action_forgot_password">Quên mật khẩu?</string>
     <string name="forgot_password_title">Đặt lại mật khẩu</string>
+    <string name="forgot_password_help">Nhập email hoặc số điện thoại của tài khoản. Mã 6 chữ số sẽ được gửi đến email đã xác minh.</string>
     <string name="forgot_password_send_code">Gửi mã</string>
-    <string name="forgot_password_neutral_sent">Nếu tài khoản này có email khôi phục đã xác minh, chúng tôi đã gửi mã</string>
+    <string name="forgot_password_neutral_sent">Nếu tài khoản có email đã xác minh, hãy kiểm tra hộp thư để lấy mã mới nhất.</string>
     <string name="forgot_password_code_label">Mã xác minh</string>
     <string name="forgot_password_submit">Đặt lại mật khẩu</string>
     <string name="forgot_password_resend">Gửi lại mã</string>
     <string name="forgot_password_resend_countdown">Gửi lại mã (%1$d)</string>
-    <string name="forgot_password_code_invalid">Mã không đúng hoặc đã hết hạn</string>
+    <string name="forgot_password_code_invalid">Hãy kiểm tra mã 6 chữ số hoặc yêu cầu mã mới.</string>
     <string name="forgot_password_changed">Đã đổi mật khẩu. Hãy đăng nhập lại.</string>
-    <string name="forgot_password_password_too_long">Mật khẩu tối đa 72 byte</string>
-    <string name="forgot_password_change_phone">Đổi</string>
-    <string name="auth_password_policy_hint">Tối thiểu 8 ký tự, tối đa 72 byte</string>
+    <string name="forgot_password_password_too_long">Mật khẩu tối đa 72 ký tự không dấu</string>
+    <string name="forgot_password_change_phone">Đổi email hoặc số điện thoại</string>
+    <string name="auth_password_policy_hint">Tối thiểu 8 ký tự, tối đa 72 ký tự không dấu</string>
     <string name="cd_forgot_phone">Email hoặc số điện thoại để đặt lại mật khẩu</string>
     <string name="cd_forgot_change_identifier">Đổi email hoặc số điện thoại</string>
     <string name="cd_forgot_otp">Mã xác minh đặt lại mật khẩu</string>
@@ -691,6 +846,7 @@
     <string name="recovery_email_remove">Xóa email</string>
     <string name="recovery_email_remove_confirm">Xóa email khôi phục này?</string>
     <string name="recovery_email_field_label">Địa chỉ email</string>
+    <string name="recovery_email_google">Xác nhận bằng Google</string>
     <string name="recovery_email_send_code">Gửi mã</string>
     <string name="recovery_email_verify">Xác minh</string>
     <string name="recovery_email_resend">Gửi lại mã</string>
@@ -701,12 +857,15 @@
     <string name="recovery_email_in_use">Email này đã được xác minh trên tài khoản khác</string>
     <string name="recovery_email_code_invalid">Mã không đúng hoặc đã hết hạn</string>
     <string name="recovery_email_mail_unavailable">Dịch vụ email không khả dụng</string>
+    <string name="recovery_email_current_password_label">Mật khẩu hiện tại</string>
+    <string name="recovery_email_password_required">Nhập mật khẩu hiện tại</string>
+    <string name="recovery_email_resend_password_required">Quay lại và xác nhận danh tính để gửi lại mã.</string>
     <string name="recovery_email_verified_status">Đã xác minh: %1$s</string>
     <string name="recovery_email_none_status">Chưa có email khôi phục</string>
     <string name="recovery_email_load_failed">Không tải được trạng thái email khôi phục</string>
-    <string name="cd_recovery_email_row">Cài đặt email khôi phục</string>
     <string name="cd_recovery_email_input">Địa chỉ email khôi phục</string>
     <string name="cd_recovery_email_otp">Mã xác minh email khôi phục</string>
+    <string name="cd_recovery_email_password">Mật khẩu hiện tại để đổi email khôi phục</string>
     <string name="action_delete_account">Xóa tài khoản</string>
     <string name="delete_account_title">Xóa tài khoản</string>
     <string name="delete_account_consequences">Tài khoản của bạn sẽ bị xóa vĩnh viễn; tin nhắn vẫn hiển thị với người khác như từ tài khoản đã xóa.</string>
@@ -719,15 +878,15 @@
     <string name="cd_delete_account_code">Mã xác nhận xóa tài khoản</string>
     <string name="login_account_deleted_notice">Tài khoản của bạn đã được xóa.</string>
     <string name="error_wrong_password">Mật khẩu hiện tại không đúng</string>
+    <string name="error_reauth_required">Hãy xác nhận bằng tài khoản Google đã liên kết.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Tiếp tục với Google</string>
-    <string name="settings_google_account">Tài khoản Google</string>
-    <string name="settings_google_linked">Đã liên kết</string>
     <string name="settings_google_not_linked">Chưa liên kết</string>
     <string name="action_link_google">Liên kết Google</string>
     <string name="action_unlink_google">Gỡ liên kết Google</string>
     <string name="google_link_password_prompt">Nhập mật khẩu để liên kết tài khoản này.</string>
     <string name="google_unlink_confirm">Gỡ liên kết tài khoản Google này? Bạn sẽ đăng nhập bằng số điện thoại và mật khẩu.</string>
+    <string name="google_unlink_passwordless_confirm">Gỡ liên kết tài khoản Google này? Bạn chưa đặt mật khẩu; nếu Google là phương thức đăng nhập duy nhất, bạn sẽ cần đặt mật khẩu trước khi gỡ.</string>
     <string name="error_google_sign_in">Không đăng nhập được bằng Google. Hãy thử lại.</string>
     <string name="error_google_unavailable">Dịch vụ Google Play không dùng được. Hãy cập nhật, hoặc đăng nhập bằng số điện thoại.</string>
     <string name="error_google_not_linked">Tài khoản Google này chưa được liên kết. Hãy đăng nhập bằng số điện thoại và mật khẩu, sau đó liên kết Google trong Hồ sơ.</string>
@@ -747,6 +906,7 @@
     <string name="complete_profile_display_name_label">Tên hiển thị</string>
     <string name="complete_profile_google_chip">Google</string>
     <string name="error_display_name_length">Nhập từ 1–60 ký tự</string>
+    <string name="error_bio_length">Tiểu sử tối đa 280 ký tự</string>
     <string name="action_continue">Tiếp tục</string>
     <string name="cd_complete_profile_avatar">Ảnh đại diện của bạn</string>
     <string name="cd_complete_profile_email_verified">Email đã xác minh</string>
@@ -760,8 +920,10 @@
     <string name="cd_sign_in_method_google">Phương thức đăng nhập Google</string>
     <string name="add_contact_title">Thêm liên hệ</string>
     <string name="add_contact_field_label">Số điện thoại hoặc email</string>
+    <string name="add_contact_invalid_input">Nhập số điện thoại hoặc email hợp lệ.</string>
     <!-- chat recovery -->
     <string name="action_open_app_settings">Mở cài đặt</string>
+    <string name="action_allow">Cho phép</string>
     <!-- group leave -->
     <string name="group_leave_only_admin">Bạn là quản trị viên duy nhất. Chưa thể rời nhóm khi vẫn còn thành viên khác.</string>
     <!-- Account and session notices -->
@@ -774,10 +936,16 @@
     <string name="action_show_original_desc">Ẩn bản dịch</string>
     <string name="translation_loading">Đang dịch…</string>
     <string name="translation_caption">Đã dịch từ %1$s</string>
+    <string name="translation_same_language">Tin nhắn đã viết bằng %1$s</string>
     <string name="translation_failed">Dịch thất bại</string>
     <string name="translation_failed_retry_cd">Dịch thất bại. Chạm để thử lại.</string>
+    <string name="translation_error_consent">Để dịch, hãy bật “%1$s” trong hồ sơ của bạn.</string>
+    <string name="translation_error_opted_out">Người gửi đã tắt tính năng AI cho tin nhắn trong cuộc trò chuyện này.</string>
+    <string name="translation_error_e2ee_unavailable">Không hỗ trợ dịch cho tin nhắn mã hóa đầu cuối.</string>
+    <string name="translation_error_unsupported">Tin nhắn này không hỗ trợ dịch.</string>
     <string name="translation_error_generic">Không thể dịch. Thử lại.</string>
-    <string name="translation_error_offline">Bạn đang ngoại tuyến. Kiểm tra kết nối.</string>
+    <string name="translation_error_offline">Không kết nối được để dịch. Kiểm tra kết nối rồi thử lại.</string>
+    <string name="translation_error_timeout">Dịch mất quá nhiều thời gian. Thử lại.</string>
     <string name="translation_error_rate_limited">Quá nhiều lượt dịch. Thử lại sau.</string>
     <string name="translate_auto_title">Tự động dịch</string>
     <string name="translate_target_language_title">Dịch sang</string>
@@ -790,6 +958,7 @@
     <string name="translate_glossary_term_hint">Thuật ngữ</string>
     <string name="translate_glossary_replacement_hint">Dịch là (tùy chọn)</string>
     <string name="translate_glossary_remove">Xóa thuật ngữ</string>
+    <string name="shortcut_disabled_signed_out">Đăng nhập NexaChat để mở cuộc trò chuyện này</string>
     <!-- language names -->
     <string name="lang_vi">Tiếng Việt</string>
     <string name="lang_en">Tiếng Anh</string>
@@ -805,6 +974,278 @@
     <string name="lang_ar">Tiếng Ả Rập</string>
     <string name="lang_pt">Tiếng Bồ Đào Nha</string>
     <string name="lang_hi">Tiếng Hindi</string>
+    <!-- scrollable container content descriptions -->
+    <string name="cd_conversation_list">Danh sách hội thoại</string>
+    <string name="cd_message_list">Danh sách tin nhắn</string>
+    <string name="cd_chat_toolbar_actions">Thao tác trò chuyện</string>
+    <string name="cd_archive_tabs">Các mục lưu trữ</string>
+    <string name="cd_clickable_tabs">Các thẻ</string>
+    <string name="cd_archive_filter_chips">Bộ lọc lưu trữ</string>
+    <string name="cd_active_now_contacts">Danh bạ đang hoạt động</string>
+    <string name="cd_inbox_filters">Bộ lọc hộp thư</string>
+    <string name="cd_clickable_list">Danh sách</string>
+    <string name="cd_clickable_scrollable_content">Nội dung cuộn được</string>
+    <string name="cd_clickable_list_of_people">Danh sách người</string>
+    <!-- Chat wallpapers (R3) -->
+    <string name="wallpaper_aurora">Cực quang</string>
+    <string name="wallpaper_sunset">Hoàng hôn</string>
+    <string name="wallpaper_lavender">Oải hương</string>
+    <string name="wallpaper_mint">Bạc hà</string>
+    <string name="wallpaper_peach">Đào</string>
+    <string name="wallpaper_ocean">Đại dương</string>
+    <string name="wallpaper_midnight">Nửa đêm</string>
+    <string name="wallpaper_dune">Cồn cát</string>
+    <string name="wallpaper_section_title">Hình nền đoạn chat</string>
+    <string name="wallpaper_default">Mặc định</string>
+    <string name="wallpaper_custom_photo">Chọn ảnh</string>
+    <string name="wallpaper_dim_label">Làm tối nền</string>
+    <string name="wallpaper_reset">Đặt lại mặc định</string>
+    <string name="wallpaper_save_failed">Không thể cập nhật hình nền đoạn chat</string>
+    <string name="cd_chat_wallpaper_preview">Hình nền đoạn chat</string>
+    <string name="cd_wallpaper_dim_slider">Thanh trượt độ tối hình nền</string>
+    <!-- Unified inbox search & QR add friend (R4) -->
+    <string name="search_section_conversations">Cuộc trò chuyện</string>
+    <string name="search_section_people">Mọi người</string>
+    <string name="search_recent_conversations">Trò chuyện gần đây</string>
+    <string name="qr_my_code_title">Mã QR của tôi</string>
+    <string name="qr_my_code_subtitle">Để bạn bè quét mã này để kết bạn</string>
+    <string name="qr_scan_button">Quét mã QR</string>
+    <string name="qr_scan_title">Quét mã QR kết bạn</string>
+    <string name="qr_pick_from_gallery">Chọn ảnh QR từ thư viện</string>
+    <string name="qr_invalid_code">Mã QR này không phải hồ sơ NexaChat</string>
+    <string name="qr_self_error">Bạn không thể tự kết bạn với chính mình</string>
+    <string name="qr_scan_hint">Đưa camera vào mã QR NexaChat của bạn bè</string>
+    <string name="qr_camera_permission_required">Cần quyền camera để quét mã QR</string>
+    <string name="qr_adding_friend">Đang thêm bạn…</string>
+    <string name="qr_friend_added">Đã thêm %1$s vào danh bạ</string>
+    <string name="qr_already_friends">Đã có trong danh bạ</string>
+    <string name="qr_copy_link">Sao chép liên kết hồ sơ</string>
+    <string name="qr_share_link">Chia sẻ liên kết</string>
+    <string name="qr_link_copied">Đã sao chép liên kết hồ sơ</string>
+    <string name="qr_add_friend_failed">Không thể thêm người này lúc này</string>
+    <string name="qr_confirm_add_title">Thêm người này?</string>
+    <string name="qr_confirm_add_message">Liên kết bên ngoài yêu cầu thêm một tài khoản NexaChat vào danh bạ. Chỉ tiếp tục nếu bạn tin tưởng người gửi.</string>
+    <string name="qr_confirm_add_button">Thêm liên hệ</string>
+    <string name="cd_my_qr_image">Mã QR NexaChat của bạn</string>
+    <string name="cd_qr_viewfinder">Khung camera quét mã QR</string>
+    <!-- Production hardening & global status (2309 P1 + 1746 P2) -->
+    <string name="push_sync_notification_channel">Đồng bộ nền</string>
+    <string name="push_sync_notification_text">Đang đồng bộ tin nhắn…</string>
+    <string name="inbox_new_group">Tạo nhóm</string>
+    <string name="banner_offline">Bạn đang ngoại tuyến</string>
+    <string name="banner_reconnecting">Đang kết nối lại…</string>
+    <!-- Self-hosted APK update & 15-day grace cutoff (1746 P5) -->
+    <plurals name="app_update_days_remaining">
+        <item quantity="other">Còn %d ngày để cập nhật NexaChat</item>
+    </plurals>
+    <string name="app_update_banner_action">Cập nhật</string>
+    <string name="app_update_banner_later">Để sau</string>
+    <string name="app_update_required_title">Yêu cầu cập nhật</string>
+    <string name="app_update_grace_title">Đã có phiên bản mới</string>
+    <string name="app_update_required_body">Phiên bản này không còn được hỗ trợ. Vui lòng cập nhật lên v%1$s để tiếp tục nhắn tin.</string>
+    <string name="app_update_min_supported_body">Cập nhật lên NexaChat v%1$s để tiếp tục sử dụng các tính năng mới.</string>
+    <string name="app_update_version_label">Phiên bản %1$s</string>
+    <string name="app_update_downloading">Đang tải bản cập nhật… %1$d%%</string>
+    <string name="app_update_downloading_indeterminate">Đang tải bản cập nhật…</string>
+    <string name="app_update_installing">Đang mở trình cài đặt…</string>
+    <string name="app_update_install_now">Tải &amp; cài đặt</string>
+    <string name="app_update_open_store">Cập nhật trên Google Play</string>
+    <string name="app_update_retry">Thử tải lại</string>
+    <string name="app_update_permission_required">Hãy cho phép NexaChat cài đặt ứng dụng trong Cài đặt, sau đó quay lại và chạm Cài đặt.</string>
+    <string name="app_update_download_failed">Tải về hoặc kiểm tra SHA-256 thất bại. Vui lòng thử lại.</string>
+    <string name="app_update_notes_heading">Có gì mới</string>
+    <string name="cd_app_update_icon">Biểu tượng cập nhật ứng dụng</string>
+    <string name="app_update_notification_channel">Cập nhật ứng dụng</string>
+    <string name="app_update_notification_channel_description">Thông báo khi có phiên bản NexaChat mới</string>
+    <string name="app_update_notification_title">Đã có NexaChat v%1$s</string>
+    <string name="app_update_notification_text">Chạm để cập nhật lên phiên bản mới nhất.</string>
+    <string name="app_update_notification_text_required">Cần cập nhật để tiếp tục nhắn tin. Chạm để cập nhật.</string>
+    <!-- MessagingStyle notifications, quick reply & bubbles (1746 P6) -->
+    <string name="notification_reply">Trả lời</string>
+    <string name="notification_reply_hint">Nhập phản hồi…</string>
+    <string name="notification_person_me">Bạn</string>
+    <string name="notification_snippet_photo">Đã gửi ảnh</string>
+    <string name="notification_snippet_video">Đã gửi video</string>
+    <string name="notification_snippet_voice">Đã gửi tin nhắn thoại</string>
+    <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
+    <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
+    <string name="notification_health_title">Thông báo &amp; độ ổn định cuộc gọi</string>
+    <string name="notification_health_ok">Sẵn sàng</string>
+    <string name="notification_health_fix">Cần thiết lập</string>
+    <string name="notification_health_app_alerts">Thông báo ứng dụng: %1$s</string>
+    <string name="notification_health_fullscreen_calls">Cuộc gọi đến toàn màn hình: %1$s</string>
+    <string name="notification_health_battery">Tối ưu pin chạy nền: %1$s</string>
+    <string name="notification_health_channels">Kênh tin nhắn &amp; cuộc gọi: %1$s</string>
+    <string name="notification_health_open_settings">Cài đặt hệ thống</string>
+    <string name="notification_fullscreen_prompt_title">Cho phép báo cuộc gọi toàn màn hình</string>
+    <string name="notification_fullscreen_prompt_message">Để hiện cuộc gọi đến trên màn hình khóa khi NexaChat đã đóng, hãy cho phép thông báo toàn màn hình trong Cài đặt hệ thống.</string>
+    <string name="notification_fullscreen_prompt_open">Mở cài đặt</string>
+    <string name="notification_fullscreen_prompt_later">Để sau</string>
+    <!-- Unified social/chat bottom nav, CameraX GLSL, Short videos & Feed interactions (1746 P8) -->
+    <string name="nav_tab_chats">Tin nhắn</string>
+    <string name="nav_tab_feed">Bảng tin</string>
+    <string name="nav_tab_reels">Video ngắn</string>
+    <string name="cd_camera_capture">Mở máy ảnh</string>
+    <string name="media_pick_camera">Máy ảnh</string>
+    <string name="camera_capture_title">Máy ảnh</string>
+    <string name="camera_mode_photo">Chụp ảnh</string>
+    <string name="camera_mode_video">Ghi hình</string>
+    <string name="camera_shutter_photo_cd">Chụp ảnh</string>
+    <string name="camera_shutter_video_start_cd">Bắt đầu quay video</string>
+    <string name="camera_shutter_video_stop_cd">Dừng quay video</string>
+    <string name="camera_switch_lens_cd">Đổi camera trước hoặc sau</string>
+    <string name="camera_filter_toggle_cd">Bật tắt bộ lọc màu</string>
+    <string name="camera_permission_needed">Cần quyền máy ảnh để chụp ảnh hoặc quay video.</string>
+    <string name="camera_capture_failed">Không thể ghi hình. Vui lòng thử lại.</string>
+    <string name="filter_preset_original">Gốc</string>
+    <string name="filter_preset_warm">Ấm</string>
+    <string name="filter_preset_cool">Mát</string>
+    <string name="filter_preset_vivid">Rực rỡ</string>
+    <string name="filter_preset_bw">Đen trắng</string>
+    <string name="filter_preset_vintage">Cổ điển</string>
+    <string name="feed_compose_camera">Máy ảnh</string>
+    <string name="feed_share_to_chat">Gửi qua chat</string>
+    <string name="short_video_comments_cd">Mở bình luận</string>
+    <string name="short_video_author_cd">Mở trang cá nhân tác giả</string>
+    <string name="short_video_scrubber_cd">Tua vị trí phát video</string>
+    <string name="share_chat_sheet_title">Gửi vào đoạn chat</string>
+    <string name="share_chat_search_hint">Tìm cuộc trò chuyện</string>
+    <string name="share_chat_no_matches">Không tìm thấy cuộc trò chuyện phù hợp</string>
+    <string name="cd_bubble_seen_by">Đã xem</string>
+    <string name="receipt_seen_names">Đã xem: %1$s</string>
+    <string name="receipt_unseen_names">Chưa xem: %1$s</string>
+    <string name="receipt_seen_and_unseen">Đã xem: %1$s · Chưa xem: %2$s</string>
+    <string name="receipt_seen_by_name">%1$s đã xem</string>
+    <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
+    <string name="activity_title">Hoạt động</string>
+    <string name="activity_cd_bell">Thông báo hoạt động</string>
+    <plurals name="activity_unread_cd">
+        <item quantity="other">%d thông báo hoạt động mới</item>
+    </plurals>
+    <string name="activity_empty">Chưa có hoạt động mạng xã hội nào</string>
+    <string name="activity_error">Không thể tải hoạt động. Vui lòng kiểm tra kết nối và thử lại.</string>
+    <string name="activity_read_failed">Không thể đánh dấu đã đọc. Vui lòng thử lại.</string>
+    <string name="activity_mark_all_read">Đánh dấu đã đọc hết</string>
+    <string name="activity_post_reaction">%1$s đã thả cảm xúc %2$s vào bài viết của bạn</string>
+    <string name="activity_post_reaction_default">%1$s đã bày tỏ cảm xúc với bài viết của bạn</string>
+    <string name="activity_post_comment">%1$s đã bình luận: %2$s</string>
+    <string name="activity_post_comment_default">%1$s đã bình luận về bài viết của bạn</string>
+    <string name="activity_note_reply">%1$s đã trả lời ghi chú của bạn: %2$s</string>
+    <string name="activity_note_reply_default">%1$s đã trả lời ghi chú của bạn</string>
+    <string name="activity_friend_request">%1$s đã gửi lời mời kết bạn</string>
+    <string name="activity_friend_accepted">%1$s đã chấp nhận lời mời kết bạn</string>
+    <string name="activity_user_followed">%1$s đã bắt đầu theo dõi bạn</string>
+    <string name="activity_friend_disclosure">Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="activity_friend_accept">Đồng ý</string>
+    <string name="activity_friend_decline">Từ chối</string>
+    <string name="activity_friend_failed">Không thể phản hồi. Hãy kiểm tra lại lời mời.</string>
+    <string name="activity_friend_connected">Đã kết bạn</string>
+    <string name="activity_friend_declined">Đã từ chối lời mời</string>
+    <string name="activity_contact_added">%1$s đã thêm bạn vào danh bạ</string>
+    <string name="activity_notification_channel">Hoạt động mạng xã hội</string>
+    <string name="activity_push_title">Hoạt động trên NexaChat</string>
+    <string name="activity_push_body_generic">%1$s vừa tương tác với bạn</string>
+    <string name="social_notifications_title">Thông báo tương tác mạng xã hội</string>
+    <string name="notes_audience_close_friends">Bạn thân</string>
+    <string name="notes_close_friends_hint">Chỉ những liên hệ trong danh sách bạn thân mới xem được ghi chú này.</string>
+    <string name="notes_manage_close_friends">Chọn bạn thân</string>
+    <string name="notes_close_friends_empty">Hãy kết bạn hai chiều trước khi chọn danh sách bạn thân.</string>
+    <string name="notes_add_photo">Thêm ảnh nền</string>
+    <string name="notes_remove_photo">Xóa ảnh</string>
+    <string name="notes_photo_cd">Ảnh nền của ghi chú</string>
+    <string name="link_preview_cd">Mở xem trước liên kết</string>
+    <string name="link_preview_load_image">Tải ảnh xem trước</string>
+    <string name="link_preview_load_image_from">Tải ảnh xem trước từ %1$s</string>
+    <string name="preview_show_more">Xem thêm</string>
+    <string name="preview_show_less">Thu gọn</string>
+    <string name="profile_cover">Ảnh bìa</string>
+    <string name="profile_cover_add">Thêm ảnh bìa</string>
+    <string name="profile_cover_change">Đổi ảnh bìa</string>
+    <string name="profile_cover_choose">Chọn ảnh</string>
+    <string name="profile_cover_remove">Gỡ ảnh bìa</string>
+    <string name="profile_cover_remove_prompt">Gỡ ảnh này khỏi hồ sơ công khai? Hình nền cá nhân vẫn giữ nguyên.</string>
+    <string name="profile_cover_public">Mọi người xem hồ sơ của bạn đều sẽ thấy ảnh này.</string>
+    <string name="profile_cover_publish">Đăng ảnh</string>
+    <string name="profile_cover_failed">Không đọc được ảnh. Hãy chọn ảnh khác.</string>
+    <string name="profile_cover_saving">Đang lưu ảnh…</string>
+    <string name="feed_wallpaper">Hình nền Social</string>
+    <string name="feed_wallpaper_info">Chỉ bạn thấy nền này. Đồng bộ sẽ thay nền Social trên mọi thiết bị của bạn. Nền trò chuyện vẫn giữ nguyên.</string>
+    <string name="feed_wallpaper_sync">Đồng bộ hình nền</string>
+    <string name="feed_wallpaper_photo">Chọn ảnh</string>
+    <string name="feed_wallpaper_remove">Gỡ nền trên mọi thiết bị</string>
+    <string name="feed_wallpaper_failed">Không tải hoặc lưu được nền. Hãy thử lại.</string>
+    <string name="feed_wallpaper_conflict">Nền đã đổi trên thiết bị khác. Mở lại để xem trước khi lưu.</string>
+    <string name="feed_wallpaper_loading">Đang tải nền…</string>
+    <string name="feed_wallpaper_remove_info">Ảnh nền riêng sẽ được gỡ khỏi tài khoản. Các nền lưu riêng trên thiết bị khác vẫn được giữ lại.</string>
+    <string name="feed_comment_parent">Trả lời %1$s</string>
+    <string name="feed_comment_reaction_error">Không lưu được cảm xúc. Hãy thử lại.</string>
+    <string name="feed_comment_sent">Đã đăng bình luận.</string>
+    <string name="a11y_state_on">Bật</string>
+    <string name="a11y_state_off">Tắt</string>
+    <string name="friend_request_notification_channel">Lời mời kết bạn</string>
+    <string name="social_activity_alert_friend_request_title">Lời mời kết bạn</string>
+    <string name="social_activity_alert_friend_accepted_title">Bạn mới</string>
+    <string name="social_activity_alert_view_request">Xem lời mời</string>
+    <string name="social_activity_alert_view_friends">Xem bạn bè</string>
+    <string name="people_title">Bạn bè</string>
+    <string name="people_entry_title">Gợi ý kết bạn</string>
+    <string name="people_find_friends">Gợi ý kết bạn trên NexaChat</string>
+    <string name="people_search_hint">Tìm theo tên</string>
+    <plurals name="people_search_results">
+        <item quantity="other">%d kết quả</item>
+    </plurals>
+    <string name="people_no_match">Không tìm thấy tên phù hợp.</string>
+    <string name="people_tab_suggestions">Gợi ý</string>
+    <string name="people_tab_incoming">Lời mời</string>
+    <string name="people_tab_incoming_count">Lời mời (%1$d)</string>
+    <string name="people_tab_outgoing">Đã gửi</string>
+    <string name="people_tab_friends">Bạn bè</string>
+    <string name="people_hint_suggestions">Những người đã tham gia NexaChat. Khi kết bạn, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="people_hint_incoming">Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="people_hint_outgoing">Lời mời đang chờ phản hồi. Sau khi thu hồi, bạn cần chờ 24 giờ để gửi lại.</string>
+    <string name="people_hint_friends">Chọn một người bạn để bắt đầu trò chuyện.</string>
+    <string name="people_empty_suggestions">Chưa có gợi ý mới.</string>
+    <string name="people_empty_incoming">Không có lời mời nào.</string>
+    <string name="people_empty_outgoing">Không có lời mời đang chờ.</string>
+    <string name="people_empty_friends">Chưa có bạn bè.</string>
+    <string name="people_see_suggestions">Xem gợi ý kết bạn</string>
+    <string name="people_loading">Đang tải…</string>
+    <string name="people_error_load">Chưa tải được danh sách bạn bè.</string>
+    <string name="people_action_failed">Chưa thể thực hiện. Vui lòng thử lại.</string>
+    <string name="people_stale">Thông tin đã thay đổi. Hãy tải lại danh sách.</string>
+    <string name="people_action_cooldown">Bạn đã đạt giới hạn gửi lời mời. Hãy thử lại sau.</string>
+    <string name="people_action_request">Kết bạn</string>
+    <string name="people_action_request_sent">Đã gửi lời mời</string>
+    <string name="people_action_accept">Đồng ý</string>
+    <string name="people_action_decline">Từ chối</string>
+    <string name="people_action_cancel">Thu hồi</string>
+    <string name="people_action_hide">Ẩn</string>
+    <string name="people_view_profile">Xem hồ sơ %1$s</string>
+    <string name="people_action_for">%1$s với %2$s</string>
+    <string name="cd_people_filters">Bộ lọc bạn bè</string>
+    <string name="people_done_request">Đã gửi lời mời kết bạn.</string>
+    <string name="people_done_accept">Đã kết bạn. Bạn có thể nhắn tin ngay.</string>
+    <string name="people_done_decline">Đã từ chối lời mời.</string>
+    <string name="people_done_cancel">Đã thu hồi lời mời.</string>
+    <string name="people_done_hide">Đã ẩn gợi ý.</string>
+    <string name="people_info_title">Về kết bạn</string>
+    <string name="people_view_profile_status">%1$s, %2$s. Xem hồ sơ.</string>
+    <string name="people_status_suggestions">Gợi ý kết bạn</string>
+    <string name="people_status_incoming">Muốn kết bạn với bạn</string>
+    <string name="people_status_outgoing">Đã gửi lời mời</string>
+    <string name="people_status_friends">Bạn bè</string>
+    <string name="people_status_new">Bạn mới</string>
+    <string name="people_empty_suggestions_hint">Hiện chưa có gợi ý mới. Kéo xuống để làm mới.</string>
+    <string name="people_empty_incoming_hint">Lời mời mới sẽ xuất hiện ở đây.</string>
+    <string name="people_empty_outgoing_hint">Lời mời bạn gửi sẽ ở đây cho đến khi có phản hồi.</string>
+    <string name="people_empty_friends_hint">Kết bạn từ gợi ý để bắt đầu trò chuyện.</string>
+    <string name="people_see_incoming">Xem lời mời</string>
+    <string name="people_see_friends">Xem bạn bè</string>
+    <string name="people_refresh">Làm mới</string>
+    <string name="group_info_on">Bật</string>
+    <string name="action_ok">Được</string>
+    <string name="contact_detail_friend_incoming">Họ đã gửi lời mời kết bạn. Hãy phản hồi trong Hoạt động.</string>
+    <string name="contact_detail_friend_already">Hai bạn đã là bạn bè.</string>
     <string name="bot_title">Bot</string>
     <string name="bot_close">Đóng</string>
     <string name="bot_retry">Thử lại</string>

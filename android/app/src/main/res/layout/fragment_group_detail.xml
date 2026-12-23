@@ -1,23 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The group cards need their contrasting container surface behind them.
+     Non-recycled detail screen holding grouped tiles, settings rows and member search. -->
 <androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    tools:ignore="Overdraw,TooManyViews"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:background="?attr/colorSurfaceContainerLow">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="?attr/colorSurface">
+        android:background="?attr/colorSurfaceContainerLow">
 
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
+            android:layout_height="wrap_content"
+            android:background="?attr/colorSurfaceContainerLow"
+            android:minHeight="@dimen/app_bar_min_height"
             app:navigationContentDescription="@string/cd_back"
             app:navigationIcon="@drawable/ic_arrow_back"
+            app:titleCentered="true"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
     </com.google.android.material.appbar.AppBarLayout>
 
@@ -42,8 +48,8 @@
 
                 <com.nexachat.core.ui.components.AvatarView
                     android:id="@+id/groupAvatar"
-                    android:layout_width="@dimen/avatar_lg"
-                    android:layout_height="@dimen/avatar_lg" />
+                    android:layout_width="@dimen/avatar_xl"
+                    android:layout_height="@dimen/avatar_xl" />
 
                 <ImageView
                     android:id="@+id/avatarEditBadge"
@@ -64,6 +70,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="@dimen/space_sm"
+                android:gravity="center"
                 android:minHeight="@dimen/min_touch_target"
                 android:minWidth="@dimen/min_touch_target"
                 android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -82,107 +89,438 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_md"
-                android:baselineAligned="false"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
-                <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/addMemberButton"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:layout_marginEnd="@dimen/space_sm"
-                    android:clickable="true"
-                    android:contentDescription="@string/action_add_member"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
+                <LinearLayout
+                    android:id="@+id/quickActionsRow1"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:baselineAligned="false"
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/audioTile"
+                        style="@style/GroupInfoAction"
+                        android:clickable="true"
+                        android:contentDescription="@string/cd_call"
+                        android:minHeight="@dimen/min_touch_target">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/space_xs"
+                            android:paddingVertical="@dimen/space_sm">
+
+                            <FrameLayout
+                                android:layout_width="@dimen/icon_tile_size"
+                                android:layout_height="@dimen/icon_tile_size"
+                                android:background="@drawable/bg_quick_action_icon_accent">
+
+                                <ImageView
+                                    android:layout_width="@dimen/icon_size"
+                                    android:layout_height="@dimen/icon_size"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_call"
+                                    app:tint="?attr/colorOnPrimaryContainer" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:gravity="center"
+                                android:text="@string/group_info_audio"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/videoTile"
+                        style="@style/GroupInfoAction"
+                        android:clickable="true"
+                        android:contentDescription="@string/cd_video_call"
+                        android:minHeight="@dimen/min_touch_target">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/space_xs"
+                            android:paddingVertical="@dimen/space_sm">
+
+                            <FrameLayout
+                                android:layout_width="@dimen/icon_tile_size"
+                                android:layout_height="@dimen/icon_tile_size"
+                                android:background="@drawable/bg_quick_action_icon_accent">
+
+                                <ImageView
+                                    android:layout_width="@dimen/icon_size"
+                                    android:layout_height="@dimen/icon_size"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_videocam"
+                                    app:tint="?attr/colorOnPrimaryContainer" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:gravity="center"
+                                android:text="@string/group_info_video"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/quickActionsRow2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:baselineAligned="false"
+                    android:divider="@drawable/bg_quick_action_gap"
+                    android:orientation="horizontal"
+                    android:showDividers="middle"
+                    android:visibility="gone">
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/addMemberButton"
+                        style="@style/GroupInfoAction"
+                        android:visibility="gone"
+                        android:clickable="true"
+                        android:contentDescription="@string/action_add_member"
+                        android:minHeight="@dimen/min_touch_target">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/space_xs"
+                            android:paddingVertical="@dimen/space_sm">
+
+                            <FrameLayout
+                                android:layout_width="@dimen/icon_tile_size"
+                                android:layout_height="@dimen/icon_tile_size"
+                                android:background="@drawable/bg_quick_action_icon_accent">
+
+                                <ImageView
+                                    android:layout_width="@dimen/icon_size"
+                                    android:layout_height="@dimen/icon_size"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_person_add"
+                                    app:tint="?attr/colorOnPrimaryContainer" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:gravity="center"
+                                android:text="@string/group_info_add"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+
+                    <com.google.android.material.card.MaterialCardView
+                        android:id="@+id/searchTile"
+                        style="@style/GroupInfoAction"
+                        android:clickable="true"
+                        android:contentDescription="@string/action_search"
+                        android:minHeight="@dimen/min_touch_target">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_gravity="center"
+                            android:gravity="center_horizontal"
+                            android:orientation="vertical"
+                            android:paddingHorizontal="@dimen/space_xs"
+                            android:paddingVertical="@dimen/space_sm">
+
+                            <FrameLayout
+                                android:layout_width="@dimen/icon_tile_size"
+                                android:layout_height="@dimen/icon_tile_size"
+                                android:background="@drawable/bg_quick_action_icon_accent">
+
+                                <ImageView
+                                    android:layout_width="@dimen/icon_size"
+                                    android:layout_height="@dimen/icon_size"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_search"
+                                    app:tint="?attr/colorOnPrimaryContainer" />
+                            </FrameLayout>
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="@dimen/space_xs"
+                                android:gravity="center"
+                                android:text="@string/group_info_search"
+                                android:textAppearance="?attr/textAppearanceLabelMedium"
+                                android:textColor="?attr/colorOnSurface" />
+                        </LinearLayout>
+                    </com.google.android.material.card.MaterialCardView>
+                </LinearLayout>
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/joinCall"
+                    style="@style/Widget.NexaChat.Button.Tonal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
                     android:minHeight="@dimen/min_touch_target"
                     android:visibility="gone"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="@dimen/corner_xl"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    app:icon="@drawable/ic_call"
+                    app:iconGravity="textStart" />
+
+                <TextView
+                    android:id="@+id/groupRetry"
+                    style="@style/GroupInfoRow"
+                    android:clickable="true"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/group_info_error"
+                    android:textColor="?attr/colorError"
+                    android:visibility="gone" />
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/descriptionCard"
+                    style="@style/GroupInfoCard"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:id="@+id/groupDescription"
+                        style="@style/GroupInfoRow"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:paddingHorizontal="@dimen/space_md"
+                        android:textAppearance="?attr/textAppearanceBodyLarge"
+                        android:textColor="?attr/colorPrimary" />
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/GroupInfoCard">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:gravity="center_horizontal"
+                        android:divider="@drawable/bg_group_info_divider"
                         android:orientation="vertical"
-                        android:paddingHorizontal="@dimen/space_xs"
-                        android:paddingVertical="@dimen/space_sm">
+                        android:showDividers="middle">
 
-                        <FrameLayout
-                            android:layout_width="@dimen/icon_tile_size"
-                            android:layout_height="@dimen/icon_tile_size"
-                            android:background="@drawable/bg_quick_action_icon_accent">
+                        <LinearLayout
+                            android:id="@+id/mediaTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
 
-                            <ImageView
-                                android:layout_width="@dimen/icon_size"
-                                android:layout_height="@dimen/icon_size"
-                                android:layout_gravity="center"
-                                android:importantForAccessibility="no"
-                                android:src="@drawable/ic_add"
-                                app:tint="?attr/colorOnPrimaryContainer" />
-                        </FrameLayout>
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_photo_library"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/group_info_media"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
 
-                        <TextView
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xs"
-                            android:gravity="center"
-                            android:text="@string/action_add_member"
-                            android:textAppearance="?attr/textAppearanceLabelMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                            <TextView
+                                android:id="@+id/mediaValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/starredTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_star_outline"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/starred_messages_title"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/starredValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/pinnedTile"
+                            style="@style/GroupInfoRow"
+                            android:visibility="gone"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_push_pin"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/group_pins_label"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/pinnedValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/scheduledTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_ask_time"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/scheduled_menu_title"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/scheduledValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <com.google.android.material.card.MaterialCardView
-                    android:id="@+id/muteTile"
-                    android:layout_width="0dp"
-                    android:layout_height="match_parent"
-                    android:layout_weight="1"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:foreground="?attr/selectableItemBackground"
-                    android:minHeight="@dimen/min_touch_target"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-                    app:cardCornerRadius="@dimen/corner_xl"
-                    app:cardElevation="0dp"
-                    app:strokeWidth="0dp">
+                    style="@style/GroupInfoCard">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_gravity="center"
-                        android:gravity="center_horizontal"
+                        android:divider="@drawable/bg_group_info_divider"
                         android:orientation="vertical"
-                        android:paddingHorizontal="@dimen/space_xs"
-                        android:paddingVertical="@dimen/space_sm">
+                        android:showDividers="middle">
 
-                        <FrameLayout
-                            android:layout_width="@dimen/icon_tile_size"
-                            android:layout_height="@dimen/icon_tile_size"
-                            android:background="@drawable/bg_quick_action_icon_accent">
+                        <LinearLayout
+                            android:id="@+id/muteTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
 
-                            <ImageView
-                                android:id="@+id/muteIcon"
-                                android:layout_width="@dimen/icon_size"
-                                android:layout_height="@dimen/icon_size"
-                                android:layout_gravity="center"
-                                android:importantForAccessibility="no"
-                                android:src="@drawable/ic_notifications"
-                                app:tint="?attr/colorOnPrimaryContainer" />
-                        </FrameLayout>
+                            <FrameLayout
+                                android:layout_width="@dimen/icon_tile_size"
+                                android:layout_height="@dimen/icon_tile_size"
+                                android:background="@drawable/bg_quick_action_icon_accent">
 
-                        <TextView
-                            android:id="@+id/muteText"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:layout_marginTop="@dimen/space_xs"
-                            android:gravity="center"
-                            android:text="@string/mute_menu_title"
-                            android:textAppearance="?attr/textAppearanceLabelMedium"
-                            android:textColor="?attr/colorOnSurface" />
+                                <ImageView
+                                    android:id="@+id/muteIcon"
+                                    android:layout_width="@dimen/icon_size"
+                                    android:layout_height="@dimen/icon_size"
+                                    android:layout_gravity="center"
+                                    android:importantForAccessibility="no"
+                                    android:src="@drawable/ic_notifications"
+                                    app:tint="?attr/colorOnPrimaryContainer" />
+                            </FrameLayout>
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                android:id="@+id/muteText"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/settings_notifications"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/muteValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/themeTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_palette"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/group_info_theme"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/themeValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/photosTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_image"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/group_info_save"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/photosValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+
+                <com.google.android.material.card.MaterialCardView
+                    style="@style/GroupInfoCard">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:divider="@drawable/bg_group_info_divider"
+                        android:orientation="vertical"
+                        android:showDividers="middle">
+
+                        <LinearLayout
+                            android:id="@+id/timerTile"
+                            style="@style/GroupInfoRow"
+                            android:clickable="true"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                style="@style/GroupInfoLabel"
+                                app:drawableStartCompat="@drawable/ic_hourglass_top"
+                                android:layout_marginStart="@dimen/space_sm"
+                                android:text="@string/disappearing_menu_title"
+                                app:drawableTint="?attr/colorOnSurfaceVariant" />
+
+                            <TextView
+                                android:id="@+id/timerValue"
+                                style="@style/GroupInfoValue"
+                                app:drawableTint="?attr/colorOutline" />
+                        </LinearLayout>
                     </LinearLayout>
                 </com.google.android.material.card.MaterialCardView>
             </LinearLayout>
@@ -191,7 +529,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_md"
-                app:cardBackgroundColor="?attr/colorSurfaceContainer"
+                app:cardBackgroundColor="?attr/colorSurface"
                 app:cardCornerRadius="@dimen/corner_xl"
                 app:cardElevation="0dp"
                 app:strokeWidth="0dp">
@@ -205,6 +543,64 @@
                         android:id="@+id/membersHeader"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content" />
+
+                    <LinearLayout
+                        android:id="@+id/memberSearchBar"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginHorizontal="@dimen/space_inset"
+                        android:layout_marginBottom="@dimen/space_xs"
+                        android:background="@drawable/bg_search_pill"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/space_md"
+                        android:paddingEnd="@dimen/space_xs"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="@dimen/icon_size_sm"
+                            android:layout_height="@dimen/icon_size_sm"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_search"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+
+                        <androidx.appcompat.widget.AppCompatEditText
+                            android:id="@+id/memberSearch"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_sm"
+                            android:layout_weight="1"
+                            android:background="@android:color/transparent"
+                            android:hint="@string/group_member_search"
+                            android:imeOptions="actionDone"
+                            android:inputType="textPersonName"
+                            android:maxLength="100"
+                            android:minHeight="@dimen/min_touch_target"
+                            android:singleLine="true"
+                            android:textAppearance="?attr/textAppearanceBodyMedium"
+                            android:textColor="?attr/colorOnSurface"
+                            android:textColorHint="?attr/colorOnSurfaceVariant" />
+
+                        <ImageButton
+                            android:id="@+id/memberSearchClear"
+                            android:layout_width="@dimen/min_touch_target"
+                            android:layout_height="@dimen/min_touch_target"
+                            android:background="?attr/selectableItemBackground"
+                            android:contentDescription="@string/cd_clear_search"
+                            android:src="@drawable/ic_close"
+                            android:visibility="gone"
+                            app:tint="?attr/colorOnSurfaceVariant" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/noMembersFound"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:padding="@dimen/space_md"
+                        android:accessibilityLiveRegion="polite"
+                        android:text="@string/group_member_missing"
+                        android:visibility="gone" />
 
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/memberList"
@@ -249,18 +645,21 @@
         android:id="@+id/loadingState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <com.nexachat.core.ui.components.ErrorStateView
         android:id="@+id/errorState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <com.nexachat.core.ui.components.EmptyStateView
         android:id="@+id/emptyState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

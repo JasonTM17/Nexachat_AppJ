@@ -173,6 +173,9 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
     base_keys = set(base.strings)
     loc_keys = set(locale.strings)
     for key in sorted(base_keys - loc_keys):
+        # Android resolves shared protocol literals and format tokens from values/.
+        if not base.strings[key][1]:
+            continue
         findings.append(
             Finding(
                 "missing_translation",
@@ -191,6 +194,11 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
     for key in sorted(base_keys & loc_keys):
         en_body, en_tr, _ = base.strings[key]
         vi_body, vi_tr, vi_file = locale.strings[key]
+        if not en_tr:
+            findings.append(Finding(
+                "localized_constant", f"{locale.folder.name}/{vi_file}",
+                f"{key} must only be defined in values/ when translatable is false",
+            ))
         if en_tr != vi_tr:
             findings.append(
                 Finding(
@@ -218,8 +226,6 @@ def compare_locales(base: LocaleBundle, locale: LocaleBundle) -> list[Finding]:
                         f"{key}: en {en_ph} vs {locale.folder.name} {vi_ph}",
                     )
                 )
-        if en_tr and not vi_tr and key in locale.strings:
-            pass  # non-translatable may exist only in base
     base_pl = set(base.plurals)
     loc_pl = set(locale.plurals)
     for key in sorted(base_pl - loc_pl):
@@ -481,6 +487,7 @@ def run_self_test() -> int:
         expected = {
             "missing_translation",
             "extra_translation",
+            "localized_constant",
             "technical_not_false",
             "hardcoded_layout_text",
             "missing_content_description",
@@ -510,7 +517,6 @@ def run_self_test() -> int:
                 """\
                 <resources>
                     <string name="greeting">Chào %1$s</string>
-                    <string name="format_line" translatable="false">%1$s · %2$s</string>
                 </resources>
                 """
             ),

@@ -2,11 +2,13 @@ package com.nexachat.ws;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.AccessTokenValidityCache;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.JwtService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.message.MessageRateLimitKeys;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.dto.WsErrorResponse;
@@ -34,6 +36,7 @@ import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.ArrayDeque;
 import java.util.Deque;
@@ -54,8 +57,8 @@ import java.util.regex.Pattern;
  *       query param (§11.1: query params leak into access logs).</li>
  *   <li><b>SUBSCRIBE (authZ)</b>: {@code /topic/conversations.{uuid}} is
  *       allowed only for conversation members;
- *       {@code /user/queue/{inbox,errors,presence,calls}} is allowed for an
- *       authenticated session and resolves to that principal's own queue.
+ *       {@code /user/queue/{inbox,errors,presence,calls,activity}} is allowed
+ *       for an authenticated session and resolves to that principal's own queue.
  *       Every other destination is denied by default.</li>
  *   <li><b>SEND (authZ)</b>: {@code /app/conversations/{uuid}/...} re-checks
  *       membership before the frame can reach a {@code @MessageMapping} —
@@ -77,6 +80,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
     private static final String REVOCATION_ACTOR_HEADER = "nexachat.internal.revocation.actor";
     private static final String REVOCATION_ISSUED_AT_HEADER = "nexachat.internal.revocation.issuedAt";
     private static final String REVOCATION_EXPIRES_AT_HEADER = "nexachat.internal.revocation.expiresAt";
+    private static final String REVOCATION_VERSION_HEADER = "nexachat.internal.revocation.accessTokenVersion";
     private static final String UUID_PATTERN =
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
@@ -97,9 +101,10 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             Pattern.compile("^/app/calls/(" + UUID_PATTERN + ")/signal$");
 
     /** Authenticated sessions may subscribe only to the supported own queues. */
-    private static final Pattern USER_QUEUE = Pattern.compile("^/user/queue/(inbox|errors|presence|calls)$");
+    private static final Pattern USER_QUEUE =
+            Pattern.compile("^/user/queue/(inbox|errors|presence|calls|activity)$");
 
-    private record RevocationActor(UUID userId, Instant issuedAt, Instant expiresAt) {
+    private record RevocationActor(UUID userId, Instant issuedAt, Instant expiresAt, Long accessTokenVersion) {
     }
 
     private record ExecutionFrame(StompRevocationFence.ReadLease lease,
@@ -114,6 +119,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
     private final RateLimitService rateLimitService;
     private final StompSessionRegistry sessionRegistry;
     private final StompRevocationFence revocationFence;
+    private final AccessTokenValidityCache validityCache;
     private final ThreadLocal<RevocationActor> currentActor = new ThreadLocal<>();
     private final ThreadLocal<Deque<ExecutionFrame>> executionFrames =
             ThreadLocal.withInitial(ArrayDeque::new);
@@ -147,7 +153,27 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
                                        long ackWindowSeconds) {
         this(jwtService, userRepository, memberRepository, rateLimitService, messaging, objectMapper,
                 messagesPerWindow, messageWindowSeconds, typingPerWindow, typingWindowSeconds,
-                acksPerWindow, ackWindowSeconds, null, null);
+                acksPerWindow, ackWindowSeconds, null, null, null);
+    }
+
+    public StompAuthChannelInterceptor(JwtService jwtService,
+                                       UserRepository userRepository,
+                                       ConversationMemberRepository memberRepository,
+                                       RateLimitService rateLimitService,
+                                       @Lazy
+                                       SimpMessagingTemplate messaging,
+                                       ObjectMapper objectMapper,
+                                       long messagesPerWindow,
+                                       long messageWindowSeconds,
+                                       long typingPerWindow,
+                                       long typingWindowSeconds,
+                                       long acksPerWindow,
+                                       long ackWindowSeconds,
+                                       StompSessionRegistry sessionRegistry,
+                                       StompRevocationFence revocationFence) {
+        this(jwtService, userRepository, memberRepository, rateLimitService, messaging, objectMapper,
+                messagesPerWindow, messageWindowSeconds, typingPerWindow, typingWindowSeconds,
+                acksPerWindow, ackWindowSeconds, sessionRegistry, revocationFence, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -171,7 +197,8 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
                                        @Value("${nexachat.rate-limit.stomp.ack-window-seconds:10}")
                                        long ackWindowSeconds,
                                        StompSessionRegistry sessionRegistry,
-                                       StompRevocationFence revocationFence) {
+                                       StompRevocationFence revocationFence,
+                                       AccessTokenValidityCache validityCache) {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
         this.memberRepository = memberRepository;
@@ -179,6 +206,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         this.sessionRegistry = sessionRegistry;
         this.messaging = messaging;
         this.objectMapper = objectMapper;
+        this.validityCache = validityCache;
         this.messagesPerWindow = messagesPerWindow;
         this.messageWindowSeconds = messageWindowSeconds;
         this.typingPerWindow = typingPerWindow;
@@ -205,7 +233,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
                                        StompSessionRegistry sessionRegistry) {
         this(jwtService, userRepository, memberRepository, rateLimitService, messaging, objectMapper,
                 messagesPerWindow, messageWindowSeconds, typingPerWindow, typingWindowSeconds,
-                acksPerWindow, ackWindowSeconds, sessionRegistry, null);
+                acksPerWindow, ackWindowSeconds, sessionRegistry, null, null);
     }
 
     public StompAuthChannelInterceptor(JwtService jwtService,
@@ -270,23 +298,26 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             if (command == StompCommand.SEND || command == StompCommand.SUBSCRIBE) {
                 if (accessor.getUser() instanceof StompUserPrincipal principal
                         && principal.issuedAt() != null) {
-                    lease = revocationFence.acquireRead(principal.userId());
-                    if (!isCurrentAndReleaseOnFailure(lease, principal.userId(), principal.issuedAt(),
-                            principal.expiresAt())) {
+                    lease = acquireValidatedReadLease(
+                            principal.userId(), principal.issuedAt(),
+                            principal.expiresAt(), principal.accessTokenVersion(), false);
+                    if (lease == null) {
                         closeRevokedSession(accessor.getSessionId());
                         return null;
                     }
                     if (command == StompCommand.SEND) {
                         actorForHandler = new RevocationActor(
-                                principal.userId(), principal.issuedAt(), principal.expiresAt());
+                                principal.userId(), principal.issuedAt(), principal.expiresAt(),
+                                principal.accessTokenVersion());
                     }
                 }
             } else {
                 RevocationActor outboundActor = outboundActor(message);
                 if (outboundActor != null) {
-                    lease = revocationFence.acquireRead(outboundActor.userId());
-                    if (!isCurrentAndReleaseOnFailure(lease, outboundActor.userId(), outboundActor.issuedAt(),
-                            outboundActor.expiresAt())) {
+                    lease = acquireValidatedReadLease(
+                            outboundActor.userId(), outboundActor.issuedAt(),
+                            outboundActor.expiresAt(), outboundActor.accessTokenVersion(), true);
+                    if (lease == null) {
                         return null;
                     }
                 }
@@ -353,6 +384,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
                 .setHeader(REVOCATION_ACTOR_HEADER, actor.userId().toString())
                 .setHeader(REVOCATION_ISSUED_AT_HEADER, actor.issuedAt().toString())
                 .setHeader(REVOCATION_EXPIRES_AT_HEADER, actor.expiresAt().toString())
+                .setHeader(REVOCATION_VERSION_HEADER, actor.accessTokenVersion())
                 .build();
     }
 
@@ -361,13 +393,15 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         Object rawUserId = message.getHeaders().get(REVOCATION_ACTOR_HEADER);
         Object rawIssuedAt = message.getHeaders().get(REVOCATION_ISSUED_AT_HEADER);
         Object rawExpiresAt = message.getHeaders().get(REVOCATION_EXPIRES_AT_HEADER);
+        Object rawVersion = message.getHeaders().get(REVOCATION_VERSION_HEADER);
         if (!(rawUserId instanceof String userId)
                 || !(rawIssuedAt instanceof String issuedAt)
                 || !(rawExpiresAt instanceof String expiresAt)) {
             return null;
         }
         try {
-            return new RevocationActor(UUID.fromString(userId), Instant.parse(issuedAt), Instant.parse(expiresAt));
+            return new RevocationActor(UUID.fromString(userId), Instant.parse(issuedAt), Instant.parse(expiresAt),
+                    rawVersion instanceof Long version ? version : null);
         } catch (IllegalArgumentException exception) {
             return null;
         }
@@ -379,20 +413,71 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         }
     }
 
-    private boolean isCurrentAndReleaseOnFailure(StompRevocationFence.ReadLease lease,
-                                                 UUID userId,
-                                                 Instant issuedAt,
-                                                 Instant expiresAt) {
-        try {
-            boolean current = revocationFence.isCurrent(userId, issuedAt, expiresAt);
-            if (!current) {
-                lease.close();
-            }
-            return current;
-        } catch (RuntimeException failure) {
-            lease.close();
-            throw failure;
+    /**
+     * Validates session currency WITHOUT holding the revocation fence read-lock during
+     * database round-trips:
+     * <ul>
+     *   <li>Outbound frames read {@link AccessTokenValidityCache} first (reloading DB only on
+     *       miss, outside any fence lock).</li>
+     *   <li>Inbound SEND/SUBSCRIBE read authoritative validity outside the fence lock.</li>
+     *   <li>After acquiring the stripe read-lock, a pure in-memory check verifies expiry +
+     *       that the per-stripe write-fence epoch did not advance during the pre-lock check
+     *       (falling back to a re-read only if a concurrent revocation mutated the stripe).</li>
+     * </ul>
+     */
+    @Nullable
+    private StompRevocationFence.ReadLease acquireValidatedReadLease(
+            UUID userId,
+            Instant issuedAt,
+            Instant expiresAt,
+            Long accessTokenVersion,
+            boolean useCache) {
+        if (userId == null || issuedAt == null || expiresAt == null
+                || !Instant.now().isBefore(expiresAt)) {
+            return null;
         }
+        boolean cacheUsable = useCache && validityCache != null && !validityCache.ttl().isZero();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long epochBefore = revocationFence.stripeEpoch(userId);
+            boolean validBeforeLock = cacheUsable
+                    ? loadValidity(userId).acceptsAccessToken(issuedAt, accessTokenVersion)
+                    : revocationFence.isCurrent(userId, issuedAt, expiresAt, accessTokenVersion);
+            if (!validBeforeLock) {
+                return null;
+            }
+            StompRevocationFence.ReadLease lease = revocationFence.acquireRead(userId);
+            try {
+                if (!Instant.now().isBefore(expiresAt)) {
+                    lease.close();
+                    return null;
+                }
+                if (revocationFence.stripeEpoch(userId) == epochBefore) {
+                    if (!cacheUsable || validityCache.get(userId)
+                            .map(v -> v.acceptsAccessToken(issuedAt, accessTokenVersion))
+                            .orElse(false)) {
+                        return lease;
+                    }
+                }
+                // A concurrent revocation commit/eviction or TTL expiration landed between
+                // the outside-lock probe and acquireRead: evict and re-verify under lock
+                // on the final attempt so we stay linearizable without unbounded retries.
+                if (validityCache != null) {
+                    validityCache.evict(userId);
+                }
+                if (attempt == 1) {
+                    if (revocationFence.isCurrent(userId, issuedAt, expiresAt, accessTokenVersion)) {
+                        return lease;
+                    }
+                    lease.close();
+                    return null;
+                }
+                lease.close();
+            } catch (RuntimeException failure) {
+                lease.close();
+                throw failure;
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------ CONNECT authN
@@ -413,14 +498,11 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             return false;
         }
         final JwtPrincipal principal;
-        final Instant issuedAt;
-        final Instant expiresAt;
         try {
             JwtService.AccessTokenClaims claims =
                     jwtService.parseAccessTokenClaims(header.substring(BEARER_PREFIX.length()));
-            principal = new JwtPrincipal(claims.userId());
-            issuedAt = claims.issuedAt();
-            expiresAt = claims.expiresAt();
+            principal = new JwtPrincipal(claims.userId(), claims.issuedAt(), claims.expiresAt(),
+                    claims.accessTokenVersion());
         } catch (JwtException | IllegalArgumentException e) {
             log.warn("STOMP CONNECT rejected: invalid access token");
             return false;
@@ -433,10 +515,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             log.warn("STOMP CONNECT rejected: authenticated account no longer exists");
             return false;
         }
-        // Same revocation boundary as the REST JWT filter: an access token that
-        // was issued before the user's cutoff (logout / password change) must
-        // not open a socket either.
-        if (isAccessTokenRevoked(principal.userId(), issuedAt)) {
+        if (isAccessTokenRevoked(principal.userId(), principal.issuedAt(), principal.accessTokenVersion())) {
             log.warn("STOMP CONNECT rejected: access token was revoked");
             return false;
         }
@@ -444,23 +523,18 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             log.warn("STOMP CONNECT rejected: too many open sessions");
             return false;
         }
-        accessor.setUser(new StompUserPrincipal(principal.userId(), issuedAt, expiresAt));
+        accessor.setUser(new StompUserPrincipal(principal.userId(), principal.issuedAt(), principal.expiresAt(),
+                principal.accessTokenVersion()));
         return true;
     }
 
-    private boolean isAccessTokenRevoked(UUID userId, Instant issuedAt) {
+    private boolean isAccessTokenRevoked(UUID userId, Instant issuedAt, Long accessTokenVersion) {
         // CONNECT is a cold path (once per socket), so the authoritative value
         // is read straight from the database instead of the REST hot-path cache.
         // BOT accounts never qualify for a human session, and a suspended
         // account fails this check the same way a revoked one does.
         return userRepository.findAuthValidityById(userId)
-                .map(found -> {
-                    if (isBotAccount(userId) || found.suspended()) {
-                        return true;
-                    }
-                    Instant cutoff = found.tokensValidAfter();
-                    return cutoff != null && !issuedAt.isAfter(cutoff);
-                })
+                .map(found -> isBotAccount(userId) || !found.acceptsAccessToken(issuedAt, accessTokenVersion))
                 .orElse(true);
     }
 
@@ -568,8 +642,18 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
     private boolean consumeSendAllowance(StompUserPrincipal principal, String action, long capacity,
                                          long windowSeconds, @Nullable UUID clientMessageId) {
         UUID userId = principal.userId();
+        String principalKey = "user:" + userId;
+        // REST and STOMP charge the same bucket per user/action so alternating
+        // transports cannot double the send/ack budget.
+        String bucketKey = switch (action) {
+            case "messages" -> MessageRateLimitKeys.send(principalKey);
+            case "acks" -> MessageRateLimitKeys.ack(principalKey);
+            // STOMP-only bucket; keeps the original stomp:typing:<userId> key.
+            case "typing" -> MessageRateLimitKeys.typing(userId.toString());
+            default -> throw new IllegalArgumentException("Unknown rate-limit action: " + action);
+        };
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(
-                "stomp:" + action + ":" + userId,
+                bucketKey,
                 capacity,
                 Duration.ofSeconds(windowSeconds));
         if (consumption.allowed()) {
@@ -591,6 +675,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         headers.setHeader(REVOCATION_ACTOR_HEADER, userId);
         headers.setHeader(REVOCATION_ISSUED_AT_HEADER, principal.issuedAt().toString());
         headers.setHeader(REVOCATION_EXPIRES_AT_HEADER, principal.expiresAt().toString());
+        headers.setHeader(REVOCATION_VERSION_HEADER, principal.accessTokenVersion());
         headers.setLeaveMutable(true);
         Map<String, Object> messageHeaders = headers.getMessageHeaders();
         messaging.convertAndSendToUser(userId, "/queue/errors", response, messageHeaders);
@@ -609,7 +694,7 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         return accessor.getUser() instanceof StompUserPrincipal principal ? principal : null;
     }
 
-    /** Re-checks token expiry and the authoritative cutoff on every client action. */
+    /** Re-checks token expiry and session validity on every client action. */
     private boolean isCurrentSession(StompHeaderAccessor accessor) {
         if (!(accessor.getUser() instanceof StompUserPrincipal principal)) {
             return false;
@@ -622,7 +707,29 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         if (principal.expiresAt() == null || !Instant.now().isBefore(principal.expiresAt())) {
             return false;
         }
-        return !isAccessTokenRevoked(principal.userId(), principal.issuedAt());
+        if (validityCache == null) {
+            return !isAccessTokenRevoked(principal.userId(), principal.issuedAt(), principal.accessTokenVersion());
+        }
+        // Per-frame probe: the REST hot-path cache serves this so SEND/SUBSCRIBE
+        // bursts do not pay a Neon round-trip each. The revocation fence in
+        // beforeHandle stays authoritative, so a stale "valid" answer here
+        // still cannot get a frame past the fence.
+        return loadValidity(principal.userId()).acceptsAccessToken(principal.issuedAt(),
+                principal.accessTokenVersion());
+    }
+
+    /** Mirrors {@code JwtAuthFilter.loadValidity}: cache first, DB fill on miss. */
+    private AccessTokenValidityCache.Validity loadValidity(UUID userId) {
+        Optional<AccessTokenValidityCache.Validity> cached = validityCache.get(userId);
+        if (cached.isPresent()) {
+            return cached.get();
+        }
+        long generation = validityCache.generation();
+        AccessTokenValidityCache.Validity loaded = userRepository.findAuthValidityById(userId)
+                .map(AccessTokenValidityCache.Validity::from)
+                .orElseGet(AccessTokenValidityCache.Validity::missing);
+        validityCache.putIfGeneration(userId, loaded, generation);
+        return loaded;
     }
 
     @Nullable

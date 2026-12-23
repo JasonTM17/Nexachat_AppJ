@@ -35,13 +35,20 @@
 -keep class com.nexachat.summary.** { *; }
 -keep class com.nexachat.feature.ask.AskRequest { *; }
 -keep class com.nexachat.feature.ask.AskPriorTurn { *; }
+-keep class com.nexachat.feature.ask.AskVerifiedPriorTurn { *; }
+-keep class com.nexachat.feature.ask.AskHistoryValidation { *; }
+-keep class com.nexachat.feature.ask.AskHistoryValidation$Request { *; }
 -keep class com.nexachat.feature.ask.AskResponse { *; }
 -keep class com.nexachat.feature.ask.AskCitation { *; }
 -keep class com.nexachat.feature.ask.AskUsage { *; }
+-keep class com.nexachat.feature.ask.AskProvenance { *; }
 # Feature wire beans are not in core.network.dto. R8 full mode otherwise
 # deletes response types and the fields Moshi binds by name.
 -keep class com.nexachat.feature.reminder.ReminderDto { *; }
 -keep class com.nexachat.feature.reminder.ReminderRequest { *; }
+-keep class com.nexachat.feature.scheduled.ScheduledMessageDto { *; }
+-keep class com.nexachat.feature.scheduled.ScheduledMessageRequest { *; }
+-keep class com.nexachat.feature.scheduled.ScheduledMessageUpdateRequest { *; }
 -keep class com.nexachat.feature.poll.PollDto { *; }
 -keep class com.nexachat.feature.poll.PollOptionDto { *; }
 -keep class com.nexachat.feature.poll.PollPageDto { *; }
@@ -49,6 +56,16 @@
 -keep class com.nexachat.feature.poll.PollChangesDto$ChangeDto { *; }
 -keep class com.nexachat.feature.poll.CreatePollRequest { *; }
 -keep class com.nexachat.feature.poll.VoteRequest { *; }
+# Ephemeral live-location wire beans: Moshi binds these by field name.
+-keep class com.nexachat.feature.chat.live.LiveLocationDto { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStartRequest { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationUpdateRequest { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStopDto { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStopRequest { *; }
+# Geocoder proxy wire beans: same reflective-Moshi requirement.
+-keep class com.nexachat.feature.chat.map.MapPlaceDto { *; }
+-keep class com.nexachat.feature.chat.map.MapSearchResponse { *; }
+-keep class com.nexachat.feature.chat.map.MapReverseResponse { *; }
 -keep class com.nexachat.feature.label.LabelDto { *; }
 -keep class com.nexachat.feature.label.LabelWriteRequest { *; }
 -keep class com.nexachat.feature.invite.InviteLinkRequest { *; }
@@ -70,17 +87,35 @@
 -keep class com.nexachat.feature.safety.ReportRequest { *; }
 -keep class com.nexachat.feature.safety.StarredMessageDto { *; }
 -keep class com.nexachat.feature.safety.StarredPageDto { *; }
--keep class com.nexachat.feature.feed.FeedAuthorDto { *; }
--keep class com.nexachat.feature.feed.FeedImageRefDto { *; }
--keep class com.nexachat.feature.feed.FeedReactionDto { *; }
--keep class com.nexachat.feature.feed.FeedPostDto { *; }
--keep class com.nexachat.feature.feed.FeedPostPageDto { *; }
--keep class com.nexachat.feature.feed.FeedCommentDto { *; }
--keep class com.nexachat.feature.feed.FeedCommentPageDto { *; }
--keep class com.nexachat.feature.feed.FeedReactionsDto { *; }
--keep class com.nexachat.feature.feed.FeedImageUploadDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedAuthorDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedAuthorProfileDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedImageRefDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedVideoRefDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedReactionDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedReactionPeopleDto { *; }
+-keep class com.nexachat.feature.group.GroupInfoDto { *; }
+-keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedPostDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedPostPageDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedCommentDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedCommentPageDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedReactionsDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedImageUploadDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedVideoUploadDto { *; }
+-keep class com.nexachat.core.network.dto.PresignUploadRequest { *; }
+-keep class com.nexachat.core.network.dto.PresignUploadResponse { *; }
+-keep class com.nexachat.core.network.dto.FinalizeUploadRequest { *; }
+-keep class com.nexachat.core.network.dto.FeedMediaFinalizeDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto$AppUpdateDto { *; }
 -keep class com.nexachat.feature.feed.FeedCreatePostRequest { *; }
+-keep class com.nexachat.feature.feed.FeedEditPostRequest { *; }
 -keep class com.nexachat.feature.feed.FeedCreateCommentRequest { *; }
+-keep class com.nexachat.feature.feed.FeedEditCommentRequest { *; }
+-keep class com.nexachat.feature.notes.NotesApi$* { *; }
+-keep class com.nexachat.feature.notices.NoticeDto { *; }
+-keep class com.nexachat.feature.activity.ActivityDto { *; }
+-keep class com.nexachat.feature.activity.ActivityDto$* { *; }
 -keep class com.nexachat.feature.streak.StreakDto { *; }
 -keep class com.nexachat.call.core.CallFrameCodec$* { *; }
 -keepclassmembers class * {

@@ -76,7 +76,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "owner@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "owner@example.com", "password", "secret123"))))
                 .andExpect(status().isAccepted());
     }
 
@@ -86,7 +87,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "owner@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "owner@example.com", "password", "secret123"))))
                 .andExpect(status().isAccepted());
         SentOtp verification = mailSender.take();
         mockMvc.perform(post("/api/v1/users/me/email/verify")
@@ -102,7 +104,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("email", "new@example.com"))))
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "email", "new@example.com", "password", "secret123"))))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.error.code").value("MAIL_UNAVAILABLE"));
         org.assertj.core.api.Assertions.assertThat(mailSender.messages()).isEmpty();
@@ -141,6 +144,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
 
     static final class CapturingMailSender implements MailSender {
         private final LinkedBlockingQueue<SentOtp> sent = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.WelcomeEmail> sentWelcomes = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.AnnouncementEmail> sentAnnouncements = new LinkedBlockingQueue<>();
         private final AtomicReference<SendBarrier> nextBarrier = new AtomicReference<>();
         private volatile boolean available = true;
         private volatile SentOtp lastAttempted;
@@ -172,6 +177,16 @@ class AccountRecoveryFlowTest extends SecurityITBase {
             sent.add(attempt);
         }
 
+        @Override
+        public void sendWelcome(com.nexachat.mail.WelcomeEmail email) {
+            sentWelcomes.add(email);
+        }
+
+        @Override
+        public void sendAnnouncement(com.nexachat.mail.AnnouncementEmail email) {
+            sentAnnouncements.add(email);
+        }
+
         OtpEmail lastEmail() {
             return lastEmail;
         }
@@ -182,6 +197,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
 
         void clear() {
             sent.clear();
+            sentWelcomes.clear();
+            sentAnnouncements.clear();
             available = true;
             nextBarrier.set(null);
             lastAttempted = null;

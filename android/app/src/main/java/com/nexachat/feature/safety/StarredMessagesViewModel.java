@@ -4,13 +4,16 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.inject.Inject;
 
 /** Paged starred-message list, newest star first. */
@@ -58,8 +61,16 @@ public final class StarredMessagesViewModel extends ViewModel {
     private final MutableLiveData<UiState> uiState =
             new MutableLiveData<>(new UiState(List.of(), true, false, null));
 
-    @Inject
+    @Nullable private final String conversationId;
+
+    @androidx.annotation.VisibleForTesting
     public StarredMessagesViewModel(SafetyRepository safetyRepository) {
+        this(safetyRepository, new SavedStateHandle());
+    }
+
+    @Inject
+    public StarredMessagesViewModel(SafetyRepository safetyRepository, SavedStateHandle state) {
+        this.conversationId = state.get("conversationId");
         this.safetyRepository = safetyRepository;
         loadPage(null);
     }
@@ -73,6 +84,7 @@ public final class StarredMessagesViewModel extends ViewModel {
         if (state == null || state.loading || state.nextCursor == null) {
             return;
         }
+        uiState.setValue(new UiState(state.items, true, false, state.nextCursor));
         loadPage(state.nextCursor);
     }
 
@@ -95,16 +107,32 @@ public final class StarredMessagesViewModel extends ViewModel {
     }
 
     private void loadPage(@Nullable String cursor) {
-        disposables.add(safetyRepository.listStarred(PAGE_SIZE, cursor)
+        disposables.add(safetyRepository.listStarred(PAGE_SIZE, cursor, conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
                     UiState state = uiState.getValue();
                     List<SafetyRepository.StarredMessage> merged = new ArrayList<>();
+                    Set<String> seen = new HashSet<>();
                     if (cursor != null && state != null) {
-                        merged.addAll(state.items);
+                        for (SafetyRepository.StarredMessage existing : state.items) {
+                            String key = existing.message() != null ? existing.message().getId() : existing.starredAt();
+                            if (key == null || seen.add(key)) {
+                                merged.add(existing);
+                            }
+                        }
                     }
-                    merged.addAll(page.items());
+                    for (SafetyRepository.StarredMessage row : page.items()) {
+                        // Older servers may ignore the optional conversation filter.
+                        if (conversationId != null && (row.message() == null
+                                || !conversationId.equals(row.message().getConversationId()))) {
+                            continue;
+                        }
+                        String key = row.message() != null ? row.message().getId() : row.starredAt();
+                        if (key == null || seen.add(key)) {
+                            merged.add(row);
+                        }
+                    }
                     uiState.setValue(new UiState(merged, false, false, page.nextCursor()));
                 }, error -> {
                     UiState state = uiState.getValue();
@@ -117,6 +145,5 @@ public final class StarredMessagesViewModel extends ViewModel {
 
     @Override protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

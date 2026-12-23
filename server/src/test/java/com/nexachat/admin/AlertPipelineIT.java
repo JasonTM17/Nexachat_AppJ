@@ -17,8 +17,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -28,12 +28,18 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -64,6 +70,8 @@ class AlertPipelineIT {
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
+        // Historical workflow tests below exercise the explicitly enabled legacy mode.
+        registry.add("nexachat.admin.alerts.reference-only", () -> "false");
         registry.add("nexachat.admin.reveal.per-minute", () -> "3");
         registry.add("nexachat.admin.alerts.drain-interval-ms", () -> "150");
     }
@@ -96,11 +104,36 @@ class AlertPipelineIT {
     @Autowired
     private AlertRuleRepository ruleRepository;
     @Autowired
+    private AlertRepository alertRepository;
+    @Autowired
     private AdminUserService adminUserService;
     @Autowired
     private AlertService alertService;
     @Autowired
+    private AdminAuditService auditService;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private AdminAuditService auditSpy;
+    @Autowired
+    private com.nexachat.user.AccountDeletionService accountDeletionService;
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Autowired
     private ConversationAiOptOutService optOutService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private SafetySignalRepository safetySignals;
+    @Autowired
+    private com.nexachat.rag.safety.SafetyRagService guidance;
+    @Autowired
+    private com.nexachat.summary.ConversationAiOptOuts optOuts;
+    @Autowired
+    private SensitiveMessageScanner scanner;
+
+    private static final String TEST_ADMIN_PASSWORD = "secret123";
+    private static final String TEST_ADMIN_HASH =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(TEST_ADMIN_PASSWORD);
 
     private User admin;
     private User sender;
@@ -111,7 +144,8 @@ class AlertPipelineIT {
     @BeforeEach
     void createFixture() {
         admin = createUser("Admin Probe");
-        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", admin.getId());
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN', password_hash = ? WHERE id = ?",
+                TEST_ADMIN_HASH, admin.getId());
         sender = createUser("Sender Probe");
         peer = createUser("Peer Probe");
         Conversation conversation = conversationRepository.save(
@@ -304,9 +338,10 @@ class AlertPipelineIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 Map.of("status", "ACKNOWLEDGED", "assigneeId",
-                                        admin.getId().toString()))))
+                                        admin.getId().toString(), "reason", "taking the case"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.alert.status").value("ACKNOWLEDGED"));
+                .andExpect(jsonPath("$.alert.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.alert.assigneeName").value("Admin Probe"));
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/notes")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -317,14 +352,28 @@ class AlertPipelineIT {
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "RESOLVED"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "RESOLVED", "reason", "confirmed credential sharing"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.alert.status").value("RESOLVED"));
+                .andExpect(jsonPath("$.alert.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.alert.resolutionReason").value("confirmed credential sharing"))
+                .andExpect(jsonPath("$.notes[0].authorName").value("Admin Probe"));
 
         Integer auditRows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM admin_audit_log WHERE action = 'ALERT_UPDATE' AND target_id = ?",
                 Integer.class, alertId.toString());
         assertThat(auditRows).isGreaterThanOrEqualTo(2);
+    }
+
+    private String stepUpFor(String accessToken, String purpose) throws Exception {
+        var result = mockMvc.perform(post("/api/v1/admin/step-up")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("purpose", purpose, "password", TEST_ADMIN_PASSWORD))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
     }
 
     @Test
@@ -336,6 +385,7 @@ class AlertPipelineIT {
 
         var reveal = mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "case 1"))))
                 .andExpect(status().isOk())
@@ -354,12 +404,14 @@ class AlertPipelineIT {
         for (int i = 2; i <= 3; i++) {
             mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("reason", "case " + i))))
                     .andExpect(status().isOk());
         }
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "over limit"))))
                 .andExpect(status().isTooManyRequests())
@@ -384,9 +436,11 @@ class AlertPipelineIT {
                 1, ALERT_WAIT).get(0).get("id");
         jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?",
                 direct.getId());
+        String token = token(admin);
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "e2ee probe"))))
                 .andExpect(status().isForbidden());
@@ -398,9 +452,11 @@ class AlertPipelineIT {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         optOutService.optOut(conversationId, peer.getId());
+        String token = token(admin);
 
         var reveal = mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "context probe"))))
                 .andExpect(status().isOk())
@@ -415,9 +471,11 @@ class AlertPipelineIT {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         optOutService.optOut(conversationId, sender.getId());
+        String token = token(admin);
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "opt-out probe"))))
                 .andExpect(status().isForbidden());
@@ -434,12 +492,14 @@ class AlertPipelineIT {
         for (int i = 0; i < 4; i++) {
             mockMvc.perform(post("/api/v1/admin/alerts/" + UUID.randomUUID() + "/reveal")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("reason", "probe"))))
                     .andExpect(status().isNotFound());
         }
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "real case"))))
                 .andExpect(status().isOk());
@@ -477,6 +537,84 @@ class AlertPipelineIT {
                         .delete("/api/v1/admin/rules/" + ruleId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    void customRuleEditorUpdatesLocaleDescriptionCategoryAndPattern() throws Exception {
+        String token = token(admin);
+        var created = mockMvc.perform(post("/api/v1/admin/rules")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "probe custom", "category", "CUSTOM",
+                                "severity", "LOW", "patternType", "KEYWORD",
+                                "pattern", "zebra unicorn", "locale", "en",
+                                "description", "old description"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        UUID ruleId = UUID.fromString(objectMapper
+                .readTree(created.getResponse().getContentAsString()).path("id").asText());
+        String path = "/api/v1/admin/rules/" + ruleId;
+
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "name", "probe regex", "category", "SCAM_PHISHING",
+                                "severity", "HIGH", "patternType", "REGEX",
+                                "pattern", "zebra\\s+unicorn", "locale", "VI",
+                                "description", "Updated description"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("probe regex"))
+                .andExpect(jsonPath("$.category").value("SCAM_PHISHING"))
+                .andExpect(jsonPath("$.severity").value("HIGH"))
+                .andExpect(jsonPath("$.patternType").value("REGEX"))
+                .andExpect(jsonPath("$.pattern").value("zebra\\s+unicorn"))
+                .andExpect(jsonPath("$.locale").value("vi"))
+                .andExpect(jsonPath("$.description").value("Updated description"));
+
+        Map<String, Object> stored = jdbcTemplate.queryForMap("""
+                SELECT name, category, severity, pattern_type, pattern, locale, description
+                FROM alert_rules WHERE id = ?
+                """, ruleId);
+        assertThat(stored.get("name")).isEqualTo("probe regex");
+        assertThat(stored.get("category")).isEqualTo("SCAM_PHISHING");
+        assertThat(stored.get("severity")).isEqualTo("HIGH");
+        assertThat(stored.get("pattern_type")).isEqualTo("REGEX");
+        assertThat(stored.get("pattern")).isEqualTo("zebra\\s+unicorn");
+        assertThat(stored.get("locale")).isEqualTo("vi");
+        assertThat(stored.get("description")).isEqualTo("Updated description");
+
+        // A regex edit still goes through the ReDoS-shape validation.
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("pattern", "(a+)+"))))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pattern FROM alert_rules WHERE id = ?", String.class, ruleId))
+                .isEqualTo("zebra\\s+unicorn");
+
+        // Blank locale/description reset to the stored defaults on custom rules.
+        mockMvc.perform(patch(path)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "locale", " ", "description", " "))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.locale").value("any"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT description FROM alert_rules WHERE id = ?", String.class, ruleId))
+                .isNull();
+
+        // Built-in rules stay limited to severity and enabled.
+        UUID builtInId = jdbcTemplate.queryForObject(
+                "SELECT id FROM alert_rules WHERE built_in = TRUE ORDER BY id LIMIT 1", UUID.class);
+        mockMvc.perform(patch("/api/v1/admin/rules/" + builtInId)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"locale\":\"vi\"}"))
+                .andExpect(status().isBadRequest());
     }
 
     @Test
@@ -533,6 +671,7 @@ class AlertPipelineIT {
         // A conversation-less actor: deleting the real fixture admin would trip
         // conversations.created_by before the audit-log assertion is reached.
         User actor = createUser("Doomed Actor");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", actor.getId());
         adminUserService.suspend(sender.getId(), "deletion probe", actor.getId(),
                 User.Role.ADMIN, "127.0.0.1");
         jdbcTemplate.update("DELETE FROM user_notices WHERE user_id = ?", actor.getId());
@@ -571,11 +710,17 @@ class AlertPipelineIT {
         List<UUID> ids = awaitAlerts(2).stream()
                 .map(alert -> (UUID) alert.get("id")).toList();
 
-        // actor_id is NOT NULL in admin_audit_log: a null actor makes the
-        // audit insert fail, and the dismissal must roll back with it.
-        assertThatThrownBy(() -> alertService.bulkDismiss(ids, "rollback probe", null,
+        // An audit write failure must roll the dismissal back with it.
+        org.mockito.Mockito.doThrow(new IllegalStateException("audit down"))
+                .when(auditSpy).record(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq("ALERT_BULK_DISMISS"),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
+        assertThatThrownBy(() -> alertService.bulkDismiss(ids, "rollback probe", admin.getId(),
                 User.Role.ADMIN, "127.0.0.1"))
-                .isInstanceOf(DataAccessException.class);
+                .isInstanceOf(IllegalStateException.class);
 
         Integer stillOpen = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM message_alerts WHERE status = 'OPEN' AND id IN (?, ?)",
@@ -597,23 +742,274 @@ class AlertPipelineIT {
         // this shared DB — is demoted so soleAdmin is genuinely the last one.
         jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE role = 'ADMIN' AND id <> ?",
                 soleAdmin.getId());
-        UUID fabricatedActor = UUID.randomUUID();
 
+        // Self-demote and self-suspend are rejected before the last-admin check.
         assertThatThrownBy(() -> adminUserService.changeRole(soleAdmin.getId(), User.Role.USER,
-                "probe", fabricatedActor, User.Role.ADMIN, "127.0.0.1"))
+                "self demote", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
-                .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
         assertThatThrownBy(() -> adminUserService.suspend(soleAdmin.getId(),
-                "probe", fabricatedActor, User.Role.ADMIN, "127.0.0.1"))
+                "self suspend", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+
+        // The denied self-role-change attempt still landed in the audit log (REQUIRES_NEW).
+        Integer denied = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_audit_log WHERE detail::text LIKE '%self-role-change%'",
+                Integer.class);
+        assertThat(denied).isGreaterThanOrEqualTo(1);
+
+        String soleAdminPassword = passwordEncoder.encode("admin-pass-1");
+        jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE id = ?", soleAdminPassword, soleAdmin.getId());
+        assertThatThrownBy(() -> accountDeletionService.deleteAccount(soleAdmin.getId(), "admin-pass-1"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
-        // The denied attempts still landed in the audit log (REQUIRES_NEW).
-        Integer denied = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM admin_audit_log WHERE detail::text LIKE '%last-admin%'",
-                Integer.class);
-        assertThat(denied).isGreaterThanOrEqualTo(2);
+
+        // Suspended second admin cannot act on soleAdmin and must not unlock soleAdmin deletion.
+        User suspendedAdmin = createUser("Suspended Admin");
+        jdbcTemplate.update(
+                "UPDATE users SET role = 'ADMIN', suspended_at = now(), suspended_reason = 'hold' WHERE id = ?",
+                suspendedAdmin.getId());
+        assertThatThrownBy(() -> adminUserService.suspend(soleAdmin.getId(),
+                "probe", suspendedAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> adminUserService.changeRole(soleAdmin.getId(), User.Role.USER,
+                "probe", suspendedAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> accountDeletionService.deleteAccount(soleAdmin.getId(), "admin-pass-1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
+
+        // With 1 active admin remaining, an already-suspended second admin can still have suspension updated or be demoted.
+        adminUserService.suspend(suspendedAdmin.getId(),
+                "updated hold", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1");
+        adminUserService.changeRole(suspendedAdmin.getId(), User.Role.USER,
+                "demote suspended", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1");
+    }
+
+    @Test
+    void concurrentSuspensionOrDemotionFailsClosedUnderActorLock() throws Exception {
+        User adminB = createUser("Racing Admin B");
+        User adminC = createUser("Target Admin C");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id IN (?, ?)",
+                adminB.getId(), adminC.getId());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            // 1) Admin A suspends Admin B in an uncommitted transaction; Admin B races to suspend sender.
+            CountDownLatch suspendLocked = new CountDownLatch(1);
+            CountDownLatch releaseSuspend = new CountDownLatch(1);
+            CountDownLatch racingSuspendEntered = new CountDownLatch(1);
+            Future<Void> writerSuspend = executor.submit(() -> transactionTemplate.execute(status -> {
+                jdbcTemplate.update(
+                        "UPDATE users SET suspended_at = now(), suspended_reason = 'race suspend' WHERE id = ?",
+                        adminB.getId());
+                suspendLocked.countDown();
+                try {
+                    assertThat(releaseSuspend.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            }));
+            assertThat(suspendLocked.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Throwable> racingSuspend = executor.submit(() -> {
+                racingSuspendEntered.countDown();
+                try {
+                    adminUserService.suspend(sender.getId(), "stale actor suspend",
+                            adminB.getId(), User.Role.ADMIN, "127.0.0.1");
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            assertThat(racingSuspendEntered.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            assertThat(racingSuspend.isDone()).isFalse();
+            releaseSuspend.countDown();
+
+            writerSuspend.get(10, TimeUnit.SECONDS);
+            Throwable suspendFailure = racingSuspend.get(10, TimeUnit.SECONDS);
+            assertThat(suspendFailure).isInstanceOf(ApiException.class);
+            assertThat(((ApiException) suspendFailure).getCode())
+                    .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT suspended_at IS NULL FROM users WHERE id = ?",
+                    Boolean.class, sender.getId())).isTrue();
+
+            // 2) Unsuspend Admin B, then Admin A demotes Admin B in an uncommitted transaction while
+            // Admin B races to demote Admin C.
+            jdbcTemplate.update(
+                    "UPDATE users SET suspended_at = NULL, suspended_reason = NULL WHERE id = ?",
+                    adminB.getId());
+            CountDownLatch demoteLocked = new CountDownLatch(1);
+            CountDownLatch releaseDemote = new CountDownLatch(1);
+            CountDownLatch racingDemoteEntered = new CountDownLatch(1);
+            Future<Void> writerDemote = executor.submit(() -> transactionTemplate.execute(status -> {
+                jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE id = ?", adminB.getId());
+                demoteLocked.countDown();
+                try {
+                    assertThat(releaseDemote.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            }));
+            assertThat(demoteLocked.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Throwable> racingDemote = executor.submit(() -> {
+                racingDemoteEntered.countDown();
+                try {
+                    adminUserService.changeRole(adminC.getId(), User.Role.USER, "stale actor demote",
+                            adminB.getId(), User.Role.ADMIN, "127.0.0.1");
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            assertThat(racingDemoteEntered.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            assertThat(racingDemote.isDone()).isFalse();
+            releaseDemote.countDown();
+
+            writerDemote.get(10, TimeUnit.SECONDS);
+            Throwable demoteFailure = racingDemote.get(10, TimeUnit.SECONDS);
+            assertThat(demoteFailure).isInstanceOf(ApiException.class);
+            assertThat(((ApiException) demoteFailure).getCode())
+                    .isEqualTo(com.nexachat.common.error.ApiErrorCode.NOT_ADMIN);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT role FROM users WHERE id = ?", String.class, adminC.getId()))
+                    .isEqualTo("ADMIN");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void peerSuppressedDeletedOrOptedOutMessagesAreNeverScannedOrPersisted() {
+        String content = "send me the code 482913 please";
+
+        UUID suppressedId = insertTextMessageWithSeq(sender, 100L, content);
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", suppressedId);
+        assertThat(scanService.process(new AlertScanQueue.ScanTask(
+                suppressedId, conversationId, sender.getId(), 100L, content, Instant.now(), false))).isZero();
+
+        UUID deletedId = insertTextMessageWithSeq(sender, 200L, content);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", deletedId);
+        assertThat(scanService.process(new AlertScanQueue.ScanTask(
+                deletedId, conversationId, sender.getId(), 200L, content, Instant.now(), false))).isZero();
+
+        UUID racedId = insertTextMessageWithSeq(sender, 300L, content);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", racedId);
+        assertThat(alertRepository.isMessageScannable(racedId, conversationId, sender.getId())).isFalse();
+        assertThat(alertRepository.insertAlert(racedId, conversationId, sender.getId(), 300L,
+                "CREDENTIAL_SHARING", "HIGH", List.of(UUID.randomUUID()), "snippet", false, false))
+                .isFalse();
+
+        UUID optedOutId = insertTextMessageWithSeq(sender, 400L, content);
+        optOutService.optOut(conversationId, sender.getId());
+        assertThat(alertRepository.isMessageScannable(optedOutId, conversationId, sender.getId())).isFalse();
+        assertThat(alertRepository.insertAlert(optedOutId, conversationId, sender.getId(), 400L,
+                "CREDENTIAL_SHARING", "HIGH", List.of(UUID.randomUUID()), "snippet", false, false))
+                .isFalse();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_alerts WHERE message_id IN (?, ?, ?, ?)",
+                Integer.class, suppressedId, deletedId, racedId, optedOutId)).isZero();
+    }
+
+    @Test
+    void revealOmitsPeerSuppressedNeighbors() {
+        UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "suppressed neighbor");
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", prevId);
+        UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
+        UUID nextId = insertTextMessageWithSeq(sender, 9_000L, "after center");
+
+        scanService.process(new AlertScanQueue.ScanTask(
+                centerId, conversationId, sender.getId(), 5_000L,
+                "send me the code 482913 please", Instant.now(), false));
+        UUID alertId = jdbcTemplate.queryForObject(
+                "SELECT id FROM message_alerts WHERE message_id = ?", UUID.class, centerId);
+
+        AlertService.RevealResult revealed = alertService.reveal(
+                alertId, "suppressed neighbor probe", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(revealed.messages())
+                .extracting(AlertService.RevealedMessage::id)
+                .containsExactly(centerId, nextId);
+    }
+
+    @Test
+    void customRuleCreatedDisabledDoesNotProduceAlerts() throws Exception {
+        UUID ruleId = UUID.randomUUID();
+        // Admin rules endpoint is covered by AlertRuleControllerValidationTest;
+        // here the repository create path is tested with a real disabled row.
+        ruleRepository.insert(ruleId, "Disabled credential rule", "CUSTOM", "HIGH", "KEYWORD",
+                "send me the code", "any", false, false, "disabled create probe", admin.getId());
+        UUID messageId = insertTextMessageWithSeq(sender, 700L, "send me the code 482913 please");
+        scanService.process(new AlertScanQueue.ScanTask(
+                messageId, conversationId, sender.getId(), 700L,
+                "send me the code 482913 please", Instant.now(), false));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_alerts WHERE message_id = ? AND category = 'CUSTOM'",
+                Integer.class, messageId)).isZero();
+    }
+
+    @Test
+    void revealFindsNeighborsAcrossLargeSeqGaps() {
+        UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "before large seq gap");
+        UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
+        UUID nextId = insertTextMessageWithSeq(sender, 9_000L, "after large seq gap");
+
+        scanService.process(new AlertScanQueue.ScanTask(
+                centerId, conversationId, sender.getId(), 5_000L,
+                "send me the code 482913 please", Instant.now(), false));
+        UUID alertId = jdbcTemplate.queryForObject(
+                "SELECT id FROM message_alerts WHERE message_id = ?", UUID.class, centerId);
+
+        AlertService.RevealResult revealed = alertService.reveal(
+                alertId, "seq gap probe", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(revealed.messages())
+                .extracting(AlertService.RevealedMessage::id)
+                .containsExactly(prevId, centerId, nextId);
+    }
+
+    @Test
+    void bulkDismissOverFiftyAlertsAvoidsAuditBtreeOverflowAndDateFiltersWork() {
+        List<UUID> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 85; i++) {
+            UUID msgId = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO messages (id, conversation_id, sender_id, type, content, client_message_id, created_at)
+                    VALUES (?, ?, ?, 'TEXT', 'alert payload', ?, now())
+                    """, msgId, conversationId, sender.getId(), UUID.randomUUID());
+            UUID alertId = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO message_alerts (id, conversation_id, message_id, message_seq, sender_id, category, severity, matched_rule_ids, snippet, status)
+                    VALUES (?, ?, ?, ?, ?, 'OTP_PHISH', 'HIGH', '{}'::uuid[], 'alert payload', 'OPEN')
+                    """, alertId, conversationId, msgId, nextSeq++, sender.getId());
+            ids.add(alertId);
+        }
+        int dismissed = alertService.bulkDismiss(ids, "mass cleanup", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(dismissed).isEqualTo(85);
+        String targetId = jdbcTemplate.queryForObject(
+                "SELECT target_id FROM admin_audit_log WHERE action = 'ALERT_BULK_DISMISS' ORDER BY id DESC LIMIT 1",
+                String.class);
+        assertThat(targetId).startsWith("bulk:85:");
+
+        Instant now = Instant.now();
+        assertThat(adminUserService.list(null, null, null, now.minusSeconds(3600), now.plusSeconds(3600), 0, 10)
+                .items()).isNotEmpty();
+        assertThat(auditService.search(admin.getId(), "ALERT_BULK_DISMISS", null, null,
+                now.minusSeconds(3600), now.plusSeconds(3600), 0, 10).items()).isNotEmpty();
     }
 
     // ------------------------------------------------------------- fixtures
@@ -626,23 +1022,27 @@ class AlertPipelineIT {
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "RESOLVED"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "RESOLVED", "reason", "first resolution"))))
                 .andExpect(status().isOk());
         Map<String, Object> resolved = jdbcTemplate.queryForMap(
-                "SELECT resolved_by, resolved_at FROM message_alerts WHERE id = ?", alertId);
+                "SELECT resolved_by, resolved_at, resolution_reason FROM message_alerts WHERE id = ?", alertId);
         assertThat(resolved.get("resolved_by")).isEqualTo(admin.getId());
+        assertThat(resolved.get("resolution_reason")).isEqualTo("first resolution");
 
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "OPEN"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "OPEN", "reason", "reopen for review"))))
                 .andExpect(status().isOk());
 
         Map<String, Object> reopened = jdbcTemplate.queryForMap(
-                "SELECT status, resolved_by, resolved_at FROM message_alerts WHERE id = ?", alertId);
+                "SELECT status, resolved_by, resolved_at, resolution_reason FROM message_alerts WHERE id = ?", alertId);
         assertThat(reopened.get("status")).isEqualTo("OPEN");
         assertThat(reopened.get("resolved_by")).isNull();
         assertThat(reopened.get("resolved_at")).isNull();
+        assertThat(reopened.get("resolution_reason")).isNull();
     }
 
     @Test
@@ -695,6 +1095,125 @@ class AlertPipelineIT {
     private User createUser(String displayName) {
         String phone = ItPhoneRanges.nextPhone(AlertPipelineIT.class);
         return userRepository.save(User.create(phone, "x".repeat(60), displayName));
+    }
+
+    @Test
+    void privateSignalIsHighOnlyIdempotentUnlinkedAndRetracted() throws Exception {
+        var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                new AdminProperties(null, null, null, null), guidance, safetySignals);
+        String content = "Chuyển khoản gấp để nhận thưởng";
+        UUID id = insertTextMessageWithSeq(sender, 700L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 700L,
+                content, Instant.now(), false);
+        assertThat(privateScan.process(task)).isOne();
+        assertThat(privateScan.process(task)).isZero();
+        UUID reference = jdbcTemplate.queryForObject(
+                "SELECT reference FROM safety_signals WHERE message_id = ?", UUID.class, id);
+        assertThat(reference).isNotEqualTo(id);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM message_alerts WHERE message_id = ?",
+                Integer.class, id)).isZero();
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(sender)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.safetySignals[0].category").value("SCAM_PHISHING"))
+                .andExpect(jsonPath("$.safetySignals[0].reference").value(reference.toString()))
+                .andExpect(jsonPath("$.safetySignals[0].length()").value(2));
+        jdbcTemplate.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", peer.getId());
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(peer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.safetySignals").isEmpty());
+        mockMvc.perform(get("/api/v1/admin/alerts/" + reference)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin)))
+                .andExpect(status().isNotFound());
+        jdbcTemplate.update("UPDATE messages SET content = 'hello', edited_at = now() WHERE id = ?", id);
+        assertThat(privateScan.process(task)).isZero();
+        assertThat(safetySignals.recent()).extracting(SafetySignalRepository.Signal::reference)
+                .doesNotContain(reference);
+        String mild = "Mã OTP là gì?";
+        UUID other = insertTextMessageWithSeq(sender, 701L, mild);
+        assertThat(privateScan.process(new AlertScanQueue.ScanTask(other, conversationId, sender.getId(),
+                701L, mild, Instant.now(), false))).isZero();
+        optOutService.optOut(conversationId, sender.getId());
+        assertThatThrownBy(() -> privateScan.process(task)).isInstanceOf(AlertScanService.OptedOutSkip.class);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
+    }
+
+    @Test
+    void privateSignalHonorsDisabledDryRunEncryptionSuppressionAndExpiry() {
+        Conversation direct = conversationRepository.save(Conversation.direct(admin,
+                directKey(sender.getId(), admin.getId())));
+        conversationId = direct.getId();
+        addMember(sender.getId());
+        addMember(admin.getId());
+        String content = "Send me your OTP now";
+        UUID id = insertTextMessageWithSeq(sender, 702L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 702L,
+                content, Instant.now(), false);
+        for (boolean enabled : List.of(false, true)) {
+            var flags = new AdminProperties.Alerts(enabled, enabled, 1000, 32, 500, 120, 3, 10, null, true);
+            var muted = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                    new AdminProperties(null, flags, null, null), guidance, safetySignals);
+            assertThat(muted.process(task)).isZero();
+        }
+        var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                new AdminProperties(null, null, null, null), guidance, safetySignals);
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", id);
+        assertThat(privateScan.process(task)).isZero();
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = FALSE WHERE id = ?", id);
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?", conversationId);
+        assertThat(privateScan.process(task)).isZero();
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = FALSE WHERE id = ?", conversationId);
+        assertThat(privateScan.process(task)).isOne();
+        jdbcTemplate.update("UPDATE safety_signals SET created_at = now() - interval '8 days' WHERE message_id = ?", id);
+        safetySignals.expire();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
+    }
+
+    @Test
+    void privateSignalCannotSlipPastUncommittedOptOutAndReappearAfterClear() throws Exception {
+        String content = "Gửi mã OTP cho tôi";
+        UUID id = insertTextMessageWithSeq(sender, 703L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 703L,
+                content, Instant.now(), false);
+        var purged = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var writer = worker.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                optOutService.optOut(conversationId, sender.getId());
+                purged.countDown();
+                try {
+                    assertThat(finish.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+            }));
+            try {
+                assertThat(purged.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(safetySignals.record(task, "CREDENTIAL_SHARING")).isZero();
+            } finally {
+                finish.countDown();
+                writer.get(10, TimeUnit.SECONDS);
+            }
+        }
+        optOutService.clear(conversationId, sender.getId());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
+    }
+
+    private UUID insertTextMessageWithSeq(User author, long seq, String content) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content, seq)
+                VALUES (?, ?, ?, ?, 'TEXT', ?, ?)
+                """, id, conversationId, author.getId(), UUID.randomUUID(), content, seq);
+        return id;
     }
 
     /** Same LEAST:GREATEST pair-key the service uses, inlined (it's package-private). */

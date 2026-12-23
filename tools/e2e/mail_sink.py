@@ -7,7 +7,9 @@ polls its HTTP API for bilingual OTP messages. Docker invocations go through
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import socket
 import subprocess
@@ -17,11 +19,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 CONTAINER_NAME = "nexachat-e2e-mailpit"
-MAILPIT_IMAGE = "axllent/mailpit"
+MAILPIT_IMAGE = "axllent/mailpit:v1.35.1"
 SMTP_CONTAINER_PORT = 1025
 HTTP_CONTAINER_PORT = 8025
 DEFAULT_MAIL_FROM = "noreply@nexachat.io.vn"
@@ -58,11 +61,14 @@ def run_docker(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
 
 
 def _state_path() -> Path:
-    return Path(tempfile.gettempdir()) / "nexachat-e2e-mailpit.json"
+    identity = hashlib.sha256(str(Path.home()).encode("utf-8")).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / f"nexachat-e2e-{identity}" / "mailpit.json"
 
 
 def _load_state() -> dict[str, Any] | None:
     path = _state_path()
+    if path.is_symlink():
+        raise MailSinkError(f"invalid mail sink state at {path}")
     if not path.is_file():
         return None
     try:
@@ -81,13 +87,32 @@ def _save_state(smtp_port: int, http_port: int) -> None:
         "http_base": f"http://127.0.0.1:{http_port}",
         "smtp_host": "127.0.0.1",
     }
-    _state_path().write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    path = _state_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    fd, tmp_name = tempfile.mkstemp(prefix="mailpit-", dir=str(path.parent))
+    try:
+        try:
+            os.chmod(tmp_name, 0o600)
+        except OSError:
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2))
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def _clear_state_file() -> None:
     path = _state_path()
-    if path.is_file():
+    try:
         path.unlink()
+    except FileNotFoundError:
+        pass
 
 
 def _container_running() -> bool:
@@ -290,21 +315,42 @@ def _fetch_message_body(message_id: str) -> dict[str, Any]:
     return payload
 
 
+def _created_epoch(summary: dict[str, Any]) -> float | None:
+    raw = summary.get("Created")
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def wait_for_message(
     to: str,
     subject_contains: str | None = None,
     timeout: float = 60.0,
+    not_before: float | None = None,
 ) -> dict[str, Any]:
-    """Poll Mailpit until a message for ``to`` arrives. Returns the full message JSON."""
+    """Poll Mailpit until a message for ``to`` arrives. Returns the full message JSON.
+
+    ``not_before`` (epoch seconds) rejects mail created before the request that
+    should have produced it, so a stale message from an earlier run cannot
+    satisfy "mail was delivered". Defaults to the start of this call minus a
+    small clock-skew allowance.
+    """
+    cutoff = (not_before if not_before is not None else time.time()) - 5.0
     deadline = time.monotonic() + timeout
     last_error: str | None = None
     while time.monotonic() < deadline:
         try:
-            candidates = [
-                m
-                for m in _list_messages()
-                if _message_matches(m, to, subject_contains)
-            ]
+            candidates = []
+            for m in _list_messages():
+                if not _message_matches(m, to, subject_contains):
+                    continue
+                created = _created_epoch(m)
+                if created is not None and created < cutoff:
+                    continue
+                candidates.append(m)
         except MailSinkError as error:
             last_error = str(error)
             time.sleep(_POLL_INTERVAL_SEC)

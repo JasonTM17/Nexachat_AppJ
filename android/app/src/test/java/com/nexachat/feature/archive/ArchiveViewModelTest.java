@@ -188,6 +188,53 @@ public final class ArchiveViewModelTest {
     }
 
     @Test
+    public void savedStateCapsPersistedItemsToAvoidBinderOverflow() {
+        FakeRepository repository = new FakeRepository();
+        SavedStateHandle savedState = new SavedStateHandle(
+                Map.of(ArchiveViewModel.ARG_CONVERSATION_ID, "conversation-1"));
+        ArchiveViewModel viewModel = createViewModel(repository, savedState);
+
+        List<ArchivePage.Item> page1 = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            page1.add(item("m1-" + i, "sender-1"));
+        }
+        viewModel.loadCurrentPage();
+        repository.request(0).succeed(new ArchivePage(page1, "cursor-p1"));
+
+        List<ArchivePage.Item> page2 = new ArrayList<>();
+        for (int i = 0; i < 20; i++) {
+            page2.add(item("m2-" + i, "sender-1"));
+        }
+        viewModel.loadNextPage();
+        repository.request(1).succeed(new ArchivePage(page2, "cursor-p2"));
+
+        assertEquals(40, viewModel.getUiState().getValue().getPage(ArchiveType.MEDIA).getItems().size());
+        List<ArchivePage.Item> persisted = savedState.get("archive.items.MEDIA");
+        assertEquals(20, persisted.size());
+        assertEquals("cursor-p1", savedState.get("archive.cursor.MEDIA"));
+    }
+
+    @Test
+    public void oversizedInitialPageDoesNotPersistMisalignedCursorInSavedState() {
+        FakeRepository repository = new FakeRepository();
+        SavedStateHandle savedState = new SavedStateHandle(
+                Map.of(ArchiveViewModel.ARG_CONVERSATION_ID, "conversation-1"));
+        ArchiveViewModel viewModel = createViewModel(repository, savedState);
+
+        List<ArchivePage.Item> oversizedFirstPage = new ArrayList<>();
+        for (int i = 0; i < 25; i++) {
+            oversizedFirstPage.add(item("m1-" + i, "sender-1"));
+        }
+        viewModel.loadCurrentPage();
+        repository.request(0).succeed(new ArchivePage(oversizedFirstPage, "cursor-p1"));
+
+        assertEquals(25, viewModel.getUiState().getValue().getPage(ArchiveType.MEDIA).getItems().size());
+        assertEquals(null, savedState.get("archive.items.MEDIA"));
+        assertEquals(null, savedState.get("archive.cursor.MEDIA"));
+        assertEquals(null, savedState.get("archive.loaded.MEDIA"));
+    }
+
+    @Test
     public void deduplicatesOverlappingPagesAndRetainsMultipleAttachmentsPerMessage() {
         FakeRepository repository = new FakeRepository();
         ArchiveViewModel viewModel = createViewModel(repository, new SavedStateHandle());

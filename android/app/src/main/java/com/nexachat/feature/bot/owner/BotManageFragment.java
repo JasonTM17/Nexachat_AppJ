@@ -1590,7 +1590,7 @@ public final class BotManageFragment extends Fragment {
         }
         message.setText(res);
         message.setTextColor(MaterialColors.getColor(message, controller.messageIsError()
-                ? com.google.android.material.R.attr.colorError
+                ? androidx.appcompat.R.attr.colorError
                 : com.google.android.material.R.attr.colorOnSurfaceVariant));
         message.setVisibility(View.VISIBLE);
     }

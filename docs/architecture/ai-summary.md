@@ -19,6 +19,13 @@ The local engine selects and labels existing messages; it does not generate new 
 
 `POST /api/v1/conversations/{id}/summary` (members only)
 
+`POST /api/v1/conversations/{id}/summary/local` uses the same request,
+membership checks, rate limits and response shape. It uses the built-in
+extractive engine even when the account permits AI. A local refresh only
+regenerates the extractive result. Android keeps this choice through scope
+changes, retries and rotation, with a separate cache for the local route.
+Android treats a missing or redirected local route as unavailable.
+
 ```json
 { "scope": "UNREAD|LAST_N|TODAY", "limit": 50, "language": "AUTO|VI|EN", "refresh": false }
 ```
@@ -56,7 +63,12 @@ was excluded because its author opted out in this conversation; it never
 identifies the member. Local summaries report `false` because the local engine
 may still use those messages.
 
-Errors use the standard envelope: `400 VALIDATION_FAILED`, `400 TOO_FEW_MESSAGES` (fewer than 5 usable messages in the chosen scope), `400 INVALID_TIME_ZONE` (unparseable `timeZone`), `403 NOT_MEMBER`, `404` unknown conversation, `429 RATE_LIMITED`. The endpoint never answers `503`: provider trouble degrades to the local engine (`fallbackReason`: `NO_CONSENT | LLM_DISABLED | LLM_TIMEOUT | LLM_BAD_OUTPUT | LLM_HTTP_ERROR | NO_EXTERNAL_CONTEXT`).
+Errors use the standard envelope: `400 VALIDATION_FAILED`, `400 TOO_FEW_MESSAGES` (fewer than 5 usable messages in the chosen scope), `400 INVALID_TIME_ZONE` (unparseable `timeZone`), `404 CONVERSATION_NOT_FOUND` (unknown conversation, or a non-member under the default `nexachat.hardening.p6.normalize-not-member-oracle=true`; with that flag off a non-member gets `403 NOT_MEMBER`), `429 RATE_LIMITED`. The endpoint never answers `503`: provider trouble degrades to the local engine (`fallbackReason`: `NO_CONSENT | LLM_DISABLED | LLM_TIMEOUT | LLM_BAD_OUTPUT | LLM_HTTP_ERROR | NO_EXTERNAL_CONTEXT`).
+
+The server can also return `403 AI_CONSENT_REQUIRED` when the AI permissions
+change while the request is running. Android clears cached summaries, rejects
+pending results from the previous cache generation, and offers a manual
+**Retry**. The server checks current permissions on that retry.
 
 Scopes:
 
@@ -89,7 +101,12 @@ Limits: 10 requests/min and 60/day per user.
 
 `GET /api/v1/users/me/settings` returns `showPresence`, `showSeen` and `aiSummaryConsent` as booleans; `showPresence` and `showSeen` default to `true`, and `aiSummaryConsent` defaults to `false`. `PATCH` accepts any of the three fields independently; an omitted field keeps its current value, and an empty object is rejected.
 
-Provider selection uses the persisted `users.ai_summary_consent` value. The LLM adapter checks that value again immediately before its outbound request, so consent revoked after provider selection still prevents the external call.
+Provider selection uses the persisted `users.ai_summary_consent` value.
+Before each outbound request, the server checks the requester's consent,
+current membership and admission, E2EE status and the original messages.
+The same checks apply to retries and fallback targets. A permission
+denial does not count as a provider failure. A request already sent may
+still finish.
 
 **Per-conversation opt-out.** Any member can stop their own messages from
 being summarized by an external LLM in one conversation:
@@ -101,10 +118,9 @@ GET    /api/v1/conversations/{id}/ai-opt-out   -> 200 {"conversationId": "...", 
 ```
 
 The endpoints are member-only and idempotent, and the state is always scoped to
-the caller; another member's choice is never exposed. The LLM provider re-reads
-the opt-out rows and the caller's persisted consent immediately before building
-the external prompt, so a change committed after the request started still
-applies. The external input excludes messages authored by opted-out members;
+the caller; another member's choice is never exposed. The LLM provider
+filters the prompt by opt-out and checks the authors actually included
+before each send. The external input excludes messages authored by opted-out members;
 the built-in local extractive engine may still quote them because no text
 leaves the server. An external summary cache entry that cites an opted-out
 member's message (or lists that member as a participant) is deleted and
@@ -118,6 +134,11 @@ excluded, the LLM is not called and the local engine answers with
 - With both, the server sends only usable message text, after redaction: phone numbers, emails, URL paths and queries, long digit strings, token-like strings; sender names become stable labels (`U1`, `U2`, ...). Message ids never leave the server (the model cites short indexes).
 - Eligible text from every participant in the window, including the requester, is sent on the requester's behalf, except text authored by a member who opted out in that conversation. The cloud primary, cloud fallback and the local server model all receive the filtered window; only the built-in local extractive engine may still use the opted-out messages.
 - Prompts and raw model output are not stored. Only the validated summary is cached for 24 hours; edits, deletes and opt-out changes change the cache key or invalidate the cached entry.
+- Both engines check the original selected messages and the requester's
+  access before saving and serializing a response, including cache hits.
+  An added message outside that set does not invalidate a result already
+  in flight. If an original message is no longer available, refresh to
+  select a current window.
 
 Identical requests are served by one generation per node: callers that arrive while a key is cold wait on the same provider call and replay the winner's row, and a waiter whose leader fails or stalls re-enters the queue a bounded number of times before answering on its own. All of a waiter's re-entries share one end-to-end wait deadline (the summed tier timeouts), so a stalled leader never parks a caller beyond that single bound. A local row stored after a provider failure is replayed only for the circuit-breaker window (60 s) after it was written; a request after that window retries the external provider, and `refresh: true` always regenerates.
 
@@ -138,7 +159,7 @@ Identical requests are served by one generation per node: callers that arrive wh
 | `nexachat.summary.llm.max-output-tokens` | `NEXACHAT_SUMMARY_LLM_MAX_OUTPUT_TOKENS` | `4000` |
 | `nexachat.summary.llm-fallback.enabled` | `NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED` | `false` |
 | `nexachat.summary.llm-fallback.base-url` | `NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL` | `https://api.deepseek.com` |
-| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-flash` |
+| `nexachat.summary.llm-fallback.model` | `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | `deepseek-chat` |
 | `nexachat.summary.llm-fallback.api-key` | `NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY` | — (absent ⇒ fallback unavailable) |
 | `nexachat.summary.llm-fallback.timeout-ms` | `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` | `30000` |
 | `nexachat.summary.llm.local-enabled` | `NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED` | `false` |
@@ -150,9 +171,9 @@ Identical requests are served by one generation per node: callers that arrive wh
 The tier timeouts are spent sequentially within one request, so
 `llm.timeout-ms` + `llm-fallback.timeout-ms` + `llm.local-timeout-ms` must sum
 below the Android AI read timeout of 130 s (`AiRequestTimeoutInterceptor`); the
-defaults (30 + 30 + 60 s) leave headroom. The `deepseek-flash` fallback model
-may default to a reasoning mode that consumes the 4000-token output budget
-(live behavior unverified).
+defaults (30 + 30 + 60 s) leave headroom. The verified default fallback model is
+`deepseek-chat`; `deepseek-flash` is a reasoning-mode alias that can consume the
+4000-token output budget and should not be used for strict JSON summaries.
 
 `provider` is `auto` (LLM only with a usable cloud key or local-server model, and user consent), `local`, or `llm`. The base
 URL is an OpenAI-compatible root; `/chat/completions` is appended. Plain `http://`
@@ -169,7 +190,8 @@ Safety behaviour:
 - No outbound call is made unless a usable cloud key or enabled local-server model
   is configured, the relevant tier is enabled, and the requesting user has
   `aiSummaryConsent = true`. The provider re-checks the persisted consent
-  immediately before the call. The local-server tier sends the same filtered prompt
+  immediately before each outbound call, including the fallback and the
+  local-server model. The local-server tier sends the same filtered prompt
   to its configured `nexachat.summary.llm.local-base-url`, which must stay inside
   the deployment's trust boundary.
 - Message text is redacted before sending (phone numbers, emails, URL paths and
@@ -212,7 +234,7 @@ Verify the provider manually (owner-authorised, one call on a fixed synthetic
 Vietnamese conversation of 30 messages):
 
 ```bash
-tools/summary-eval/live-llm-smoke.sh      # or live-llm-smoke.ps1
+tools/summary-eval/live-llm-smoke.sh
 ```
 
 The script loads `.env` into the process environment, runs the real adapter path
@@ -236,9 +258,9 @@ NexaChat supports a 3-tier hybrid AI summary architecture designed to optimize p
 
 3. **Tier 2: Cloud LLM Tier (`LLM` / OpenAI-compatible, Gemini tested)**
    - Configured via `NEXACHAT_SUMMARY_LLM_*` (e.g. Gemini OpenAI-compatible base URL `https://generativelanguage.googleapis.com/v1beta/openai/`, model `gemini-3.1-flash-lite`).
-   - Preferred when the summary task is complex; an explicit "Regenerate / Refresh"
-     keeps the request on an LLM tier rather than the built-in local engine. Refresh
-     never selects cloud over the local-server model.
+   - On the default summary route, a complex task or explicit "Regenerate / Refresh"
+     can use an LLM tier when permitted by consent and provider settings. The local
+     route always uses the built-in extractive engine.
    - Escalation trigger thresholds (configured via `NEXACHAT_SUMMARY_COMPLEXITY_*`):
      - Window message count $\ge 12$ messages (default `min-messages: 12`).
      - Window total length $\ge 1500$ characters (default `min-chars: 1500`).

@@ -1,6 +1,6 @@
 package com.nexachat.debug;
 
-import android.app.Activity;
+import androidx.appcompat.app.AppCompatActivity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -28,7 +28,7 @@ import com.nexachat.R;
  * </ul>
  * Views are inflated standalone; no ViewModel, session or network is touched.
  */
-public final class LayoutPreviewActivity extends Activity {
+public final class LayoutPreviewActivity extends AppCompatActivity {
 
     /** Sample NC1 code — shape only, not a real digest. */
     private static final String SAMPLE_CODE =
@@ -57,10 +57,52 @@ public final class LayoutPreviewActivity extends Activity {
             case "encryption_verify" -> renderEncryption(TrustPreview.NOT_VERIFIED);
             case "encryption_verified" -> renderEncryption(TrustPreview.VERIFIED);
             case "encryption_unavailable" -> renderEncryption(TrustPreview.UNAVAILABLE);
+            case "profile" -> renderProfile();
             case "chat_downgrade" -> renderChat(false);
             default -> renderChat(true);
         };
         setContentView(root);
+    }
+
+    private View renderProfile() {
+        var profile = com.nexachat.databinding.FragmentProfileBinding.inflate(getLayoutInflater());
+        String address = "minh.nguyen2026@example.com";
+        String name = "Nguyễn Minh";
+        profile.profileToolbar.setTitle(R.string.profile_title);
+        profile.profileToolbar.setNavigationIcon(null);
+        profile.myQrButton.setVisibility(View.VISIBLE);
+        profile.profileIdentity.setVisibility(View.VISIBLE);
+        profile.profileAvatar.setName(name);
+        profile.profileName.setText(name);
+        profile.profilePhone.setText(address);
+        profile.editProfile.setOnClickListener(v -> {
+            var sheet = new com.google.android.material.bottomsheet.BottomSheetDialog(this);
+            sheet.setContentView(R.layout.sheet_profile_edit);
+            sheet.show();
+        });
+        profile.getRoot().setFitsSystemWindows(true);
+        profile.changePassword.setVisibility(View.GONE);
+        profile.starredMessagesRow.setTitle(getString(R.string.starred_messages_title));
+        profile.starredMessagesRow.setLeadingIcon(R.drawable.ic_star_outline);
+        profile.streakRow.setTitle(getString(R.string.streak_title));
+        profile.streakRow.setLeadingIconUntinted(R.drawable.ic_streak_flame);
+        profile.notificationRow.setTitle(getString(R.string.settings_notifications));
+        profile.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
+        profile.recoveryEmailRow.setTitle(getString(R.string.recovery_email_title));
+        profile.recoveryEmailRow.setLeadingIcon(R.drawable.ic_email);
+        profile.recoveryEmailRow.setTrailingValue(address);
+        profile.signInMethodGoogleDivider.setVisibility(View.VISIBLE);
+        profile.googleAccountRow.setVisibility(View.VISIBLE);
+        profile.googleAccountRow.setTitle(getString(R.string.sign_in_method_google));
+        profile.googleAccountRow.setLeadingIconUntinted(R.drawable.ic_google_g);
+        profile.googleAccountRow.setShowChevron(false);
+        profile.googleAccountRow.setSubtitle(address);
+        profile.googleAccountRow.setTrailingValue(getString(R.string.action_unlink_google_short));
+        profile.googleAccountRow.setTrailingEmphasis(true);
+        profile.signInMethodPhoneRow.setTitle(getString(R.string.sign_in_method_phone));
+        profile.signInMethodPhoneRow.setLeadingIcon(R.drawable.ic_call);
+        profile.signInMethodPhoneRow.setSubtitle(getString(R.string.action_add));
+        return profile.getRoot();
     }
 
     private View renderChat(boolean changed) {
@@ -108,7 +150,7 @@ public final class LayoutPreviewActivity extends Activity {
                 default -> R.drawable.ic_help_outline;
             };
             int colorAttr = trust == TrustPreview.VERIFIED
-                    ? com.google.android.material.R.attr.colorPrimary
+                    ? androidx.appcompat.R.attr.colorPrimary
                     : com.google.android.material.R.attr.colorOnSurfaceVariant;
             if (icon != null) {
                 icon.setImageResource(iconRes);

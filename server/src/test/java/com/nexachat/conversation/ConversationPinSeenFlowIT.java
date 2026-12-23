@@ -10,12 +10,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
@@ -28,6 +28,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -101,6 +104,10 @@ class ConversationPinSeenFlowIT {
     private SimpUserRegistry simpUserRegistry;
     @Autowired
     private ConversationPinService pinService;
+    @Autowired
+    private ConversationMemberRepository memberRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private record TestUser(UUID id, String accessToken) {
     }
@@ -161,6 +168,17 @@ class ConversationPinSeenFlowIT {
         return ItPhoneRanges.nextPhone(ConversationPinSeenFlowIT.class);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -216,6 +234,9 @@ class ConversationPinSeenFlowIT {
     }
 
     private UUID createGroup(TestUser creator, String title, List<TestUser> members) throws Exception {
+        if (members.size() == 1) {
+            members = List.of(members.get(0), minimumRosterFixtureUser());
+        }
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title,
                         "memberIds", members.stream().map(user -> user.id().toString()).toList()))
@@ -268,7 +289,7 @@ class ConversationPinSeenFlowIT {
 
     private WebSocketStompClient newStompClient() {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new MappingJackson2MessageConverter());
+        client.setMessageConverter(new JacksonJsonMessageConverter());
         client.setTaskScheduler(new ConcurrentTaskScheduler(stompTaskScheduler));
         client.setDefaultHeartbeat(new long[]{0, 0});
         stompClients.add(client);
@@ -453,6 +474,61 @@ class ConversationPinSeenFlowIT {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/v1/conversations/" + aliceBob + "/pin"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+        assertPinMutationPreservesReceipts(true);
+    }
+
+    @Test
+    void unpinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+        assertPinMutationPreservesReceipts(false);
+    }
+
+    private void assertPinMutationPreservesReceipts(boolean pin) throws Exception {
+        UUID conversationId = openDirectConversation(alice, bob);
+        long seq = sendMessage(conversationId, alice, "receipt before pin preference");
+        UUID recipient = bob.id();
+        if (!pin) {
+            pinService.pin(recipient, conversationId);
+        }
+
+        TransactionTemplate preference = new TransactionTemplate(transactionManager);
+        TransactionTemplate receipt = new TransactionTemplate(transactionManager);
+        receipt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        // An initialized JPA member in the preference transaction must not
+        // overwrite receipts committed by another device in a later transaction.
+        preference.executeWithoutResult(status -> {
+            ConversationMember stale = memberRepository
+                    .findByConversation_IdAndUser_Id(conversationId, recipient).orElseThrow();
+            assertThat(stale.isPinned()).isEqualTo(!pin);
+            assertThat(stale.getLastReadSeq()).isLessThan(seq);
+            assertThat(stale.getLastDeliveredSeq()).isLessThan(seq);
+            receipt.executeWithoutResult(inner -> {
+                assertThat(memberRepository.advanceReadWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+                assertThat(memberRepository.advanceDeliveredWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+            });
+            if (pin) {
+                pinService.pin(recipient, conversationId);
+            } else {
+                pinService.unpin(recipient, conversationId);
+            }
+        });
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pinned FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isEqualTo(pin);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pinned_at IS NOT NULL FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isEqualTo(pin);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("pin mutation must preserve the later committed read watermark").isEqualTo(seq);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient))
+                .as("pin mutation must preserve the later committed delivery watermark").isEqualTo(seq);
     }
 
     @Test

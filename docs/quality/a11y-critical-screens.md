@@ -58,6 +58,19 @@ surfaces, settings, the two conversation AI sheets, and the call screen.
 - **Headings** — screen titles use `android:accessibilityHeading="true"`
   (login `authTitle`, inbox `inboxBrandTitle`) so callers can navigate by
   heading; the expected TalkBack text is the same as the visual title.
+- **Badged toolbar actions** — once `BadgeUtils.attachBadgeDrawable(badge,
+  toolbar, menuItemId)` runs, Material installs an accessibility delegate that
+  **replaces** the action view's spoken label with
+  `BadgeDrawable.getContentDescription()`, and that getter returns `null` while
+  the badge is invisible. A `contentDescription` on the `MenuItem` or on the
+  view is therefore silently discarded. Either give the badge its own label
+  (`setContentDescriptionQuantityStringsResource`) and keep it attached only
+  while a count is showing, or detach it at zero and re-apply the view label
+  through `toolbar.post(...)` — `attachBadgeDrawable` posts its work, so a
+  synchronous call right after it runs too early. The feed bell
+  (`action_activity`, `PublicFeedFragment.labelActivityBell`) follows the second
+  shape; node dumps report it as `class="android.widget.Button"` because
+  `ActionMenuItemView.getAccessibilityClassName()` returns `Button`.
 
 ## 3. Contrast targets
 
@@ -135,6 +148,12 @@ Expected order: `inboxBrandTitle` heading → `inboxPublicButton` →
 banner row (when shown) → `conversationList` rows → `createGroupFab` as the
 natural next node after the last row (bottom-end FAB).
 
+The toolbar places its actions on a second row when the brand heading requires
+more room. The row adapter uses two lines for the title and preview at larger
+font scales, with the divider below the tallest part of the row.
+Cold loading announces “Loading conversations”. A refresh failure leaves the list
+available with an inline Retry action.
+
 | id | Type | Expected accessible name (source) |
 | --- | --- | --- |
 | `inboxPublicButton` | ImageButton | "Public feed" (`feed_entry_cd`, `strings_feed.xml:4`) |
@@ -142,7 +161,7 @@ natural next node after the last row (bottom-end FAB).
 | `inboxUserAvatar` | AvatarView (clickable) | "Profile" (`profile_title`) |
 | `moreButton` | ImageButton | "More options" (`inbox_more_options`) |
 | `inboxSearchPill` | clickable MaterialCardView | whole pill = "Find people" (`inbox_search_hint`); inner icon/text are `importantForAccessibility="no"` so the pill is a single focus target |
-| `activeNowViewAll` | TextView (clickable) | "View all" (`inbox_view_all`) |
+| `activeNowViewAll` | TextView (clickable) | "Contacts" (`contacts_title`; destination is the Contacts tab) |
 | `filterAllChip` / `filterUnreadChip` / `filterGroupsChip` / `filterArchivedChip` | Chip (single-selection, `selectionRequired`) | "All" / "Unread" / "Groups" / "Archived" (chip texts) + selected state; active chip label is bolded |
 | `conversationList` row | ConstraintLayout (clickable, minHeight 72dp) | merged row: title, time, preview, unread count, and conditional icon descriptions below |
 | row `pinIndicator` | ImageView (gone unless pinned) | "Pinned conversation" (`cd_pinned_conversation`) |
@@ -220,13 +239,14 @@ focus.
 
 ### 4.5 Contacts — `ContactsFragment` (`fragment_contacts.xml`, `view_settings_row.xml`)
 
-Expected order: toolbar back ("Back") → `searchPill` → `addContactEntry` →
-`createGroupEntry` → contact rows (section headers announce section letters;
-the letter rail and bubble are decoration).
+Expected order: toolbar back ("Back") → `searchPill` → `friendsEntry` →
+`addContactEntry` → `scanQrEntry` → `createGroupEntry` → contact rows (section
+headers announce section letters; the letter rail and bubble are decoration).
 
 | id | Type | Expected accessible name (source) |
 | --- | --- | --- |
 | `searchPill` | clickable LinearLayout | "Find people" (`inbox_search_hint`; same key as the inbox pill) |
+| `friendsEntry` | `SettingsRowView` (clickable band) | row title bound in code (`people_entry_title`, "Friend suggestions"); opens the People screen |
 | `addContactEntry` | `SettingsRowView` (clickable band) | row title bound in code; children collapse to title (+subtitle) because `rowIcon`/`rowChevron` are `importantForAccessibility="no"` (`view_settings_row.xml:26,71`) |
 | `createGroupEntry` | `SettingsRowView` | row title bound in code (e.g. "Create group" route label) |
 | `contactList` row | item layout (clickable) | contact display name + alias/subtitle, merged |
@@ -237,7 +257,29 @@ Exact entry-row titles are set in `ContactsFragment` (not from the layout);
 the oracle should assert by id + non-empty content-describe merged text, not
 by literal, until those bindings are pinned.
 
-### 4.6 Group create — `CreateGroupFragment` (`fragment_create_group.xml`)
+### 4.5b People / Friend suggestions - `PeopleFragment` (`fragment_people.xml`, `item_person.xml`)
+
+Order: toolbar back ("Back") → optional search field (hint "Search by name",
+clear button "Clear search") → filter chips (Suggestions, Requests with count,
+Sent, Friends) → results status → progress → person cards / loading / error /
+empty state.
+
+| id | Type | Expected accessible name (source) |
+| --- | --- | --- |
+| `peopleTabSuggestions` / `peopleTabIncoming` / `peopleTabOutgoing` / `peopleTabFriends` | filter Chips in labelled group (`cd_people_filters`) | chip text (`people_tab_*`; incoming appends count). Checkable single-selection state exposes the active tab. |
+| `peopleSearchInput` | EditText | hint "Search by name" (`people_search_hint`); local folded name filter only |
+| `peopleSearchClear` | ImageButton (48dp) | "Clear search" (`cd_clear_search`) |
+| `peopleSearchResults` | live-region TextView | plural result count or "No matching names." |
+| `peopleList` row `personIdentity` | clickable identity target | "View {name}'s profile" (`people_view_profile`); avatar and name are `importantForAccessibility="no"` so one node carries the label |
+| row action buttons | MaterialButton (48dp) | `"{action} for {name}"` (`people_action_for`): Add friend/Hide, Accept/Decline, Cancel request, or Message |
+| `peopleError` | ErrorStateView + Retry | "Could not load friends." (`people_error_load`) or "Details changed. Reload the list." (`people_stale`) |
+| `peopleEmpty` | EmptyStateView | per-tab empty copy; Friends-empty offers "See friend suggestions" (`people_see_suggestions`) |
+
+Action feedback uses Snackbar live announcements; destructive/irreversible
+actions are never implicit. No phone, email, presence or last-seen fields are
+included in this screen's API or row anatomy.
+
+### 4.6 Group create - `CreateGroupFragment` (`fragment_create_group.xml`)
 
 Expected order: toolbar back → `groupNameInput` → `membersHeader` →
 `memberPickerList` rows (toggle to include a contact) → `createButton` last.
@@ -325,12 +367,13 @@ applies) → result area → bottom action row.
 
 ### 4.10 Ask sheet — `AskBottomSheetFragment` (`bottom_sheet_ask_chat.xml`)
 
-Expected order: `askTitle` → `askClose` → status area (skeleton + live
-`askLoadingLabel`, or `askStatusMessage` live region, or `askRetry`) →
-`askAnswerCard` (`askModeBadge` then selectable `askAnswer` text) →
-`askContextOmitted` (when trimmed) → `askCitationsLabel` → `askCitations`
-citation rows → composer: `askQuestion` + `askSend` → `askCounter` (when the
-500-char budget is shown) → `askCancel` (when offered).
+Expected order is `askTitle`, `askClose`, and the thread. An answered turn
+contains the question, optional `askModeBadge`, selectable `askAnswer`,
+and numbered source buttons. The current loading or terminal status has one
+live text region. Retry follows an eligible error. The context-omission note
+appears when applicable, then the question editor, Ask, counter and Cancel.
+Starter chips expose short topic names in both languages. Activating a chip
+sends the corresponding full question.
 
 | id | Type | Expected accessible name (source) |
 | --- | --- | --- |
@@ -340,29 +383,36 @@ citation rows → composer: `askQuestion` + `askSend` → `askCounter` (when the
 | `askRetry` | Text button | "Retry" (`ask_retry`) |
 | `askAnswer` | selectable TextView | answer body (text-selectable semantics) |
 | `askQuestionLayout` / `askQuestion` | TextInputLayout + EditText | "Question" (hint `ask_question_hint`; VI "Câu hỏi"; `maxLength=500`) |
-| `askSend` | MaterialButton | "Ask" (`ask_send`) — disabled while loading (`AskBottomSheetFragment.java:138`) |
-| `askCitations` rows | citation list | citation chips made of sender + excerpt, merged per row |
+| `askSend` | MaterialButton | "Ask" (`ask_send`), disabled while loading |
+| `citationButton` | MaterialButton | “Source 1. Open message…” plus the excerpt, with the ordinal in VI and EN |
+
+After a source tap, verify that the sheet dismisses and the exact message row
+takes focus once the row is laid out. Test a nearby source, a source reached
+through history, and a recalled source. A recalled or missing source shows an
+unavailable message. A failed load offers Retry. The Ask thread and Chat
+composer draft are available on return.
 
 ### 4.11 Call screen — `CallActivity` (`activity_call.xml`, `layout-land/activity_call.xml`)
 
-Manifest-launched for in-call control. Expected order: `call_peer_name` →
-`call_status` (live region; also re-announced via
-`announceForAccessibility` on state transitions, `CallActivity.java:451`) →
-`call_timer` (live region, once the call connects) → control row:
-`call_mute`, `call_speaker`, `call_camera` + `call_camera_switch` (video
-calls only), `call_hang_up` — labels below each button are decoration.
+During active video, `call_video_peer_name` and `call_video_detail` appear
+with the shared control row in `view_call_controls.xml`. They hide together
+after five seconds of inactivity by default. The next tap shows them and
+refreshes the elapsed time. A tap to show the row cannot activate a button.
+Touch exploration keeps the row and header visible. Android's recommended
+timeout applies when available. Voice calls, setup and reconnection keep
+their controls visible. `call_status` announces connection state changes.
 
 | id | Type | Expected accessible name (source) |
 | --- | --- | --- |
-| `call_peer_name` | TextView | peer display name (set at runtime) |
+| `call_peer_name`, `call_video_peer_name` | TextView | peer display name, bound at runtime for the current call state |
 | `call_status` | TextView, live region | state title (bound from `CallUiModel`); announced on change |
-| `call_timer` | TextView, live region | elapsed time, latest value announced |
-| `call_mute` | icon-only MaterialButton | "Mute" (`call_mute`, `strings_call.xml:16`) — **flag: the label string is singular; a mute→unmute cd swap at runtime is not visible in the layout, verify on-device** |
-| `call_speaker` | icon-only MaterialButton | "Speaker" (`call_speaker`) — same flag as mute |
-| `call_camera` | icon-only MaterialButton (video calls) | "Camera off" (`call_camera_off`) — same flag; the toggled-on name must still be honest |
-| `call_camera_switch` | icon-only MaterialButton (video calls) | "Switch camera" (`call_switch_camera`) |
-| `call_hang_up` | icon-only MaterialButton (72dp, red) | "Hang up" / VI "Kết thúc" (`call_hang_up`, `strings_call.xml:20`; `values-vi/strings_call.xml:20`) |
-| `call_remote_video`, `call_local_video`, `call_local_preview`, `call_pulse_ring`, `call_peer_initials`, all `*_label` texts | decoration | nothing (`importantForAccessibility="no"`) |
+| `call_timer`, `call_video_detail` | TextView | elapsed time with a call-duration description. `call_video_detail` shows connection status while reconnecting |
+| `call_mute` | icon-only MaterialButton | "Mute" or "Unmute". Verify the name after toggling |
+| `call_speaker` | icon-only MaterialButton | Speakerphone on or off. Verify the name after routing changes |
+| `call_camera` | icon-only MaterialButton (video calls) | "Camera off" or "Camera on", based on the current camera state |
+| `call_camera_switch` | icon-only MaterialButton (video calls with front and rear cameras) | "Switch to rear camera" or "Switch to front camera". Disabled until the local camera is running |
+| `call_hang_up` | icon-only MaterialButton (56dp, red) | "Hang up" / VI "Kết thúc" (`call_hang_up`) |
+| `call_remote_video`, `call_local_video`, `call_local_preview`, `call_pulse_ring`, `call_peer_initials` | decoration | hidden from accessibility navigation |
 
 ## 5. Focus-order risks pinned by this inventory
 
@@ -410,9 +460,9 @@ below. For each screen, assert:
   summary mode/scope), switches' on/off state (`aiSummaryConsent`,
   `showPresence`, `showSeen`, `streakReminders`), `messageInput` empty-draft
   disable state on `sendButton`.
-- **Touch-target floors** from bounds: ≥ 48dp (`min_touch_target`) on
-  icon buttons; `call_control_size`/`call_end_size` control buttons; 72dp
-  inbox rows.
+- **Touch-target floors** from bounds. Icon and in-call controls use 48dp
+  (`min_touch_target`), Hang up uses 56dp (`call_hang_up_size`), and incoming
+  call controls and inbox rows use 72dp.
 - **Focus-order traversal**: the dumped traversal sequence must match the
   per-screen expected order in §4 — this is the TalkBack-order oracle.
 - **Live-region behavior** is a semantic property: assert the notification

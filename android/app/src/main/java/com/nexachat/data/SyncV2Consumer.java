@@ -44,7 +44,8 @@ final class SyncV2Consumer {
      * the full 200.
      */
     static final int TOTAL_RESPONSE_ROWS_BUDGET = 5000;
-    static final int WATERMARKS_PER_PAGE = 100;
+    // Matches Render production cap (nexachat.sync.max-watermarks = 50).
+    static final int WATERMARKS_PER_PAGE = 50;
     static final int MIN_PAGE_LIMIT = 50;
 
     boolean sync(String owner, long epoch, List<ConversationWatermark> watermarks) throws Exception {

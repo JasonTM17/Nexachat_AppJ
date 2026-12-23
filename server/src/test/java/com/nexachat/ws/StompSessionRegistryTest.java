@@ -202,6 +202,26 @@ class StompSessionRegistryTest {
         assertThat(registration.messageSizeLimit()).isEqualTo(StompSessionRegistry.MAX_MESSAGE_BYTES);
     }
 
+    @Test
+    void lateCloseSessionAfterDisconnectDoesNotLeakClosedSessions() throws Exception {
+        StompSessionRegistry registry = new StompSessionRegistry(mock(UserRepository.class));
+        WebSocketSession socket = mock(WebSocketSession.class);
+        String sessionId = "late-close-session";
+        when(socket.getId()).thenReturn(sessionId);
+
+        WebSocketHandlerDecorator handler = (WebSocketHandlerDecorator)
+                registry.decorate(mock(WebSocketHandler.class));
+        handler.afterConnectionEstablished(socket);
+        handler.afterConnectionClosed(socket, org.springframework.web.socket.CloseStatus.NORMAL);
+
+        org.springframework.test.util.ReflectionTestUtils.invokeMethod(registry, "closeSession", sessionId);
+        @SuppressWarnings("unchecked")
+        java.util.Set<String> closedSessions = (java.util.Set<String>)
+                org.springframework.test.util.ReflectionTestUtils.getField(registry, "closedSessions");
+        assertThat(closedSessions).doesNotContain(sessionId);
+        registry.shutdown();
+    }
+
     private static final class ReadableRegistration extends WebSocketTransportRegistration {
         int messageSizeLimit() {
             return getMessageSizeLimit();

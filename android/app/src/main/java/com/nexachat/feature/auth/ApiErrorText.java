@@ -13,6 +13,7 @@ public final class ApiErrorText {
     @StringRes public static int resource(@NonNull ApiError error) {
         if (error instanceof ApiError.InvalidCredentials) return R.string.error_invalid_credentials;
         if (error instanceof ApiError.WrongPassword) return R.string.error_wrong_password;
+        if (error instanceof ApiError.ReauthRequired) return R.string.error_reauth_required;
         if (error instanceof ApiError.PhoneExists) return R.string.error_phone_exists;
         if (error instanceof ApiError.RateLimited) return R.string.error_rate_limited;
         if (error instanceof ApiError.MailUnavailable) return R.string.recovery_email_mail_unavailable;
@@ -25,6 +26,9 @@ public final class ApiErrorText {
         if (error instanceof ApiError.Network) return R.string.error_network;
         if (error instanceof ApiError.Unknown unknown) {
             String code = unknown.getCode();
+            if ("ACCOUNT_SUSPENDED".equals(code)) return R.string.error_account_suspended;
+            if ("DISPLAY_NAME_TOO_LONG".equals(code)) return R.string.error_display_name_length;
+            if ("BIO_TOO_LONG".equals(code)) return R.string.error_bio_length;
             if ("GOOGLE_ACCOUNT_NOT_LINKED".equals(code)) return R.string.error_google_not_linked;
             if ("GOOGLE_ACCOUNT_ALREADY_LINKED".equals(code)) return R.string.error_google_already_linked;
             if ("GOOGLE_SIGN_IN_FAILED".equals(code)) return R.string.error_google_sign_in;

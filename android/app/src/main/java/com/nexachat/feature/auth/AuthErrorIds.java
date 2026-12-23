@@ -18,6 +18,9 @@ public final class AuthErrorIds {
         if (error instanceof ApiError.WrongPassword) {
             return R.string.error_wrong_password;
         }
+        if (error instanceof ApiError.ReauthRequired) {
+            return R.string.error_reauth_required;
+        }
         if (error instanceof ApiError.PhoneExists) {
             return R.string.error_phone_exists;
         }
@@ -35,6 +38,9 @@ public final class AuthErrorIds {
         }
         if (error instanceof ApiError.Unknown unknown) {
             String code = unknown.getCode();
+            if ("ACCOUNT_SUSPENDED".equals(code)) {
+                return R.string.error_account_suspended;
+            }
             if ("GOOGLE_ACCOUNT_NOT_LINKED".equals(code)) {
                 return R.string.error_google_not_linked;
             }

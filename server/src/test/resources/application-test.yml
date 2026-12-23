@@ -8,11 +8,11 @@ spring:
     password: ${DATABASE_PASSWORD:nexachat}
   autoconfigure:
     exclude:
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
-      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
-      - org.springframework.boot.autoconfigure.orm.jpa.HibernateJpaAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.jpa.JpaRepositoriesAutoConfiguration
-      - org.springframework.boot.autoconfigure.flyway.FlywayAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration
+      - org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration
+      - org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration
+      - org.springframework.boot.data.jpa.autoconfigure.DataJpaRepositoriesAutoConfiguration
+      - org.springframework.boot.flyway.autoconfigure.FlywayAutoConfiguration
 
 # Unit tests run without a database or Flyway. Disable the separate management
 # context so no port is bound; the health test overrides this with a real port.
@@ -26,4 +26,7 @@ management:
 nexachat:
   reminders:
     # This profile has no database; the scheduler must not poll.
+    enabled: false
+  scheduled:
+    # Same: no database, so the scheduled-message dispatcher must not poll.
     enabled: false

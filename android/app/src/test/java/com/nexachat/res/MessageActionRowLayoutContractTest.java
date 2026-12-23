@@ -39,11 +39,15 @@ public final class MessageActionRowLayoutContractTest {
     }
 
     @Test
-    public void actionCaptionIsASingleLineSupportingText() throws Exception {
+    public void actionCaptionWrapsWithoutLineCapOrEllipsis() throws Exception {
         Element caption = findById("item_message_action_row.xml", "actionCaption");
         assertEquals("wrap_content", caption.getAttributeNS(ANDROID, "layout_height"));
-        assertEquals("1", caption.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", caption.getAttributeNS(ANDROID, "ellipsize"));
+        assertTrue(
+                "actionCaption must wrap full explanations at large font scales",
+                caption.getAttributeNS(ANDROID, "maxLines").isEmpty());
+        assertTrue(
+                "actionCaption must not ellipsize away destructive-action context",
+                caption.getAttributeNS(ANDROID, "ellipsize").isEmpty());
         assertEquals("?attr/textAppearanceBodySmall",
                 caption.getAttributeNS(ANDROID, "textAppearance"));
         assertEquals("?attr/colorOnSurfaceVariant",

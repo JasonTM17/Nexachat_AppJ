@@ -1,111 +1,247 @@
 <!DOCTYPE html>
-<html lang="vi">
+<html lang="vi" data-title-vi="NexaChat — Tải ứng dụng đa nền tảng" data-title-en="NexaChat — Multi-Platform Download">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
-  <title>NexaChat — Tải ứng dụng Android</title>
-  <meta name="description" content="Tải tập tin APK cài đặt NexaChat cho Android, hướng dẫn cài đặt và kiểm tra mã băm SHA-256.">
+  <meta name="theme-color" content="#733f68">
+  <!-- Both forms are required: Chrome reads mobile-web-app-capable, iOS Safari only the apple- one. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NexaChat">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>NexaChat — Tải ứng dụng đa nền tảng</title>
+  <meta name="description" content="Tải NexaChat cho Android (APK), máy tính macOS/Windows/Linux (Electron) hoặc cài đặt Web App cho iPhone/iPad (iOS).">
   <link rel="canonical" href="https://nexachat.io.vn/download.html">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:url" content="https://nexachat.io.vn/download.html">
   <meta property="og:title" content="NexaChat — Download">
-  <meta property="og:description" content="Tải bản dựng APK cho NexaChat trên Android và hướng dẫn kiểm tra mã băm SHA-256.">
-  <meta property="og:image" content="https://nexachat.io.vn/og-image.svg">
-  <meta name="twitter:card" content="summary">
+  <meta property="og:description" content="Tải bản dựng cho Android (APK), Desktop (Electron) hoặc cài đặt Web App trên iOS.">
+  <meta property="og:image" content="https://nexachat.io.vn/og-image.png">
+  <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NexaChat download">
-  <meta name="twitter:description" content="Download the NexaChat Android APK and verify SHA-256.">
-  <meta name="twitter:image" content="https://nexachat.io.vn/og-image.svg">
+  <meta name="twitter:description" content="Download NexaChat for Android, Desktop (Electron), or install as a standalone Web App on iOS.">
+  <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
+  <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
+  <script src="/assets/app-color.js"></script>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/assets/app-color.css">
+  <script defer src="/download.js"></script>
+  <script type="module" src="/lang.js"></script>
 </head>
 <body>
-  <a class="skip-link" href="#main">Bỏ qua đến nội dung</a>
+  <a class="skip-link" href="#lang-vi" lang="vi">Bỏ qua đến nội dung</a>
+  <a class="skip-link" href="#lang-en" lang="en">Skip to content</a>
   <main id="main" class="container">
     <div class="card card--prose">
       <nav class="language-switch" aria-label="Ngôn ngữ / Language">
         <a href="#lang-vi" lang="vi">Tiếng Việt</a>
-        <span aria-hidden="true">/</span>
         <a href="#lang-en" lang="en">English</a>
       </nav>
-      <section id="lang-vi" class="prose language-section" lang="vi" aria-labelledby="download-title-vi">
+      <section id="lang-vi" class="prose language-section" lang="vi" tabindex="-1" aria-labelledby="download-title-vi">
         <h1 id="download-title-vi" class="brand brand-lockup">
           <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
           <span>Tải NexaChat</span>
         </h1>
-        <p class="lead">Tập tin cài đặt APK cho thiết bị Android.</p>
-        <div class="page-actions">
-          <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" aria-label="Mở bản phát hành mới nhất, Open latest release">Mở bản phát hành mới nhất</a>
-          <p class="install-hint">Chọn tệp APK trong mục Assets trên trang bản phát hành mới nhất.</p>
-        </div>
-        <h2>Yêu cầu hệ thống</h2>
-        <p>Hệ điều hành tối thiểu: <strong>Android 8.0 (API 26)</strong> trở lên.</p>
+        <p class="lead">Tệp cài đặt APK chính thức cho thiết bị Android, ứng dụng máy tính Electron (macOS, Windows, Linux) và hướng dẫn cài iOS Web App.</p>
 
-        <h2>Hướng dẫn cài đặt</h2>
+        <div class="platform-banner" data-platform-banner="vi" hidden>
+          <strong data-platform-banner-title="vi"></strong>
+          <p data-platform-banner-body="vi"></p>
+        </div>
+
+        <div class="page-actions">
+          <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="apk" data-release-ready-label="Tải APK NexaChat">Mở bản phát hành Android</a>
+          <a class="btn btn-lg" href="/social/#lang-vi" data-ios-web-app hidden>Mở NexaChat Web App</a>
+          <a class="btn btn-lg" href="#desktop-electron-vi" data-desktop-options hidden>Chọn bản cho máy tính</a>
+        </div>
+        <p class="install-hint"><span data-release-version-label hidden>Phiên bản ổn định <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Trang phát hành</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Nhật ký thay đổi</a></p>
+        <p class="install-hint" data-download-status="vi" role="status" hidden>Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.</p>
+
+        <div class="platform-grid">
+          <article class="platform-card" data-platform-card="android">
+            <div class="platform-card__head">
+              <h2>Android (APK)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>Cài đặt trực tiếp gói APK chính thức hỗ trợ nhắn tin, gọi thoại/video và bảng tin Social.</p>
+            <p>Mã hóa đầu cuối đang ở giai đoạn thử nghiệm cho tin nhắn văn bản trong trò chuyện 1–1. Bản phát hành Android khóa kích hoạt mới.</p>
+            <p>Hệ điều hành tối thiểu: <strong>Android 8.0 (API 26)</strong> trở lên.</p>
+            <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-android data-release-ready-label="Tải APK Android" hidden>Mở bản phát hành Android</a>
+          </article>
+
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-vi" tabindex="-1">
+            <div class="platform-card__head">
+              <h2>Máy tính — Desktop Electron</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>Ứng dụng độc lập cho <strong>macOS</strong>, <strong>Windows</strong> và <strong>Linux</strong> mở trực tiếp Social &amp; Messenger đồng bộ với điện thoại.</p>
+            <div class="desktop-links">
+              <a class="btn" data-desktop-link="mac-arm64" hidden>macOS · Apple Silicon (.dmg)</a>
+              <a class="btn" data-desktop-link="mac-x64" hidden>macOS · Intel (.dmg)</a>
+              <a class="btn" data-desktop-link="mac" hidden>macOS (.dmg)</a>
+              <a class="btn" data-desktop-link="win" hidden>Windows (.exe / Electron)</a>
+              <a class="btn" data-desktop-link="linux" hidden>Linux (.AppImage / Electron)</a>
+              <a class="btn" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-fallback>Mở trang phát hành Desktop</a>
+              <a class="btn btn-secondary" href="/social/#lang-vi">Dùng NexaChat trên web</a>
+            </div>
+          </article>
+
+          <article class="platform-card" data-platform-card="ios">
+            <div class="platform-card__head">
+              <h2>iPhone / iPad (iOS)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>Thêm NexaChat vào Màn hình chính để mở nhanh từ biểu tượng ứng dụng.</p>
+            <ol>
+              <li>Mở <strong>NexaChat Web App</strong> trong Safari.</li>
+              <li>Chạm <strong>Chia sẻ</strong>, rồi chọn <strong>Thêm vào Màn hình chính</strong>.</li>
+              <li>Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có tùy chọn này, rồi chạm <strong>Thêm</strong>.</li>
+            </ol>
+            <p class="page-actions">
+              <a class="btn" href="/social/#lang-vi">Mở NexaChat Web App</a>
+            </p>
+          </article>
+        </div>
+
+        <h2>Nguồn phát hành chính thức</h2>
+        <p>NexaChat <strong>không</strong> được phân phối qua Google Play. Tệp APK chính thức chỉ có trên trang này và trang GitHub Releases của dự án; đừng cài đặt APK NexaChat từ nguồn khác.</p>
+
+        <h2>Hướng dẫn cài đặt APK trên Android</h2>
         <ol>
-          <li>Tải tệp APK từ liên kết phát hành chính thức ở trên.</li>
-          <li>Khi trình duyệt hoặc hệ thống hiển thị cảnh báo bảo mật, chọn cho phép cài đặt từ nguồn này.</li>
+          <li>Trên Android, dùng nút tải APK ở đầu trang. Bạn cũng có thể mở <strong>Trang phát hành</strong> và chọn tệp <code>.apk</code> trong mục <strong>Assets</strong>.</li>
+          <li>Nếu trình duyệt hoặc Android hỏi quyền cài ứng dụng không xác định, chỉ cho phép cài đặt từ nguồn này cho trình duyệt hoặc trình quản lý tệp bạn đang dùng.</li>
+          <li>Play Protect hoặc Android có thể cảnh báo về “ứng dụng không xác định”. Đây là cảnh báo thường gặp khi cài trực tiếp ngoài Google Play. Chỉ tiếp tục khi tệp đến từ liên kết chính thức này, giữ Play Protect bật, sau đó chọn <strong>Chi tiết</strong> rồi <strong>Vẫn cài đặt</strong> nếu tùy chọn đó xuất hiện (cách gọi có thể khác theo thiết bị).</li>
           <li>Mở tệp APK đã tải về và chọn <strong>Cài đặt</strong> để hoàn tất.</li>
         </ol>
 
         <h2>Kiểm tra tính toàn vẹn (SHA-256)</h2>
-        <p>Mỗi bản phát hành đi kèm một tệp <code>.sha256</code> chứa mã băm SHA-256 tương ứng của bản dựng APK. Bạn có thể kiểm tra trước khi cài đặt:</p>
+        <p><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="checksum" data-release-ready-label="Tải tệp SHA-256">Tìm tệp SHA-256</a> có tên trùng với APK và thêm đuôi <code>.sha256</code> để kiểm tra mã băm.</p>
+        <p><strong>Trên chính điện thoại:</strong> tải và mở tệp <code>.sha256</code>, sao chép chuỗi 64 ký tự hex đầu tiên, rồi dùng một công cụ kiểm tra checksum đáng tin cậy trên điện thoại để tính SHA-256 của APK đã tải. Hai chuỗi phải khớp hoàn toàn; nếu khác, hãy xóa APK và tải lại từ trang này.</p>
+        <p><strong>Nâng cao trên máy tính (tùy chọn):</strong> đặt APK và tệp <code>.sha256</code> trong cùng một thư mục. Thay tên tệp trong lệnh mẫu bằng tên tệp đã tải.</p>
         <p>Trên Linux hoặc macOS:</p>
-        <pre><code>sha256sum -c &lt;tên-tệp&gt;.apk.sha256</code></pre>
+        <pre><code>sha256sum -c nexachat-latest.apk.sha256</code></pre>
         <p>Trên Windows (PowerShell):</p>
-        <pre><code>Get-FileHash &lt;tên-tệp&gt;.apk -Algorithm SHA256</code></pre>
-        <p>So sánh mã băm thu được với giá trị được công bố trong tệp <code>.sha256</code> trên trang phát hành GitHub Releases.</p>
+        <pre><code>Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+        <p>Với Windows, so sánh giá trị Hash với chuỗi trong tệp <code>.sha256</code> (không phân biệt chữ hoa/chữ thường).</p>
 
         <h2>Quy định và điều khoản</h2>
         <p>Xem <a href="/privacy.html#lang-vi">Quyền riêng tư</a> và <a href="/terms.html#lang-vi">Điều khoản sử dụng</a> để biết thông tin chi tiết về bảo mật dữ liệu và phạm vi dịch vụ.</p>
       </section>
 
-      <section id="lang-en" class="prose language-section" lang="en" aria-labelledby="download-title-en">
+      <section id="lang-en" class="prose language-section" lang="en" tabindex="-1" aria-labelledby="download-title-en">
         <h1 id="download-title-en" class="brand brand-lockup">
           <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
           <span>Download NexaChat</span>
         </h1>
-        <p class="lead">APK installation package for Android devices.</p>
-        <div class="page-actions">
-          <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" aria-label="Open latest release">Open latest release</a>
-          <p class="install-hint">Choose the APK under Assets on the latest release page.</p>
-        </div>
-        <h2>System requirements</h2>
-        <p>Minimum operating system: <strong>Android 8.0 (API 26)</strong> or newer.</p>
+        <p class="lead">Official APK package for Android, Electron Desktop app for macOS, Windows &amp; Linux, and standalone Web App setup for iOS.</p>
 
-        <h2>Installation guide</h2>
+        <div class="platform-banner" data-platform-banner="en" hidden>
+          <strong data-platform-banner-title="en"></strong>
+          <p data-platform-banner-body="en"></p>
+        </div>
+
+        <div class="page-actions">
+          <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="apk" data-release-ready-label="Download NexaChat APK">Open Android release</a>
+          <a class="btn btn-lg" href="/social/#lang-en" data-ios-web-app hidden>Open NexaChat Web App</a>
+          <a class="btn btn-lg" href="#desktop-electron-en" data-desktop-options hidden>Choose a desktop download</a>
+        </div>
+        <p class="install-hint"><span data-release-version-label hidden>Stable version <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Release page</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Changelog</a></p>
+        <p class="install-hint" data-download-status="en" role="status" hidden>Couldn't check the latest downloads. Use the release page to download directly.</p>
+
+        <div class="platform-grid">
+          <article class="platform-card" data-platform-card="android">
+            <div class="platform-card__head">
+              <h2>Android (APK)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>Direct Android installer with real-time messaging, calls and the Social feed.</p>
+            <p>End-to-end encryption is a preview for one-to-one text chats. New activation is disabled in the Android release.</p>
+            <p>Minimum operating system: <strong>Android 8.0 (API 26)</strong> or newer.</p>
+            <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-android data-release-ready-label="Download Android APK" hidden>Open Android release</a>
+          </article>
+
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-en" tabindex="-1">
+            <div class="platform-card__head">
+              <h2>Desktop — Electron App</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>Dedicated desktop app for <strong>macOS</strong>, <strong>Windows</strong> and <strong>Linux</strong> running synced NexaChat Social &amp; Messenger.</p>
+            <div class="desktop-links">
+              <a class="btn" data-desktop-link="mac-arm64" hidden>macOS · Apple Silicon (.dmg)</a>
+              <a class="btn" data-desktop-link="mac-x64" hidden>macOS · Intel (.dmg)</a>
+              <a class="btn" data-desktop-link="mac" hidden>macOS (.dmg)</a>
+              <a class="btn" data-desktop-link="win" hidden>Windows (.exe / Electron)</a>
+              <a class="btn" data-desktop-link="linux" hidden>Linux (.AppImage / Electron)</a>
+              <a class="btn" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-fallback>Open Desktop releases</a>
+              <a class="btn btn-secondary" href="/social/#lang-en">Use NexaChat on the web</a>
+            </div>
+          </article>
+
+          <article class="platform-card" data-platform-card="ios">
+            <div class="platform-card__head">
+              <h2>iPhone / iPad (iOS)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>Add NexaChat to your Home Screen for quick access.</p>
+            <ol>
+              <li>Open <strong>NexaChat Web App</strong> in Safari.</li>
+              <li>Tap <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>.</li>
+              <li>Turn on <strong>Open as Web App</strong> if it appears, then tap <strong>Add</strong>.</li>
+            </ol>
+            <p class="page-actions">
+              <a class="btn" href="/social/#lang-en">Open NexaChat Web App</a>
+            </p>
+          </article>
+        </div>
+
+        <h2>Official distribution</h2>
+        <p>NexaChat is <strong>not</strong> distributed through Google Play. The official APK is available only on this page and the project's GitHub Releases; do not install a NexaChat APK from anywhere else.</p>
+
+        <h2>Android APK installation guide</h2>
         <ol>
-          <li>Download the APK file from the official release link above.</li>
-          <li>When prompted by your browser or system, allow installing from this source.</li>
-          <li>Open the downloaded APK and select <strong>Install</strong> to complete installation.</li>
+          <li>On Android, use the APK button at the top of this page. You can also open the <strong>Release page</strong> and choose the <code>.apk</code> file under <strong>Assets</strong>.</li>
+          <li>If your browser or Android asks for permission to install unknown apps, only allow installing from this source for the browser or file manager you are using.</li>
+          <li>Play Protect or Android may warn about an “unknown app”. This warning is expected for a direct install outside Google Play. Continue only if the file came from this official link, keep Play Protect enabled, then choose <strong>More details</strong> and <strong>Install anyway</strong> if that option appears (wording varies by device).</li>
+          <li>Open the downloaded APK file and select <strong>Install</strong> to complete installation.</li>
         </ol>
 
         <h2>SHA-256 checksum verification</h2>
-        <p>Each release provides a corresponding <code>.sha256</code> file containing the cryptographic checksum of the APK. You can verify integrity before installing:</p>
+        <p><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="checksum" data-release-ready-label="Download SHA-256">Find the SHA-256 file</a> with the same name as the APK plus the <code>.sha256</code> suffix to verify the download.</p>
+        <p><strong>On the phone itself:</strong> download and open the small <code>.sha256</code> file, copy the first 64 hexadecimal characters, then use a checksum utility you trust on the phone to calculate the downloaded APK's SHA-256. The two strings must match exactly; if they differ, delete the APK and download it again from this page.</p>
+        <p><strong>Optional advanced desktop check:</strong> place the APK and the <code>.sha256</code> file in the same directory. Replace the example filename in the command with the one you downloaded.</p>
         <p>On Linux or macOS:</p>
-        <pre><code>sha256sum -c &lt;filename&gt;.apk.sha256</code></pre>
+        <pre><code>sha256sum -c nexachat-latest.apk.sha256</code></pre>
         <p>On Windows (PowerShell):</p>
-        <pre><code>Get-FileHash &lt;filename&gt;.apk -Algorithm SHA256</code></pre>
-        <p>Compare the computed hash against the value published in the <code>.sha256</code> release asset on GitHub Releases.</p>
+        <pre><code>Get-FileHash .\nexachat-latest.apk -Algorithm SHA256</code></pre>
+        <p>On Windows, compare the Hash value with the string in the <code>.sha256</code> file (case does not matter).</p>
 
         <h2>Privacy and terms</h2>
         <p>Review our <a href="/privacy.html#lang-en">Privacy Policy</a> and <a href="/terms.html#lang-en">Terms of Service</a> for data handling and service scope details.</p>
       </section>
 
-      <p class="page-actions"><a class="btn btn-secondary" href="/">Trang chủ · Home</a></p>
+      <p class="page-actions"><a class="btn btn-secondary" href="/#lang-vi" lang="vi">Trang chủ</a><a class="btn btn-secondary" href="/#lang-en" lang="en">Home</a></p>
     </div>
   </main>
   <footer class="site-footer">
     <nav aria-label="Điều hướng pháp lý / Legal navigation">
       <a href="/download.html#lang-vi" aria-current="page" lang="vi">Tải ứng dụng</a>
       <a href="/download.html#lang-en" aria-current="page" lang="en">Download</a>
+      <a href="/social/#lang-vi" lang="vi">Social</a>
+      <a href="/social/#lang-en" lang="en">Social</a>
       <a href="/privacy.html#lang-vi" lang="vi">Quyền riêng tư</a>
       <a href="/privacy.html#lang-en" lang="en">Privacy</a>
       <a href="/terms.html#lang-vi" lang="vi">Điều khoản</a>
       <a href="/terms.html#lang-en" lang="en">Terms</a>
       <a href="/delete-account.html#lang-vi" lang="vi">Xóa tài khoản</a>
       <a href="/delete-account.html#lang-en" lang="en">Delete account</a>
+      <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="vi">Hỗ trợ</a>
+      <a href="https://github.com/JasonTM17/Nexachat_AppJ/issues" lang="en">Support</a>
     </nav>
   </footer>
 </body>

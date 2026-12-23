@@ -3,8 +3,7 @@ package com.nexachat.notification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -13,9 +12,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class DefaultFcmPushService implements FcmPushService {
+    // Leaves enough headroom for the fixed CALL_INVITE pointer fields so the
+    // serialized data payload stays below the client's 512-byte drop ceiling.
+    private static final int MAX_CALLER_NAME_UTF8_BYTES = 96;
+    private static final int MAX_SENDER_NAME_UTF8_BYTES = 96;
+    private static final int MAX_GROUP_CALL_TEXT_UTF8_BYTES = 64;
+    private static final long GROUP_CALL_ALERT_TTL_MS = 90_000L;
+    private static final long CALL_TERMINAL_TTL_MS = 120_000L;
 
     private static final Logger log = LoggerFactory.getLogger(DefaultFcmPushService.class);
     private static final long DEFAULT_RING_TIMEOUT_MS = 45_000L;
@@ -54,7 +61,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(UUID recipientId, UUID conversationId, UUID messageId,
                                           long seq, String senderName, boolean mentioned) {
         if (recipientId == null) {
@@ -69,7 +75,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(List<UserDeviceToken> tokens, UUID conversationId,
                                           UUID messageId, long seq, String senderName,
                                           boolean mentioned) {
@@ -92,7 +97,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(
             UUID recipientId,
             List<UserDeviceToken> tokens,
@@ -113,7 +117,7 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("conversationId", conversationId.toString());
         data.put("messageId", messageId.toString());
         data.put("seq", String.valueOf(seq));
-        data.put("senderName", senderName != null ? senderName : "");
+        data.put("senderName", truncateUtf8(senderName, MAX_SENDER_NAME_UTF8_BYTES));
         if (mentioned) {
             data.put("mentioned", "true");
         }
@@ -122,11 +126,13 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendCallInviteNotification(UUID recipientId, UUID callId, UUID conversationId,
                                           UUID callerId, String callerName, String callType, long timestamp) {
-        List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);
-        if (tokens.isEmpty()) {
+        if (recipientId == null) {
+            return;
+        }
+        List<UserDeviceToken> owned = ownedTokensFor(recipientId);
+        if (owned.isEmpty()) {
             return;
         }
 
@@ -136,12 +142,166 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("conversationId", conversationId.toString());
         data.put("callerId", callerId.toString());
         data.put("recipientId", recipientId.toString());
-        data.put("callerName", callerName != null ? callerName : "");
+        data.put("callerName", truncateUtf8(callerName, MAX_CALLER_NAME_UTF8_BYTES));
         data.put("callType", callType != null ? callType : "AUDIO");
         data.put("timestamp", String.valueOf(timestamp));
         data.put("ringExpiresAt", String.valueOf(Math.addExact(timestamp, ringTimeoutMs)));
 
+        dispatchToTokens(owned, data, "HIGH", 60L);
+    }
+
+    @Override
+    public void sendCallEndedNotification(UUID recipientId, UUID callId, UUID conversationId,
+                                          UUID callerId, String callerName, String reason,
+                                          String callType, long timestampMs) {
+        if (recipientId == null || callId == null || conversationId == null) {
+            return;
+        }
+        List<UserDeviceToken> owned = ownedTokensFor(recipientId);
+        if (owned.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "CALL_ENDED");
+        data.put("callId", callId.toString());
+        data.put("conversationId", conversationId.toString());
+        data.put("recipientId", recipientId.toString());
+        if (callerId != null) {
+            data.put("callerId", callerId.toString());
+        }
+        data.put("callerName", truncateUtf8(callerName, MAX_CALLER_NAME_UTF8_BYTES));
+        data.put("reason", reason != null ? reason : "COMPLETED");
+        data.put("callType", callType != null ? callType : "AUDIO");
+        data.put("timestamp", String.valueOf(timestampMs));
+        data.put("expiresAt", String.valueOf(Math.addExact(timestampMs, CALL_TERMINAL_TTL_MS)));
+        dispatchToTokens(owned, data, "HIGH", 120L);
+    }
+
+    /** Tokens currently owned by {@code recipientId}; shared devices resolve to the newest account. */
+    private List<UserDeviceToken> ownedTokensFor(UUID recipientId) {
+        if (recipientId == null) {
+            return List.of();
+        }
+        List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);
+        if (tokens == null || tokens.isEmpty()) {
+            return List.of();
+        }
+        List<String> tokenValues = tokens.stream()
+                .map(UserDeviceToken::getToken)
+                .filter(value -> value != null && !value.isBlank())
+                .distinct()
+                .toList();
+        if (tokenValues.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        for (UserDeviceToken row : tokenRepository.findByTokenIn(tokenValues)) {
+            if (row == null || row.getUser() == null || row.getUser().getId() == null) {
+                continue;
+            }
+            rowsByAccount.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>()).add(row);
+        }
+        List<UserDeviceToken> owned = DeviceTokenOwners.byCurrentOwner(rowsByAccount).get(recipientId);
+        return owned == null ? List.of() : owned;
+    }
+
+    @Override
+    public void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            String actorName) {
+        if (recipientId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "SOCIAL_ACTIVITY");
+        data.put("recipientId", recipientId.toString());
+        data.put("notificationId", notificationId.toString());
+        data.put("kind", kind != null ? kind : "");
+        data.put("targetId", targetId != null ? targetId.toString() : "");
+        data.put("actorName", truncateUtf8(actorName, MAX_CALLER_NAME_UTF8_BYTES));
+        // Friend-request lifecycle pushes must surface promptly even when the
+        // recipient never opted into other social notifications; ordinary
+        // social activity keeps normal priority.
+        String priority = isRelationshipCritical(kind) ? "HIGH" : "NORMAL";
+        dispatchToTokens(tokens, data, priority, 86400L);
+    }
+
+    @Override
+    public void sendGroupCallStartedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            String groupName,
+            UUID starterId,
+            String starterName,
+            boolean video,
+            int participants,
+            long timestampMs) {
+        if (recipientId == null || conversationId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "GROUP_CALL_STARTED");
+        data.put("recipientId", recipientId.toString());
+        data.put("conversationId", conversationId.toString());
+        if (starterId != null) {
+            data.put("starterId", starterId.toString());
+        }
+        data.put("groupName", truncateUtf8(groupName, MAX_GROUP_CALL_TEXT_UTF8_BYTES));
+        data.put("starterName", truncateUtf8(starterName, MAX_GROUP_CALL_TEXT_UTF8_BYTES));
+        data.put("video", video ? "true" : "false");
+        data.put("participants", String.valueOf(Math.max(1, participants)));
+        data.put("timestamp", String.valueOf(timestampMs));
+        data.put("expiresAt", String.valueOf(Math.addExact(timestampMs, GROUP_CALL_ALERT_TTL_MS)));
         dispatchToTokens(tokens, data, "HIGH", 60L);
+    }
+
+    @Override
+    public void sendGroupCallEndedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            long timestampMs) {
+        if (recipientId == null || conversationId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "GROUP_CALL_ENDED");
+        data.put("recipientId", recipientId.toString());
+        data.put("conversationId", conversationId.toString());
+        data.put("timestamp", String.valueOf(timestampMs));
+        dispatchToTokens(tokens, data, "HIGH", 60L);
+    }
+
+    private static boolean isRelationshipCritical(String kind) {
+        return com.nexachat.activity.ActivityModels.ActivityKind.FRIEND_REQUEST.name().equals(kind)
+                || com.nexachat.activity.ActivityModels.ActivityKind.FRIEND_ACCEPTED.name().equals(kind);
+    }
+
+    static String truncateUtf8(String value, int maxBytes) {
+        if (value == null) {
+            return "";
+        }
+        if (value.getBytes(StandardCharsets.UTF_8).length <= maxBytes) {
+            return value;
+        }
+        StringBuilder truncated = new StringBuilder();
+        int used = 0;
+        for (int offset = 0; offset < value.length();) {
+            int codePoint = value.codePointAt(offset);
+            int width = new String(Character.toChars(codePoint)).getBytes(StandardCharsets.UTF_8).length;
+            if (used + width > maxBytes) {
+                break;
+            }
+            truncated.appendCodePoint(codePoint);
+            used += width;
+            offset += Character.charCount(codePoint);
+        }
+        return truncated.toString();
     }
 
     private void dispatchToTokens(List<UserDeviceToken> tokens, Map<String, String> data,
@@ -154,32 +314,55 @@ public class DefaultFcmPushService implements FcmPushService {
             if (!dispatched.add(tokenValue)) {
                 continue;
             }
-            fcmGateway.sendDataPush(tokenValue, data, priority, ttlSeconds)
-                    .thenAccept(result -> {
-                        if (result.success()) {
-                            // Never log the registration token, message body, or
-                            // user-supplied device label (may contain PII).
-                            log.info("FCM push accepted (platform {})", token.getPlatform());
+            CompletableFuture<PushResult> future;
+            try {
+                future = fcmGateway.sendDataPush(tokenValue, data, priority, ttlSeconds);
+            } catch (RuntimeException ex) {
+                // Keep the dispatch loop alive for the recipient's other devices.
+                log.warn("FCM push could not be dispatched (platform {}, error {})",
+                        token.getPlatform(), ex.getClass().getSimpleName());
+                continue;
+            }
+            if (future == null) {
+                log.warn("FCM push returned no result (platform {})", token.getPlatform());
+                continue;
+            }
+            future.whenComplete((result, error) -> {
+                if (error != null) {
+                    log.warn("FCM push transport failed (platform {}, error {})",
+                            token.getPlatform(), error.getClass().getSimpleName());
+                    return;
+                }
+                if (result == null) {
+                    log.warn("FCM push returned no result (platform {})", token.getPlatform());
+                    return;
+                }
+                if (result.success()) {
+                    // Never log the registration token, message body, or
+                    // user-supplied device label (may contain PII).
+                    log.info("FCM push accepted (platform {})", token.getPlatform());
+                } else if (result.unregistered()) {
+                    // The registration token is a credential: identify the
+                    // row by platform only, never by token or device label.
+                    log.warn("FCM token expired/unregistered, removing device token (platform {})",
+                            token.getPlatform());
+                    try {
+                        if (deviceTokenService != null) {
+                            deviceTokenService.unregisterToken(tokenValue);
+                        } else {
+                            tokenRepository.deleteByToken(tokenValue);
                         }
-                        if (result.unregistered()) {
-                            // The registration token is a credential: identify the
-                            // row by platform only, never by token or device label.
-                            log.warn("FCM token expired/unregistered, removing device token (platform {})",
-                                    token.getPlatform());
-                            try {
-                                if (deviceTokenService != null) {
-                                    deviceTokenService.unregisterToken(tokenValue);
-                                } else {
-                                    tokenRepository.deleteByToken(tokenValue);
-                                }
-                            } catch (Exception ex) {
-                                // The exception message can echo SQL that carries the
-                                // registration token, so log the type only.
-                                log.error("Failed to unregister an expired device token: {}",
-                                        ex.getClass().getSimpleName());
-                            }
-                        }
-                    });
+                    } catch (Exception ex) {
+                        // The exception message can echo SQL that carries the
+                        // registration token, so log the type only.
+                        log.error("Failed to unregister an expired device token: {}",
+                                ex.getClass().getSimpleName());
+                    }
+                } else {
+                    log.warn("FCM push rejected (platform {}, code {})",
+                            token.getPlatform(), result.errorCode());
+                }
+            });
         }
     }
 }

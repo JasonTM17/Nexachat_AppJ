@@ -8,10 +8,14 @@
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
+    <!-- Live-location sharing keeps publishing fixes while the app is backgrounded. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Android 16+ may promote the ongoing group-call notification (Live Updates). -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -22,6 +26,11 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- Video calls use the camera only when the user starts or answers one;
          voice-only devices must still install. -->
+    <!-- Group calls use the microphone only when a room is opened; tablets and
+         mic-less devices must still install. -->
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
@@ -40,15 +49,18 @@
 
     <application
         android:name=".NexaChatApp"
+        tools:targetApi="33"
         android:allowBackup="false"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
+        android:localeConfig="@xml/locales_config"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.NexaChat"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="false">
 
         <!-- allowBackup=false: tokens live in Keystore-AES storage; no reason to
@@ -64,6 +76,8 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.NexaChat.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -77,6 +91,26 @@
                     android:scheme="nexachat"
                     android:host="join"
                     android:pathPrefix="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="nexachat"
+                    android:host="user"
+                    android:pathPrefix="/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="${userAppLinkAutoVerify}">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Trailing slash: only match real user links (https://nexachat.io.vn/user/<uuid>),
+                     never unrelated paths such as /userland or /users. -->
+                <data
+                    android:scheme="https"
+                    android:host="nexachat.io.vn"
+                    android:pathPrefix="/user/" />
             </intent-filter>
             <!-- Verified HTTPS App Links filter is generated for release builds only:
                  the generateReleaseInviteManifest Gradle task writes it and
@@ -95,6 +129,31 @@
             android:theme="@style/Theme.NexaChat.Views" />
 
         <activity
+            android:name=".notification.ChatBubbleActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.NexaChat.Views"
+            android:windowSoftInputMode="adjustResize" />
+
+        <receiver
+            android:name=".notification.QuickReplyReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".feature.groupcall.GroupCallActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale|locale|density"
+            android:theme="@style/Theme.NexaChat.Views" />
+        <service
+            android:name=".feature.groupcall.GroupCallForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="microphone|camera"
+            tools:ignore="ForegroundServicePermission" />
+
+        <activity
             android:name=".call.ui.CallActivity"
             android:exported="false"
             android:theme="@style/Theme.NexaChat.Call" />
@@ -107,8 +166,13 @@
         <service
             android:name=".call.service.CallForegroundService"
             android:exported="false"
-            android:foregroundServiceType="microphone|phoneCall|camera"
+            android:foregroundServiceType="microphone|camera"
             tools:ignore="ForegroundServicePermission" />
+
+        <service
+            android:name=".feature.chat.live.LiveLocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".notification.NexaFirebaseMessagingService"
@@ -117,6 +181,13 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- WorkManager expedited push-sync workers call setForegroundAsync with FOREGROUND_SERVICE_TYPE_DATA_SYNC on API 29+. -->
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
 
         <!-- FILE bubbles hand cached downloads to ACTION_VIEW (phase-09). -->
         <provider
@@ -127,6 +198,19 @@
             <meta-data
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- WorkManager is initialized on demand through NexaChatApp (Configuration.Provider)
+             so its database/scheduler setup does not run on every cold start. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
         </provider>
     </application>
 

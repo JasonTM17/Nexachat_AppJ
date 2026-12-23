@@ -35,6 +35,9 @@ public final class ContactErrorIds {
             if ("USER_NOT_FOUND".equals(code)) {
                 return R.string.error_user_not_found;
             }
+            if ("INVALID_CONTACT_INPUT".equals(code)) {
+                return R.string.add_contact_invalid_input;
+            }
             if (SelfContactGuard.ERROR_CODE.equals(code)) {
                 return R.string.error_cannot_add_self;
             }

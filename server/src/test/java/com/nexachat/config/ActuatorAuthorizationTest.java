@@ -1,9 +1,11 @@
 package com.nexachat.config;
 
+import com.nexachat.admin.AdminAuditService;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.social.SocialSettingsService;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;
@@ -12,7 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -49,6 +51,10 @@ class ActuatorAuthorizationTest {
     private RateLimitService rateLimitService;
     @MockitoBean
     private ClientIpResolver clientIpResolver;
+    @MockitoBean
+    private AdminAuditService auditService;
+    @MockitoBean
+    private SocialSettingsService socialSettingsService;
 
     @BeforeEach
     void configureTestDoubles() throws Exception {
@@ -62,23 +68,23 @@ class ActuatorAuthorizationTest {
 
     @Test
     void actuatorMetricsUsesTheAdminPhoneAuthorizationManager() throws Exception {
-        when(adminAuthorizationManager.check(any(), any())).thenReturn(new AuthorizationDecision(false));
+        when(adminAuthorizationManager.authorize(any(), any())).thenReturn(new AuthorizationDecision(false));
         Authentication user = authenticationFor(new UUID(1L, 1L));
 
         mockMvc.perform(get("/actuator/metrics").with(authentication(user)))
                 .andExpect(status().isForbidden());
 
-        verify(adminAuthorizationManager).check(any(), any());
+        verify(adminAuthorizationManager).authorize(any(), any());
     }
 
     @Test
     void actuatorMetricsAllowsTheConfiguredAdminDecision() throws Exception {
-        when(adminAuthorizationManager.check(any(), any())).thenReturn(new AuthorizationDecision(true));
+        when(adminAuthorizationManager.authorize(any(), any())).thenReturn(new AuthorizationDecision(true));
 
         mockMvc.perform(get("/actuator/metrics").with(authentication(authenticationFor(new UUID(2L, 2L)))))
                 .andExpect(status().isOk());
 
-        verify(adminAuthorizationManager).check(any(), any());
+        verify(adminAuthorizationManager).authorize(any(), any());
     }
 
     private static Authentication authenticationFor(UUID userId) {

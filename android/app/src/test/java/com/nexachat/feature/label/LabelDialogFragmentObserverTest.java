@@ -1,19 +1,29 @@
 package com.nexachat.feature.label;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.util.DisplayMetrics;
+import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -23,10 +33,13 @@ import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleRegistry;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import java.lang.reflect.Field;
-import java.util.List;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
@@ -34,6 +47,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.Mock;
+import org.mockito.MockedConstruction;
+import org.mockito.MockedStatic;
 import org.mockito.junit.MockitoJUnitRunner;
 
 @RunWith(MockitoJUnitRunner.Silent.class)
@@ -74,7 +89,7 @@ public final class LabelDialogFragmentObserverTest {
 
   @Test
   public void uiStateObserverInstanceStaysStableAcrossStopStart() throws Exception {
-    LabelDialogFragment fragment = bindFragment(org.mockito.Mockito.mock(LinearLayout.class));
+    LabelDialogFragment fragment = bindFragment(mock(LinearLayout.class));
     startFragment(fragment, context);
     Object first = fragment.uiStateObserverForTests();
     fragment.detachUiStateObserver();
@@ -84,7 +99,7 @@ public final class LabelDialogFragmentObserverTest {
 
   @Test
   public void stopStartKeepsSingleUiStateObserver() throws Exception {
-    LabelDialogFragment fragment = bindFragment(org.mockito.Mockito.mock(LinearLayout.class));
+    LabelDialogFragment fragment = bindFragment(mock(LinearLayout.class));
     startFragment(fragment, context);
     fragment.detachUiStateObserver();
     startFragment(fragment, context);
@@ -94,7 +109,7 @@ public final class LabelDialogFragmentObserverTest {
 
   @Test
   public void stopStartDeliversOneRenderPerState() throws Exception {
-    LabelDialogFragment fragment = bindFragment(org.mockito.Mockito.mock(LinearLayout.class));
+    LabelDialogFragment fragment = bindFragment(mock(LinearLayout.class));
     startFragment(fragment, context);
     fragment.detachUiStateObserver();
     startFragment(fragment, context);
@@ -107,13 +122,13 @@ public final class LabelDialogFragmentObserverTest {
 
   @Test
   public void dialogRecreationTargetsOnlyActiveRows() throws Exception {
-    LinearLayout firstRows = org.mockito.Mockito.mock(LinearLayout.class);
+    LinearLayout firstRows = mock(LinearLayout.class);
     LabelDialogFragment fragment = bindFragment(firstRows);
     startFragment(fragment, context);
     clearInvocations(firstRows);
     fragment.releaseDialogBindingForTests();
 
-    LinearLayout secondRows = org.mockito.Mockito.mock(LinearLayout.class);
+    LinearLayout secondRows = mock(LinearLayout.class);
     wireDialogContent(fragment, secondRows, context);
     startFragment(fragment, context);
     resetRenderCount(fragment);
@@ -126,7 +141,7 @@ public final class LabelDialogFragmentObserverTest {
 
   @Test
   public void dismissedDialogDoesNotRenderIntoDiscardedRows() throws Exception {
-    LinearLayout rows = org.mockito.Mockito.mock(LinearLayout.class);
+    LinearLayout rows = mock(LinearLayout.class);
     LabelDialogFragment fragment = bindFragment(rows);
     startFragment(fragment, context);
     clearInvocations(rows);
@@ -135,6 +150,79 @@ public final class LabelDialogFragmentObserverTest {
     publishUpdatedManageState();
 
     verify(rows, never()).removeAllViews();
+  }
+
+  @Test
+  public void assignmentRowsKeepInstancesAndFocusAcrossSavingPublishes() throws Exception {
+    LinearLayout rows = mock(LinearLayout.class);
+    List<View> containerKids = new ArrayList<>();
+    doAnswer(inv -> {
+      containerKids.add(inv.getArgument(0));
+      return null;
+    }).when(rows).addView(any(View.class), anyInt(), any(ViewGroup.LayoutParams.class));
+    doAnswer(inv -> {
+      containerKids.remove(inv.getArgument(0));
+      return null;
+    }).when(rows).removeView(any(View.class));
+    doAnswer(inv -> containerKids.size()).when(rows).getChildCount();
+    doAnswer(inv -> containerKids.indexOf(inv.getArgument(0)))
+        .when(rows).indexOfChild(any(View.class));
+
+    LabelDialogFragment fragment = bindFragment(rows);
+    setField(fragment, "manageMode", false);
+    setField(fragment, "conversationId", "conv-1");
+    clearInvocations(rows);
+
+    List<ConversationLabel> labels = List.of(
+        new ConversationLabel("l1", "Bạn thân", LabelColor.ROSE, false),
+        new ConversationLabel("l2", "Công việc", LabelColor.INDIGO, false));
+    ColorStateList tint = mock(ColorStateList.class);
+
+    try (MockedStatic<ColorStateList> csl = mockStatic(ColorStateList.class);
+         MockedConstruction<LinearLayout.LayoutParams> params =
+             mockConstruction(LinearLayout.LayoutParams.class);
+         MockedConstruction<CheckBox> boxes = mockConstruction(CheckBox.class);
+         MockedConstruction<LinearLayout> rowMocks =
+             mockConstruction(LinearLayout.class, (row, ctx) -> {
+               List<View> kids = new ArrayList<>();
+               doAnswer(inv -> {
+                 kids.add(inv.getArgument(0));
+                 return null;
+               }).when(row).addView(any(View.class), any(ViewGroup.LayoutParams.class));
+               doAnswer(inv -> {
+                 int idx = inv.getArgument(0);
+                 return idx >= 0 && idx < kids.size() ? kids.get(idx) : null;
+               }).when(row).getChildAt(anyInt());
+             })) {
+      csl.when(() -> ColorStateList.valueOf(anyInt())).thenReturn(tint);
+
+      fragment.renderAssignmentRows(assignmentState(labels, Set.of("l1"), false));
+      List<LinearLayout> firstRowsBuilt = new ArrayList<>(rowMocks.constructed());
+      List<CheckBox> firstBoxesBuilt = new ArrayList<>(boxes.constructed());
+      assertEquals(2, firstRowsBuilt.size());
+      assertEquals(2, firstBoxesBuilt.size());
+
+      fragment.renderAssignmentRows(assignmentState(labels, Set.of("l1", "l2"), true));
+
+      assertEquals("saving publish must not rebuild row LinearLayouts",
+              2, rowMocks.constructed().size());
+      assertEquals("saving publish must not rebuild CheckBoxes",
+              2, boxes.constructed().size());
+      assertSame(firstRowsBuilt.get(0), rowMocks.constructed().get(0));
+      assertSame(firstBoxesBuilt.get(1), boxes.constructed().get(1));
+      verify(firstBoxesBuilt.get(1)).setChecked(true);
+      verify(firstBoxesBuilt.get(1)).setEnabled(false);
+      verify(rows, never()).removeAllViews();
+      verify(rows, never()).removeView(any(View.class));
+    }
+  }
+
+  private static LabelUiState assignmentState(
+      List<ConversationLabel> labels, Set<String> checked, boolean saving) {
+    return new LabelUiState(
+        labels, false, true, null, Set.of(), false, LabelUiState.Error.NONE,
+        "conv-1", new ArrayList<>(checked), false, saving, false,
+        LabelUiState.Error.NONE, 1L);
   }
 
   private LabelDialogFragment bindFragment(LinearLayout rows) throws Exception {
@@ -164,12 +252,12 @@ public final class LabelDialogFragmentObserverTest {
 
   private static void wireDialogContent(
       LabelDialogFragment fragment, LinearLayout rows, Context context) throws Exception {
-    LinearLayout content = org.mockito.Mockito.mock(LinearLayout.class);
-    TextView status = org.mockito.Mockito.mock(TextView.class);
-    ProgressBar progress = org.mockito.Mockito.mock(ProgressBar.class);
-    Button retryButton = org.mockito.Mockito.mock(Button.class);
-    Button modeButton = org.mockito.Mockito.mock(Button.class);
-    Button createButton = org.mockito.Mockito.mock(Button.class);
+    LinearLayout content = mock(LinearLayout.class);
+    TextView status = mock(TextView.class);
+    ProgressBar progress = mock(ProgressBar.class);
+    Button retryButton = mock(Button.class);
+    Button modeButton = mock(Button.class);
+    Button createButton = mock(Button.class);
 
     setField(fragment, "content", content);
     setField(fragment, "rows", rows);
@@ -234,10 +322,6 @@ public final class LabelDialogFragmentObserverTest {
     Field field = target.getClass().getDeclaredField(name);
     field.setAccessible(true);
     field.set(target, value);
-  }
-
-  private static void clearInvocations(Object mock) {
-    org.mockito.Mockito.clearInvocations(mock);
   }
 
   private static final class StaticLabelRepository implements LabelRepository {

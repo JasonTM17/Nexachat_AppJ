@@ -3,28 +3,29 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
   <ScrollView
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fillViewport="true">
 
-    <LinearLayout
+    <androidx.constraintlayout.widget.ConstraintLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:gravity="center"
-      android:orientation="vertical"
       android:padding="@dimen/space_lg">
 
       <LinearLayout
         android:id="@+id/completeProfileColumn"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:maxWidth="@dimen/auth_form_max_width"
         android:gravity="center_horizontal"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/auth_form_max_width">
 
         <ImageView
           android:id="@+id/authLogo"
@@ -33,7 +34,6 @@
           android:layout_gravity="center_horizontal"
           android:background="@drawable/bg_brand_logo"
           android:importantForAccessibility="no"
-          android:padding="14dp"
           android:scaleType="centerInside"
           android:src="@drawable/ic_logo_mark"
           app:tint="@color/nexa_logo_on_brand" />
@@ -44,6 +44,7 @@
           android:layout_height="wrap_content"
           android:layout_marginTop="@dimen/space_md"
           android:layout_marginBottom="@dimen/space_lg"
+          tools:targetApi="p"
           android:accessibilityHeading="true"
           android:text="@string/complete_profile_title"
           android:textAppearance="?attr/textAppearanceHeadlineMedium"
@@ -107,7 +108,7 @@
               android:layout_marginStart="@dimen/space_inset"
               android:layout_weight="1"
               android:ellipsize="end"
-              android:maxLines="1"
+              android:maxLines="2"
               android:textAppearance="?attr/textAppearanceBodyLarge"
               android:textColor="?attr/colorOnSurface"
               tools:text="user@gmail.com" />
@@ -144,8 +145,8 @@
           android:accessibilityLiveRegion="polite"
           android:background="@drawable/bg_auth_inline_error"
           android:drawablePadding="@dimen/space_sm"
-          android:drawableStart="@drawable/ic_error_outline"
-          android:drawableTint="?attr/colorError"
+          app:drawableStartCompat="@drawable/ic_error_outline"
+          app:drawableTint="?attr/colorError"
           android:padding="@dimen/space_inset"
           android:textAppearance="?attr/textAppearanceBodyMedium"
           android:textColor="?attr/colorOnErrorContainer"
@@ -170,10 +171,9 @@
           android:text="@string/action_continue"
           android:textStyle="bold"
           app:icon="@drawable/ic_arrow_forward"
-          app:iconGravity="textEnd"
-          app:iconTint="?attr/colorOnPrimary" />
+          app:iconGravity="textEnd" />
       </LinearLayout>
-    </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
   </ScrollView>
 
   <com.nexachat.core.ui.components.LoadingStateView

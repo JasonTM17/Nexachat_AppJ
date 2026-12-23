@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
+from unittest.mock import patch
 
 
 SCRIPT_PATH = Path(
@@ -20,6 +23,25 @@ if SPEC is None or SPEC.loader is None:
     raise ImportError(f"cannot load R8 checker from {SCRIPT_PATH}")
 CHECKER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKER)
+
+
+class ReleaseClassGroupTests(unittest.TestCase):
+    def test_main_rejects_an_empty_package_group(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            compiled = Path(tmpdir) / "classes"
+            for package in ("core/network/dto", "core/database"):
+                folder = compiled / "com/nexachat" / package
+                folder.mkdir(parents=True)
+                (folder / "Example.class").touch()
+            mapping = Path(tmpdir) / "mapping.txt"
+            mapping.touch()
+
+            with (
+                patch.multiple(CHECKER, COMPILED=compiled, MAPPING=mapping),
+                redirect_stderr(io.StringIO()) as stderr,
+            ):
+                self.assertEqual(CHECKER.main(), 1)
+            self.assertIn("no expected release classes found for: summary models", stderr.getvalue())
 
 
 class HiltDeclaredTypesTests(unittest.TestCase):

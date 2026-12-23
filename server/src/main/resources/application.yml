@@ -8,7 +8,9 @@ logging:
     # user emails and phones into logs. Every DataIntegrityViolationException
     # path in the app is translated to a domain error — the conflict sites log
     # only the constraint name — so this logger stays off in every profile.
-    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF
+    # Hibernate 7 splits SQL exception and warning details across these categories.
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc.warn: "OFF"
 
 spring:
   mail:
@@ -29,18 +31,25 @@ spring:
   # firebase-admin brings Apache HttpClient 5 onto the classpath; its default strategy silently
   # re-sends 429/503 responses. Pin auto-configured RestClient/RestTemplate to the JDK client.
   http:
-    client:
-      factory: jdk
+    clients:
+      imperative:
+        factory: jdk
+    converters:
+      preferred-json-mapper: jackson2
+  websocket:
+    messaging:
+      preferred-json-mapper: jackson2
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/nexachat}
     username: ${DATABASE_USER:nexachat}
     password: ${DATABASE_PASSWORD:nexachat}
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
   flyway:
     enabled: true
-    locations: classpath:db/migration
+    locations: classpath:db/migration,classpath:db/callback
   servlet:
     multipart:
       max-file-size: 25MB
@@ -88,6 +97,19 @@ management:
         enabled: ${MANAGEMENT_PROMETHEUS_ENABLED:true}
 
 nexachat:
+  social:
+    protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:true}
+    app-update:
+      enabled: ${NEXACHAT_APP_UPDATE_ENABLED:false}
+      email-notifications-enabled: ${NEXACHAT_APP_UPDATE_EMAIL_NOTIFICATIONS_ENABLED:true}
+      latest-version-code: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE:0}
+      latest-version-name: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_NAME:}
+      min-supported-version-code: ${NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE:0}
+      released-at: ${NEXACHAT_APP_UPDATE_RELEASED_AT:}
+      grace-period-days: ${NEXACHAT_APP_UPDATE_GRACE_PERIOD_DAYS:15}
+      apk-url: ${NEXACHAT_APP_UPDATE_APK_URL:}
+      sha256: ${NEXACHAT_APP_UPDATE_SHA256:}
+      release-notes: ${NEXACHAT_APP_UPDATE_RELEASE_NOTES:}
   observability:
     slow-query-threshold-ms: ${NEXACHAT_SLOW_QUERY_THRESHOLD_MS:500}
   jwt:
@@ -128,6 +150,9 @@ nexachat:
       jwks-uri: ${NEXACHAT_GOOGLE_JWKS_URI:https://www.googleapis.com/oauth2/v3/certs}
       nonce-ttl-seconds: ${NEXACHAT_GOOGLE_NONCE_TTL_SECONDS:300}
       signup-enabled: ${NEXACHAT_GOOGLE_SIGNUP_ENABLED:false}
+      # Separate browser-Social opt-in: expose the web client id only after the
+      # OAuth client's web redirect/origin settings are configured.
+      web-signin-enabled: ${NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED:false}
       issuer: ${NEXACHAT_GOOGLE_SIGNIN_ISSUER:accounts.google.com,https://accounts.google.com}
   security:
     # Exact browser origins allowed to call the API. Empty admits no
@@ -139,8 +164,8 @@ nexachat:
     admin-emails: ${NEXACHAT_ADMIN_EMAILS:}
     # JSON request bodies above this size are rejected with 413.
     max-json-body-bytes: ${NEXACHAT_MAX_JSON_BODY_BYTES:1048576}
-    # How long the JWT filter caches a user's access-token cutoff. Never
-    # larger than the access-token lifetime.
+    # Validity cache duration in seconds, capped at the access-token lifetime.
+    # Set to 0 on each instance sharing the authoritative PostgreSQL primary.
     validity-cache-ttl-seconds: ${NEXACHAT_VALIDITY_CACHE_TTL_SECONDS:60}
     # Reverse-proxy CIDRs that may rewrite X-Forwarded-For (empty = never trust).
     trusted-proxy-cidrs: ${NEXACHAT_TRUSTED_PROXY_CIDRS:}
@@ -148,11 +173,22 @@ nexachat:
     # X-Forwarded-For is walked right-to-left; a single-value header such as
     # CF-Connecting-IP is used only when the edge overwrites it.
     client-ip-header: ${NEXACHAT_CLIENT_IP_HEADER:X-Forwarded-For}
+    # Shared 32+ byte secret that Vercel routes add as X-NexaChat-Origin-Secret
+    # to same-origin /api rewrites. When it matches, the single forwarded
+    # X-Vercel-Forwarded-For address is the browser visitor rather than Vercel egress.
+    vercel-origin-secret: ${NEXACHAT_VERCEL_ORIGIN_SECRET:}
   admin:
     # Exact browser origins of the deployed admin console. Empty admits no
     # cross-origin admin caller; the native app and same-origin proxies need
     # none. Distinct from nexachat.security.cors-allowed-origins.
     allowed-origins: ${NEXACHAT_ADMIN_ALLOWED_ORIGINS:}
+    passkey:
+      # WebAuthn relying party for staff passkeys. A blank rp-id derives the
+      # host of the first allowed admin origin (fallback nexachat.io.vn); the
+      # ceremony origin check still uses allowed-origins above.
+      rp-id: ${NEXACHAT_ADMIN_PASSKEY_RP_ID:}
+      rp-name: ${NEXACHAT_ADMIN_PASSKEY_RP_NAME:NexaChat Admin}
+      timeout-ms: ${NEXACHAT_ADMIN_PASSKEY_TIMEOUT_MS:300000}
     alerts:
       # Kill switch for the whole sensitive-message pipeline: when off,
       # enqueue and drain both become no-ops while stored rows stay readable.
@@ -176,10 +212,63 @@ nexachat:
     reveal:
       # Per-actor sliding-window cap on audited plaintext reveals.
       per-minute: ${NEXACHAT_ADMIN_REVEAL_PER_MINUTE:10}
+    ops:
+      # Admin Ops/Release dashboard: peer tier probes (bounded timeouts, cached
+      # outbound results), optional backup manifest directory and restore-drill
+      # evidence file. Disabled/unset backup paths report configured=false.
+      azure-api-url: ${NEXACHAT_OPS_AZURE_API_URL:https://api.nexachat.io.vn}
+      render-api-url: ${NEXACHAT_OPS_RENDER_API_URL:https://nexachat-api-rl1v.onrender.com}
+      site-url: ${NEXACHAT_OPS_SITE_URL:https://nexachat.io.vn}
+      backup-dir: ${NEXACHAT_OPS_BACKUP_DIR:}
+      restore-drill-file: ${NEXACHAT_OPS_RESTORE_DRILL_FILE:}
+      probe-cache-seconds: ${NEXACHAT_OPS_PROBE_CACHE_SECONDS:30}
+      connect-timeout-ms: ${NEXACHAT_OPS_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${NEXACHAT_OPS_READ_TIMEOUT_MS:4000}
+      cert-expiry-warn-days: ${NEXACHAT_OPS_CERT_EXPIRY_WARN_DAYS:14}
+      backup-stale-hours: ${NEXACHAT_OPS_BACKUP_STALE_HOURS:24}
+      restore-drill-max-age-days: ${NEXACHAT_OPS_RESTORE_DRILL_MAX_AGE_DAYS:90}
+    audit:
+      # Background worker for asynchronous audit CSV exports. Queued jobs are
+      # drained by a scheduled poller under a cluster advisory lock.
+      export-enabled: ${NEXACHAT_ADMIN_AUDIT_EXPORT_ENABLED:true}
+      export-poll-interval-ms: ${NEXACHAT_ADMIN_AUDIT_EXPORT_POLL_INTERVAL_MS:5000}
+      export-expiry-hours: ${NEXACHAT_ADMIN_AUDIT_EXPORT_EXPIRY_HOURS:24}
+      export-max-rows: ${NEXACHAT_ADMIN_AUDIT_EXPORT_MAX_ROWS:100000}
+      export-max-active-per-actor: ${NEXACHAT_ADMIN_AUDIT_EXPORT_MAX_ACTIVE_PER_ACTOR:5}
+  location-live:
+    # Ephemeral live-location sessions. Off by default (privacy surface);
+    # in-memory only, so a restart ends active sessions.
+    enabled: ${NEXACHAT_LOCATION_LIVE_ENABLED:false}
+    update-min-interval-ms: ${NEXACHAT_LOCATION_LIVE_UPDATE_MIN_INTERVAL_MS:3000}
+    max-active-per-user: ${NEXACHAT_LOCATION_LIVE_MAX_ACTIVE_PER_USER:3}
+    start-rate-per-minute: ${NEXACHAT_LOCATION_LIVE_START_RATE_PER_MINUTE:10}
+    sweep-interval-ms: ${NEXACHAT_LOCATION_LIVE_SWEEP_INTERVAL_MS:5000}
+  maps:
+    # Read-only OSM tile + Nominatim proxy backing the web/desktop map. Off by
+    # default; when enabled a identifying user-agent is required at startup.
+    enabled: ${NEXACHAT_MAPS_ENABLED:false}
+    tile-base-url: ${NEXACHAT_MAPS_TILE_BASE_URL:https://tile.openstreetmap.org}
+    nominatim-base-url: ${NEXACHAT_MAPS_NOMINATIM_BASE_URL:https://nominatim.openstreetmap.org}
+    user-agent: ${NEXACHAT_MAPS_USER_AGENT:}
+    cache-ttl-seconds: ${NEXACHAT_MAPS_CACHE_TTL_SECONDS:3600}
+    max-tile-bytes: ${NEXACHAT_MAPS_MAX_TILE_BYTES:327680}
+    max-cache-bytes: ${NEXACHAT_MAPS_MAX_CACHE_BYTES:67108864}
+    tile-rate-per-minute: ${NEXACHAT_MAPS_TILE_RATE_PER_MINUTE:600}
+    geo-rate-per-minute: ${NEXACHAT_MAPS_GEO_RATE_PER_MINUTE:20}
   rate-limit:
     messages:
       edit-delete-per-minute: 30
       search-per-minute: 60
+      reaction-per-minute: 60
+      star-per-minute: 60
+      pin-per-minute: 30
+      conversation-mutation-per-minute: 10
+      conversation-membership-per-minute: 30
+      streak-check-in-per-minute: 10
+      # Dispatch-side throttle for scheduled sends: the HTTP message rate
+      # limit never sees a scheduled dispatch, so a burst of due rows from one
+      # account is smoothed per sender instead of spamming MessageService.
+      scheduled-send-per-minute: ${NEXACHAT_RATE_LIMIT_SCHEDULED_SEND_PER_MINUTE:60}
     stomp:
       messages-per-window: 30
       window-seconds: 10
@@ -187,9 +276,68 @@ nexachat:
       typing-window-seconds: 10
       acks-per-window: 120
       ack-window-seconds: 10
+    # Web clients poll group-call signaling every 1-2s (poll 120/min) and room discovery
+    # about every 3-5s on its own active bucket (120/min) so discovery can never spend
+    # an in-call participant's poll lease. A mesh setup spends ~16 signals per peer pair;
+    # 300/min per user and 90/min per sender->recipient pair leave room for five peers,
+    # mute/camera toggles and an immediate reconnect or second call within a minute, while
+    # mailbox quotas still bound stored signals. 429 responses carry
+    # retryAfterSeconds/Retry-After.
+    group-call:
+      join-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_JOIN_PER_MINUTE:10}
+      poll-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_POLL_PER_MINUTE:120}
+      active-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_ACTIVE_PER_MINUTE:120}
+      signal-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PER_MINUTE:300}
+      signal-pair-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_SIGNAL_PAIR_PER_MINUTE:90}
+      leave-per-minute: ${NEXACHAT_RATE_LIMIT_GROUP_CALL_LEAVE_PER_MINUTE:60}
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
     disconnect-grace-ms: ${NEXACHAT_CALLS_DISCONNECT_GRACE_MS:15000}
+    ice-ttl-seconds: ${NEXACHAT_CALLS_ICE_TTL_SECONDS:3600}
+    # TURN relay (optional): set TURN_URL to enable authenticated TURN for
+    # 4G/5G CGNAT calls. Static credentials pass through verbatim; with only
+    # TURN_SECRET set, coturn-style ephemeral HMAC credentials are generated
+    # per request (TurnCredentialsProvider.java).
+    turn-urls: ${TURN_URL:}
+    turn-username: ${TURN_USERNAME:}
+    turn-credential: ${TURN_CREDENTIAL:}
+    turn-shared-secret: ${TURN_SECRET:}
+  hardening:
+    p2:
+      quota-store:
+        # Durable V58 counters are the default so 15-minute idle LRU eviction
+        # (or a restart) cannot reset daily post/comment/image quotas (M-03).
+        mode: ${HARDEN_P2_QUOTA_STORE_MODE:enforce}
+        max-entries: 50000
+        flush-interval-ms: 5000
+        purge-interval-ms: 3600000
+    p3:
+      stomp-batch:
+        mode: ${HARDEN_P3_STOMP_BATCH_MODE:off}
+        cache-max-entries: 2048
+        cache-ttl-ms: 2000
+    p5:
+      coverage-gate: ${NEXACHAT_HARDENING_P5_COVERAGE_GATE:true}
+      receipt-watermark: ${NEXACHAT_HARDENING_P5_RECEIPT_WATERMARK:true}
+      coverage-threshold: ${NEXACHAT_HARDENING_P5_COVERAGE_THRESHOLD:0.6}
+    p6:
+      shared-bulkhead: ${NEXACHAT_HARDENING_P6_SHARED_BULKHEAD:true}
+      llm-permits: ${NEXACHAT_HARDENING_P6_LLM_PERMITS:2}
+      bulkhead-acquire-timeout-ms: ${NEXACHAT_HARDENING_P6_BULKHEAD_ACQUIRE_TIMEOUT_MS:1000}
+      translate-batch-deadline-ms: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_DEADLINE_MS:60000}
+      translate-batch-max-items: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_MAX_ITEMS:20}
+      single-flight-follower-wait-ms: ${NEXACHAT_HARDENING_P6_SINGLE_FLIGHT_FOLLOWER_WAIT_MS:15000}
+      daily-user-token-budget: ${NEXACHAT_HARDENING_P6_DAILY_USER_TOKEN_BUDGET:50000}
+      normalize-not-member-oracle: ${NEXACHAT_HARDENING_P6_NORMALIZE_NOT_MEMBER_ORACLE:true}
+    p8:
+      hybrid-fts:
+        enabled: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_ENABLED:true}
+        candidate-limit: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_LIMIT:100}
+        rrf-k: ${NEXACHAT_HARDENING_P8_RRF_K:60}
+  ws:
+    max-total-sessions: ${NEXACHAT_WS_MAX_TOTAL_SESSIONS:150}
+    max-sessions-per-user: ${NEXACHAT_WS_MAX_SESSIONS_PER_USER:5}
+    send-buffer-size-bytes: ${NEXACHAT_WS_SEND_BUFFER_SIZE_BYTES:131072}
   storage:
     provider: ${NEXACHAT_STORAGE_PROVIDER:local}
     root: ${STORAGE_ROOT:./data/uploads}
@@ -199,6 +347,11 @@ nexachat:
       bucket: ${NEXACHAT_STORAGE_S3_BUCKET:}
       access-key-id: ${NEXACHAT_STORAGE_S3_ACCESS_KEY_ID:}
       secret-access-key: ${NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY:}
+    azure:
+      endpoint: ${NEXACHAT_STORAGE_AZURE_ENDPOINT:}
+      account-name: ${NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME:}
+      account-key: ${NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY:}
+      container: ${NEXACHAT_STORAGE_AZURE_CONTAINER:}
   uploads:
     # Uploads buffer the whole file on the heap (25 MB max). Bound how many may
     # do so at once; the rest wait acquire-timeout-ms, then get 429
@@ -225,6 +378,8 @@ nexachat:
     change-cursors-enabled: ${NEXACHAT_SYNC_CHANGE_CURSORS_ENABLED:true}
     # Delta clients that fall behind this window receive a full reaction refresh.
     reaction-retention-days: ${NEXACHAT_SYNC_REACTION_RETENTION_DAYS:30}
+    max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:100}
+    deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:false}
   disappearing:
     # Scheduled expiry sweep — enabled by default; the sweep is single-flight
     # across instances via a session advisory lock.
@@ -287,10 +442,23 @@ nexachat:
         enabled: ${NEXACHAT_RETENTION_RAG_LIMITS_ENABLED:false}
         minute-retention-days: ${NEXACHAT_RETENTION_RAG_LIMITS_MINUTE_DAYS:1}
         day-retention-days: ${NEXACHAT_RETENTION_RAG_LIMITS_DAY_DAYS:2}
+      translation-cache:
+        enabled: ${NEXACHAT_RETENTION_TRANSLATION_CACHE_ENABLED:false}
+      translation-limits:
+        enabled: ${NEXACHAT_RETENTION_TRANSLATION_LIMITS_ENABLED:false}
+        minute-retention-days: ${NEXACHAT_RETENTION_TRANSLATION_LIMITS_MINUTE_DAYS:1}
+        day-retention-days: ${NEXACHAT_RETENTION_TRANSLATION_LIMITS_DAY_DAYS:2}
       public-feed:
         enabled: ${NEXACHAT_RETENTION_PUBLIC_FEED_ENABLED:false}
         retention-days: ${NEXACHAT_RETENTION_PUBLIC_FEED_RETENTION_DAYS:30}
         unbound-hours: ${NEXACHAT_RETENTION_PUBLIC_FEED_UNBOUND_HOURS:24}
+      presigned-uploads:
+        # Opt-in background sweep of expired reservations + unreferenced
+        # staging objects. Inline reclaim in the presign path already keeps the
+        # quota honest; keep the job opt-in so it does not double-process the
+        # shared storage-delete queue with other retention jobs.
+        enabled: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_ENABLED:false}
+        grace-hours: ${NEXACHAT_RETENTION_PRESIGNED_UPLOADS_GRACE_HOURS:1}
   presence:
     disconnect-coalesce-ms: 5000
   summary:
@@ -318,7 +486,7 @@ nexachat:
     llm-fallback:
       enabled: ${NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED:false}
       base-url: ${NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL:https://api.deepseek.com}
-      model: ${NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL:deepseek-flash}
+      model: ${NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL:deepseek-chat}
       api-key: ${NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY:}
       timeout-ms: ${NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS:30000}
   translate:
@@ -336,6 +504,7 @@ nexachat:
     rate-limit-per-day: ${NEXACHAT_TRANSLATE_RATE_LIMIT_PER_DAY:300}
   rag:
     enabled: ${NEXACHAT_RAG_ENABLED:true}
+    query-expansion-enabled: ${NEXACHAT_RAG_QUERY_EXPANSION_ENABLED:true}
     embedding:
       provider: ${NEXACHAT_RAG_EMBEDDING_PROVIDER:lexical}
       mode: ${NEXACHAT_RAG_EMBEDDING_MODE:openai-compatible}
@@ -352,23 +521,37 @@ nexachat:
       vector-candidate-limit: ${NEXACHAT_RAG_VECTOR_CANDIDATE_LIMIT:200}
       neighbor-radius: ${NEXACHAT_RAG_NEIGHBOR_RADIUS:2}
       max-context-chars: ${NEXACHAT_RAG_MAX_CONTEXT_CHARS:3000}
+      broad-max-context-chars: ${NEXACHAT_RAG_BROAD_MAX_CONTEXT_CHARS:12000}
       mmr-limit: ${NEXACHAT_RAG_MMR_LIMIT:12}
       mmr-lambda: ${NEXACHAT_RAG_MMR_LAMBDA:0.72}
       rrf-k: ${NEXACHAT_RAG_RRF_K:60}
       not-found-threshold: ${NEXACHAT_RAG_NOT_FOUND_THRESHOLD:0.18}
       extractive-threshold: ${NEXACHAT_RAG_EXTRACTIVE_THRESHOLD:0.62}
+      lexical-answer-min-coverage: ${NEXACHAT_RAG_LEXICAL_ANSWER_MIN_COVERAGE:1.0}
+      vector-answer-threshold: ${NEXACHAT_RAG_VECTOR_ANSWER_THRESHOLD:0.60}
       semantic-cache-threshold: ${NEXACHAT_RAG_SEMANTIC_CACHE_THRESHOLD:0.92}
       max-snippet-chars: ${NEXACHAT_RAG_MAX_SNIPPET_CHARS:280}
     index:
       lazy-limit: ${NEXACHAT_RAG_INDEX_LAZY_LIMIT:500}
+      external-lazy-limit: ${NEXACHAT_RAG_INDEX_EXTERNAL_LAZY_LIMIT:32}
       backfill-rate-per-minute: ${NEXACHAT_RAG_BACKFILL_RATE_PER_MINUTE:200}
       cache-max-vectors: ${NEXACHAT_RAG_CACHE_MAX_VECTORS:4096}
       backfill-enabled: ${NEXACHAT_RAG_BACKFILL_ENABLED:true}
       backfill-interval-ms: ${NEXACHAT_RAG_BACKFILL_INTERVAL_MS:60000}
+      backfill-sweep-interval-ms: ${NEXACHAT_RAG_BACKFILL_SWEEP_INTERVAL_MS:3600000}
     ask:
       rate-limit-per-minute: ${NEXACHAT_RAG_ASK_RATE_LIMIT_PER_MINUTE:20}
       rate-limit-per-day: ${NEXACHAT_RAG_ASK_RATE_LIMIT_PER_DAY:200}
       cache-ttl-hours: ${NEXACHAT_RAG_ASK_CACHE_TTL_HOURS:24}
+      negative-cache-ttl-minutes: ${NEXACHAT_RAG_ASK_NEGATIVE_CACHE_TTL_MINUTES:10}
+      # End-to-end server budget and follower wait stay below Android's 130-second read timeout.
+      single-flight-wait-ms: ${NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS:110000}
+      deadline-ms: ${NEXACHAT_RAG_ASK_DEADLINE_MS:110000}
+      max-inline-embedding-computations: ${NEXACHAT_RAG_ASK_MAX_INLINE_EMBEDDING_COMPUTATIONS:500}
+      provider-first-enabled: ${NEXACHAT_RAG_PROVIDER_FIRST_ENABLED:false}
+    llm:
+      max-concurrent: ${NEXACHAT_RAG_LLM_MAX_CONCURRENT:8}
+      bulkhead-wait-ms: ${NEXACHAT_RAG_LLM_BULKHEAD_WAIT_MS:500}
   fcm:
     enabled: ${FCM_ENABLED:false}
     project-id: ${FCM_PROJECT_ID:}
@@ -388,3 +571,14 @@ nexachat:
     database-url: ${FIREBASE_DATABASE_URL:}
     connect-timeout-seconds: ${FIREBASE_CONNECT_TIMEOUT_SECONDS:5}
     read-timeout-seconds: ${FIREBASE_READ_TIMEOUT_SECONDS:10}
+  swagger:
+    enabled: ${NEXACHAT_SWAGGER_ENABLED:true}
+
+springdoc:
+  api-docs:
+    enabled: ${nexachat.swagger.enabled}
+  swagger-ui:
+    enabled: ${nexachat.swagger.enabled}
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha

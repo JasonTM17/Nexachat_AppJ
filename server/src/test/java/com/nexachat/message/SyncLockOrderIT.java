@@ -541,8 +541,9 @@ class SyncLockOrderIT {
     }
 
     private UUID createGroup(TestUser creator, TestUser member, String title) {
+        TestUser spectator = register("Minimum-roster fixture");
         return groupService.createGroup(creator.id(),
-                new CreateGroupRequest(title, List.of(member.id()))).id();
+                new CreateGroupRequest(title, List.of(member.id(), spectator.id()))).id();
     }
 
     private MessageResponse sendText(TestUser sender, UUID conversationId, String content) {

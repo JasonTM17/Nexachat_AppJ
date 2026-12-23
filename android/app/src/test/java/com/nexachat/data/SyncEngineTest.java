@@ -30,6 +30,7 @@ import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.MessageDto;
+import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.SyncRequest;
@@ -166,7 +167,7 @@ public final class SyncEngineTest {
                 any()))
                 .thenReturn(Completable.complete());
 
-        int[] counts = {100, 101, 250};
+        int[] counts = {50, 51, 125};
         int[] expectedBatches = {1, 2, 3};
         for (int scenario = 0; scenario < counts.length; scenario++) {
             int watermarkCount = counts[scenario];
@@ -198,7 +199,7 @@ public final class SyncEngineTest {
             int totalWatermarks = 0;
             for (SyncRequest request : requestCaptor.getAllValues()) {
                 assertTrue("each request must respect the server cap",
-                        request.getWatermarks().size() <= 100);
+                        request.getWatermarks().size() <= 50);
                 assertEquals("all batches must use the same since cursor",
                         "cursor-start", request.getSince());
                 assertEquals(Integer.valueOf(50), request.getLimitPerConv());
@@ -478,6 +479,65 @@ public final class SyncEngineTest {
     }
 
     @Test
+    public void legacyTombstoneKeepsTheStoredSyncVersionFields() {
+        // C1-05 regression: zeroing changeVersion/generation on the tombstone
+        // would let any later versioned apply replace a deleted row.
+        when(messageDao.getAllMaxSeqs()).thenReturn(
+                Single.just(List.of(new ConversationWatermark("c1", 10L))));
+        when(conversationDao.getAllWatermarks()).thenReturn(Single.just(Collections.emptyList()));
+
+        SyncResponse.ConversationDeltaDto delta = new SyncResponse.ConversationDeltaDto(
+                "c1", List.of(), List.of(), List.of("m-del"), List.of(), 10L, false);
+        SyncResponse response = new SyncResponse(List.of(delta), "2026-11-08T10:00:00Z");
+        Call<SyncResponse> serverCall = responseCall(response);
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(serverCall);
+
+        MessageEntity existing = new MessageEntity(
+                "m-del", "c1", 5L, "user-1", "Alice", "TEXT", "Secret", "client-1",
+                null, null, null, 1700000000L, null, null, null, "[]", false, 7L, 3L);
+        when(messageDao.byIdInTransaction("m-del")).thenReturn(existing);
+        when(conversationDao.byIdSync("c1")).thenReturn(null);
+
+        syncEngine.sync().blockingAwait();
+
+        ArgumentCaptor<MessageEntity> tombstoneCaptor = ArgumentCaptor.forClass(MessageEntity.class);
+        verify(messageDao).updateInTransaction(tombstoneCaptor.capture());
+        MessageEntity tombstone = tombstoneCaptor.getValue();
+        assertTrue(tombstone.getDeletedAtEpochMs() != null);
+        assertEquals("tombstone must keep the stored changeVersion",
+                7L, tombstone.getChangeVersion());
+        assertEquals("tombstone must keep the stored generation",
+                3L, tombstone.getGeneration());
+    }
+
+    @Test
+    public void legacyEditDoesNotReviveATombstonedRow() {
+        // C1-05 regression: a stale edit delta that races a deletion must never
+        // write live content back over a tombstone.
+        when(messageDao.getAllMaxSeqs()).thenReturn(
+                Single.just(List.of(new ConversationWatermark("c1", 10L))));
+        when(conversationDao.getAllWatermarks()).thenReturn(Single.just(Collections.emptyList()));
+
+        SyncResponse.ConversationDeltaDto delta = new SyncResponse.ConversationDeltaDto(
+                "c1", List.of(), List.of(message("m-del", 5L, "c1", "edited late")),
+                List.of(), List.of(), 10L, false);
+        SyncResponse response = new SyncResponse(List.of(delta), "2026-11-08T10:00:00Z");
+        Call<SyncResponse> serverCall = responseCall(response);
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(serverCall);
+
+        MessageEntity tombstoned = new MessageEntity(
+                "m-del", "c1", 5L, "user-1", "Alice", "TEXT", "", "client-1",
+                null, null, null, 1700000000L, null, 123L, 456L, "[]", false, 0L, 0L);
+        when(messageDao.byIdInTransaction("m-del")).thenReturn(tombstoned);
+
+        syncEngine.sync().blockingAwait();
+
+        verify(messageDao, never()).updateInTransaction(any(MessageEntity.class));
+        verify(conversationDao, never()).updateLastMessageContentInTransaction(
+                anyString(), anyLong(), any());
+    }
+
+    @Test
     public void syncPersistsAndReloadsServerTimeAcrossEngineInstances() {
         List<ConversationWatermark> watermarks = List.of(new ConversationWatermark("c1", 10L));
         when(messageDao.getAllMaxSeqs()).thenReturn(Single.just(watermarks));
@@ -713,7 +773,7 @@ public final class SyncEngineTest {
             cursors.put(invocation.getArgument(0), invocation.getArgument(1));
             return Completable.complete();
         });
-        when(messageDao.getAllMaxSeqs()).thenReturn(Single.just(watermarks(101)));
+        when(messageDao.getAllMaxSeqs()).thenReturn(Single.just(watermarks(51)));
         when(conversationDao.getAllWatermarks()).thenReturn(Single.just(Collections.emptyList()));
         when(messageDao.byId(anyString())).thenReturn(Maybe.empty());
 
@@ -751,7 +811,7 @@ public final class SyncEngineTest {
         ArgumentCaptor<SyncRequest> requestCaptor = ArgumentCaptor.forClass(SyncRequest.class);
         verify(messageApi, times(4)).syncDeltas(requestCaptor.capture());
         List<SyncRequest> requests = requestCaptor.getAllValues();
-        assertEquals(100, requests.get(0).getWatermarks().size());
+        assertEquals(50, requests.get(0).getWatermarks().size());
         assertEquals(1, requests.get(1).getWatermarks().size());
         assertEquals("2026-11-08T10:00:00Z", requests.get(0).getSince());
         assertEquals("2026-11-08T10:00:00Z", requests.get(1).getSince());
@@ -852,7 +912,11 @@ public final class SyncEngineTest {
     }
 
     @Test
-    public void syncRemovesConversationOmittedFromASuccessfulDeltaResponse() {
+    public void syncKeepsConversationAbsentFromASuccessfulDeltaResponse() {
+        // A single response's omission is not an authoritative removal signal:
+        // wiping on it destroyed live conversations (verify-285-final).
+        // Removal keeps its dedicated authoritative paths (self-leave, STOMP
+        // self-removal frame, inbox reconcile prune).
         when(tokenStore.readTokens()).thenReturn(
                 Maybe.just(new Tokens(jwt("user-1"), 1800000000000L, "refresh")));
         when(tokenStore.readSyncServerTime("user-1")).thenReturn(Maybe.just("cursor-start"));
@@ -873,11 +937,11 @@ public final class SyncEngineTest {
 
         syncEngine.sync().blockingAwait();
 
-        verify(conversationDao).deleteByIdInTransaction("c2");
-        verify(messageDao).deleteForConversationInTransaction("c2");
-        verify(reactionDao).deleteForConversationInTransaction("c2");
-        verify(pinDao).deleteForConversationInTransaction("c2");
-        verify(outboxDao).deleteForConversationInTransaction("c2", "user-1");
+        verify(conversationDao, never()).deleteByIdInTransaction("c2");
+        verify(messageDao, never()).deleteForConversationInTransaction("c2");
+        verify(reactionDao, never()).deleteForConversationInTransaction("c2");
+        verify(pinDao, never()).deleteForConversationInTransaction("c2");
+        verify(outboxDao, never()).deleteForConversationInTransaction("c2", "user-1");
         verify(conversationDao, never()).deleteByIdInTransaction("c1");
         verify(tokenStore).saveSyncServerTime("user-1", "cursor-end");
     }
@@ -991,6 +1055,34 @@ public final class SyncEngineTest {
         org.junit.Assert.assertEquals("Room and cursor each need an epoch fence", 2, fenceCalls.get());
     }
 
+    @Test
+    public void staleSessionEmptyDeltaPageIsFencedLikeANonEmptyPage() {
+        TokenRefresher sessionGate = mock(TokenRefresher.class);
+        when(sessionGate.sessionEpoch()).thenReturn(1L);
+        when(sessionGate.isSessionCurrent(1L)).thenReturn(true);
+        when(sessionGate.runIfSessionCurrent(eq(1L), any(Runnable.class)))
+                .thenReturn(false);
+        when(messageDao.getAllMaxSeqs()).thenReturn(
+                Single.just(List.of(new ConversationWatermark("conversation-a", 0L))));
+        when(conversationDao.getAllWatermarks()).thenReturn(Single.just(Collections.emptyList()));
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("user-a"), 1800000000000L, "refresh-a")));
+        // An empty page with no serverTime skips the cursor-write fence, so the
+        // delta-bundle fence is the only epoch check this page can hit.
+        SyncResponse response = new SyncResponse(Collections.emptyList(), null);
+        Call<SyncResponse> call = responseCall(response);
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(call);
+        SyncEngine gatedSyncEngine = new SyncEngine(
+                appDatabase, messageApi, messageDao, conversationDao, reactionDao,
+                tokenStore, moshi, sessionGate, operationTracker);
+
+        TestObserver<Void> observer = gatedSyncEngine.sync().test();
+        observer.awaitDone(5, TimeUnit.SECONDS).assertComplete();
+
+        verify(sessionGate, times(1)).runIfSessionCurrent(eq(1L), any(Runnable.class));
+        verify(tokenStore, never()).saveSyncServerTime(any(), any());
+    }
+
     private void assertDelayedResponseDiscardedAfterSessionChange(String nextUserId) throws Exception {
         when(messageDao.getAllMaxSeqs()).thenReturn(
                 Single.just(List.of(new ConversationWatermark("conversation-a", 0L))));
@@ -1068,6 +1160,71 @@ public final class SyncEngineTest {
         verify(conversationDao).updateMuteInTransaction(eq("c1"), eq(true), eq(TimeAndJwt.isoToEpochMsOrNull("2026-11-09T15:00:00Z")));
         verify(conversationDao).updateArchivedInTransaction(eq("c1"), eq(true));
         verify(conversationDao).updatePinInTransaction(eq("c1"), eq(true), eq(TimeAndJwt.isoToEpochMsOrNull("2026-11-09T14:00:00Z")));
+    }
+
+    @Test
+    public void hydrateMessageForNotificationAppliesTheHistoryPageAndCountsUnread() throws Exception {
+        when(tokenStore.readTokens()).thenReturn(
+                Maybe.just(new Tokens(jwt("user-1"), 1800000000000L, "refresh")));
+        com.nexachat.core.database.SyncCursorDao cursorDao =
+                mock(com.nexachat.core.database.SyncCursorDao.class);
+        when(appDatabase.syncCursorDao()).thenReturn(cursorDao);
+        when(conversationDao.byIdSync("new-conv"))
+                .thenReturn(mock(com.nexachat.core.database.ConversationEntity.class));
+        MessageDto pointed = message("m-hydrate", 9L, "new-conv", "hello from a new chat");
+        MessagePageDto page = new MessagePageDto(List.of(pointed), false);
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(page));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        Boolean hydrated = syncEngine.hydrateMessageForNotification("new-conv", 9L).blockingGet();
+
+        assertTrue(hydrated);
+        verify(messageDao).upsertInTransaction(any(MessageEntity.class));
+        verify(conversationDao).incrementUnreadInTransaction("new-conv", 1);
+    }
+
+    @Test
+    public void hydrateMessageForNotificationDoesNotDoubleCountUnreadCoveredByInboxWatermark()
+            throws Exception {
+        when(tokenStore.readTokens()).thenReturn(
+                Maybe.just(new Tokens(jwt("user-1"), 1800000000000L, "refresh")));
+        com.nexachat.core.database.SyncCursorDao cursorDao =
+                mock(com.nexachat.core.database.SyncCursorDao.class);
+        when(appDatabase.syncCursorDao()).thenReturn(cursorDao);
+        com.nexachat.core.database.ConversationEntity cached =
+                mock(com.nexachat.core.database.ConversationEntity.class);
+        when(cached.getLastMessageSeq()).thenReturn(9L);
+        when(conversationDao.byIdSync("new-conv")).thenReturn(cached);
+        MessageDto pointed = message("m-hydrate-cached", 9L, "new-conv", "already counted");
+        MessagePageDto page = new MessagePageDto(List.of(pointed), false);
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(page));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        Boolean hydrated = syncEngine.hydrateMessageForNotification("new-conv", 9L).blockingGet();
+
+        assertTrue(hydrated);
+        verify(messageDao).upsertInTransaction(any(MessageEntity.class));
+        verify(conversationDao, never()).incrementUnreadInTransaction(anyString(), anyInt());
+    }
+
+    @Test
+    public void hydrateMessageForNotificationPropagatesRetryableNetworkFailure() throws Exception {
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenThrow(new java.io.IOException("offline"));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        syncEngine.hydrateMessageForNotification("new-conv", 9L)
+                .test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertError(java.io.IOException.class);
     }
 
     private static MessageDto message(String id, long seq, String conversationId, String content) {

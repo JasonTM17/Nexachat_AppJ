@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/space_xs"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/space_xs"
+    android:paddingTop="@dimen/space_xs"
+    android:paddingEnd="@dimen/space_xs"
+    android:paddingBottom="@dimen/space_xs">
+
+    <View
+        android:layout_width="6dp"
+        android:layout_height="6dp"
+        android:layout_marginTop="8dp"
+        android:layout_marginEnd="@dimen/space_sm"
+        android:background="@drawable/bg_date_separator"
+        android:backgroundTint="?attr/colorPrimary"
+        android:importantForAccessibility="no" />
+
+    <TextView
+        android:id="@+id/askBulletText"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorOnSurface" />
+</LinearLayout>

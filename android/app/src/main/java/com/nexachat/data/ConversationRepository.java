@@ -1,5 +1,12 @@
 package com.nexachat.data;
 
+import static com.nexachat.data.ConversationCalls.ERROR_UNEXPECTED_EMPTY_BODY;
+import static com.nexachat.data.ConversationCalls.call;
+import static com.nexachat.data.ConversationCalls.callVoid;
+import static com.nexachat.data.ConversationCalls.safeApiCall;
+import static com.nexachat.data.ConversationCalls.successValue;
+import static com.nexachat.data.ConversationCalls.successVoid;
+
 import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.NonNull;
@@ -8,6 +15,7 @@ import androidx.annotation.VisibleForTesting;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.Unit;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
@@ -17,24 +25,21 @@ import com.nexachat.core.network.GroupApi;
 import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.dto.AddGroupMembersRequest;
 import com.nexachat.core.network.dto.AvatarResponse;
-import com.nexachat.core.network.dto.ConversationAiOptOutDto;
 import com.nexachat.core.network.dto.ConversationDto;
 import com.nexachat.core.network.dto.ConversationInboxDto;
 import com.nexachat.core.network.dto.ConversationMemberDto;
-import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.ConversationsPageDto;
 import com.nexachat.core.network.dto.CreateGroupRequest;
-import com.nexachat.core.network.dto.DisappearingRequest;
-import com.nexachat.core.network.dto.MuteRequest;
+import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.PeerPresenceDto;
 import com.nexachat.core.network.dto.ReadRequest;
 import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
 import com.nexachat.core.network.dto.UpdateConversationRequest;
+import com.nexachat.core.network.dto.WallpaperResponse;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import com.squareup.moshi.Types;
@@ -51,9 +56,7 @@ import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.processors.FlowableProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -69,8 +72,6 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BiFunction;
-import java.util.function.Function;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
@@ -110,10 +111,10 @@ import retrofit2.Response;
  * convergence work is lost. Live STOMP writes, user-initiated leaves, and
  * the drain's own sweep are never deferred.
  *
- * <p>Mute, archive and AI opt-out are caller-scoped server preferences. Writes
- * go through the REST endpoints first and are written through to Room only on
- * success; inbox payloads and delta bundles carry the authoritative mute,
- * archive and AI opt-out flags. The archived inbox is a separate keyset walk
+ * <p>{@link ConversationPreferences} keeps optimistic mute, archive and pin
+ * writes ordered while inbox pages arrive. {@link ConversationSettings}
+ * persists confirmed AI, wallpaper and disappearing-message settings.
+ * The archived inbox is a separate keyset walk
  * ({@code archived=true}); pruning is scoped to the walk's variant so one
  * filter can never delete the other variant's rows.
  *
@@ -130,8 +131,6 @@ public final class ConversationRepository implements AutoCloseable {
     private static final int INBOX_PAGE_SIZE = 30;
     private static final int MEMBERS_PAGE_LIMIT = 100;
     private static final int MAX_AVATAR_BYTES = 25 * 1024 * 1024;
-    private static final int AVATAR_READ_BUFFER_BYTES = 64 * 1024;
-    private static final String ERROR_UNEXPECTED_EMPTY_BODY = "UNEXPECTED_EMPTY_BODY";
     /**
      * Local paging signal: the page's walk was superseded by a newer refresh,
      * or a next page was requested while the fresh walk's first page is still
@@ -148,6 +147,8 @@ public final class ConversationRepository implements AutoCloseable {
     private final AppDatabase appDatabase;
     private final SessionOperationTracker operationTracker;
     private final InboxReadWatermarkCache inboxReadWatermarkCache;
+    /** Sender identity of each row's newest message, outside Room's frozen schema. */
+    private final InboxLastSenderStore lastSenderStore;
     @Nullable private final MessageRepository messageRepository;
     @Nullable private final E2eeSession e2eeSession;
     private final PresenceRepository presenceRepository;
@@ -155,6 +156,7 @@ public final class ConversationRepository implements AutoCloseable {
     private final TokenStore tokenStore;
     private final Moshi moshi;
     private final Context context;
+    @Nullable private final com.nexachat.core.media.ImageCompressor imageCompressor;
     private final JsonAdapter<ConversationsPageDto> pageAdapter;
     private final JsonAdapter<List<ConversationInboxDto>> listAdapter;
     /** Small fan-in that coalesces push events and resync requests into one inbox pull. */
@@ -199,8 +201,9 @@ public final class ConversationRepository implements AutoCloseable {
     private final Set<String> seenInboxCursors = new HashSet<>();
     private final Set<String> inboxWalkIds = new LinkedHashSet<>();
     @Nullable private Single<Result<Boolean>> inFlightNextInboxPage;
-    private final ConversationPreferenceLanes preferenceLanes = new ConversationPreferenceLanes();
-    private final ConversationPreferenceNetworkQueue preferenceNetwork;
+    private final ConversationPreferences preferences;
+    private final ConversationSettings settings;
+    @Inject com.nexachat.feature.groupcall.GroupCallEvents groupCallEvents;
 
     /** Test seam without E2EE; production wiring uses the injected constructor. */
     public ConversationRepository(
@@ -222,7 +225,6 @@ public final class ConversationRepository implements AutoCloseable {
                 inboxReadWatermarkCache, messageRepository, null);
     }
 
-    @Inject
     public ConversationRepository(
             @NonNull MessageApi messageApi,
             @NonNull GroupApi groupApi,
@@ -238,7 +240,30 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull InboxReadWatermarkCache inboxReadWatermarkCache,
             @NonNull MessageRepository messageRepository,
             @Nullable E2eeSession e2eeSession) {
+        this(messageApi, groupApi, settingsApi, conversationDao, presenceRepository, session,
+                tokenStore, moshi, context, appDatabase, operationTracker,
+                inboxReadWatermarkCache, messageRepository, e2eeSession, null);
+    }
+
+    @Inject
+    public ConversationRepository(
+            @NonNull MessageApi messageApi,
+            @NonNull GroupApi groupApi,
+            @NonNull ConversationSettingsApi settingsApi,
+            @NonNull ConversationDao conversationDao,
+            @NonNull PresenceRepository presenceRepository,
+            @NonNull RealtimeSession session,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @ApplicationContext @NonNull Context context,
+            @NonNull AppDatabase appDatabase,
+            @NonNull SessionOperationTracker operationTracker,
+            @NonNull InboxReadWatermarkCache inboxReadWatermarkCache,
+            @NonNull MessageRepository messageRepository,
+            @Nullable E2eeSession e2eeSession,
+            @Nullable com.nexachat.core.media.ImageCompressor imageCompressor) {
         this.e2eeSession = e2eeSession;
+        this.imageCompressor = imageCompressor;
         this.messageApi = messageApi;
         this.groupApi = groupApi;
         this.settingsApi = settingsApi;
@@ -246,6 +271,7 @@ public final class ConversationRepository implements AutoCloseable {
         this.appDatabase = appDatabase;
         this.operationTracker = operationTracker;
         this.inboxReadWatermarkCache = inboxReadWatermarkCache;
+        this.lastSenderStore = new InboxLastSenderStore(context);
         this.messageRepository = messageRepository;
         this.presenceRepository = presenceRepository;
         this.session = session;
@@ -255,42 +281,10 @@ public final class ConversationRepository implements AutoCloseable {
         this.pageAdapter = moshi.adapter(ConversationsPageDto.class);
         this.listAdapter = moshi.adapter(Types.newParameterizedType(
                 List.class, ConversationInboxDto.class));
-        this.preferenceNetwork = new ConversationPreferenceNetworkQueue(
-                this::callVoid,
-                new ConversationPreferenceNetworkQueue.OutcomeHandler() {
-                    // The queue drains caller intents; this handler resolves
-                    // each completed flight against lane ordering and Room.
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onArchiveNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            boolean attemptedArchived,
-                            @NonNull Result<Void> result) {
-                        return resolveArchiveNetwork(conversationId, version, result);
-                    }
-
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onMuteNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            @NonNull ConversationPreferenceNetworkQueue.MuteState attempted,
-                            @NonNull Result<Void> result) {
-                        return resolveMuteNetwork(conversationId, version, result);
-                    }
-
-                    @Override
-                    @NonNull
-                    public Single<Result<Void>> onPinNetworkComplete(
-                            @NonNull String conversationId,
-                            long version,
-                            @NonNull ConversationPreferenceNetworkQueue.PinState attempted,
-                            @NonNull Result<Void> result) {
-                        return resolvePinNetwork(conversationId, version, result);
-                    }
-                },
-                preferenceLanes);
+        this.preferences = new ConversationPreferences(settingsApi, messageApi, conversationDao,
+                operationTracker);
+        this.settings = new ConversationSettings(settingsApi, conversationDao, operationTracker,
+                context, imageCompressor, MAX_AVATAR_BYTES);
         wireDrainEndRetrigger();
         watchPushTriggers();
     }
@@ -483,6 +477,28 @@ public final class ConversationRepository implements AutoCloseable {
     }
 
     /**
+     * Fetches the newest inbox page for notification hydration without touching
+     * the user's current paging cursor/filter. Returns true when the requested
+     * conversation row was present on that page and has been persisted.
+     */
+    @NonNull
+    public Single<Result<Boolean>> hydrateConversationFromInbox(
+            @NonNull String conversationId, boolean archived) {
+        return operationTracker.track(currentUserIdOptional()
+                .flatMap(myId -> fetchInboxItems(INBOX_PAGE_SIZE, null, archived).flatMap(result -> {
+                    if (result instanceof Result.Failure<?>) {
+                        return Single.<Result<Boolean>>just(Result.cast(result));
+                    }
+                    InboxFetch fetch = successValue(result);
+                    List<ConversationEntity> rows = mapInboxRows(fetch.items, myId.orElse(null));
+                    boolean present = rows.stream().anyMatch(row -> conversationId.equals(row.getId()));
+                    return upsertPreservingClientColumns(rows)
+                            .andThen(Single.fromCallable(() -> new Result.Success<>(present)));
+                }))
+                .subscribeOn(Schedulers.io()));
+    }
+
+    /**
      * Loads the next keyset page of the current filter mode. Concurrent callers
      * share one network request; a failed page leaves its cursor intact so a
      * later call retries it.
@@ -540,34 +556,19 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Void>> muteConversation(
             @NonNull String conversationId, @NonNull java.time.Instant until) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                true,
-                until.toEpochMilli(),
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.muteConversation(conversationId, until);
     }
 
     /** Mutes the conversation until the caller turns notifications back on. */
     @NonNull
     public Single<Result<Void>> muteConversationForever(@NonNull String conversationId) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                true,
-                null,
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.muteConversationForever(conversationId);
     }
 
     /** Clears the caller's mute; idempotent when already unmuted. */
     @NonNull
     public Single<Result<Void>> unmuteConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedMute(
-                conversationId,
-                false,
-                null,
-                state -> muteCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.unmuteConversation(conversationId);
     }
 
     /**
@@ -591,10 +592,10 @@ public final class ConversationRepository implements AutoCloseable {
                     return local.andThen(callVoid(settingsApi.markUnread(conversationId)))
                             .flatMap(result -> {
                                 if (result instanceof Result.Failure<?> && bump) {
-                                    return conversationDao.incrementUnread(conversationId, -1)
+                                    return conversationDao.decrementUnread(conversationId)
                                             .andThen(Single.just(result));
                                 }
-                                if (result instanceof Result.Success<?> && row != null) {
+                                if (result instanceof Result.Success<?> && bump) {
                                     inboxReadWatermarkCache.rewind(
                                             conversationId,
                                             Math.max(0L, row.getLastMessageSeq() - 1L));
@@ -624,7 +625,7 @@ public final class ConversationRepository implements AutoCloseable {
                                     conversationId, new ReadRequest(seq))))
                             .flatMap(result -> {
                                 if (result instanceof Result.Failure<?> && previousUnread > 0) {
-                                    return conversationDao.incrementUnread(
+                                    return conversationDao.restoreUnreadAtLeast(
                                                     conversationId, previousUnread)
                                             .andThen(Single.just(result));
                                 }
@@ -643,29 +644,13 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Void>> setConversationArchived(
             @NonNull String conversationId, boolean archived) {
-        return operationTracker.track(orderedArchive(
-                conversationId,
-                archived,
-                isArchived -> isArchived
-                        ? settingsApi.archive(conversationId)
-                        : settingsApi.unarchive(conversationId))
-                .subscribeOn(Schedulers.io()));
+        return preferences.setConversationArchived(conversationId, archived);
     }
 
     /** Reads the caller's own AI opt-out state for one conversation. */
     @NonNull
     public Single<Result<Boolean>> getAiOptOut(@NonNull String conversationId) {
-        return operationTracker.track(call(settingsApi.getAiOptOut(conversationId))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Boolean>>just(Result.cast(result));
-                    }
-                    Boolean optOut = successValue(result).getAiOptOut();
-                    boolean value = Boolean.TRUE.equals(optOut);
-                    return conversationDao.updateAiOptOut(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.getAiOptOut(conversationId);
     }
 
     /**
@@ -675,20 +660,37 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Boolean>> setAiOptOut(
             @NonNull String conversationId, boolean optOut) {
-        Call<ConversationAiOptOutDto> call = optOut
-                ? settingsApi.optOutOfAi(conversationId)
-                : settingsApi.clearAiOptOut(conversationId);
-        return operationTracker.track(call(call)
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Boolean>>just(Result.cast(result));
-                    }
-                    Boolean resolved = successValue(result).getAiOptOut();
-                    boolean value = resolved == null ? optOut : resolved;
-                    return conversationDao.updateAiOptOut(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.setAiOptOut(conversationId, optOut);
+    }
+
+    /**
+     * Sets or resets the shared conversation wallpaper preset, active photo dim,
+     * &amp; scrim strength (V66). Null or blank key resets to the default theme.
+     */
+    @NonNull
+    public Single<Result<Unit>> setWallpaper(
+            @NonNull String conversationId,
+            @Nullable String wallpaperKey,
+            int wallpaperDim) {
+        return settings.setWallpaper(conversationId, wallpaperKey, wallpaperDim);
+    }
+
+    /**
+     * Uploads a shared custom still image wallpaper for all conversation members (V66)
+     * and writes through the returned {@code photo:<token>} key to Room.
+     */
+    @NonNull
+    public Single<Result<WallpaperResponse>> uploadWallpaperPhoto(
+            @NonNull String conversationId,
+            @NonNull Uri uri,
+            @Nullable Integer dim) {
+        return settings.uploadWallpaperPhoto(conversationId, uri, dim);
+    }
+
+    /** Resets the shared conversation wallpaper to the default theme. */
+    @NonNull
+    public Single<Result<Unit>> clearWallpaper(@NonNull String conversationId) {
+        return settings.clearWallpaper(conversationId);
     }
 
     /**
@@ -698,19 +700,7 @@ public final class ConversationRepository implements AutoCloseable {
     @NonNull
     public Single<Result<Integer>> setDisappearing(
             @NonNull String conversationId, int seconds) {
-        return operationTracker.track(call(settingsApi.setDisappearing(
-                        conversationId, new DisappearingRequest(seconds)))
-                .flatMap(result -> {
-                    if (result instanceof Result.Failure<?>) {
-                        return Single.<Result<Integer>>just(Result.cast(result));
-                    }
-                    ConversationUpdateDto updated = successValue(result);
-                    Integer resolved = updated == null ? null : updated.getDisappearingSeconds();
-                    int value = resolved == null ? Math.max(0, seconds) : Math.max(0, resolved);
-                    return conversationDao.updateDisappearingSeconds(conversationId, value)
-                            .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
-                })
-                .subscribeOn(Schedulers.io()));
+        return settings.setDisappearing(conversationId, seconds);
     }
 
     /**
@@ -801,7 +791,7 @@ public final class ConversationRepository implements AutoCloseable {
                     }
                     return conversationDao.byId(conversationId)
                             .flatMapCompletable(row -> conversationDao.upsert(withTitle(row, trimmed)))
-                            .andThen(Single.fromCallable(ConversationRepository::successVoid));
+                            .andThen(Single.fromCallable(ConversationCalls::successVoid));
                 })
                 .subscribeOn(Schedulers.io()));
     }
@@ -813,23 +803,21 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> setGroupAvatar(@NonNull String conversationId, @NonNull Uri uri) {
-        return operationTracker.track(Maybe.fromCallable(() -> readBoundedAvatar(uri))
+        return operationTracker.track(Maybe.fromCallable(() ->
+                        AvatarUploadSanitizer.prepare(
+                                context, imageCompressor, uri, "group-avatar", MAX_AVATAR_BYTES))
                 .map(Optional::of)
                 .defaultIfEmpty(Optional.empty())
                 .subscribeOn(Schedulers.io())
-                .flatMap(bytesOpt -> {
-                    if (bytesOpt.isEmpty()) {
+                .flatMap(payloadOpt -> {
+                    if (payloadOpt.isEmpty()) {
                         return Single.just(Result.<Void>failure(
                                 new ApiError.Network("avatar read failed")));
                     }
-                    byte[] bytes = bytesOpt.get();
-                    String mime = resolveMime(uri);
-                    String fileName = uri.getLastPathSegment() != null
-                            ? uri.getLastPathSegment()
-                            : "group-avatar";
+                    AvatarUploadSanitizer.Payload payload = payloadOpt.get();
                     MultipartBody.Part part = MultipartBody.Part.createFormData(
-                            "file", fileName,
-                            RequestBody.create(MediaType.parse(mime), bytes));
+                            "file", payload.fileName,
+                            RequestBody.create(MediaType.parse(payload.mimeType), payload.bytes));
                     return call(groupApi.uploadAvatar(conversationId, part))
                             .flatMap(result -> {
                                 if (result instanceof Result.Failure<?>) {
@@ -840,7 +828,7 @@ public final class ConversationRepository implements AutoCloseable {
                                         .flatMapCompletable(row -> conversationDao.upsert(
                                                 withAvatarUrl(row, avatar.getAvatarUrl())))
                                         .andThen(Single.fromCallable(
-                                                ConversationRepository::successVoid));
+                                                ConversationCalls::successVoid));
                             });
                 }));
     }
@@ -871,7 +859,7 @@ public final class ConversationRepository implements AutoCloseable {
                                 LocalConversationCleaner.deleteInTransaction(
                                         appDatabase, conversationId, ownerUserId));
                     }).subscribeOn(Schedulers.io()).andThen(Single.fromCallable(
-                            ConversationRepository::successVoid)));
+                            ConversationCalls::successVoid)));
                 })
                 .subscribeOn(Schedulers.io()));
     }
@@ -881,11 +869,7 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> pinConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedPin(
-                conversationId,
-                true,
-                state -> pinCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.pinConversation(conversationId);
     }
 
     /**
@@ -893,11 +877,7 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> unpinConversation(@NonNull String conversationId) {
-        return operationTracker.track(orderedPin(
-                conversationId,
-                false,
-                state -> pinCallFor(conversationId, state))
-                .subscribeOn(Schedulers.io()));
+        return preferences.unpinConversation(conversationId);
     }
 
     /**
@@ -911,6 +891,42 @@ public final class ConversationRepository implements AutoCloseable {
     @Override
     public void close() {
         subscriptions.dispose();
+    }
+
+    /**
+     * Wipes every in-memory, per-account structure so a session boundary
+     * (logout or account switch) can never leak the previous account's state —
+     * removal notices, inbox paging cursors, presence observers, the persisted
+     * last-sender sidecar and the preference lanes/network queue — into the new
+     * account's RAM.
+     */
+    public void clearForSessionBoundary() {
+        synchronized (selfRemovalNoticeLock) {
+            pendingSelfRemoval = null;
+        }
+        announcedRemovalIds.clear();
+        voluntaryExitIds.clear();
+        locallyCreatedIds.clear();
+        synchronized (inboxPagingLock) {
+            inboxPresenceObservers.clear();
+            seenInboxCursors.clear();
+            inboxWalkIds.clear();
+            nextInboxCursor = null;
+            hasMoreInboxPages = false;
+            inboxWalkStartedAtFirstPage = false;
+            inboxArchivedMode = false;
+            oldestInboxSequence = Long.MAX_VALUE;
+            inFlightNextInboxPage = null;
+            // Invalidate any paging write that is still in flight for the old account.
+            inboxPageGeneration++;
+        }
+        preferences.clearForSessionBoundary();
+        lastSenderStore.clear();
+    }
+
+    /** Immediately drops queued preference mutations at session transition start. */
+    public void resetPreferenceQueuesForSessionBoundary() {
+        preferences.resetQueuesForSessionBoundary();
     }
 
     @VisibleForTesting
@@ -965,6 +981,22 @@ public final class ConversationRepository implements AutoCloseable {
         if (event instanceof ChatEvent.ConversationUpdated updated) {
             if (updated.getConversationId() != null) {
                 groupUpdateIds.onNext(updated.getConversationId());
+                if ("WALLPAPER_UPDATED".equals(updated.getChange())) {
+                    int dim = updated.getWallpaperDim() == null
+                            ? 0
+                            : Math.max(0, Math.min(100, updated.getWallpaperDim()));
+                    // One-shot: patch Room immediately so an open chat updates before refreshInbox().
+                    Disposable ignored = conversationDao
+                            .updateWallpaper(
+                                    updated.getConversationId(),
+                                    updated.getWallpaperKey(),
+                                    dim)
+                            .subscribeOn(Schedulers.io())
+                            .subscribe(() -> { }, RxJavaPlugins::onError);
+                }
+                if (!updated.isRemovalEvent()) {
+                    applyRealtimeConversationMetadata(updated);
+                }
             }
             if (updated.isRemovalEvent()) {
                 // One-shot: a completed Disposable must not accumulate in subscriptions.
@@ -975,8 +1007,59 @@ public final class ConversationRepository implements AutoCloseable {
                 return;
             }
             refreshRequests.onNext(Boolean.TRUE);
-        } else if (event instanceof ChatEvent.MessageCreated) {
+        } else if (event instanceof ChatEvent.MessageCreated created) {
+            recordLiveLastSender(created.getMessage(), created.getConversationId());
             refreshRequests.onNext(Boolean.TRUE);
+        } else if (event instanceof ChatEvent.MessageUpdated updated) {
+            recordLiveLastSender(updated.getMessage(), updated.getConversationId());
+            refreshRequests.onNext(Boolean.TRUE);
+        } else if (event instanceof ChatEvent.MessageDeleted
+                || event instanceof ChatEvent.MessageRead) {
+            refreshRequests.onNext(Boolean.TRUE);
+        }
+    }
+
+    /**
+     * Keeps the sidecar identity in step with live messages so the inbox row
+     * shows {@code You:} immediately instead of waiting for the debounced pull.
+     */
+    private void recordLiveLastSender(
+            @Nullable MessageDto message, @Nullable String eventConversationId) {
+        if (message == null) {
+            return;
+        }
+        String conversationId = message.getConversationId() != null
+                ? message.getConversationId() : eventConversationId;
+        Long seq = message.getSeq();
+        if (seq == null) {
+            return;
+        }
+        lastSenderStore.recordLive(conversationId, seq, message.getResolvedSenderId());
+    }
+
+    private void applyRealtimeConversationMetadata(@NonNull ChatEvent.ConversationUpdated update) {
+        String conversationId = update.getConversationId();
+        if (conversationId == null) return;
+        String change = update.getChange();
+        if (e2eeSession != null
+                && (update.isRemovalEvent()
+                        || "MEMBERS_ADDED".equals(change)
+                        || "E2EE_CHANGED".equals(change)
+                        || update.getE2eeEnabled() != null)) {
+            e2eeSession.invalidateDevices(conversationId);
+        }
+        Boolean e2ee = update.getE2eeEnabled();
+        if (e2ee != null) {
+            Disposable ignored = conversationDao.updateE2eeEnabled(conversationId, e2ee)
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(() -> { }, RxJavaPlugins::onError);
+        }
+        Integer disappearing = update.getDisappearingSeconds();
+        if (disappearing != null) {
+            Disposable ignored = conversationDao
+                    .updateDisappearingSeconds(conversationId, disappearing)
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(() -> { }, RxJavaPlugins::onError);
         }
     }
 
@@ -989,21 +1072,7 @@ public final class ConversationRepository implements AutoCloseable {
     Single<Boolean> handleConversationUpdate(ChatEvent.ConversationUpdated update) {
         String conversationId = update.getConversationId();
         if (conversationId == null) return Single.just(Boolean.FALSE);
-        if (e2eeSession != null) {
-            e2eeSession.invalidateDevices(conversationId);
-            Boolean e2ee = update.getE2eeEnabled();
-            if (e2ee != null) {
-                conversationDao.updateE2eeEnabled(conversationId, e2ee)
-                        .subscribeOn(Schedulers.io()).subscribe(
-                                () -> { }, RxJavaPlugins::onError);
-            }
-        }
-        Integer disappearing = update.getDisappearingSeconds();
-        if (disappearing != null) {
-            conversationDao.updateDisappearingSeconds(conversationId, disappearing)
-                    .subscribeOn(Schedulers.io()).subscribe(
-                            () -> { }, RxJavaPlugins::onError);
-        }
+        applyRealtimeConversationMetadata(update);
         return operationTracker.track(currentUserIdOptional().flatMap(myId -> {
             String ownerUserId = myId.orElse(null);
             if (ownerUserId == null || !update.isSelfRemoval(ownerUserId)) {
@@ -1161,15 +1230,34 @@ public final class ConversationRepository implements AutoCloseable {
                 }
             }
 
-            List<ConversationEntity> rows = mapInboxRows(fetch.items, myId);
-            List<String> pageIds = new ArrayList<>(rows.size());
-            for (ConversationEntity row : rows) pageIds.add(row.getId());
+            List<ConversationEntity> rows = new ArrayList<>(fetch.items.size());
+            List<String> pageIds = new ArrayList<>(fetch.items.size());
             Map<String, PeerPresence> presenceSeeds = presenceSeeds(fetch.items, myId);
             AtomicBoolean fullWalkComplete = new AtomicBoolean();
-            return upsertPreservingClientColumns(rows)
-                    .andThen(Completable.fromAction(() -> {
+            AtomicBoolean persisted = new AtomicBoolean(fetch.items.isEmpty());
+            AtomicBoolean pageAccepted = new AtomicBoolean();
+            // Room's asynchronous read and REPLACE can wait independently.
+            // Acquire the writer first, then fence generation and merge the
+            // current client columns inside the same short transaction.
+            Completable persist = fetch.items.isEmpty()
+                    ? Completable.complete()
+                    : Completable.fromAction(() -> appDatabase.runInTransaction(() -> {
                         synchronized (inboxPagingLock) {
                             if (generation != inboxPageGeneration
+                                    || (!firstPage && !Objects.equals(nextInboxCursor, cursor))) {
+                                return;
+                            }
+                            rows.addAll(mapInboxRows(fetch.items, myId));
+                            for (ConversationEntity row : rows) pageIds.add(row.getId());
+                            conversationDao.upsertAllInTransaction(mergePreservingClientColumns(
+                                    rows, conversationDao.byIdsSync(pageIds)));
+                            persisted.set(true);
+                        }
+                    })).subscribeOn(Schedulers.io());
+            return persist
+                    .andThen(Completable.fromAction(() -> {
+                        synchronized (inboxPagingLock) {
+                            if (!persisted.get() || generation != inboxPageGeneration
                                     || (!firstPage && !Objects.equals(nextInboxCursor, cursor))) {
                                 return;
                             }
@@ -1192,27 +1280,36 @@ public final class ConversationRepository implements AutoCloseable {
                                 fullWalkComplete.set(true);
                                 inboxWalkStartedAtFirstPage = false;
                             }
+                            pageAccepted.set(true);
                         }
                     }))
-                    // Issue #270: the persist just became durable; hand the
-                    // epoch-guarded sync re-trigger to the engine before the
+                    // Issue #270: the accepted page just became durable; hand
+                    // the epoch-guarded sync re-trigger to the engine before
                     // reconcile's confirm calls delay this chain.
-                    .andThen(Completable.fromAction(this::notifyInboxPagePersistCompleted))
                     .andThen(Completable.fromAction(() -> {
-                        if (isInboxPageGenerationCurrent(generation)) {
+                        if (pageAccepted.get() && isInboxPageGenerationCurrent(generation)) {
+                            notifyInboxPagePersistCompleted();
+                        }
+                    }))
+                    .andThen(Completable.fromAction(() -> {
+                        if (pageAccepted.get() && isInboxPageGenerationCurrent(generation)) {
                             presenceRepository.seed(presenceSeeds);
                             clearHiddenDirectPeers(fetch.items, presenceSeeds, myId);
                             if (!archived) {
                                 updatePresenceObservers(fetch.items, myId, firstPage, generation);
+                                if (groupCallEvents != null) {
+                                    groupCallEvents.applyInboxSnapshot(fetch.items, firstPage);
+                                }
                             }
                         }
                     }))
-                    .andThen(Completable.defer(() ->
-                            reconcileInboxRows(generation, firstPage, fullWalkComplete.get(),
-                                    pageIds, oldestInboxSequence, archived, myId)))
+                    .andThen(Completable.defer(() -> pageAccepted.get()
+                            ? reconcileInboxRows(generation, firstPage, fullWalkComplete.get(),
+                                    pageIds, oldestInboxSequence, archived, myId)
+                            : Completable.complete()))
                     .andThen(Single.fromCallable(() -> {
                         synchronized (inboxPagingLock) {
-                            if (generation != inboxPageGeneration) {
+                            if (!pageAccepted.get() || generation != inboxPageGeneration) {
                                 return staleInboxPageResult();
                             }
                             return new Result.Success<Boolean>(hasMoreInboxPages);
@@ -1322,29 +1419,22 @@ public final class ConversationRepository implements AutoCloseable {
      *    between pages during a paged walk when new messages arrive.
      * 2. However, a first-page refresh must converge so removed/inaccessible conversations
      *    do not stay as stale rows in Room until the next delta sync or realtime push.
-     * 3. Single-page complete inbox (firstPage && isComplete):
-     *    The server returned the authoritative full set in a single request without
-     *    paging, but that set was evaluated when the request reached the server. A
-     *    concurrent archive/unarchive or removal in between makes a stale page
-     *    omission indistinguishable from a real loss, so omitted rows of this
-     *    variant (and not locally created) are only suspects: they are confirmed
-     *    against the delta endpoint exactly like the paged cases and pruned only
-     *    on confirmed membership loss.
-     * 4. Paged inboxes (firstPage && !isComplete, or completed multi-page walks):
-     *    Any local row of this variant absent from the fetched items whose sequence is
-     *    equal to or newer than the oldest sequence fetched could either be removed or
-     *    have moved to another page due to concurrent message activity. To safely
-     *    distinguish between the two without deleting active rows, we confirm absence
-     *    against the authoritative delta endpoint (POST /api/v1/sync). If the delta
-     *    response omits the watermark, the server confirms access loss and the
-     *    conversation is pruned together with its local cache. If the delta response
-     *    includes the watermark, the conversation is confirmed accessible.
+     * 3. In a completed walk (single-page or paged), every omitted row of
+     *    this variant that was not created locally is a suspect. Even a row
+     *    whose cached sequence is below the oldest fetched sequence can move
+     *    above the next cursor after page one, so exhaustion is not proof of
+     *    access loss.
+     * 4. On a partial first page, only omitted rows expected to rank on that
+     *    page by their cached sequence are suspects. Intermediate pages do
+     *    not reconcile.
+     * 5. Before deleting any suspect, confirm its absence against the delta
+     *    endpoint (POST /api/v1/sync). An omitted watermark confirms access
+     *    loss; a returned watermark or a failed confirmation keeps the row.
      *
      * <p>Rows of the other variant are never candidates in any case: an archived
      * row cannot be pruned by a default-inbox walk and vice versa.
      *
-     * <p>Every prune additionally asks the delta endpoint which rows are truly
-     * inaccessible and announces a removal only for confirmed group losses —
+     * <p>A prune announces a removal only for confirmed group losses —
      * an archived conversation keeps its membership and a locally-initiated
      * leave is in {@link #voluntaryExitIds}, so neither produces a notice.
      *
@@ -1373,86 +1463,38 @@ public final class ConversationRepository implements AutoCloseable {
         if (pruneSuppressedForActiveDrain()) {
             return Completable.complete();
         }
+        if (!firstPage && !isComplete) {
+            return Completable.complete();
+        }
         // inboxFlow() emits on Room's shared query executor; without observeOn
         // the confirm fetch and the prune runInTransaction would occupy that
         // two-thread pool while holding the writer connection (issue #184).
         return conversationDao.inboxFlow().firstOrError().observeOn(Schedulers.io())
                 .flatMapCompletable(localRows -> {
-            Set<String> pageIdSet = new HashSet<>(pageIds);
-            Set<String> walkIdSet;
+            Set<String> seenIds;
             synchronized (inboxPagingLock) {
-                walkIdSet = new HashSet<>(inboxWalkIds);
+                if (generation != inboxPageGeneration) return Completable.complete();
+                seenIds = new HashSet<>(isComplete && !firstPage ? inboxWalkIds : pageIds);
             }
 
-            // Case 1: First page and complete (single-page full inbox).
-            // A stale page is still not a deletion oracle — the confirm call
-            // runs before the prune transaction, exactly like the paged cases.
-            if (firstPage && isComplete) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (!pageIdSet.contains(row.getId()) && !locallyCreatedIds.contains(row.getId())) {
-                        suspects.add(row);
-                    }
+            List<ConversationEntity> suspects = new ArrayList<>();
+            for (ConversationEntity row : localRows) {
+                if (row.isArchived() != archived
+                        || seenIds.contains(row.getId())
+                        || locallyCreatedIds.contains(row.getId())) {
+                    continue;
                 }
-                return confirmAbsenceAndPrune(suspects, ownerUserId)
-                        .andThen(Completable.fromAction(() -> locallyCreatedIds.removeAll(pageIdSet)));
-            }
-
-            // Case 2: Multi-page walk completion
-            if (isComplete) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                List<ConversationEntity> definiteDeletes = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (walkIdSet.contains(row.getId()) || locallyCreatedIds.contains(row.getId())) {
-                        continue;
-                    }
-                    if (row.getLastMessageSeq() > 0 && row.getLastMessageSeq() < oldestSequenceInPage) {
-                        // Older than the oldest row in a walk that reached the end: definitely absent.
-                        definiteDeletes.add(row);
-                    } else {
-                        // Newer or equal, or no-message chat (seq 0): could have moved during the walk; verify via delta endpoint.
-                        suspects.add(row);
-                    }
+                if (isComplete || row.getLastMessageSeq() >= oldestSequenceInPage) {
+                    suspects.add(row);
                 }
-                // The prune transaction re-checks the drain window right
-                // before it runs: a drain that opened while the page fetch or
-                // delta confirm was in flight defers here too, and the
-                // removal notices defer with it because the rows survive.
-                Completable deleteDefinite = definiteDeletes.isEmpty()
-                        ? Completable.complete()
-                        : Completable.defer(() -> pruneSuppressedForActiveDrain()
-                                ? Completable.complete()
-                                : Completable.fromAction(() -> {
-                                    appDatabase.runInTransaction(() -> {
-                                        for (ConversationEntity row : definiteDeletes) {
-                                            LocalConversationCleaner.deleteInTransaction(
-                                                    appDatabase, row.getId(), ownerUserId);
-                                        }
-                                    });
-                                }).andThen(notifyConfirmedRemovals(definiteDeletes)));
-                return deleteDefinite
-                        .andThen(confirmAbsenceAndPrune(suspects, ownerUserId))
-                        .andThen(Completable.fromAction(() -> locallyCreatedIds.removeAll(walkIdSet)));
             }
-
-            // Case 3: First page of a paged inbox (firstPage && !isComplete)
-            if (firstPage) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (!pageIdSet.contains(row.getId())
-                            && !locallyCreatedIds.contains(row.getId())
-                            && row.getLastMessageSeq() >= oldestSequenceInPage) {
-                        // Expected to be on page 1 by sequence, but missing: suspect.
-                        suspects.add(row);
-                    }
+            Completable confirmation = confirmAbsenceAndPrune(generation, suspects, ownerUserId);
+            if (!isComplete) return confirmation;
+            return confirmation.andThen(Completable.fromAction(() -> {
+                synchronized (inboxPagingLock) {
+                    if (generation == inboxPageGeneration) locallyCreatedIds.removeAll(seenIds);
                 }
-                return confirmAbsenceAndPrune(suspects, ownerUserId);
-            }
-
-            return Completable.complete();
+            }));
         });
     }
 
@@ -1460,21 +1502,20 @@ public final class ConversationRepository implements AutoCloseable {
      * Confirms suspects against the authoritative delta endpoint. The server
      * lists every conversation the caller can still access; an omitted
      * watermark therefore proves the conversation is gone, so its local cache
-     * is pruned in the same transaction as the rows already applied. A prune
-     * the server confirmed also announces the removal when it was one.
+     * is pruned atomically with its dependent local rows. A prune the server
+     * confirmed also announces the removal when it was one.
      *
      * <p>Both the confirm call and the prune transaction defer while a sync
      * drain holds the cache window (issue #266): the confirm is skipped to
      * keep the drain's own HTTP and writer free of competing work, and the
      * transaction is re-checked after the confirm returns so a drain that
-     * opened mid-flight still defers the delete.
+     * opened mid-flight still defers the delete. A superseded inbox walk
+     * must likewise not delete based on a stale confirmation.
      */
     private Completable confirmAbsenceAndPrune(
-            List<ConversationEntity> suspects, @Nullable String ownerUserId) {
-        if (suspects.isEmpty()) {
-            return Completable.complete();
-        }
-        if (pruneSuppressedForActiveDrain()) {
+            long generation, List<ConversationEntity> suspects, @Nullable String ownerUserId) {
+        if (suspects.isEmpty() || !isInboxPageGenerationCurrent(generation)
+                || pruneSuppressedForActiveDrain()) {
             return Completable.complete();
         }
         return confirmedInaccessibleIds(suspects).flatMapCompletable(lostIds -> {
@@ -1487,16 +1528,28 @@ public final class ConversationRepository implements AutoCloseable {
             if (toPrune.isEmpty()) {
                 return Completable.complete();
             }
-            return Completable.defer(() -> pruneSuppressedForActiveDrain()
-                    ? Completable.complete()
-                    : Completable.fromAction(() -> {
-                        appDatabase.runInTransaction(() -> {
-                            for (ConversationEntity row : toPrune) {
-                                LocalConversationCleaner.deleteInTransaction(
-                                        appDatabase, row.getId(), ownerUserId);
-                            }
-                        });
-                    }).andThen(emitRemovalNotices(toPrune)));
+            return Completable.defer(() -> {
+                if (!isInboxPageGenerationCurrent(generation)
+                        || pruneSuppressedForActiveDrain()) {
+                    return Completable.complete();
+                }
+                List<ConversationEntity> pruned = new ArrayList<>();
+                return Completable.fromAction(() -> appDatabase.runInTransaction(() -> {
+                    if (pruneSuppressedForActiveDrain()) return;
+                    for (ConversationEntity row : toPrune) {
+                        // Acquire the writer before checking the generation. A
+                        // newer refresh can supersede this walk while Room is
+                        // waiting for the writer. Serialize each short delete
+                        // with a refresh reset, not the entire candidate batch.
+                        synchronized (inboxPagingLock) {
+                            if (generation != inboxPageGeneration) return;
+                            LocalConversationCleaner.deleteInTransaction(
+                                    appDatabase, row.getId(), ownerUserId);
+                            pruned.add(row);
+                        }
+                    }
+                })).andThen(emitRemovalNotices(pruned));
+            });
         });
     }
 
@@ -1632,30 +1685,6 @@ public final class ConversationRepository implements AutoCloseable {
     }
 
     /**
-     * Emits removal notices for rows a reconcile pruned without consulting the
-     * delta endpoint — but only for the ones that endpoint confirms are truly
-     * inaccessible. Candidates are restricted to group rows (only a group can
-     * evict the caller) and to ids the caller did not leave on this device.
-     */
-    private Completable notifyConfirmedRemovals(List<ConversationEntity> pruned) {
-        List<ConversationEntity> candidates = new ArrayList<>();
-        for (ConversationEntity row : pruned) {
-            if (TYPE_GROUP.equals(row.getType()) && !voluntaryExitIds.contains(row.getId())) {
-                candidates.add(row);
-            }
-        }
-        return confirmedInaccessibleIds(candidates).flatMapCompletable(lostIds -> {
-            List<ConversationEntity> confirmed = new ArrayList<>();
-            for (ConversationEntity row : candidates) {
-                if (lostIds.contains(row.getId())) {
-                    confirmed.add(row);
-                }
-            }
-            return emitRemovalNotices(confirmed);
-        });
-    }
-
-    /**
      * Delivers the removal notice for every pruned group row the caller did
      * not leave voluntarily. The caller must already have confirmed the
      * access loss; this only performs the group/voluntary gating and emits.
@@ -1672,249 +1701,6 @@ public final class ConversationRepository implements AutoCloseable {
         });
     }
 
-    @NonNull
-    private Single<Result<Void>> orderedArchive(
-            @NonNull String conversationId,
-            boolean archived,
-            @NonNull Function<Boolean, Call<Void>> callForArchived) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedArchiveIfUnknown(conversationId, existing.isArchived());
-                    return conversationDao.updateArchived(conversationId, archived)
-                            .andThen(preferenceNetwork.submitArchive(
-                                    conversationId, ticket, archived, callForArchived));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.ARCHIVE,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
-    }
-
-    @NonNull
-    private Single<Result<Void>> orderedMute(
-            @NonNull String conversationId,
-            boolean muted,
-            @Nullable Long mutedUntilEpochMs,
-            @NonNull Function<ConversationPreferenceNetworkQueue.MuteState, Call<Void>> callForState) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.MUTE);
-        ConversationPreferenceNetworkQueue.MuteState desired =
-                new ConversationPreferenceNetworkQueue.MuteState(muted, mutedUntilEpochMs);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedMuteIfUnknown(
-                            conversationId, existing.isMuted(), existing.getMutedUntilEpochMs());
-                    return conversationDao.updateMute(conversationId, muted, mutedUntilEpochMs)
-                            .andThen(preferenceNetwork.submitMute(
-                                    conversationId, ticket, desired, callForState));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.MUTE,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
-    }
-
-    @NonNull
-    private Single<Result<Void>> orderedPin(
-            @NonNull String conversationId,
-            boolean pinned,
-            @NonNull Function<ConversationPreferenceNetworkQueue.PinState, Call<Void>> callForState) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.PIN);
-        long pinnedAt = pinned ? System.currentTimeMillis() : 0L;
-        Long appliedPinnedAt = pinned ? pinnedAt : null;
-        ConversationPreferenceNetworkQueue.PinState desired =
-                new ConversationPreferenceNetworkQueue.PinState(pinned, appliedPinnedAt);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedPinIfUnknown(
-                            conversationId, existing.isPinned(), existing.getPinnedAt());
-                    return conversationDao.updatePin(conversationId, pinned, appliedPinnedAt)
-                            .andThen(preferenceNetwork.submitPin(
-                                    conversationId, ticket, desired, callForState));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.PIN,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveArchiveNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.ARCHIVE,
-                version,
-                result,
-                rollbackArchive(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveMuteNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.MUTE,
-                version,
-                result,
-                rollbackMute(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolvePinNetwork(
-            @NonNull String conversationId,
-            long version,
-            @NonNull Result<Void> result) {
-        return resolveOrderedPreferenceResult(
-                conversationId,
-                ConversationPreferenceLanes.Kind.PIN,
-                version,
-                result,
-                rollbackPin(conversationId).andThen(Single.just(result)));
-    }
-
-    @NonNull
-    private Completable rollbackArchive(@NonNull String conversationId) {
-        return conversationDao.updateArchived(
-                conversationId, preferenceNetwork.confirmedArchived(conversationId));
-    }
-
-    @NonNull
-    private Completable rollbackMute(@NonNull String conversationId) {
-        ConversationPreferenceNetworkQueue.MuteState confirmed =
-                preferenceNetwork.confirmedMute(conversationId);
-        return conversationDao.updateMute(
-                conversationId, confirmed.muted, confirmed.mutedUntilEpochMs);
-    }
-
-    @NonNull
-    private Completable rollbackPin(@NonNull String conversationId) {
-        ConversationPreferenceNetworkQueue.PinState confirmed =
-                preferenceNetwork.confirmedPin(conversationId);
-        return conversationDao.updatePin(
-                conversationId, confirmed.pinned, confirmed.pinnedAtEpochMs);
-    }
-
-    @NonNull
-    private Call<Void> muteCallFor(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceNetworkQueue.MuteState state) {
-        if (!state.muted) {
-            return settingsApi.unmute(conversationId);
-        }
-        if (state.mutedUntilEpochMs == null) {
-            return settingsApi.mute(conversationId, MuteRequest.forever());
-        }
-        return settingsApi.mute(
-                conversationId,
-                MuteRequest.until(java.time.Instant.ofEpochMilli(state.mutedUntilEpochMs)));
-    }
-
-    @NonNull
-    private Call<Void> pinCallFor(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceNetworkQueue.PinState state) {
-        return state.pinned
-                ? messageApi.pinConversation(conversationId)
-                : messageApi.unpinConversation(conversationId);
-    }
-
-    @NonNull
-    private Single<Result<Void>> resolveOrderedPreferenceResult(
-            @NonNull String conversationId,
-            @NonNull ConversationPreferenceLanes.Kind kind,
-            long version,
-            @NonNull Result<Void> result,
-            @NonNull Single<Result<Void>> rollback) {
-        if (preferenceLanes.isStale(conversationId, kind, version)) {
-            preferenceLanes.finish(conversationId, kind, version);
-            return Single.just(successVoid());
-        }
-        if (result instanceof Result.Failure<?>) {
-            return rollback.doOnSuccess(ignored ->
-                    preferenceLanes.finish(conversationId, kind, version));
-        }
-        preferenceLanes.finish(conversationId, kind, version);
-        return Single.just(successVoid());
-    }
-
-    private boolean preservePreferenceMuted(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.MUTE)) {
-            return old.isMuted();
-        }
-        return row.isMuted();
-    }
-
-    @Nullable
-    private Long preservePreferenceMutedUntil(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.MUTE)) {
-            return old.getMutedUntilEpochMs();
-        }
-        return row.getMutedUntilEpochMs();
-    }
-
-    private boolean preservePreferenceArchived(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.ARCHIVE)) {
-            return old.isArchived();
-        }
-        return row.isArchived();
-    }
-
-    private boolean preservePreferencePinned(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.PIN)) {
-            return old.isPinned();
-        }
-        return row.isPinned();
-    }
-
-    @Nullable
-    private Long preservePreferencePinnedAt(
-            @Nullable ConversationEntity old, @NonNull ConversationEntity row, @NonNull String id) {
-        if (old != null
-                && preferenceLanes.preserveLocalOverServer(
-                        id, ConversationPreferenceLanes.Kind.PIN)) {
-            return old.getPinnedAt();
-        }
-        return row.getPinnedAt();
-    }
-
     /**
      * Room uses REPLACE, so preserve client-only fields that REST does not
      * carry: {@code peerReadSeq}, an already-known role, and the peer id.
@@ -1923,70 +1709,64 @@ public final class ConversationRepository implements AutoCloseable {
         if (rows.isEmpty()) return Completable.complete();
         List<String> ids = new ArrayList<>(rows.size());
         for (ConversationEntity row : rows) ids.add(row.getId());
-        return conversationDao.byIds(ids).flatMapCompletable(priorRows -> {
-            Map<String, ConversationEntity> prior = new HashMap<>();
-            for (ConversationEntity row : priorRows) prior.put(row.getId(), row);
-            List<ConversationEntity> merged = new ArrayList<>(rows.size());
-            for (ConversationEntity row : rows) {
-                ConversationEntity old = prior.get(row.getId());
-                String conversationId = row.getId();
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.MUTE)) {
-                    preferenceNetwork.noteServerMute(
-                            conversationId, row.isMuted(), row.getMutedUntilEpochMs());
-                }
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.ARCHIVE)) {
-                    preferenceNetwork.noteServerArchive(conversationId, row.isArchived());
-                }
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.PIN)) {
-                    preferenceNetwork.noteServerPin(
-                            conversationId, row.isPinned(), row.getPinnedAt());
-                }
-                boolean keepNewerLocalActivity = old != null
-                        && old.getLastMessageSeq() > row.getLastMessageSeq();
-                merged.add(new ConversationEntity(
-                        row.getId(),
-                        row.getType(),
-                        row.getTitle(),
-                        keepNewerLocalActivity ? old.getLastMessageSeq() : row.getLastMessageSeq(),
-                        keepNewerLocalActivity ? old.getLastMessageContent() : row.getLastMessageContent(),
-                        keepNewerLocalActivity ? old.getLastMessageSenderName() : row.getLastMessageSenderName(),
-                        keepNewerLocalActivity ? old.getLastMessageAt() : row.getLastMessageAt(),
-                        keepNewerLocalActivity ? old.getUnreadCount() : row.getUnreadCount(),
-                        row.getOtherUserName(),
-                        row.getOtherUserAvatar(),
-                        row.getAvatarUrl(),
-                        old != null ? old.getPeerReadSeq() : 0L,
-                        row.getMyRole() != null ? row.getMyRole() : old != null ? old.getMyRole() : null,
-                        row.getOtherUserId() != null
-                                ? row.getOtherUserId()
-                                : old != null ? old.getOtherUserId() : null,
-                        keepNewerLocalActivity
-                                ? old.getLastMessageDeleted()
-                                : row.getLastMessageDeleted(),
-                        old != null ? old.getPeerDeliveredSeq() : 0L,
-                        preservePreferenceMuted(old, row, row.getId()),
-                        preservePreferenceMutedUntil(old, row, row.getId()),
-                        preservePreferenceArchived(old, row, row.getId()),
-                        row.isAiOptOut(),
-                        preservePreferencePinned(old, row, row.getId()),
-                        preservePreferencePinnedAt(old, row, row.getId()),
-                        row.getLabelIdsCsv(),
-                        row.isE2eeEnabled(),
-                        keepNewerLocalActivity
-                                ? old.isLastMessageEncrypted()
-                                : row.isLastMessageEncrypted(),
-                        keepNewerLocalActivity
-                                ? old.getLastMessageType()
-                                : row.getLastMessageType(),
-                        row.getDisappearingSeconds(),
-                        row.getStreakCount(),
-                        row.isStreakAtRisk()));
-            }
-            return conversationDao.upsertAll(merged);
-        }).subscribeOn(Schedulers.io());
+        return conversationDao.byIds(ids).flatMapCompletable(priorRows ->
+                conversationDao.upsertAll(mergePreservingClientColumns(rows, priorRows)))
+                .subscribeOn(Schedulers.io());
+    }
+
+    private List<ConversationEntity> mergePreservingClientColumns(
+            List<ConversationEntity> rows, List<ConversationEntity> priorRows) {
+        Map<String, ConversationEntity> prior = new HashMap<>();
+        for (ConversationEntity row : priorRows) prior.put(row.getId(), row);
+        List<ConversationEntity> merged = new ArrayList<>(rows.size());
+        for (ConversationEntity row : rows) {
+            ConversationEntity old = prior.get(row.getId());
+            preferences.noteServer(row);
+            boolean keepNewerLocalActivity = old != null
+                    && old.getLastMessageSeq() > row.getLastMessageSeq();
+            merged.add(new ConversationEntity(
+                    row.getId(),
+                    row.getType(),
+                    row.getTitle(),
+                    keepNewerLocalActivity ? old.getLastMessageSeq() : row.getLastMessageSeq(),
+                    keepNewerLocalActivity ? old.getLastMessageContent() : row.getLastMessageContent(),
+                    keepNewerLocalActivity ? old.getLastMessageSenderName() : row.getLastMessageSenderName(),
+                    keepNewerLocalActivity ? old.getLastMessageAt() : row.getLastMessageAt(),
+                    keepNewerLocalActivity ? old.getUnreadCount() : row.getUnreadCount(),
+                    row.getOtherUserName(),
+                    row.getOtherUserAvatar(),
+                    row.getAvatarUrl(),
+                    Math.max(old != null ? old.getPeerReadSeq() : 0L, row.getPeerReadSeq()),
+                    row.getMyRole() != null ? row.getMyRole() : old != null ? old.getMyRole() : null,
+                    row.getOtherUserId() != null
+                            ? row.getOtherUserId()
+                            : old != null ? old.getOtherUserId() : null,
+                    keepNewerLocalActivity
+                            ? old.getLastMessageDeleted()
+                            : row.getLastMessageDeleted(),
+                    Math.max(old != null ? old.getPeerDeliveredSeq() : 0L,
+                            row.getPeerDeliveredSeq()),
+                    preferences.preservePreferenceMuted(old, row, row.getId()),
+                    preferences.preservePreferenceMutedUntil(old, row, row.getId()),
+                    preferences.preservePreferenceArchived(old, row, row.getId()),
+                    row.isAiOptOut(),
+                    preferences.preservePreferencePinned(old, row, row.getId()),
+                    preferences.preservePreferencePinnedAt(old, row, row.getId()),
+                    row.getLabelIdsCsv(),
+                    row.isE2eeEnabled(),
+                    keepNewerLocalActivity
+                            ? old.isLastMessageEncrypted()
+                            : row.isLastMessageEncrypted(),
+                    keepNewerLocalActivity
+                            ? old.getLastMessageType()
+                            : row.getLastMessageType(),
+                    row.getDisappearingSeconds(),
+                    row.getStreakCount(),
+                    row.isStreakAtRisk(),
+                    row.getWallpaperKey(),
+                    row.getWallpaperDim()));
+        }
+        return merged;
     }
 
     /** Caller read watermark remembered for inbox rendering and unread divider anchoring. */
@@ -2011,6 +1791,9 @@ public final class ConversationRepository implements AutoCloseable {
         }
         Long lastSeq = dto.resolvedLastSeq();
         String lastAt = dto.resolvedLastAt();
+        // Inbox pulls are authoritative and may rewind after a delete/expiry.
+        lastSenderStore.recordSnapshot(dto.getId(), lastSeq == null ? 0L : lastSeq,
+                dto.resolvedLastSenderId());
         List<ConversationMemberDto> members = dto.getMembers();
         String myRole = null;
         for (ConversationMemberDto member : members) {
@@ -2033,11 +1816,11 @@ public final class ConversationRepository implements AutoCloseable {
                 dto.resolvedOtherName(myId),
                 dto.resolvedOtherAvatar(myId),
                 dto.getAvatarUrl(),
-                0L,
+                dto.resolvedPeerReadSeq(),
                 myRole,
                 dto.resolvedOtherId(myId),
                 dto.getLastMessage() != null && dto.getLastMessage().getDeletedAt() != null,
-                0L,
+                dto.resolvedPeerDeliveredSeq(),
                 Boolean.TRUE.equals(dto.getMuted()),
                 dto.getMutedUntil() == null
                         ? null
@@ -2053,7 +1836,9 @@ public final class ConversationRepository implements AutoCloseable {
                 dto.getDisappearingSeconds() == null ? 0
                         : Math.max(0, dto.getDisappearingSeconds()),
                 dto.resolvedStreakCount(),
-                dto.resolvedStreakAtRisk());
+                dto.resolvedStreakAtRisk(),
+                dto.getWallpaperKey(),
+                dto.resolvedWallpaperDim());
     }
 
     private ConversationEntity toEntity(ConversationDto dto, String fallbackTitle) {
@@ -2091,7 +1876,8 @@ public final class ConversationRepository implements AutoCloseable {
                     ? member.getDisplayName()
                     : member.getPhone() != null ? member.getPhone() : "";
             mapped.add(new GroupMember(
-                    userId, displayName, member.getPhone(), member.getAvatarUrl(), member.getRole()));
+                    userId, displayName, member.getPhone(), member.getAvatarUrl(), member.getRole(),
+                    member.getLastReadSeq(), member.getLastDeliveredSeq()));
         }
         return Collections.unmodifiableList(mapped);
     }
@@ -2103,7 +1889,7 @@ public final class ConversationRepository implements AutoCloseable {
                 ? presence.get(row.getOtherUserId())
                 : null;
         long myLastReadSeq = peekMyLastReadSeq(row.getId());
-        return new ConversationSummary(
+        ConversationSummary summary = new ConversationSummary(
                 row.getId(),
                 row.getType(),
                 row.getTitle(),
@@ -2134,7 +1920,12 @@ public final class ConversationRepository implements AutoCloseable {
                 row.getLastMessageType(),
                 row.getDisappearingSeconds(),
                 row.getStreakCount(),
-                row.isStreakAtRisk());
+                row.isStreakAtRisk(),
+                row.getWallpaperKey(),
+                row.getWallpaperDim());
+        String lastSenderId = lastSenderStore.senderIdFor(
+                row.getId(), row.getLastMessageSeq());
+        return lastSenderId == null ? summary : summary.withLastMessageSenderId(lastSenderId);
     }
 
     private ConversationEntity withTitle(ConversationEntity row, String title) {
@@ -2143,114 +1934,6 @@ public final class ConversationRepository implements AutoCloseable {
 
     private ConversationEntity withAvatarUrl(ConversationEntity row, @Nullable String avatarUrl) {
         return row.withAvatarUrl(avatarUrl);
-    }
-
-    private String resolveMime(Uri uri) {
-        try {
-            String mime = context.getContentResolver().getType(uri);
-            return mime != null ? mime : "image/jpeg";
-        } catch (RuntimeException ignored) {
-            return "image/jpeg";
-        }
-    }
-
-    /** Reads a picked avatar without trusting content-provider size metadata. */
-    private byte[] readBoundedAvatar(Uri uri) {
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            if (input == null) return null;
-            byte[] buffer = new byte[AVATAR_READ_BUFFER_BYTES];
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            int total = 0;
-            while (true) {
-                int read = input.read(buffer);
-                if (read < 0) return output.toByteArray();
-                if (read == 0) {
-                    int single = input.read();
-                    if (single < 0) return output.toByteArray();
-                    if (total == MAX_AVATAR_BYTES) return null;
-                    output.write(single);
-                    total++;
-                    continue;
-                }
-                if (total + read > MAX_AVATAR_BYTES) return null;
-                output.write(buffer, 0, read);
-                total += read;
-            }
-        } catch (IOException ignored) {
-            return null;
-        }
-    }
-
-    /** Maps network-layer outcomes to the domain Result vocabulary. */
-    private <T> Single<Result<T>> call(@NonNull Call<T> call) {
-        return call(call, ApiError::from);
-    }
-
-    private <T> Single<Result<T>> call(
-            @NonNull Call<T> call,
-            @NonNull BiFunction<Integer, String, ApiError> mapError) {
-        return safeApiCall(call).map(result -> toDomainResult(result, mapError));
-    }
-
-    private Single<Result<Void>> callVoid(@NonNull Call<?> call) {
-        return callVoid(call, ApiError::from);
-    }
-
-    private Single<Result<Void>> callVoid(
-            @NonNull Call<?> call,
-            @NonNull BiFunction<Integer, String, ApiError> mapError) {
-        return safeApiCall(call).map(result -> {
-            if (result instanceof ApiResult.Success<?>) return successVoid();
-            if (result instanceof ApiResult.HttpError<?> httpError) {
-                return Result.<Void>failure(mapError.apply(httpError.getStatus(), httpError.getErrorCode()));
-            }
-            ApiResult.NetworkError<?> networkError = (ApiResult.NetworkError<?>) result;
-            return Result.<Void>failure(new ApiError.Network(networkError.getCause().getMessage()));
-        });
-    }
-
-    /**
-     * Shared Retrofit adapter. IO failures stay typed ApiResult values; an
-     * erased empty-body cast becomes an unexpected-body error.
-     */
-    private <T> Single<ApiResult<T>> safeApiCall(@NonNull Call<T> call) {
-        return Single.defer(() -> ApiResult.safeApiCall(call))
-                .onErrorResumeNext(error -> {
-                    if (error instanceof ClassCastException) {
-                        return Single.just(new ApiResult.HttpError<T>(
-                                200, ERROR_UNEXPECTED_EMPTY_BODY));
-                    }
-                    return Single.error(error);
-                })
-                .subscribeOn(Schedulers.io());
-    }
-
-    private <T> Result<T> toDomainResult(
-            ApiResult<T> result,
-            BiFunction<Integer, String, ApiError> mapError) {
-        if (result instanceof ApiResult.Success<?> success) {
-            Object body = success.getBody();
-            if (body == null || body instanceof com.nexachat.core.common.Unit) {
-                return Result.<T>failure(new ApiError.Unknown(ERROR_UNEXPECTED_EMPTY_BODY));
-            }
-            @SuppressWarnings("unchecked")
-            T value = (T) body;
-            return new Result.Success<>(value);
-        }
-        if (result instanceof ApiResult.HttpError<?> httpError) {
-            return Result.<T>failure(mapError.apply(httpError.getStatus(), httpError.getErrorCode()));
-        }
-        ApiResult.NetworkError<?> networkError = (ApiResult.NetworkError<?>) result;
-        return Result.<T>failure(new ApiError.Network(networkError.getCause().getMessage()));
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <T> T successValue(Result<T> result) {
-        return (T) ((Result.Success<?>) result).getValue();
-    }
-
-    private static Result<Void> successVoid() {
-        return new Result.Success<>(null);
     }
 
     /** Payload for {@link #selfRemovals()}: the evicted group, titled when the frame carried it. */

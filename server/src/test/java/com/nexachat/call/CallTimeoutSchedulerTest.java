@@ -28,6 +28,29 @@ class CallTimeoutSchedulerTest {
     private static final Instant START = Instant.parse("2026-11-05T08:00:00Z");
 
     @Test
+    void accountEventsNeverWaitForAnotherConnectionOnTheCommitThread() {
+        CallRegistry registry = new CallRegistry(new MutableClock(START), 45_000);
+        CallService service = mock(CallService.class);
+        RecordingScheduler executor = new RecordingScheduler();
+        CallTimeoutScheduler scheduler = new CallTimeoutScheduler(service, registry, 45_000, executor);
+        UUID caller = UUID.randomUUID();
+        UUID peer = UUID.randomUUID();
+        UUID callId = UUID.randomUUID();
+        var suspended = new com.nexachat.admin.UserAccountSuspendedEvent(caller);
+        scheduler.onAccountSuspended(suspended);
+        assertThat(executor.tasks).isEmpty();
+        registry.invite(callId, UUID.randomUUID(), caller, peer, START);
+        scheduler.onAccountSuspended(suspended);
+        scheduler.onAccountDeleted(new com.nexachat.user.UserAccountDeletedEvent(
+                peer, List.of(), List.of(), List.of(), List.of()));
+        org.mockito.Mockito.verifyNoInteractions(service);
+        assertThat(executor.delays).containsExactly(0L, 0L);
+        executor.tasks.forEach(Runnable::run);
+        verify(service).disconnectIfCurrent(caller, callId);
+        verify(service).disconnectIfCurrent(peer, callId);
+    }
+
+    @Test
     void timerFiringBeforeTheRingDeadlineIsRearmedInsteadOfLeavingTheCallRinging() {
         MutableClock clock = new MutableClock(START);
         CallRegistry registry = new CallRegistry(clock, 45_000);
@@ -99,7 +122,9 @@ class CallTimeoutSchedulerTest {
         RecordingScheduler executor = new RecordingScheduler();
         CallTimeoutScheduler scheduler = new CallTimeoutScheduler(service, registry, 45_000, executor);
         UUID callId = UUID.randomUUID();
-        registry.invite(callId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START);
+        UUID callerId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        registry.invite(callId, UUID.randomUUID(), callerId, calleeId, START);
         scheduler.onCallRinging(new CallRingingEvent(callId));
         doThrow(new IllegalStateException("database unavailable")).when(service).timeout(callId);
         clock.set(START.plusMillis(45_000));
@@ -114,7 +139,34 @@ class CallTimeoutSchedulerTest {
 
         verify(service, times(1 + CallTimeoutScheduler.MAX_PERSISTENCE_RETRIES)).timeout(callId);
         assertThat(executor.tasks).isEmpty();
-        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
+        assertThat(registry.find(callId)).isEmpty();
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+    }
+
+    @Test
+    void staleDisconnectTaskDoesNotCancelReplacementGraceTimer() {
+        MutableClock clock = new MutableClock(START);
+        CallRegistry registry = new CallRegistry(clock, 45_000);
+        CallService service = mock(CallService.class);
+        RecordingScheduler executor = new RecordingScheduler();
+        CallTimeoutScheduler scheduler = new CallTimeoutScheduler(service, registry, 45_000, executor);
+
+        UUID userId = UUID.randomUUID();
+        Runnable firstCleanup = mock(Runnable.class);
+        Runnable secondCleanup = mock(Runnable.class);
+
+        scheduler.checkDisconnectedUser(userId, firstCleanup);
+        scheduler.checkDisconnectedUser(userId, secondCleanup);
+        assertThat(executor.tasks).hasSize(2);
+
+        // First scheduled runnable fires late after being superseded by secondCleanup.
+        executor.tasks.get(0).run();
+        org.mockito.Mockito.verify(firstCleanup, org.mockito.Mockito.never()).run();
+
+        // Replacement runnable fires normally.
+        executor.tasks.get(1).run();
+        org.mockito.Mockito.verify(secondCleanup, org.mockito.Mockito.times(1)).run();
     }
 
     private static final class MutableClock extends Clock {

@@ -49,9 +49,19 @@ public final class WaveformView extends View {
     private float downX;
     private float pendingSeekFraction;
     private boolean dragging;
+    private boolean longPressTriggered;
     private int playedColor;
     private int unplayedColor;
     @Nullable private OnSeekListener seekListener;
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override public void run() {
+            if (dragging || !isLongClickable()) {
+                return;
+            }
+            longPressTriggered = true;
+            performLongClick();
+        }
+    };
 
     public WaveformView(Context context) {
         this(context, null);
@@ -64,7 +74,7 @@ public final class WaveformView extends View {
     public WaveformView(Context context, @Nullable AttributeSet attrs, int defStyleAttr) {
         super(context, attrs, defStyleAttr);
         touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-        playedColor = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary,
+        playedColor = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary,
                 ContextCompat.getColor(context, R.color.brand_indigo));
         unplayedColor = MaterialColors.getColor(this,
                 com.google.android.material.R.attr.colorOnSurfaceVariant,
@@ -131,36 +141,53 @@ public final class WaveformView extends View {
                 downX = event.getX();
                 pendingSeekFraction = fractionAt(downX);
                 dragging = false;
+                longPressTriggered = false;
                 setPressed(true);
                 ViewParent parent = getParent();
                 if (parent != null) {
                     parent.requestDisallowInterceptTouchEvent(true);
                 }
+                removeCallbacks(longPressRunnable);
+                if (isLongClickable()) {
+                    postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                }
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (Math.abs(event.getX() - downX) > touchSlop) {
                     dragging = true;
+                    removeCallbacks(longPressRunnable);
                 }
-                if (dragging) {
+                if (dragging && !longPressTriggered) {
                     pendingSeekFraction = fractionAt(event.getX());
                     setProgress(pendingSeekFraction);
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(longPressRunnable);
                 pendingSeekFraction = fractionAt(event.getX());
                 setPressed(false);
-                if (dragging) {
+                if (longPressTriggered) {
+                    longPressTriggered = false;
+                } else if (dragging) {
                     setProgress(pendingSeekFraction);
                     if (seekListener != null) {
                         seekListener.onSeek(pendingSeekFraction);
                     }
+                    dragging = false;
+                    sendAccessibilityEvent(
+                            android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
                 } else {
                     performClick();
+                    if (seekListener != null) {
+                        seekListener.onSeek(pendingSeekFraction);
+                    }
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPressRunnable);
                 setPressed(false);
                 dragging = false;
+                longPressTriggered = false;
                 return true;
             default:
                 return super.onTouchEvent(event);
@@ -168,11 +195,16 @@ public final class WaveformView extends View {
     }
 
     @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable);
+        super.onDetachedFromWindow();
+    }
+
+    @Override
     public boolean performClick() {
+        // TalkBack double-tap calls performClick without a touch coordinate; seeking here
+        // used to jump playback to stale pendingSeekFraction (0 on first open).
         super.performClick();
-        if (seekListener != null) {
-            seekListener.onSeek(pendingSeekFraction);
-        }
         return true;
     }
 
@@ -183,6 +215,8 @@ public final class WaveformView extends View {
         info.setRangeInfo(AccessibilityNodeInfo.RangeInfo.obtain(
                 AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, 0f, 1f, progress));
         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
     }
 
     @Override
@@ -191,13 +225,26 @@ public final class WaveformView extends View {
                 && arguments != null
                 && arguments.containsKey(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE)) {
             float value = clamp(arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE));
-            setProgress(value);
-            if (seekListener != null) {
-                seekListener.onSeek(value);
-            }
+            applyAccessibleSeek(value);
+            return true;
+        }
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD.getId()) {
+            applyAccessibleSeek(clamp(progress + 0.05f));
+            return true;
+        }
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD.getId()) {
+            applyAccessibleSeek(clamp(progress - 0.05f));
             return true;
         }
         return super.performAccessibilityAction(action, arguments);
+    }
+
+    private void applyAccessibleSeek(float value) {
+        setProgress(value);
+        if (seekListener != null) {
+            seekListener.onSeek(value);
+        }
+        sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED);
     }
 
     @NonNull

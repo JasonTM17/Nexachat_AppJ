@@ -3,8 +3,11 @@ package com.nexachat.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.config.RequestPaths;
+import com.nexachat.social.SocialSessionController;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -26,9 +29,11 @@ import java.io.IOException;
 public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHandler {
 
     private final ObjectMapper objectMapper;
+    private final TokenService tokenService;
 
-    public AuthSecurityErrorHandler(ObjectMapper objectMapper) {
+    public AuthSecurityErrorHandler(ObjectMapper objectMapper, TokenService tokenService) {
         this.objectMapper = objectMapper;
+        this.tokenService = tokenService;
     }
 
     @Override
@@ -37,6 +42,16 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
                          AuthenticationException authException) throws IOException {
         Object code = request.getAttribute(JwtAuthFilter.AUTH_ERROR_ATTRIBUTE);
         if (code == ApiErrorCode.TOKEN_EXPIRED) {
+            // Legacy local sign-out when the bearer expires before the controller is reached.
+            if ("POST".equalsIgnoreCase(request.getMethod())
+                    && "/api/social/v1/session/logout".equals(RequestPaths.normalizedPath(request))
+                    && SocialSessionController.CLIENT_HEADER_VALUE.equals(
+                            request.getHeader(SocialSessionController.CLIENT_HEADER))
+                    && !SocialSessionController.hasProtectedRefreshCookie(request)
+                    && request.getHeader(SocialSessionController.LOGOUT_PROOF_HEADER) == null
+                    && expiredTokenOwnsLegacyCookie(request)) {
+                response.setHeader(HttpHeaders.SET_COOKIE, SocialSessionController.clearRefreshCookieHeader(request));
+            }
             write(response, HttpServletResponse.SC_UNAUTHORIZED,
                     ApiErrorCode.TOKEN_EXPIRED, "Access token expired");
         } else if (code == ApiErrorCode.ACCOUNT_SUSPENDED) {
@@ -64,5 +79,20 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         objectMapper.writeValue(response.getWriter(), ErrorResponse.of(code, message));
+    }
+
+    /**
+     * A stale tab's expired bearer may coexist with a refresh cookie that was
+     * replaced by another account's sign-in in the same browser profile. Only
+     * clear the legacy cookie when the signed expired token's subject owns it.
+     */
+    private boolean expiredTokenOwnsLegacyCookie(HttpServletRequest request) {
+        Object subject = request.getAttribute(JwtAuthFilter.EXPIRED_TOKEN_SUBJECT_ATTRIBUTE);
+        if (!(subject instanceof java.util.UUID ownerId)) {
+            return false;
+        }
+        String cookie = SocialSessionController.legacyRefreshCookieValue(request);
+        return cookie != null && !cookie.isBlank()
+                && tokenService.findRefreshOwner(cookie).filter(ownerId::equals).isPresent();
     }
 }

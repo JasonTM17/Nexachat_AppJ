@@ -4,8 +4,8 @@
     android:id="@+id/reactionChipGroup"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:layout_marginTop="@dimen/space_xs"
     android:clipChildren="false"
     android:clipToPadding="false"
+    android:elevation="@dimen/reaction_row_elevation"
     app:chipSpacing="@dimen/space_sm"
     app:singleLine="false" />

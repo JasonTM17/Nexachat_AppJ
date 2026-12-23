@@ -45,9 +45,6 @@ public class EmailSignupService {
         if (!mailSender.isAvailable()) {
             throw ApiException.of(ApiErrorCode.MAIL_UNAVAILABLE, "Email service is unavailable");
         }
-        if (userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(email)) {
-            throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Email is already registered");
-        }
         otpService.requireCooldownElapsed(email);
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(
                 "signup-email-request|address|" + sha256Hex(email), ADDRESS_REQUEST_CAPACITY, PERIOD);
@@ -56,7 +53,16 @@ public class EmailSignupService {
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
         mailDispatcher.dispatchSignupVerification(
-                () -> Optional.of(otpService.issue(email)),
+                () -> {
+                    // Record a cooldown row for every accepted address, including an
+                    // already-verified one. Without it, a second request inside the
+                    // cooldown window would answer 429 only for unregistered addresses,
+                    // which is an account-existence oracle.
+                    OtpMail mail = otpService.issue(email);
+                    return userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(email)
+                            ? Optional.empty()
+                            : Optional.of(mail);
+                },
                 mail -> otpService.cancel(mail.otpId()));
     }
 

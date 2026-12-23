@@ -8,7 +8,9 @@ import androidx.work.Constraints;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
+import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkManager;
+import com.nexachat.core.config.HardeningFlags;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
@@ -30,14 +32,22 @@ public final class NotificationWorkScheduler {
 
     @VisibleForTesting
     static void enqueue(@NonNull WorkManager manager, @NonNull NotificationWorkRequest request) {
-        if (!request.isValid()) return;
-        OneTimeWorkRequest work = new OneTimeWorkRequest.Builder(MessageNotificationWorker.class)
+        if (!request.isValid()
+                || NotificationWorkRequest.TYPE_SHORTCUT.equals(request.getType())) {
+            return;
+        }
+        OneTimeWorkRequest.Builder builder = new OneTimeWorkRequest.Builder(MessageNotificationWorker.class)
                 .setInputData(request.toData())
                 .setConstraints(new Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build())
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10L, TimeUnit.SECONDS)
-                .build();
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10L, TimeUnit.SECONDS);
+        if (HardeningFlags.expeditedPushEnabled()) {
+            // Expedited lanes require MessageNotificationWorker.getForegroundInfo()
+            // on API 26-30 so WorkManager never throws IllegalStateException.
+            builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST);
+        }
+        OneTimeWorkRequest work = builder.build();
         manager.enqueueUniqueWork(request.uniqueWorkName(), ExistingWorkPolicy.KEEP, work);
     }
 }

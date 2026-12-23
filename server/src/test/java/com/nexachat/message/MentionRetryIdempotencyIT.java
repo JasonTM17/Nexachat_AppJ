@@ -10,8 +10,8 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
@@ -116,6 +116,9 @@ class MentionRetryIdempotencyIT {
     }
 
     private UUID createGroup(TestUser creator, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), createTestUser("Minimum-roster fixture").id());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", "Mention retry guard", "memberIds", ids))

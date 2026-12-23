@@ -3,17 +3,23 @@ package com.nexachat.core.crypto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import com.google.crypto.tink.subtle.Ed25519Sign;
+import com.google.crypto.tink.subtle.Ed25519Verify;
 import com.google.crypto.tink.subtle.Hkdf;
 import com.google.crypto.tink.subtle.X25519;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
@@ -36,10 +42,16 @@ import javax.crypto.spec.SecretKeySpec;
 public final class E2eeCrypto {
 
     public static final String CONTENT_PREFIX = "e2ee1:";
+    public static final String CONTENT_PREFIX_V2 = "e2ee2:";
+    public static final String ENCRYPTION_V1 = "E2EE_V1";
+    public static final String ENCRYPTION_V2 = "E2EE_V2";
     public static final int KEY_BYTES = 32;
     public static final int NONCE_BYTES = 12;
+    public static final int SIGNING_KEY_BYTES = 32;
+    public static final int SIGNATURE_BYTES = 64;
     private static final String AAD_PREFIX = "nexachat-e2ee-v1|";
     private static final String KEK_INFO_PREFIX = "nexachat-e2ee-v1-kek|";
+    private static final String V2_AUTH_PREFIX = "nexachat-e2ee-v2|";
     private static final String HKDF_ALGORITHM = "HMACSHA256";
     private static final String AES_TRANSFORMATION = "AES/GCM/NoPadding";
     private static final int GCM_TAG_BITS = 128;
@@ -52,12 +64,24 @@ public final class E2eeCrypto {
     public record Envelope(@NonNull String deviceId, @NonNull String wrappedKey) {
     }
 
-    /** Ciphertext wire content plus one envelope per recipient device. */
-    public record EncryptedMessage(@NonNull String content, @NonNull List<Envelope> envelopes) {
+    /**
+     * Ciphertext wire content plus one envelope per recipient device and the
+     * encryption scheme to put on the send request ({@code E2EE_V1} default).
+     */
+    public record EncryptedMessage(@NonNull String content, @NonNull List<Envelope> envelopes,
+                                   @NonNull String encryption) {
+        /** v1 compatibility constructor. */
+        public EncryptedMessage(@NonNull String content, @NonNull List<Envelope> envelopes) {
+            this(content, envelopes, ENCRYPTION_V1);
+        }
     }
 
     /** X25519 device identity pair; {@code privateKey} must be sealed before persisting. */
     public record KeyPair(@NonNull byte[] privateKey, @NonNull byte[] publicKey) {
+    }
+
+    /** Ed25519 v2 signing pair; the 32-byte seed must be sealed before persisting. */
+    public record SigningKeyPair(@NonNull byte[] privateKey, @NonNull byte[] publicKey) {
     }
 
     private final SecureRandom random;
@@ -141,6 +165,151 @@ public final class E2eeCrypto {
         return new EncryptedMessage(content, List.copyOf(envelopes));
     }
 
+    /** Fresh Ed25519 signing pair for a device (E2EE v2 sender authentication). */
+    @NonNull
+    public static SigningKeyPair generateSigningKeyPair() throws GeneralSecurityException {
+        Ed25519Sign.KeyPair pair = Ed25519Sign.KeyPair.newKeyPair();
+        return new SigningKeyPair(pair.getPrivateKey(), pair.getPublicKey());
+    }
+
+    /** Derives the Ed25519 public key for a 32-byte private seed. */
+    public static @NonNull byte[] signingPublicFromPrivate(@NonNull byte[] privateKey)
+            throws GeneralSecurityException {
+        if (privateKey.length != SIGNING_KEY_BYTES) {
+            throw new GeneralSecurityException("Ed25519 private key must be 32 bytes");
+        }
+        return Ed25519Sign.KeyPair.newKeyPairFromSeed(privateKey).getPublicKey();
+    }
+
+    /**
+     * E2EE v2: encrypts exactly like {@link #encrypt} and then wraps the v1 raw
+     * wire with the sender's Ed25519 signature:
+     * {@code "e2ee2:" + base64url(rawWire || senderDeviceId16 || signingPub32 || signature64)}.
+     * The signature covers the conversation/sender/client-message ids, the raw
+     * ciphertext wire and the canonical (sorted) envelope set.
+     */
+    @NonNull
+    public EncryptedMessage encryptV2(
+            @NonNull String plaintext,
+            @NonNull String conversationId,
+            @NonNull String senderId,
+            @NonNull String senderDeviceId,
+            @NonNull byte[] senderSigningPrivate,
+            @NonNull String clientMessageId,
+            @NonNull List<DevicePublicKey> recipients) throws GeneralSecurityException {
+        EncryptedMessage v1 = encrypt(plaintext, conversationId, senderId, clientMessageId,
+                recipients);
+        byte[] rawWire = b64urlDecode(v1.content().substring(CONTENT_PREFIX.length()));
+        byte[] senderDeviceBytes = uuidBytes(senderDeviceId);
+        byte[] signingPublic = signingPublicFromPrivate(senderSigningPrivate);
+        byte[] signature = signV2(conversationId, senderId, senderDeviceId, clientMessageId,
+                rawWire, v1.envelopes(), senderSigningPrivate);
+        byte[] v2Bytes = concat(rawWire, senderDeviceBytes, signingPublic, signature);
+        return new EncryptedMessage(
+                CONTENT_PREFIX_V2 + b64url(v2Bytes), v1.envelopes(), ENCRYPTION_V2);
+    }
+
+    /**
+     * Reverses {@link #encryptV2}. Verifies the Ed25519 signature first, then
+     * decrypts the inner v1 wire. {@code trustedSenderSigningKeys} is the
+     * pinned v2 transcript map (deviceId → signing public key) when the user
+     * verified the keyset; it is null for TOFU (unverified) chats. Returns
+     * empty on any failure, including a valid signature from a device/key not
+     * present in the pinned map.
+     */
+    @NonNull
+    public Optional<String> decryptV2(
+            @Nullable String content,
+            @Nullable List<Envelope> envelopes,
+            @Nullable String myDeviceId,
+            @Nullable byte[] myPrivate,
+            @NonNull String conversationId,
+            @NonNull String senderId,
+            @NonNull String clientMessageId,
+            @Nullable Map<String, byte[]> trustedSenderSigningKeys) {
+        try {
+            if (content == null || !content.startsWith(CONTENT_PREFIX_V2)
+                    || envelopes == null || myDeviceId == null || myPrivate == null
+                    || myPrivate.length != KEY_BYTES) {
+                return Optional.empty();
+            }
+            byte[] all = b64urlDecode(content.substring(CONTENT_PREFIX_V2.length()));
+            final int tail = 16 + SIGNING_KEY_BYTES + SIGNATURE_BYTES;
+            if (all.length <= tail) {
+                return Optional.empty();
+            }
+            byte[] rawWire = Arrays.copyOfRange(all, 0, all.length - tail);
+            byte[] senderDeviceBytes = Arrays.copyOfRange(all, all.length - tail, all.length - 96);
+            byte[] signingPublic = Arrays.copyOfRange(all, all.length - 96, all.length - 64);
+            byte[] signature = Arrays.copyOfRange(all, all.length - 64, all.length);
+            String senderDeviceId = uuidFromBytes(senderDeviceBytes);
+            if (trustedSenderSigningKeys != null) {
+                byte[] pinned = trustedSenderSigningKeys.get(senderDeviceId);
+                if (pinned == null || !MessageDigest.isEqual(pinned, signingPublic)) {
+                    return Optional.empty();
+                }
+            }
+            byte[] signed = v2AuthInput(conversationId, senderId, senderDeviceId,
+                    clientMessageId, rawWire, envelopes);
+            new Ed25519Verify(signingPublic).verify(signature, signed);
+            String inner = CONTENT_PREFIX + b64url(rawWire);
+            return decrypt(inner, envelopes, myDeviceId, myPrivate, conversationId,
+                    senderId, clientMessageId);
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static byte[] signV2(String conversationId, String senderId, String senderDeviceId,
+            String clientMessageId, byte[] rawWire, List<Envelope> envelopes,
+            byte[] senderSigningPrivate) throws GeneralSecurityException {
+        byte[] input = v2AuthInput(conversationId, senderId, senderDeviceId, clientMessageId,
+                rawWire, envelopes);
+        return new Ed25519Sign(senderSigningPrivate).sign(input);
+    }
+
+    private static byte[] v2AuthInput(String conversationId, String senderId,
+            String senderDeviceId, String clientMessageId, byte[] rawWire,
+            List<Envelope> envelopes) throws GeneralSecurityException {
+        List<String> lines = new ArrayList<>(envelopes.size());
+        for (Envelope envelope : envelopes) {
+            if (envelope == null || envelope.deviceId() == null
+                    || envelope.wrappedKey() == null) {
+                throw new GeneralSecurityException("Malformed envelope");
+            }
+            lines.add(envelope.deviceId().toLowerCase(Locale.ROOT) + ":"
+                    + envelope.wrappedKey());
+        }
+        Collections.sort(lines);
+        String digest = b64url(MessageDigest.getInstance("SHA-256")
+                .digest(utf8(String.join("\n", lines))));
+        return utf8(V2_AUTH_PREFIX + conversationId + "|" + senderId + "|"
+                + senderDeviceId.toLowerCase(Locale.ROOT)
+                + "|" + clientMessageId + "|" + b64url(rawWire) + "|" + digest);
+    }
+
+    private static byte[] uuidBytes(String value) {
+        UUID uuid = UUID.fromString(value);
+        byte[] out = new byte[16];
+        long msb = uuid.getMostSignificantBits();
+        long lsb = uuid.getLeastSignificantBits();
+        for (int i = 0; i < 8; i++) {
+            out[i] = (byte) (msb >>> (8 * (7 - i)));
+            out[8 + i] = (byte) (lsb >>> (8 * (7 - i)));
+        }
+        return out;
+    }
+
+    private static String uuidFromBytes(byte[] bytes) {
+        long msb = 0;
+        long lsb = 0;
+        for (int i = 0; i < 8; i++) {
+            msb = (msb << 8) | (bytes[i] & 0xffL);
+            lsb = (lsb << 8) | (bytes[8 + i] & 0xffL);
+        }
+        return new UUID(msb, lsb).toString();
+    }
+
     /**
      * Reverses {@link #encrypt} for {@code myDeviceId}. Returns empty on any
      * failure: callers must treat all bad input identically so a corrupt row
@@ -202,7 +371,8 @@ public final class E2eeCrypto {
 
     /** True when {@code content} carries the v1 wire prefix. */
     public static boolean isEncryptedWireContent(@Nullable String content) {
-        return content != null && content.startsWith(CONTENT_PREFIX);
+        return content != null && (content.startsWith(CONTENT_PREFIX)
+                || content.startsWith(CONTENT_PREFIX_V2));
     }
 
     @VisibleForTesting
@@ -233,7 +403,6 @@ public final class E2eeCrypto {
         return out;
     }
 
-    @VisibleForTesting
     static String b64url(byte[] bytes) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
@@ -261,6 +430,21 @@ public final class E2eeCrypto {
             return null;
         }
         return key.length == KEY_BYTES ? key : null;
+    }
+
+    /** Member-advertised Ed25519 signing key (32 bytes) or null if absent/invalid. */
+    @Nullable
+    public static byte[] memberSigningPublicKey(@Nullable String encoded) {
+        if (encoded == null) {
+            return null;
+        }
+        final byte[] key;
+        try {
+            key = b64urlDecode(encoded);
+        } catch (RuntimeException malformed) {
+            return null;
+        }
+        return key.length == SIGNING_KEY_BYTES ? key : null;
     }
 
     private static byte[] utf8(String value) {

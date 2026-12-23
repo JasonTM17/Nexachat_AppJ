@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
+import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
 import java.util.List;
 
 /** Typed realtime events decoded from the STOMP envelope. */
@@ -18,6 +19,10 @@ public sealed interface ChatEvent
                 ChatEvent.ConversationUpdated,
                 ChatEvent.ReactionUpdated,
                 ChatEvent.PinUpdated,
+                ChatEvent.LocationLiveUpdated,
+                ChatEvent.ScheduledMessageUpdated,
+                ChatEvent.ActivityCreated,
+                ChatEvent.GroupCallUpdated,
                 ChatEvent.SendRejected,
                 ChatEvent.Unknown {
 
@@ -182,7 +187,9 @@ public sealed interface ChatEvent
             @NonNull List<String> memberIds,
             @Nullable Boolean e2eeEnabled,
             @Nullable String title,
-            @Nullable Integer disappearingSeconds) implements ChatEvent {
+            @Nullable Integer disappearingSeconds,
+            @Nullable String wallpaperKey,
+            @Nullable Integer wallpaperDim) implements ChatEvent {
 
         public ConversationUpdated(@Nullable String conversationId) {
             this(conversationId, null, List.of());
@@ -212,6 +219,14 @@ public sealed interface ChatEvent
             this(conversationId, change, memberIds, e2eeEnabled, title, null);
         }
 
+        public ConversationUpdated(
+                @Nullable String conversationId, @Nullable String change,
+                @NonNull List<String> memberIds, @Nullable Boolean e2eeEnabled,
+                @Nullable String title, @Nullable Integer disappearingSeconds) {
+            this(conversationId, change, memberIds, e2eeEnabled, title, disappearingSeconds,
+                    null, null);
+        }
+
         /** Group title carried by the update payload; null when absent. */
         @Nullable
         public String getTitle() {
@@ -228,6 +243,18 @@ public sealed interface ChatEvent
         @Nullable
         public Integer getDisappearingSeconds() {
             return disappearingSeconds;
+        }
+
+        /** Shared wallpaper key ({@code aurora} or {@code photo:<token>}); null when default/omitted. */
+        @Nullable
+        public String getWallpaperKey() {
+            return wallpaperKey;
+        }
+
+        /** Shared wallpaper scrim dim (0..100); null when omitted. */
+        @Nullable
+        public Integer getWallpaperDim() {
+            return wallpaperDim;
         }
 
         @Nullable
@@ -289,14 +316,60 @@ public sealed interface ChatEvent
         }
     }
 
+    /**
+     * {@code SCHEDULED_MESSAGE_UPDATED} on {@code /user/queue/inbox}: a scheduled
+     * row reached a terminal status. Carries the payload fields only; the open
+     * scheduled list refetches rather than trusting the push.
+     */
+    record ScheduledMessageUpdated(
+            @Nullable String conversationId,
+            @Nullable String scheduledId,
+            @Nullable String clientMessageId,
+            @Nullable String status,
+            @Nullable String failureCode,
+            @Nullable String sendAt,
+            @Nullable String sentMessageId) implements ChatEvent {
+
+        @Nullable
+        public String getScheduledId() {
+            return scheduledId;
+        }
+
+        @Nullable
+        public String getClientMessageId() {
+            return clientMessageId;
+        }
+
+        @Nullable
+        public String getStatus() {
+            return status;
+        }
+
+        @Nullable
+        public String getFailureCode() {
+            return failureCode;
+        }
+
+        @Nullable
+        public String getSendAt() {
+            return sendAt;
+        }
+
+        @Nullable
+        public String getSentMessageId() {
+            return sentMessageId;
+        }
+    }
+
     /** A {@code /user/queue/errors} response to a rejected SEND. */
     record SendRejected(
             @Nullable String code,
-            @Nullable String clientMessageId) implements ChatEvent {
+            @Nullable String clientMessageId,
+            @Nullable String callId,
+            @Nullable String conversationId) implements ChatEvent {
 
-        @Override
-        public String conversationId() {
-            return null;
+        public SendRejected(@Nullable String code, @Nullable String clientMessageId) {
+            this(code, clientMessageId, null, null);
         }
 
         /** Java bean accessor retained for the call-signaling client. */
@@ -310,6 +383,115 @@ public sealed interface ChatEvent
         public String getClientMessageId() {
             return clientMessageId;
         }
+
+        /** Java bean accessor retained for the call-signaling client. */
+        @Nullable
+        public String getCallId() {
+            return callId;
+        }
+
+        /** Java bean accessor retained for the call-signaling client. */
+        @Nullable
+        public String getConversationId() {
+            return conversationId;
+        }
+    }
+
+    /**
+     * A peer's ephemeral live position. Nothing is persisted: the absolute
+     * expiry in the frame lets the UI retire the marker on its own clock, which
+     * is what makes a server restart harmless.
+     */
+    record LocationLiveUpdated(
+            @Nullable LiveLocationFrameDto frame,
+            @Nullable String conversationId,
+            @Nullable String serverTs) implements ChatEvent {
+
+        @Nullable
+        public LiveLocationFrameDto getFrame() {
+            return frame;
+        }
+
+        @Nullable
+        public String getServerTs() {
+            return serverTs;
+        }
+    }
+
+    /**
+     * {@code ACTIVITY_CREATED} on {@code /user/queue/activity}: a social
+     * activity row (for example a friend request) was created for this account.
+     * {@code id} matches the FCM notification id used for cross-channel dedupe.
+     */
+    record ActivityCreated(
+            @Nullable String id,
+            @Nullable String kind,
+            @Nullable String actorId,
+            @Nullable String actorName,
+            @Nullable String actorAvatarUrl,
+            @Nullable String targetId,
+            @Nullable String createdAt,
+            @Nullable String serverTs) implements ChatEvent {
+
+        @Override
+        @Nullable
+        public String conversationId() {
+            return null;
+        }
+
+        @Nullable
+        public String getId() {
+            return id;
+        }
+
+        @Nullable
+        public String getKind() {
+            return kind;
+        }
+
+        @Nullable
+        public String getActorId() {
+            return actorId;
+        }
+
+        @Nullable
+        public String getActorName() {
+            return actorName;
+        }
+
+        @Nullable
+        public String getActorAvatarUrl() {
+            return actorAvatarUrl;
+        }
+
+        @Nullable
+        public String getTargetId() {
+            return targetId;
+        }
+
+        @Nullable
+        public String getCreatedAt() {
+            return createdAt;
+        }
+
+        @Nullable
+        public String getServerTs() {
+            return serverTs;
+        }
+    }
+
+    record GroupCallUpdated(
+            @Nullable String conversationId,
+            boolean active,
+            int participants,
+            boolean video,
+            boolean started,
+            boolean ended,
+            @Nullable String starterUserId,
+            @Nullable String starterName,
+            @Nullable String groupName,
+            long startedAtMs,
+            @Nullable String serverTs) implements ChatEvent {
     }
 
     record Unknown(

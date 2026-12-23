@@ -1,6 +1,8 @@
 # ---- Build outputs ----
 build/
 **/build/
+dist/
+out/
 target/
 *.class
 *.jar
@@ -10,14 +12,21 @@ target/
 *.dex
 *.o
 *.so
+*.tsbuildinfo
+*.stackdump
 
 # ---- Dependencies ----
 node_modules/
+.npm/
 .gradle/
 .cxx/
 .kotlin/
 __pycache__/
 .pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
 *.py[cod]
 # gradle-wrapper.jar must be committed despite the *.jar rule above —
 # it is required for reproducible wrapper bootstrap on fresh checkouts.
@@ -29,30 +38,108 @@ __pycache__/
 *.p12
 *.pkcs12
 *.bks
+*.pfx
+*.pem
+*.key
+*.p8
+*.ppk
+adbkey
 keystore.properties
+signing.properties
 .env
 .env.*
 !.env.example
+*.env
+.envrc
 google-services.json
 secrets.properties
+*-firebase-adminsdk-*.json
+service-account*.json
+serviceAccount*.json
+*-service-account*.json
+credentials.json
+client_secret*.json
+application_default_credentials.json
 **/local.properties
+/credentials/
+/server/secrets/
+/server/credentials/
+/android/keystores/
+/android/app/keystores/
 
-# ---- IDE ----
+# ---- Local credentials and device state ----
+.ssh/
+.gnupg/
+.android/
+*.avd/
+.aws/
+.azure/
+**/.config/gcloud/
+.kube/
+**/.docker/config.json
+**/.docker/contexts/
+.firebase/
+.git-credentials
+.netrc
+_netrc
+.npmrc
+.pgpass
+
+# ---- IDE / editor ----
 .idea/
 *.iml
 .vscode/
+.vs/
+.fleet/
+.history/
 *.swp
+*.swo
+*.swn
 
 # ---- OS ----
 .DS_Store
 Thumbs.db
+ehthumbs.db
+$RECYCLE.BIN/
+*.tmp
+nul
 
 # ---- Runtime / data ----
 # Root-anchored: a bare `data/` would also ignore source packages like
 # android/app/src/main/java/com/nexachat/data/ (repository implementations).
 /data/
+/run/
+/e2e-evidence/
+/vibe-runs/
+/backups/
+/secrets/
+/dumps/
+/server/backups/
+/server/dumps/
+# tools/backup uses database.sql for the uncompressed PostgreSQL backup.
+/database.sql
+/server/database.sql
 logs/
 *.log
+nohup.out
+*.pid
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.dump
+*.dump.gz
+*.pgdump
+*.sql.gz
+*.sql.zst
 server/uploads/
 demo/backups/
 
@@ -62,6 +149,7 @@ demo/backups/
 # Root-anchored: a bare `release/` also ignores Gradle source sets such as
 # android/app/src/release/ when that flavor is added.
 /release/
+/release-apk/
 
 # ---- Agent / workspace internals ----
 .agentkit/
@@ -70,17 +158,71 @@ demo/backups/
 .codex/
 .devin/
 plans/
+# Ephemeral agent run artifacts dropped at repo root (root-anchored so
+# docs/ and nested sources keep their own .md files).
+/WORKER_BRIEF.md
+/WORKER_*.md
+/BRIEF*.md
+/REPORT.md
+/REPORT_*.md
+/SESSION*.md
+/HANDOFF*.md
+/RUN_*.md
+/PLAN-*.md
+/WORKER*.md
+/BRIEF*.md
 
 # ---- Local tooling / profiling leftovers ----
 .vercel/
+.wrangler/
 server/data/
-signing.properties
 captures/
 tools/fcm-live-check/.out/
 *.hprof
+*.har
+*.pcap
+*.pcapng
+*.perfetto-trace
+bugreport-*.zip
 .tmp_*
 desktop.ini
 
+# ---- Test / coverage artifacts ----
+coverage/
+htmlcov/
+.coverage
+*.lcov
+.nyc_output/
+test-results/
+playwright-report/
+.eslintcache
+
+# ---- VCS / merge / release-plugin leftovers ----
+*.orig
+*.rej
+*.bak
+release.properties
+pom.xml.releaseBackup
+pom.xml.tag
+pom.xml.next
+pom.xml.versionsBackup
+
 # ---- Local-only capture evidence ----
 docs/evidence/
+
+# ---- Local worktrees (shared checkout dirs) ----
+/wt-*/
+/worktrees/
+/_archive/
+
+# ---- Internal / non-public artifacts ----
+/docs/archive/
+/docs/internal/
+/docs/design/stitch/screens/
+/private-release-backups/
+*.dpapi
+/PARENT_SESSION_NOTE.md
+/prod-api-probe.json
+/*.ps1
+/server/scripts/*.ps1
 

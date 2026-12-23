@@ -8,9 +8,11 @@ import com.nexachat.message.MessageRepository;
 import com.nexachat.message.MessageService;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.notification.PushResult;
+import com.nexachat.rag.AskExecution;
 import com.nexachat.rag.AskMode;
 import com.nexachat.rag.AskResponse;
 import com.nexachat.summary.PreparedSummaryProvider;
+import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryGeneration;
 import com.nexachat.summary.SummaryProvider;
 import com.nexachat.summary.SummaryResponse;
@@ -165,6 +167,22 @@ class ObservabilityAspectsTest {
     }
 
     @Test
+    void ragAskExecutionAdviceCountsTheProductionEntryPointResult() {
+        AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
+        AskResponse ask = new AskResponse("answer", List.of(), AskMode.EXTRACTIVE,
+                new AskResponse.Usage(0, 0, false));
+        // AskController enters through AskService.askForResponse, whose return
+        // value is this execution wrapper; the advice must unwrap it.
+        AskExecution execution = new AskExecution(
+                new SummaryConsentRepository.ConsentSnapshot(false, 1), ask, null, null, null, null);
+
+        aspect.recordRagAskExecution(execution);
+
+        assertThat(registry.get(ObservabilityMetrics.RAG_REQUESTS)
+                .tag("mode", "EXTRACTIVE").tag("provider", "lexical").counter().count()).isEqualTo(1);
+    }
+
+    @Test
     void ragLlmLatencyRecordsFailureOnNullAnswer() throws Throwable {
         AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
         ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
@@ -202,6 +220,12 @@ class ObservabilityAspectsTest {
 
         assertThat(registry.get(ObservabilityMetrics.RATE_LIMIT_REJECTIONS)
                 .tag("reason", "message-send").counter().count()).isEqualTo(1);
+
+        // Shared REST/STOMP ack buckets keep their own bounded rule label.
+        when(joinPoint.getArgs()).thenReturn(new Object[] { "message-ack|user:" + UUID.randomUUID() });
+        aspect.recordRejection(joinPoint, new RateLimitService.Consumption(false, 5));
+        assertThat(registry.get(ObservabilityMetrics.RATE_LIMIT_REJECTIONS)
+                .tag("reason", "message-ack").counter().count()).isEqualTo(1);
     }
 
     @Test

@@ -8,6 +8,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -96,10 +98,12 @@ class EmailSignupFlowTest extends SecurityITBase {
     void anAlreadyRegisteredEmailGetsNoCode() throws Exception {
         String email = email();
         registerWithEmail(email);
+        jdbcTemplate.update(
+                "UPDATE signup_email_otps SET created_at = created_at - interval '2 minutes' WHERE email = ?",
+                email);
 
         postJson("/api/v1/auth/register/email-code", Map.of("email", email))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("EMAIL_ALREADY_IN_USE"));
+                .andExpect(status().isAccepted());
         assertThat(mailSender.messages()).isEmpty();
     }
 
@@ -111,6 +115,26 @@ class EmailSignupFlowTest extends SecurityITBase {
         postJson("/api/v1/auth/register/email-code", Map.of("email", email))
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"));
+    }
+
+    @Test
+    void aSecondCodeForAnAlreadyRegisteredEmailIsAlsoRefusedWithinCooldown() throws Exception {
+        String email = email();
+        registerWithEmail(email);
+        // Clear the registration code's cooldown so the request below is accepted.
+        jdbcTemplate.update(
+                "UPDATE signup_email_otps SET created_at = created_at - interval '2 minutes' WHERE email = ?",
+                email);
+
+        postJson("/api/v1/auth/register/email-code", Map.of("email", email))
+                .andExpect(status().isAccepted());
+        awaitFreshSignupCooldown(email);
+        assertThat(mailSender.messages()).isEmpty();
+
+        postJson("/api/v1/auth/register/email-code", Map.of("email", email))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"));
+        assertThat(mailSender.messages()).isEmpty();
     }
 
     @Test
@@ -165,6 +189,13 @@ class EmailSignupFlowTest extends SecurityITBase {
 
         mockMvc.perform(delete("/api/v1/users/me/phone")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+
+        mockMvc.perform(delete("/api/v1/users/me/phone")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("password", PASSWORD))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phone").doesNotExist());
     }
@@ -283,5 +314,19 @@ class EmailSignupFlowTest extends SecurityITBase {
 
     private static String email() {
         return "u" + UUID.randomUUID().toString().replace("-", "") + "@example.test";
+    }
+
+    private void awaitFreshSignupCooldown(String email) throws Exception {
+        long deadline = System.currentTimeMillis() + 3_000;
+        while (System.currentTimeMillis() < deadline) {
+            Timestamp latest = jdbcTemplate.queryForObject(
+                    "SELECT MAX(created_at) FROM signup_email_otps WHERE email = ?",
+                    Timestamp.class, email);
+            if (latest != null && latest.toInstant().isAfter(Instant.now().minusSeconds(30))) {
+                return;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Expected a fresh signup cooldown row for " + email);
     }
 }

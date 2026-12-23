@@ -2,6 +2,7 @@ package com.nexachat.auth.google;
 
 import com.nexachat.admin.AdminRoleBootstrap;
 import com.nexachat.auth.AuthResponseFactory;
+import com.nexachat.auth.LoginIssued;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.TokenService;
 import com.nexachat.auth.dto.AuthResponse;
@@ -13,6 +14,7 @@ import com.nexachat.auth.google.dto.LinkedIdentityResponse;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
+import com.nexachat.recovery.EmailOtpService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAccountCreatedEvent;
 import com.nexachat.user.UserRepository;
@@ -20,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -132,9 +135,15 @@ public class GoogleSignInService {
     }
 
     private GoogleSignInResult signInExisting(UserIdentity identity, String deviceLabel) {
-        User user = userRepository.findByIdForUpdate(identity.getUserId())
+        UUID userId = identity.getUserId();
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(GoogleSignInService::notLinked);
-        if (user.getDeletedAt() != null) {
+        // Unlink takes the same user lock and can commit after the initial lookup.
+        if (user.getDeletedAt() != null || identityRepository
+                .findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, identity.getSubject())
+                .map(UserIdentity::getUserId)
+                .filter(userId::equals)
+                .isEmpty()) {
             throw notLinked();
         }
         if (user.isBot()) {
@@ -145,6 +154,7 @@ public class GoogleSignInService {
         }
         adminRoleBootstrap.promoteIfConfigured(user);
         String refreshToken = tokenService.issue(user, deviceLabel);
+        eventPublisher.publishEvent(new LoginIssued(user.getId(), LoginIssued.Method.GOOGLE, false));
         return new GoogleSignInResult(responseFactory.create(user, refreshToken), false);
     }
 
@@ -163,8 +173,16 @@ public class GoogleSignInService {
                 UserIdentity.link(user, UserIdentity.PROVIDER_GOOGLE, claims.subject(),
                         normalizedEmail));
         eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
+        eventPublisher.publishEvent(new GoogleAccountCreatedEvent(
+                user.getId(),
+                normalizedEmail,
+                user.getDisplayName(),
+                verifiedAt,
+                LocaleContextHolder.getLocale()));
+        adminRoleBootstrap.promoteIfConfigured(user);
         log.info("Registered new account from Google sign-in");
         String refreshToken = tokenService.issue(user, deviceLabel);
+        eventPublisher.publishEvent(new LoginIssued(user.getId(), LoginIssued.Method.GOOGLE, true));
         return new GoogleSignInResult(responseFactory.create(user, refreshToken, true), true);
     }
 
@@ -187,14 +205,13 @@ public class GoogleSignInService {
 
     private static String displayNameFromGoogleClaims(GoogleIdTokenClaims claims) {
         if (claims.name() != null && !claims.name().isBlank()) {
-            String trimmed = claims.name().trim();
-            return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+            return com.nexachat.common.TextTruncation.truncateUtf16Safe(claims.name().trim(), 60);
         }
         String email = claims.email();
         if (email != null && email.contains("@")) {
             String local = email.substring(0, email.indexOf('@')).trim();
             if (!local.isEmpty()) {
-                return local.length() > 60 ? local.substring(0, 60) : local;
+                return com.nexachat.common.TextTruncation.truncateUtf16Safe(local, 60);
             }
         }
         return "User";
@@ -211,23 +228,24 @@ public class GoogleSignInService {
         if (!hasPassword(initialUser) || !passwordEncoder.matches(request.password(), initialUser.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
+        String verifiedHash = initialUser.getPasswordHash();
 
         GoogleIdTokenClaims claims = verifier.verify(request.idToken(), request.nonce());
         consumeNonce(request.nonce(), GoogleNonceService.PURPOSE_LINK, userId, accessTokenId);
 
         // The password check above preserves the request contract: a wrong
-        // password does not burn a valid nonce. Recheck after locking because
-        // the password may change while the token is verified.
-        transactionTemplate().executeWithoutResult(status -> linkInTransaction(userId, request, claims));
+        // password does not burn a valid nonce. Recheck after locking without
+        // repeating CPU-heavy BCrypt work under the FOR UPDATE row lock.
+        transactionTemplate().executeWithoutResult(status -> linkInTransaction(userId, verifiedHash, claims));
     }
 
-    private void linkInTransaction(UUID userId, GoogleLinkRequest request, GoogleIdTokenClaims claims) {
+    private void linkInTransaction(UUID userId, String verifiedHash, GoogleIdTokenClaims claims) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        if (!hasPassword(user) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!hasPassword(user) || verifiedHash == null || !verifiedHash.equals(user.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
 
@@ -256,10 +274,26 @@ public class GoogleSignInService {
         }
     }
 
-    @Transactional
     public void unlink(UUID userId, GoogleUnlinkRequest request) {
         requireEnabled();
         enforceAccountRateLimit(userId, "google-unlink");
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (snapshot.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        String verifiedHash = snapshot.getPasswordHash();
+        if (verifiedHash == null || verifiedHash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                    "The last sign-in method cannot be removed");
+        }
+        if (request.password() == null || !passwordEncoder.matches(request.password(), verifiedHash)) {
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        transactionTemplate().executeWithoutResult(status -> unlinkInTransaction(userId, verifiedHash));
+    }
+
+    private void unlinkInTransaction(UUID userId, String verifiedHash) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.isBot()) {
@@ -269,7 +303,7 @@ public class GoogleSignInService {
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "The last sign-in method cannot be removed");
         }
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!verifiedHash.equals(user.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
         UserIdentity identity = identityRepository
@@ -305,6 +339,67 @@ public class GoogleSignInService {
         }
         enforceAccountRateLimit(userId, "google-link-nonce");
         return nonceService.issue(GoogleNonceService.PURPOSE_LINK, userId, accessTokenId);
+    }
+
+    @Transactional
+    public GoogleNonceService.IssuedNonce issueRecoveryNonce(UUID userId, String accessTokenId, String email) {
+        return issueLinkNonce(userId, recoveryBinding(accessTokenId, EmailOtpService.normalizeEmail(email)));
+    }
+
+    // The existing authenticated nonce store binds a challenge to a user and a token id.
+    // Domain-separate recovery from linking and bind the intended destination as well.
+    private static String recoveryBinding(String accessTokenId, String email) {
+        if (accessTokenId == null || accessTokenId.isBlank()) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        return "recovery:" + GoogleNonceService.sha256Hex(
+                GoogleNonceService.sha256Hex(accessTokenId) + ":" + email);
+    }
+
+    public RecoveryProof verifyEmailChange(UUID userId, String accessTokenId, String email,
+                                           String idToken, String nonce) {
+        requireEnabled();
+        enforceAccountRateLimit(userId, "google-recovery");
+        String normalized = EmailOtpService.normalizeEmail(email);
+        String binding = recoveryBinding(accessTokenId, normalized);
+        GoogleIdTokenClaims claims;
+        try {
+            claims = verifier.verify(idToken, nonce);
+            consumeNonce(nonce, GoogleNonceService.PURPOSE_LINK, userId, binding);
+        } catch (ApiException error) {
+            // A rejected credential must not trigger the clients' session-refresh retry.
+            if (error.getCode() == ApiErrorCode.GOOGLE_SIGN_IN_FAILED) {
+                throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED);
+            }
+            throw error;
+        }
+        RecoveryProof proof = new RecoveryProof(userId, normalized, claims.subject());
+        proof.requireCurrent(userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found")), normalized);
+        return proof;
+    }
+
+    /** Only minted after verification. No token or nonce is retained for the deferred mail task. */
+    public final class RecoveryProof {
+        private final UUID owner;
+        private final String destination;
+        private final String subject;
+
+        private RecoveryProof(UUID owner, String destination, String subject) {
+            this.owner = owner;
+            this.destination = destination;
+            this.subject = subject;
+        }
+
+        /** Checked again under the user row lock before issuing an OTP. */
+        public void requireCurrent(User user, String email) {
+            if (!owner.equals(user.getId()) || !destination.equals(email) || user.hasPassword()
+                    || user.getDeletedAt() != null || identityRepository
+                    .findByUser_IdAndProvider(owner, UserIdentity.PROVIDER_GOOGLE)
+                    .filter(identity -> subject.equals(identity.getSubject())).isEmpty()) {
+                throw ApiException.of(ApiErrorCode.REAUTH_REQUIRED);
+            }
+        }
     }
 
     private void consumeNonce(String nonce, String purpose, UUID userId, String accessTokenId) {

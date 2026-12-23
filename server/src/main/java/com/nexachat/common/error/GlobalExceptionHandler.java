@@ -19,6 +19,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
@@ -58,7 +59,9 @@ public class GlobalExceptionHandler {
      * other errors never do.
      */
     private static Long retryAfterSeconds(ApiException ex) {
-        if (ex.getCode() != ApiErrorCode.RATE_LIMITED && ex.getCode() != ApiErrorCode.SIGN_IN_LOCKED) {
+        if (ex.getCode() != ApiErrorCode.RATE_LIMITED
+                && ex.getCode() != ApiErrorCode.SIGN_IN_LOCKED
+                && ex.getCode() != ApiErrorCode.AI_BUSY) {
             return null;
         }
         Object value = ex.getDetails().get("retryAfterSeconds");
@@ -70,6 +73,16 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(CallException.class)
     public ResponseEntity<ErrorResponse> handleCall(CallException ex) {
+        if (ex.getCode() == CallException.Code.RATE_LIMITED) {
+            ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS);
+            Long retryAfterSeconds = ex.getRetryAfterSeconds();
+            if (retryAfterSeconds != null && retryAfterSeconds > 0) {
+                response.header(HttpHeaders.RETRY_AFTER, String.valueOf(retryAfterSeconds));
+                return response.body(ErrorResponse.of(ApiErrorCode.RATE_LIMITED, ex.getMessage(),
+                        Map.of("retryAfterSeconds", retryAfterSeconds)));
+            }
+            return response.body(ErrorResponse.of(ApiErrorCode.RATE_LIMITED, ex.getMessage()));
+        }
         return switch (ex.getCode()) {
             case NOT_MEMBER -> ResponseEntity.status(HttpStatus.FORBIDDEN).body(ErrorResponse.of(
                     ApiErrorCode.NOT_MEMBER, ex.getMessage()));
@@ -77,8 +90,7 @@ public class GlobalExceptionHandler {
                     ApiErrorCode.BLOCKED, ex.getMessage()));
             case VALIDATION_FAILED -> ResponseEntity.badRequest().body(ErrorResponse.of(
                     ApiErrorCode.VALIDATION_FAILED, ex.getMessage()));
-            case RATE_LIMITED -> ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(ErrorResponse.of(
-                    ApiErrorCode.RATE_LIMITED, ex.getMessage()));
+            case RATE_LIMITED -> throw new IllegalStateException("handled above");
             case CALL_NOT_FOUND -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(
                     ErrorResponse.of(ApiErrorCode.CALL_NOT_FOUND, ex.getMessage()));
             case CALL_STATE_INVALID -> ResponseEntity.status(HttpStatus.CONFLICT).body(
@@ -102,6 +114,25 @@ public class GlobalExceptionHandler {
         Map<String, Object> violations = new LinkedHashMap<>();
         ex.getConstraintViolations().forEach(v ->
                 violations.put(String.valueOf(v.getPropertyPath()), v.getMessage()));
+        return ResponseEntity.badRequest().body(ErrorResponse.of(
+                ApiErrorCode.VALIDATION_FAILED, "Request validation failed", violations));
+    }
+
+    /**
+     * Spring 6.1+ method validation (constraints declared directly on
+     * controller parameters) answers 400 instead of falling through to 500.
+     */
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ErrorResponse> handleMethodValidation(HandlerMethodValidationException ex) {
+        Map<String, Object> violations = new LinkedHashMap<>();
+        ex.getParameterValidationResults().forEach(result -> {
+            String name = result.getMethodParameter().getParameterName();
+            String key = name == null ? "request" : name;
+            result.getResolvableErrors().forEach(error -> violations.putIfAbsent(
+                    key, error.getDefaultMessage() == null ? "invalid" : error.getDefaultMessage()));
+        });
+        ex.getCrossParameterValidationResults().forEach(error -> violations.putIfAbsent(
+                "request", error.getDefaultMessage() == null ? "invalid" : error.getDefaultMessage()));
         return ResponseEntity.badRequest().body(ErrorResponse.of(
                 ApiErrorCode.VALIDATION_FAILED, "Request validation failed", violations));
     }

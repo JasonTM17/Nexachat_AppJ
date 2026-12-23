@@ -98,6 +98,117 @@ public final class InviteManageViewModelTest {
     }
 
     @Test
+    public void approvalRefreshesUsageAndQueueWithoutReopening() {
+        InviteLinkResponse link = FakeInviteRepository.link("A".repeat(43), true);
+        link.useCount = 0;
+        link.maxUses = 5;
+        repository.createdLink = Single.just(link);
+        viewModel.createOrRotate(null, 5, true);
+        repository.requests.add(FakeInviteRepository.request("PENDING"));
+        repository.activeLink = Single.just(Optional.of(link));
+        viewModel.refreshRequests();
+        assertEquals(0, state().getLink().useCount);
+        assertEquals(1, state().getRequests().size());
+
+        InviteLinkResponse refreshed = FakeInviteRepository.link(null, true);
+        refreshed.useCount = 1;
+        refreshed.maxUses = 5;
+        repository.activeLink = Single.just(Optional.of(refreshed));
+        viewModel.approve("request-1");
+
+        assertEquals(1, state().getLink().useCount);
+        assertEquals(Integer.valueOf(5), state().getLink().maxUses);
+        assertTrue(state().getRequests().isEmpty());
+        assertEquals("nexachat://join/" + "A".repeat(43), state().getShareUrl());
+        assertFalse(state().isBusy());
+    }
+
+    @Test
+    public void approvalUsesServerCountAndDropsShareUrlWhenLinkChanged() {
+        repository.createdLink = Single.just(FakeInviteRepository.link("A".repeat(43), true));
+        viewModel.createOrRotate(null, 5, true);
+        InviteLinkResponse replacement = FakeInviteRepository.link(null, true);
+        replacement.id = "replacement";
+        replacement.useCount = 0;
+        repository.activeLink = Single.just(Optional.of(replacement));
+
+        viewModel.approve("request-1");
+
+        assertEquals("replacement", state().getLink().id);
+        assertEquals(0, state().getLink().useCount);
+        assertFalse(state().canShare());
+    }
+
+    @Test
+    public void failedRefreshAfterApprovalCanRecoverWithoutApprovingAgain() {
+        repository.requests.add(FakeInviteRepository.request("PENDING"));
+        repository.activeLink = Single.just(Optional.of(FakeInviteRepository.link(null, true)));
+        viewModel.refreshRequests();
+        repository.activeLink = Single.error(new InviteApiException(InviteFailure.OFFLINE));
+
+        viewModel.approve("request-1");
+
+        assertEquals(InviteFailure.OFFLINE, state().getFailure());
+        assertFalse(state().isBusy());
+        assertTrue(state().getRequests().isEmpty());
+        InviteLinkResponse refreshed = FakeInviteRepository.link(null, true);
+        refreshed.useCount = 4;
+        repository.activeLink = Single.just(Optional.of(refreshed));
+        viewModel.refreshRequests();
+        assertEquals(4, state().getLink().useCount);
+        assertNull(state().getFailure());
+        assertEquals(1, repository.approveCalls);
+    }
+
+    @Test
+    public void lastUseClearsLinkAndBlocksRepeatedApprovalDuringRefresh() {
+        InviteLinkResponse link = FakeInviteRepository.link("A".repeat(43), true);
+        link.useCount = 0;
+        link.maxUses = 1;
+        repository.createdLink = Single.just(link);
+        viewModel.createOrRotate(null, 1, true);
+        SingleSubject<Optional<InviteLinkResponse>> refresh = SingleSubject.create();
+        repository.activeLink = refresh;
+
+        viewModel.approve("request-1");
+        assertTrue(state().isBusy());
+        viewModel.approve("request-1");
+        assertEquals(1, repository.approveCalls);
+        refresh.onSuccess(Optional.empty());
+
+        assertFalse(state().isBusy());
+        assertNull(state().getLink());
+        assertFalse(state().canShare());
+    }
+
+    @Test
+    public void exhaustedLinkStaysClearedWhenOnlyQueueRefreshFails() {
+        repository.createdLink = Single.just(FakeInviteRepository.link("A".repeat(43), true));
+        viewModel.createOrRotate(null, 3, true);
+        repository.activeLink = Single.just(Optional.empty());
+        repository.pendingRequests = Single.error(new InviteApiException(InviteFailure.OFFLINE));
+
+        viewModel.approve("request-1");
+
+        assertNull(state().getLink());
+        assertFalse(state().canShare());
+        assertEquals(InviteFailure.OFFLINE, state().getFailure());
+        assertFalse(state().isBusy());
+    }
+
+    @Test
+    public void rejectionDoesNotConsumeAUse() {
+        repository.createdLink = Single.just(FakeInviteRepository.link("A".repeat(43), true));
+        viewModel.createOrRotate(null, 5, true);
+        int before = state().getLink().useCount;
+
+        viewModel.reject("request-1");
+
+        assertEquals(before, state().getLink().useCount);
+        assertTrue(state().canShare());
+    }
+
+    @Test
     public void apiFailureRemainsTypedForLocalizedFeedback() {
         repository.pendingRequests = Single.error(
                 new InviteApiException(InviteFailure.OFFLINE));

@@ -16,8 +16,9 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.e2ee.E2eeDeviceService;
 import com.nexachat.e2ee.E2eeEnvelopes;
+import com.nexachat.e2ee.E2eeSettingsService;
+import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
-import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.message.dto.EditMessageRequest;
 import com.nexachat.message.dto.MessageDeletionChange;
 import com.nexachat.message.dto.MessagePageResponse;
@@ -32,11 +33,8 @@ import com.nexachat.message.dto.ReactionEventId;
 import com.nexachat.message.dto.ReactionRow;
 import com.nexachat.message.dto.ReactionSlice;
 import com.nexachat.message.dto.ReactionUpdatedPayload;
-import com.nexachat.message.dto.ReactionView;
 import com.nexachat.message.dto.ReadRequest;
 import com.nexachat.message.dto.ReplyRefResponse;
-import com.nexachat.message.dto.MessageE2eeRow;
-import com.nexachat.message.dto.ReplyRefRow;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
@@ -57,18 +55,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.Objects;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * Message use cases — the single enforcement point for send authZ,
@@ -105,9 +100,15 @@ public class MessageService {
     /** V2 negotiated change feed page ceiling (matches the shipped Android decoder). */
     public static final int SYNC_V2_CHANGE_PAGE_MAX = 200;
 
-    /** Cap on {@code attachmentIds} per send (phase-09) — bounds the bind work per message. */
-    static final int MAX_ATTACHMENTS_PER_MESSAGE = 10;
     static final int MAX_CONTENT_LENGTH = 10_000;
+    /**
+     * E2EE wire ceiling for a maximal plaintext: {@code e2ee1:} +
+     * base64url(ephemeralPublic32 || nonce12 || AES-GCM(plaintext + tag16)).
+     * A 10,000-char Java string can be at most 30,000 UTF-8 bytes (3 bytes per
+     * UTF-16 code unit). The longest unpadded wire is 40,086 characters
+     * for v1 or 40,236 for v2 with its additional 112-byte signature block.
+     */
+    static final int MAX_E2EE_CONTENT_LENGTH = 41_000;
 
     private final MessageRepository messageRepository;
     private final MessageMentionRepository mentionRepository;
@@ -116,10 +117,11 @@ public class MessageService {
     private final ReactionEventRepository reactionEventRepository;
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
+    private final GroupMentionValidator mentionValidator;
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final PinnedMessageRepository pinnedMessageRepository;
-    private final StorageService storageService;
+    private final MessageResponseAssembler responses;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
     private final SyncProperties syncProperties;
@@ -268,9 +270,11 @@ public class MessageService {
         this.reactionEventRepository = reactionEventRepository;
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
+        this.mentionValidator = new GroupMentionValidator(conversationRepository, memberRepository);
         this.userRepository = userRepository;
         this.pinnedMessageRepository = pinnedMessageRepository;
-        this.storageService = storageService;
+        this.responses = new MessageResponseAssembler(messageRepository, attachmentRepository,
+                reactionRepository, mentionRepository, storageService, clock);
         this.eventPublisher = eventPublisher;
         this.syncProperties = syncProperties;
         this.clock = clock;
@@ -329,7 +333,7 @@ public class MessageService {
      */
     @Transactional
     public SendResult send(UUID senderId, UUID conversationId, SendMessageRequest request) {
-        return sendCore(senderId, conversationId, request, AdmissionMode.SAFE_FALLBACK);
+        return sendCore(senderId, conversationId, request, AdmissionMode.SAFE_FALLBACK, null);
     }
 
     /**
@@ -340,11 +344,18 @@ public class MessageService {
      */
     @Transactional
     public SendResult sendStrictAdmission(UUID senderId, UUID conversationId, SendMessageRequest request) {
-        return sendCore(senderId, conversationId, request, AdmissionMode.STRICT);
+        return sendCore(senderId, conversationId, request, AdmissionMode.STRICT, null);
+    }
+
+    /** Rechecks a caller's time-sensitive admission at the message write boundary. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SendResult sendWithAdmission(UUID senderId, UUID conversationId, SendMessageRequest request,
+                                        Runnable checkAdmission) {
+        return sendCore(senderId, conversationId, request, AdmissionMode.SAFE_FALLBACK, checkAdmission);
     }
 
     private SendResult sendCore(UUID senderId, UUID conversationId, SendMessageRequest request,
-                                AdmissionMode mode) {
+                                AdmissionMode mode, Runnable checkAdmission) {
         if (userRepository != null) {
             if (userRepository.findAccountKindById(senderId)
                     .filter(com.nexachat.user.User.AccountKind.BOT::equals)
@@ -370,10 +381,10 @@ public class MessageService {
         validatePayload(request);
 
         Message.Type type = parseType(request.type());
-        List<UUID> attachmentIds = distinctIds(request.attachmentIds());
-        validateAttachmentContract(type, attachmentIds);
-        List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
-        String content = normalizedContent(type, request.content());
+        MessageAttachmentClaim attachments = MessageAttachmentClaim.lock(
+                type, request.attachmentIds(), attachmentRepository);
+        String content = normalizedContent(type, request.content(),
+                isEncryptedScheme(request.encryption()) ? MAX_E2EE_CONTENT_LENGTH : MAX_CONTENT_LENGTH);
 
         // Canonical parent order: sorted users FOR SHARE -> sender/client
         // advisory -> sorted bot rows (external writers) -> conversation ->
@@ -391,7 +402,8 @@ public class MessageService {
         // rejects it anyway — widening to hundreds of member rows would only
         // block unrelated writers for the transaction's duration.
         boolean slashCandidate = botService != null && type == Message.Type.TEXT
-                && content != null && content.startsWith("/") && attachmentIds.isEmpty();
+                && content != null && content.startsWith("/")
+                && (request.attachmentIds() == null || request.attachmentIds().isEmpty());
         boolean dispatchCapture = slashCandidate && botSourceAdmission != null && userRepository != null;
         BotSourceAdmission.SourceCapture capture = null;
         if ((request.encryption() != null || request.e2eeEnvelopes() != null)
@@ -408,7 +420,21 @@ public class MessageService {
             botSourceAdmission.lockExternalBotsForUpdate(capture.externalBotIds());
         }
         Conversation conversation = lockConversationForWrite(conversationId);
+        // TOCTOU recheck: the requireMember above ran before any lock, so a
+        // concurrent kick/leave (GroupService.removeMember/leave both take this
+        // same conversation FOR UPDATE before deleting the member row) can
+        // commit membership revocation between that pre-check and this point.
+        // Only this call, made while the conversation write lock is held, is
+        // the authoritative membership boundary for the insert below — every
+        // group membership mutation serializes on this row, so nothing can
+        // revoke membership again until this transaction releases the lock.
+        // The pre-lock check stays as a pure fast-fail: it keeps non-members
+        // off the user/idempotency/conversation locks and preserves the
+        // NOT_MEMBER-before-CONVERSATION_NOT_FOUND error contract.
         requireMember(conversationId, senderId);
+        if (checkAdmission != null) {
+            checkAdmission.run();
+        }
         var retryAfterConversationLock = messageRepository.findRowBySenderAndClientMessageId(
                 senderId, request.clientMessageId());
         if (retryAfterConversationLock.isPresent()) {
@@ -443,17 +469,17 @@ public class MessageService {
         }
         boolean peerSuppressed = blockState.peerBlockedCaller();
 
-        String envelopesJson = validateE2eeSend(conversation, type, request);
-        validateAttachmentsReady(senderId, type, attachmentIds, lockedAttachments);
-        MentionState mentionState = validateMentions(conversationId, senderId, type, content,
-                request.mentions(), Boolean.TRUE.equals(request.mentionAll()));
+        E2eePayload e2ee = validateE2eeSend(conversation, type, request);
+        var validatedAttachments = attachments.validateFor(senderId);
+        var mentionState = mentionValidator.validate(conversationId, senderId, type, content,
+                request.mentions(), Boolean.TRUE.equals(request.mentionAll()), List.of());
         UUID replyToId = resolveReplyTo(conversationId, senderId, request.replyToId());
         allocateChangeVersion(conversationId);
 
-        int inserted = envelopesJson != null
+        int inserted = e2ee != null
                 ? messageRepository.insertEncryptedIgnoringDuplicateKey(
                         conversationId, senderId, request.clientMessageId(), type.name(), content,
-                        replyToId, "E2EE_V1", envelopesJson, peerSuppressed)
+                        replyToId, e2ee.encryption(), e2ee.envelopesJson(), peerSuppressed)
                 : mentionState.mentionAll()
                 ? messageRepository.insertIgnoringDuplicateKeyWithMentionAll(
                         conversationId, senderId, request.clientMessageId(), type.name(), content,
@@ -491,7 +517,7 @@ public class MessageService {
             }
             // You have trivially "read" what you sent — keep your own unread at 0.
             memberRepository.advanceReadWatermark(conversationId, senderId, row.seq());
-            bindAttachments(row.id(), lockedAttachments);
+            validatedAttachments.bindTo(row.id(), messageRepository);
             // A suppressed (blocked) send never counts toward a streak: the peer
             // never receives it, so it cannot be half of "both of us wrote today".
             if (!peerSuppressed && streakService != null && type != Message.Type.SYSTEM) {
@@ -507,10 +533,27 @@ public class MessageService {
         // Broadcast on dedup too: the re-sent frame is how a retrying sender
         // gets its SENT signal; receivers deduplicate by message id. The replay
         // flag keeps push fan-out to the one dispatch the stored row already had.
+        //
+        // Fan-out snapshot (attached only to rows this transaction created):
+        // the listeners used to re-read the admitted-member list and the
+        // peer-suppression flag after commit. The conversation lock is held
+        // from lockConversationForWrite to commit and every group membership
+        // mutation serializes on the same row, so the in-transaction member
+        // snapshot equals the post-commit re-read (a member added later has
+        // joinedAt > createdAt and the same predicate would exclude them);
+        // peerSuppressed below is the write-once flag this transaction just
+        // stored on the row. On a lost insert race (`!created`) the surviving
+        // row was written by the winner — its flag and its admitted list are
+        // not this transaction's to claim, so no snapshot travels and the
+        // listeners keep their post-commit queries.
+        List<UUID> admittedUserIds = created
+                ? memberRepository.findAdmittedUserIds(conversationId, row.createdAt()) : null;
         eventPublisher.publishEvent(new MessageCreatedEvent(
-                conversationId, broadcast, null, !created));
-        if (created && !peerSuppressed && envelopesJson == null
-                && !conversation.isE2eeEnabled() && type == Message.Type.TEXT && attachmentIds.isEmpty()
+                conversationId, broadcast, null, !created, admittedUserIds,
+                created && peerSuppressed ? senderId : null));
+        if (created && !peerSuppressed && e2ee == null
+                && !conversation.isE2eeEnabled() && type == Message.Type.TEXT
+                && (request.attachmentIds() == null || request.attachmentIds().isEmpty())
                 && row.deletedAt() == null && (row.expiresAt() == null || row.expiresAt().isAfter(clock.instant()))) {
             if (admissionChanged) {
                 postDeterministicRoutingNotice(conversationId, row,
@@ -710,20 +753,33 @@ public class MessageService {
         return row;
     }
 
+    /** Whether the conversation still holds legacy E2EE_V1 rows (unsignable). */
+    @Transactional(readOnly = true)
+    public boolean hasLegacyEncryptedMessages(UUID conversationId) {
+        return messageRepository.existsByConversation_IdAndEncryption(
+                conversationId, "E2EE_V1");
+    }
+
+    private static boolean isEncryptedScheme(String scheme) {
+        return "E2EE_V1".equals(scheme) || "E2EE_V2".equals(scheme);
+    }
+
     /**
-     * E2EE send contract (v1). Returns the serialized envelope array for the
-     * insert when the request is encrypted, {@code null} for a plaintext send.
+     * E2EE send contract (v1/v2). Returns the scheme and serialized envelope
+     * array for the insert when the request is encrypted, {@code null} for a
+     * plaintext send. A v2 conversation only accepts E2EE_V2 (`e2ee2:` wire);
+     * v1 keeps E2EE_V1 (`e2ee1:`).
      * Validation order follows the API contract: bad scheme → encryption on a
      * non-E2EE chat → E2EE-chat constraints (TEXT only, scheme required,
      * ciphertext prefix, no mentions, envelope device set must equal the
      * active devices of every member — including the sender's own, which the
      * client wraps a content key for).
      */
-    private String validateE2eeSend(Conversation conversation, Message.Type type,
+    private E2eePayload validateE2eeSend(Conversation conversation, Message.Type type,
                                     SendMessageRequest request) {
-        if (request.encryption() != null && !"E2EE_V1".equals(request.encryption())) {
+        if (request.encryption() != null && !isEncryptedScheme(request.encryption())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "encryption must be E2EE_V1 when present");
+                    "encryption must be E2EE_V1 or E2EE_V2 when present");
         }
         if (!conversation.isE2eeEnabled()) {
             if (request.encryption() != null) {
@@ -744,10 +800,17 @@ public class MessageService {
             throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
                     "This conversation requires end-to-end encrypted messages");
         }
-        if (request.content() == null || !request.content().startsWith("e2ee1:")
-                || request.content().length() > MAX_CONTENT_LENGTH) {
+        final String expectedScheme =
+                conversation.getE2eeVersion() == 2 ? "E2EE_V2" : "E2EE_V1";
+        final String expectedPrefix = "E2EE_V2".equals(expectedScheme) ? "e2ee2:" : "e2ee1:";
+        if (!expectedScheme.equals(request.encryption())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Encrypted content must carry the e2ee1: envelope prefix");
+                    "encryption must be " + expectedScheme + " for this conversation");
+        }
+        if (request.content() == null || !request.content().startsWith(expectedPrefix)
+                || request.content().length() > MAX_E2EE_CONTENT_LENGTH) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Encrypted content must carry the " + expectedPrefix + " envelope prefix");
         }
         if ((request.mentions() != null && !request.mentions().isEmpty())
                 || Boolean.TRUE.equals(request.mentionAll())) {
@@ -756,9 +819,12 @@ public class MessageService {
         }
         List<E2eeEnvelopeRequest> envelopes = request.e2eeEnvelopes() == null
                 ? List.of() : request.e2eeEnvelopes();
-        if (envelopes.isEmpty() || envelopes.size() > 20) {
+        // E2EE is direct-chat only: two members can each enroll up to the
+        // configurable per-user device cap, so the combined roster can exceed 20.
+        int maxEnvelopes = 2 * E2eeSettingsService.MAX_CONFIGURABLE_DEVICES;
+        if (envelopes.isEmpty() || envelopes.size() > maxEnvelopes) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "e2eeEnvelopes must contain 1 to 20 entries");
+                    "e2eeEnvelopes must contain 1 to " + maxEnvelopes + " entries");
         }
         Set<UUID> deviceIds = new HashSet<>();
         for (E2eeEnvelopeRequest envelope : envelopes) {
@@ -773,19 +839,40 @@ public class MessageService {
             }
         }
         List<UUID> memberIds = memberRepository.findMemberUserIds(conversation.getId());
+        var devices = e2eeDeviceService.getObject();
+        // A member with zero active devices cannot be covered by any envelope;
+        // accepting the send would store a message that member can never
+        // decrypt. Read readiness and the required device set from the SAME
+        // active-device snapshot so the two can never disagree.
+        List<E2eeDeviceView> activeDevices =
+                devices.activeDevicesForMembers(memberIds);
+        Set<UUID> membersWithDevices = new HashSet<>();
+        Set<UUID> required = new HashSet<>();
+        for (E2eeDeviceView device : activeDevices) {
+            membersWithDevices.add(device.userId());
+            required.add(device.deviceId());
+        }
+        if (!membersWithDevices.containsAll(memberIds)) {
+            throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY,
+                    "Every member needs at least one active E2EE device before sending");
+        }
         // The wire set must equal the whole active device set of the members —
         // a missing device (e.g. enrolled after the sender's directory
         // snapshot) could never unwrap, and an extra one is rejected the same
         // way so the client cannot distinguish them. The member owner rows
         // were locked FOR NO KEY UPDATE before the conversation row, so this
-        // snapshot cannot interleave with an in-flight enrollment.
-        Set<UUID> required = new HashSet<>(
-                e2eeDeviceService.getObject().activeDeviceIdsForMembers(memberIds));
-        if (!required.equals(deviceIds)) {
+        // snapshot cannot interleave with an in-flight enrollment. A v2 chat
+        // additionally requires every active device to carry a signing key.
+        if (!required.equals(deviceIds)
+                || (conversation.getE2eeVersion() == 2 && !devices.allMembersHaveSigningKeys(memberIds))) {
             throw ApiException.of(ApiErrorCode.E2EE_STALE_DEVICES,
                     "e2eeEnvelopes must cover exactly the active devices of all members");
         }
-        return E2eeEnvelopes.toJson(envelopes);
+        return new E2eePayload(expectedScheme, E2eeEnvelopes.toJson(envelopes));
+    }
+
+    /** Validated encrypted send: scheme to persist and the envelope JSON. */
+    private record E2eePayload(String encryption, String envelopesJson) {
     }
 
     private SendResult replayExisting(UUID conversationId, MessageRow row) {
@@ -794,6 +881,9 @@ public class MessageService {
                     "clientMessageId already used in a different conversation");
         }
         MessageResponse broadcast = toBroadcastResponse(row);
+        // No fan-out snapshot on replays: the stored row's suppression flag
+        // and admission snapshot belong to the transaction that created it,
+        // so the listeners keep their post-commit queries for this path.
         eventPublisher.publishEvent(new MessageCreatedEvent(conversationId, broadcast, null, true));
         return new SendResult(scopeReplyPreviewToViewer(broadcast, row.senderId()), false);
     }
@@ -805,10 +895,7 @@ public class MessageService {
     @Transactional(readOnly = true)
     public MessagePageResponse getHistory(UUID userId, UUID conversationId,
                                           Long beforeSeq, Long afterSeq, Integer limit) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         if (beforeSeq != null && afterSeq != null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "beforeSeq and afterSeq are mutually exclusive");
@@ -823,7 +910,7 @@ public class MessageService {
         boolean hasMore = rows.size() > pageSize;
         List<MessageRow> page = hasMore ? rows.subList(0, pageSize) : rows;
 
-        List<MessageResponse> items = hydrateResponses(page, userId, true);
+        List<MessageResponse> items = responses.forPage(page, userId);
         Long nextBeforeSeq = (afterSeq != null || items.isEmpty())
                 ? null : items.get(items.size() - 1).seq();
         return new MessagePageResponse(items, nextBeforeSeq, hasMore);
@@ -837,11 +924,19 @@ public class MessageService {
     @Transactional
     public MessageResponse edit(UUID userId, UUID conversationId, UUID messageId,
                                 EditMessageRequest request) {
-        lockConversationForMemberWrite(conversationId, userId);
+        Conversation conversation = lockConversationForMemberWrite(conversationId, userId);
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         requireMessageConversation(message, conversationId);
+        requireAdmittedAtMessage(conversationId, userId, message);
         requireMessageAuthor(message, userId);
+        DirectBlockState blockState = resolveDirectBlockState(conversation, userId);
+        if (blockState.callerBlockedPeer()) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockState.peerBlockedCaller() && !message.isPeerSuppressed()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Cannot edit message in this conversation");
+        }
         if (message.getDeletedAt() != null || isExpired(message)) {
             throw ApiException.of(ApiErrorCode.MESSAGE_DELETED, "Message was deleted");
         }
@@ -862,19 +957,34 @@ public class MessageService {
                     "content must contain 1 to " + MAX_CONTENT_LENGTH + " characters");
         }
 
+        boolean contentChanged = !normalized.equals(message.getContent());
         List<MessageMentionResponse> existingMentions = mentionRepository == null
                 ? List.of() : mentionRepository.findByMessageId(messageId);
-        List<MessageMentionRequest> requestedMentions = request.mentions() == null
-                ? existingMentions.stream()
+        boolean mentionsProvided = request.mentions() != null;
+        if (contentChanged && !mentionsProvided && !existingMentions.isEmpty()) {
+            // Stored mention offsets point into the OLD text. When content
+            // moves, keep them only if every stored mention targets a member
+            // who has since left (those are stripped by the mention validator, not
+            // carried forward); otherwise the client must resend the ranges.
+            Set<UUID> currentMemberIds =
+                    new HashSet<>(memberRepository.findMemberUserIds(conversationId));
+            boolean hasCurrentMemberMention = existingMentions.stream()
+                    .anyMatch(mention -> currentMemberIds.contains(mention.userId()));
+            if (hasCurrentMemberMention) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "mentions must be resent when editing content with member mentions");
+            }
+        }
+        List<MessageMentionRequest> requestedMentions = mentionsProvided
+                ? request.mentions()
+                : existingMentions.stream()
                         .map(mention -> new MessageMentionRequest(
                                 mention.userId(), mention.offset(), mention.length()))
-                        .toList()
-                : request.mentions();
+                        .toList();
         boolean mentionAll = request.mentionAll() == null
                 ? message.isMentionAll() : request.mentionAll();
-        MentionState mentionState = validateMentions(conversationId, userId, message.getType(),
-                normalized, requestedMentions, mentionAll);
-        boolean contentChanged = !normalized.equals(message.getContent());
+        var mentionState = mentionValidator.validate(conversationId, userId, message.getType(),
+                normalized, requestedMentions, mentionAll, existingMentions);
         boolean mentionsChanged = !mentionState.mentions().equals(existingMentions)
                 || mentionState.mentionAll() != message.isMentionAll();
 
@@ -885,7 +995,7 @@ public class MessageService {
             return toResponse(row, userId);
         }
 
-        java.time.Instant editedAt = java.time.Instant.now().truncatedTo(ChronoUnit.MICROS);
+        java.time.Instant editedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (message.getEditedAt() != null && !editedAt.isAfter(message.getEditedAt())) {
             editedAt = message.getEditedAt().plus(1, ChronoUnit.MICROS);
         }
@@ -915,6 +1025,7 @@ public class MessageService {
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         requireMessageConversation(message, conversationId);
+        requireAdmittedAtMessage(conversationId, userId, message);
 
         boolean groupAdmin = conversation.getType() == Conversation.Type.GROUP
                 && memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
@@ -1006,10 +1117,7 @@ public class MessageService {
     @Transactional(readOnly = true)
     public MessagePageResponse search(UUID userId, UUID conversationId, String query,
                                       Integer limit, Long beforeSeq) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         if (query == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "q is required");
         }
@@ -1025,7 +1133,7 @@ public class MessageService {
                 .toList();
         boolean hasMore = rows.size() > pageSize;
         List<MessageRow> page = hasMore ? rows.subList(0, pageSize) : rows;
-        List<MessageResponse> items = hydrateResponses(page, userId, true);
+        List<MessageResponse> items = responses.forPage(page, userId);
         Long nextBeforeSeq = items.isEmpty() ? null : items.get(items.size() - 1).seq();
         return new MessagePageResponse(items, nextBeforeSeq, hasMore);
     }
@@ -1073,7 +1181,26 @@ public class MessageService {
         // membership query or auto-flushing write.
         lockConversationForWrite(conversationId);
         requireMember(conversationId, actingUserId);
+        return insertAndBroadcastSystemMessage(actingUserId, conversationId, content, subjectUserId, true);
+    }
 
+    /**
+     * Posts a server-authored {@code SYSTEM} line triggered by an ADMIN-only
+     * control action (such as emergency E2EE disablement) where the acting
+     * administrator is not a conversation member and holds no read watermark.
+     */
+    public MessageResponse postAdminSystemMessage(UUID actingAdminId, UUID conversationId, String content) {
+        if (content == null || content.isBlank()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "System message content must not be blank");
+        }
+        lockConversationForWrite(conversationId);
+        return insertAndBroadcastSystemMessage(actingAdminId, conversationId, content, null, false);
+    }
+
+    private MessageResponse insertAndBroadcastSystemMessage(UUID actingUserId, UUID conversationId,
+                                                            String content, UUID subjectUserId,
+                                                            boolean advanceWatermark) {
         UUID clientMessageId = UUID.randomUUID();
         allocateChangeVersion(conversationId);
         messageRepository.insertIgnoringDuplicateKey(
@@ -1085,11 +1212,21 @@ public class MessageService {
                         ApiErrorCode.INTERNAL_ERROR, "System message insert/read-back inconsistency"));
 
         conversationRepository.advanceLastMessage(conversationId, row.id(), row.seq());
-        memberRepository.advanceReadWatermark(conversationId, actingUserId, row.seq());
+        if (advanceWatermark) {
+            memberRepository.advanceReadWatermark(conversationId, actingUserId, row.seq());
+        }
         log.info("System message {} (seq={}) stored in {} by {}", row.id(), row.seq(), conversationId, actingUserId);
 
         MessageResponse broadcast = toBroadcastResponse(row);
-        eventPublisher.publishEvent(new MessageCreatedEvent(conversationId, broadcast, subjectUserId));
+        // Fan-out snapshot: group membership mutations (including the caller
+        // that will remove the subject of this very line) serialize on this
+        // conversation row, so the in-transaction admitted list is the
+        // "admitted at createdAt" view every listener would re-read after
+        // commit — the removed member is deliberately in it, matching the
+        // topic frame they can still receive. A SYSTEM row is never
+        // peer-suppressed: the insert above stores the flag as false.
+        eventPublisher.publishEvent(new MessageCreatedEvent(conversationId, broadcast, subjectUserId,
+                false, memberRepository.findAdmittedUserIds(conversationId, row.createdAt()), null));
         return scopeReplyPreviewToViewer(broadcast, actingUserId);
     }
 
@@ -1105,15 +1242,14 @@ public class MessageService {
         if (request == null || request.upToSeq() == null || request.upToSeq() < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "upToSeq must be a non-negative seq");
         }
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
+        requireConversationMember(conversationId, userId);
         long upToSeq = request.upToSeq();
-        long latestSeq = messageRepository.findMaxSeqByConversationId(conversationId);
-        if (upToSeq > latestSeq) {
+        long latestAllowedSeq = Math.max(
+                messageRepository.findMaxSeqByConversationId(conversationId, userId),
+                memberRepository.findReadWatermark(conversationId, userId));
+        if (upToSeq > latestAllowedSeq) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "upToSeq cannot exceed the latest message sequence");
+                    "upToSeq cannot exceed the latest visible message sequence or stored watermark");
         }
         memberRepository.advanceReadWatermark(conversationId, userId, upToSeq);
         // Reading implies delivery: a read receipt without a delivered receipt
@@ -1133,14 +1269,13 @@ public class MessageService {
         if (upToSeq == null || upToSeq < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "upToSeq must be a non-negative seq");
         }
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
-        requireMember(conversationId, userId);
-        long latestSeq = messageRepository.findMaxSeqByConversationId(conversationId);
-        if (upToSeq > latestSeq) {
+        requireConversationMember(conversationId, userId);
+        long latestAllowedSeq = Math.max(
+                messageRepository.findMaxSeqByConversationId(conversationId, userId),
+                memberRepository.findDeliveredWatermark(conversationId, userId));
+        if (upToSeq > latestAllowedSeq) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "upToSeq cannot exceed the latest message sequence");
+                    "upToSeq cannot exceed the latest visible message sequence or stored watermark");
         }
         memberRepository.advanceDeliveredWatermark(conversationId, userId, upToSeq);
         long persistedWatermark = memberRepository.findDeliveredWatermark(conversationId, userId);
@@ -1165,11 +1300,11 @@ public class MessageService {
         Instant reactionRetentionCutoff = requestTime
                 .minus(syncProperties.getReactionRetentionDays(), ChronoUnit.DAYS);
 
-        List<SyncRequest.ConversationWatermark> watermarks = request.watermarks();
-        if (watermarks.size() > 100) {
-            log.warn("Clamping watermarks list from {} to 100 items for user {}", watermarks.size(), userId);
-            watermarks = watermarks.subList(0, 100);
-        }
+        List<SyncRequest.ConversationWatermark> watermarks = prepareWatermarks(
+                request.watermarks(),
+                syncProperties.isDeduplicateWatermarks(),
+                syncProperties.getMaxWatermarks(),
+                userId);
 
         // The caller's own mute/archive flags, batched once for the whole request
         // (no N+1) so a preference changed on another device is reflected here.
@@ -1181,18 +1316,9 @@ public class MessageService {
             flagsByConversation.put(flags.conversationId(), flags);
         }
 
-        if (since != null) {
-            if (!since.isBefore(reactionRetentionCutoff)) {
-                List<UUID> reactionConversations = watermarks.stream()
-                        .map(SyncRequest.ConversationWatermark::conversationId)
-                        .filter(flagsByConversation::containsKey)
-                        .distinct()
-                        .sorted()
-                        .toList();
-                for (UUID conversationId : reactionConversations) {
-                    reactionEventRepository.lockConversationEvents(conversationId);
-                }
-            }
+        boolean reactionLocksHeld = since != null && !since.isBefore(reactionRetentionCutoff);
+        if (reactionLocksHeld) {
+            lockReactionConversations(watermarks, flagsByConversation);
         }
 
         if (isVersion2Request(request, watermarks)) {
@@ -1201,7 +1327,67 @@ public class MessageService {
                     reactionRetentionCutoff, flagsByConversation);
         }
 
-        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>();
+        List<UUID> memberIds = watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .toList();
+        if (memberIds.isEmpty()) {
+            return new SyncResponse(List.of(), requestTime);
+        }
+
+        Map<UUID, Long> maxSeqByConversation = new HashMap<>();
+        if (memberIds.size() == 1) {
+            UUID onlyId = memberIds.get(0);
+            maxSeqByConversation.put(onlyId, messageRepository.findMaxSeqByConversationId(onlyId, userId));
+        } else {
+            for (var row : messageRepository.findMaxSeqByConversationIds(memberIds, userId)) {
+                maxSeqByConversation.put(row.conversationId(), row.maxSeq());
+            }
+        }
+
+        // For multi-conversation V1 syncs, probe edited/deleted/reaction activity
+        // in batched round trips so unchanged conversations skip per-conversation scans.
+        // Single-conversation syncs query directly without extra probe overhead.
+        Set<UUID> editedConversationIds = null;
+        Set<UUID> deletedConversationIds = null;
+        Set<UUID> reactionConversationIds = null;
+        if (since != null && memberIds.size() > 1) {
+            editedConversationIds = new HashSet<>();
+            deletedConversationIds = new HashSet<>();
+            for (Object[] entry : messageRepository.findConversationIdsWithMutationsSince(userId, memberIds, since)) {
+                if (entry == null || entry.length < 2 || entry[0] == null || entry[1] == null) {
+                    continue;
+                }
+                UUID convId = entry[0] instanceof UUID uuid ? uuid : UUID.fromString(entry[0].toString());
+                String kind = entry[1].toString();
+                if ("E".equals(kind)) {
+                    editedConversationIds.add(convId);
+                } else if ("D".equals(kind)) {
+                    deletedConversationIds.add(convId);
+                }
+            }
+            if (reactionLocksHeld) {
+                reactionConversationIds = reactionEventRepository.findConversationIdsWithEventsSince(
+                        userId, memberIds, since);
+            }
+        }
+
+        record PendingV1Delta(
+                UUID conversationId,
+                int newStart, int newEnd,
+                int editedStart, int editedEnd,
+                List<UUID> deletedMessageIds,
+                List<ReactionUpdatedPayload> reactionUpdates,
+                long maxSeq,
+                boolean hasMore,
+                Long reactionCursor,
+                boolean reactionsFullRefresh,
+                MemberFlagsRow flags
+        ) {}
+
+        List<MessageRow> allRowsToHydrate = new ArrayList<>();
+        List<PendingV1Delta> pendingDeltas = new ArrayList<>();
         // Legacy exposes one timestamp cursor for every conversation and change
         // stream, so an overflow in any one stream caps the whole response.
         Instant legacyServerTime = requestTime;
@@ -1211,49 +1397,54 @@ public class MessageService {
 
             // Membership was batched once in findMemberFlags; missing rows are
             // unknown conversations or conversations the caller does not belong to.
-            if (!flagsByConversation.containsKey(conversationId)) {
+            MemberFlagsRow flags = flagsByConversation.get(conversationId);
+            if (flags == null) {
                 continue;
             }
 
+            // 5 (pre-fetched): Max seq bounds findSyncRowsAfter — skip the query when caught up.
+            long maxSeq = maxSeqByConversation.getOrDefault(conversationId, 0L);
+
             // 1. New messages after lastSeq
-            List<MessageRow> newRows = messageRepository.findSyncRowsAfter(
-                    userId, conversationId, lastSeq, PageRequest.of(0, limit + 1));
-            boolean hasMore = newRows.size() > limit;
-            List<MessageRow> pageRows = hasMore ? newRows.subList(0, limit) : newRows;
-            List<MessageResponse> newMessages = hydrateResponses(pageRows, userId, true);
+            boolean hasMore = false;
+            int newStart = allRowsToHydrate.size();
+            if (maxSeq > lastSeq) {
+                List<MessageRow> newRows = messageRepository.findSyncRowsAfter(
+                        userId, conversationId, lastSeq, PageRequest.of(0, limit + 1));
+                hasMore = newRows.size() > limit;
+                List<MessageRow> pageRows = hasMore ? newRows.subList(0, limit) : newRows;
+                allRowsToHydrate.addAll(pageRows);
+            }
+            int newEnd = allRowsToHydrate.size();
 
             // 2. Edited messages since timestamp (with seq <= lastSeq)
-            List<MessageResponse> editedMessages = List.of();
-            if (since != null) {
-                List<MessageRow> editedRows = messageRepository.findSyncEditedRowsSince(userId, conversationId, lastSeq, since);
-                TimestampedPage<MessageRow> editedPage = pageTimestampedChanges(
-                        editedRows, limit, MessageRow::editedAt);
+            int editedStart = allRowsToHydrate.size();
+            if (since != null && (editedConversationIds == null || editedConversationIds.contains(conversationId))) {
+                List<MessageSearchProjection> editedRows = messageRepository.findSyncEditedRowsPage(
+                        userId, conversationId, lastSeq, since, limit);
+                TimestampedPage<MessageSearchProjection> editedPage = pageTimestampedChanges(
+                        editedRows, limit, MessageSearchProjection::getEditedAt);
                 if (editedPage.hasMore()) {
                     hasMore = true;
                     legacyServerTime = earlier(legacyServerTime, editedPage.boundaryTimestamp());
                 }
-                editedMessages = hydrateResponses(editedPage.items(), userId, true);
+                for (MessageSearchProjection editedRow : editedPage.items()) {
+                    allRowsToHydrate.add(toMessageRow(editedRow));
+                }
             }
+            int editedEnd = allRowsToHydrate.size();
 
             // 3. Deleted message IDs since timestamp (with seq <= lastSeq)
             List<UUID> deletedMessageIds = List.of();
-            if (since != null) {
-                List<UUID> allDeleted = messageRepository.findSyncDeletedMessageIdsSince(userId, conversationId, lastSeq, since);
-                if (allDeleted.size() > limit) {
-                    List<MessageDeletionChange> deletedChanges = messageRepository.findSyncDeletedChangesSince(
-                            userId, conversationId, lastSeq, since);
-                    TimestampedPage<MessageDeletionChange> deletedPage = pageTimestampedChanges(
-                            deletedChanges, limit, MessageDeletionChange::deletedAt);
-                    deletedMessageIds = deletedPage.items().stream()
-                            .map(MessageDeletionChange::messageId)
-                            .toList();
-                    if (deletedPage.hasMore()) {
-                        hasMore = true;
-                        legacyServerTime = earlier(legacyServerTime, deletedPage.boundaryTimestamp());
-                    }
-                } else {
-                    // Keep the existing query and order for ordinary small syncs.
-                    deletedMessageIds = allDeleted;
+            if (since != null && (deletedConversationIds == null || deletedConversationIds.contains(conversationId))) {
+                List<MessageDeletionChange> deletedChanges = messageRepository.findSyncDeletedChangesPage(
+                        userId, conversationId, lastSeq, since, limit);
+                TimestampedPage<MessageDeletionChange> deletedPage = pageTimestampedChanges(
+                        deletedChanges, limit, MessageDeletionChange::getDeletedAt);
+                deletedMessageIds = deletedPage.items().stream().map(MessageDeletionChange::getMessageId).toList();
+                if (deletedPage.hasMore()) {
+                    hasMore = true;
+                    legacyServerTime = earlier(legacyServerTime, deletedPage.boundaryTimestamp());
                 }
             }
 
@@ -1270,49 +1461,97 @@ public class MessageService {
                     // so a partial delta could silently miss changes.
                     reactionsFullRefresh = true;
                 } else {
-                    ReactionDelta reactionDelta = reactionUpdates(userId, conversationId, since, wm.reactionCursor());
-                    reactionUpdates = reactionDelta.updates();
-                    reactionCursor = reactionDelta.cursor();
-                    if (reactionDelta.truncated()) {
-                        hasMore = true;
+                    // If the clock moves back, this can be the first eligible read.
+                    // Take the same ordered set of locks before reading any reactions.
+                    if (!reactionLocksHeld) {
+                        lockReactionConversations(watermarks, flagsByConversation);
+                        reactionLocksHeld = true;
+                    }
+                    if (wm.reactionCursor() != null
+                            || reactionConversationIds == null
+                            || reactionConversationIds.contains(conversationId)) {
+                        ReactionDelta reactionDelta = readReactionUpdates(
+                                userId, conversationId, since, wm.reactionCursor());
+                        reactionUpdates = reactionDelta.updates();
+                        reactionCursor = reactionDelta.cursor();
+                        if (reactionDelta.truncated()) {
+                            hasMore = true;
+                        }
                     }
                 }
             }
 
-            // 5. Max seq
-            long maxSeq = messageRepository.findMaxSeqByConversationId(conversationId);
-
-            // 6. The caller's own mute/archive/pin flags; a mute whose instant
-            //    has passed is reported as not muted (lazy expiry, no sweep job).
-            MemberFlagsRow flags = flagsByConversation.get(conversationId);
-            boolean muted = flags != null && flags.isMutedAt(requestTime);
-            java.time.Instant mutedUntil = flags == null ? null : flags.effectiveMutedUntil(requestTime);
-            boolean archived = flags != null && flags.archived();
-            boolean pinned = flags != null && flags.pinned();
-            java.time.Instant pinnedAt = pinned ? flags.pinnedAt() : null;
-
-            deltas.add(new SyncResponse.ConversationDelta(
+            pendingDeltas.add(new PendingV1Delta(
                     conversationId,
-                    newMessages,
-                    editedMessages,
+                    newStart, newEnd,
+                    editedStart, editedEnd,
                     deletedMessageIds,
                     reactionUpdates,
                     maxSeq,
                     hasMore,
                     reactionCursor,
                     reactionsFullRefresh,
+                    flags));
+        }
+
+        List<MessageResponse> hydratedAll = responses.forPage(allRowsToHydrate, userId);
+        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
+        for (PendingV1Delta pending : pendingDeltas) {
+            List<MessageResponse> newMessages = pending.newStart() == pending.newEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.newStart(), pending.newEnd()));
+            List<MessageResponse> editedMessages = pending.editedStart() == pending.editedEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.editedStart(), pending.editedEnd()));
+
+            // 6. The caller's own mute/archive/pin flags; a mute whose instant
+            //    has passed is reported as not muted (lazy expiry, no sweep job).
+            MemberFlagsRow flags = pending.flags();
+            boolean muted = flags.isMutedAt(requestTime);
+            java.time.Instant mutedUntil = flags.effectiveMutedUntil(requestTime);
+            boolean archived = flags.archived();
+            boolean pinned = flags.pinned();
+            java.time.Instant pinnedAt = pinned ? flags.pinnedAt() : null;
+
+            deltas.add(new SyncResponse.ConversationDelta(
+                    pending.conversationId(),
+                    newMessages,
+                    editedMessages,
+                    pending.deletedMessageIds(),
+                    pending.reactionUpdates(),
+                    pending.maxSeq(),
+                    pending.hasMore(),
+                    pending.reactionCursor(),
+                    pending.reactionsFullRefresh(),
                     muted,
                     mutedUntil,
                     archived,
                     pinned,
                     pinnedAt,
                     null, null, null, null, null, null,
-                    flags == null ? null
-                            : flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()
+                    flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()
             ));
         }
 
         return new SyncResponse(deltas, legacyServerTime);
+    }
+
+    private void lockReactionConversations(List<SyncRequest.ConversationWatermark> watermarks,
+                                           Map<UUID, MemberFlagsRow> flagsByConversation) {
+        List<UUID> memberIds = watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .sorted()
+                .toList();
+        if (memberIds.isEmpty()) {
+            return;
+        }
+        if (memberIds.size() == 1) {
+            reactionEventRepository.lockConversationEvents(memberIds.get(0));
+            return;
+        }
+        reactionEventRepository.lockConversationEventsBatch(memberIds);
     }
 
     private record TimestampedPage<T>(List<T> items, boolean hasMore, Instant boundaryTimestamp) {
@@ -1339,6 +1578,48 @@ public class MessageService {
         return requested != null
                 ? Math.max(1, Math.min(requested, max))
                 : SYNC_LIMIT_PER_CONV_DEFAULT;
+    }
+
+    private static List<SyncRequest.ConversationWatermark> prepareWatermarks(
+            List<SyncRequest.ConversationWatermark> input, boolean deduplicate, int maxItems, UUID userId) {
+        List<SyncRequest.ConversationWatermark> prepared;
+        if (deduplicate) {
+            Map<UUID, SyncRequest.ConversationWatermark> byConversation = new LinkedHashMap<>(input.size());
+            for (SyncRequest.ConversationWatermark wm : input) {
+                byConversation.merge(wm.conversationId(), wm,
+                        MessageService::higherWatermark);
+            }
+            prepared = List.copyOf(byConversation.values());
+        } else {
+            prepared = input;
+        }
+        int cap = Math.max(1, maxItems);
+        if (prepared.size() > cap) {
+            if (deduplicate) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "watermarks must not exceed " + cap + " distinct conversations");
+            }
+            log.warn("Clamping watermarks list from {} to {} items for user {}",
+                    prepared.size(), cap, userId);
+            return prepared.subList(0, cap);
+        }
+        return prepared;
+    }
+
+    private static SyncRequest.ConversationWatermark higherWatermark(
+            SyncRequest.ConversationWatermark a, SyncRequest.ConversationWatermark b) {
+        int cmp = Long.compare(a.lastSeq(), b.lastSeq());
+        if (cmp == 0) cmp = compareNullable(a.generation(), b.generation());
+        if (cmp == 0) cmp = compareNullable(a.reactionCursor(), b.reactionCursor());
+        if (cmp == 0) cmp = compareNullable(a.changeCursor(), b.changeCursor());
+        return cmp >= 0 ? a : b;
+    }
+
+    private static int compareNullable(Long a, Long b) {
+        if (a == null && b == null) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+        return Long.compare(a, b);
     }
 
     private static void validateSyncVersionFields(SyncRequest request) {
@@ -1374,7 +1655,47 @@ public class MessageService {
                                      Instant requestTime,
                                      Instant reactionRetentionCutoff,
                                      Map<UUID, MemberFlagsRow> flagsByConversation) {
-        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>();
+        List<UUID> memberIds = watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .toList();
+        if (memberIds.isEmpty()) {
+            return new SyncResponse(List.of(), requestTime, 2);
+        }
+
+        Map<UUID, SyncFence> fencesByConversation = new HashMap<>();
+        if (memberIds.size() == 1) {
+            UUID onlyId = memberIds.get(0);
+            messageRepository.findSyncFence(userId, onlyId)
+                    .ifPresent(fence -> fencesByConversation.put(onlyId, fence));
+        } else {
+            for (var fence : messageRepository.findSyncFences(userId, memberIds)) {
+                fencesByConversation.put(fence.conversationId(), fence.toSyncFence());
+            }
+        }
+
+        Set<UUID> reactionConversationIds = null;
+        if (since != null && !since.isBefore(reactionRetentionCutoff) && memberIds.size() > 1) {
+            reactionConversationIds = reactionEventRepository.findConversationIdsWithEventsSince(
+                    userId, memberIds, since);
+        }
+
+        record PendingV2Delta(
+                UUID conversationId,
+                MemberFlagsRow flags,
+                SyncFence fence,
+                int changeStart, int changeEnd,
+                long nextCursor,
+                boolean changeHasMore,
+                boolean reset,
+                List<ReactionUpdatedPayload> reactionUpdates,
+                Long reactionCursor,
+                boolean reactionsFullRefresh
+        ) {}
+
+        List<MessageRow> allChangeRows = new ArrayList<>();
+        List<PendingV2Delta> pendingDeltas = new ArrayList<>();
         for (SyncRequest.ConversationWatermark watermark : watermarks) {
             UUID conversationId = watermark.conversationId();
             MemberFlagsRow flags = flagsByConversation.get(conversationId);
@@ -1382,9 +1703,9 @@ public class MessageService {
                 continue;
             }
 
-            // This single plain projection both rechecks membership and captures
-            // H/G. It takes no conversation/message row lock after advisory locks.
-            SyncFence fence = messageRepository.findSyncFence(userId, conversationId).orElse(null);
+            // The projection rechecks membership and captures H/G and maxSeq
+            // without taking conversation or message row locks.
+            SyncFence fence = fencesByConversation.get(conversationId);
             if (fence == null) {
                 continue;
             }
@@ -1395,59 +1716,83 @@ public class MessageService {
                     || (requestedGeneration != null && requestedGeneration != fence.generation())
                     || (requestedCursor > 0 && requestedGeneration == null);
 
-            List<MessageResponse> changes = List.of();
-            long nextCursor = 0;
+            int changeStart = allChangeRows.size();
+            long nextCursor = reset ? 0 : fence.changeUpperBound();
             boolean changeHasMore = false;
             List<ReactionUpdatedPayload> reactionUpdates = List.of();
             Long reactionCursor = null;
             boolean reactionsFullRefresh = false;
 
-            if (!reset) {
+            if (!reset && requestedCursor < nextCursor) {
                 List<MessageRow> rows = messageRepository.findSyncChangesBetween(
                         userId, conversationId, requestedCursor, fence.changeUpperBound(),
                         PageRequest.of(0, limit + 1));
                 changeHasMore = rows.size() > limit;
                 List<MessageRow> page = changeHasMore ? rows.subList(0, limit) : rows;
-                changes = hydrateResponses(page, userId, true);
-                nextCursor = changeHasMore
-                        ? page.get(page.size() - 1).changeVersion()
-                        : fence.changeUpperBound();
+                allChangeRows.addAll(page);
+                if (changeHasMore) {
+                    nextCursor = page.get(page.size() - 1).changeVersion();
+                }
+            }
+            int changeEnd = allChangeRows.size();
 
-                if (since != null) {
-                    if (since.isBefore(reactionRetentionCutoff)) {
-                        reactionsFullRefresh = true;
-                    } else {
-                        ReactionDelta reactionDelta = reactionUpdates(
-                                userId, conversationId, since, watermark.reactionCursor());
-                        reactionUpdates = reactionDelta.updates();
-                        reactionCursor = reactionDelta.cursor();
-                    }
+            if (!reset && since != null) {
+                if (since.isBefore(reactionRetentionCutoff)) {
+                    reactionsFullRefresh = true;
+                } else if (watermark.reactionCursor() != null
+                        || reactionConversationIds == null
+                        || reactionConversationIds.contains(conversationId)) {
+                    ReactionDelta reactionDelta = readReactionUpdates(
+                            userId, conversationId, since, watermark.reactionCursor());
+                    reactionUpdates = reactionDelta.updates();
+                    reactionCursor = reactionDelta.cursor();
                 }
             }
 
-            boolean hasMore = !reset && (changeHasMore || reactionCursor != null);
+            pendingDeltas.add(new PendingV2Delta(
+                    conversationId,
+                    flags,
+                    fence,
+                    changeStart, changeEnd,
+                    nextCursor,
+                    changeHasMore,
+                    reset,
+                    reactionUpdates,
+                    reactionCursor,
+                    reactionsFullRefresh));
+        }
+
+        List<MessageResponse> hydratedAll = responses.forPage(allChangeRows, userId);
+        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
+        for (PendingV2Delta pending : pendingDeltas) {
+            List<MessageResponse> changes = pending.changeStart() == pending.changeEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.changeStart(), pending.changeEnd()));
+            boolean hasMore = !pending.reset() && (pending.changeHasMore() || pending.reactionCursor() != null);
+            MemberFlagsRow flags = pending.flags();
+            SyncFence fence = pending.fence();
             boolean muted = flags.isMutedAt(requestTime);
             boolean pinned = flags.pinned();
             deltas.add(new SyncResponse.ConversationDelta(
-                    conversationId,
+                    pending.conversationId(),
                     List.of(),
                     List.of(),
                     List.of(),
-                    reactionUpdates,
-                    messageRepository.findMaxSeqByConversationId(conversationId),
+                    pending.reactionUpdates(),
+                    fence.maxSeq(),
                     hasMore,
-                    reactionCursor,
-                    reactionsFullRefresh,
+                    pending.reactionCursor(),
+                    pending.reactionsFullRefresh(),
                     muted,
                     flags.effectiveMutedUntil(requestTime),
                     flags.archived(),
                     pinned,
                     pinned ? flags.pinnedAt() : null,
                     changes,
-                    reset ? 0L : nextCursor,
-                    reset ? false : changeHasMore,
+                    pending.nextCursor(),
+                    pending.changeHasMore(),
                     fence.changeUpperBound(),
-                    reset,
+                    pending.reset(),
                     fence.generation(),
                     flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()));
         }
@@ -1460,11 +1805,10 @@ public class MessageService {
      * message ids are returned); when the page is full the cursor is the last
      * event id consumed and the caller must resume from it.
      */
-    private ReactionDelta reactionUpdates(UUID userId, UUID conversationId, java.time.Instant since, Long cursor) {
+    private ReactionDelta readReactionUpdates(UUID userId, UUID conversationId, Instant since, Long cursor) {
         int cap = Math.max(1, syncProperties.getMaxReactionUpdates());
-        // A separate statement after this lock gets a fresh READ COMMITTED
-        // snapshot if it waited for a reaction transaction to commit.
-        reactionEventRepository.lockConversationEvents(conversationId);
+        // The transaction already holds the conversation lock. This separate statement
+        // gets a fresh READ COMMITTED snapshot after any wait on an earlier writer.
         List<ReactionEventId> events = reactionEventRepository.findSyncEventIdsSince(
                 userId, conversationId, since, cursor, cap + 1);
         boolean truncated = events.size() > cap;
@@ -1596,11 +1940,26 @@ public class MessageService {
 
     /** Caller must already hold the conversation row lock through transaction completion. */
     private long allocateChangeVersion(UUID conversationId) {
-        if (conversationRepository.incrementChangeVersion(conversationId) != 1) {
+        Long next = conversationRepository.incrementAndGetChangeVersion(conversationId);
+        if (next == null) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR,
                     "Message change version allocation failed");
         }
-        return conversationRepository.findChangeVersion(conversationId);
+        return next;
+    }
+
+    /**
+     * Checks membership before conversation existence so the common member path
+     * costs one PK lookup while preserving {@code CONVERSATION_NOT_FOUND} over
+     * {@code NOT_MEMBER} for non-members.
+     */
+    private void requireConversationMember(UUID conversationId, UUID userId) {
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            if (!conversationRepository.existsById(conversationId)) {
+                throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+            }
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
     }
 
     private void requireMember(UUID conversationId, UUID userId) {
@@ -1611,6 +1970,21 @@ public class MessageService {
 
     private static void requireMessageConversation(Message message, UUID conversationId) {
         if (!conversationId.equals(message.getConversation().getId())) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
+        }
+    }
+
+    /**
+     * Pre-join history fence for mutations: the actor must have been a member
+     * when the message was created. A re-admitted member — and a group admin
+     * who only became admin after the message was sent — therefore cannot
+     * edit, recall, or probe pre-join content, and the refusal is the same
+     * {@code MESSAGE_NOT_FOUND} a foreign id yields (no existence leak). The
+     * caller already holds the conversation row lock, so the membership row
+     * cannot change between this check and the write.
+     */
+    private void requireAdmittedAtMessage(UUID conversationId, UUID userId, Message message) {
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
         }
     }
@@ -1635,7 +2009,9 @@ public class MessageService {
                 new ConversationUpdatePayload(conversationId, conversation.getTitle(),
                         conversation.getAvatarUrl(), change, memberRepository.findMembers(conversationId),
                         conversation.isE2eeEnabled(),
-                        conversation.getDisappearingSeconds() == null ? 0 : conversation.getDisappearingSeconds()),
+                        conversation.getDisappearingSeconds() == null ? 0 : conversation.getDisappearingSeconds(),
+                        conversation.getWallpaperKey(),
+                        conversation.getWallpaperDim()),
                 List.of()));
     }
 
@@ -1659,85 +2035,6 @@ public class MessageService {
                 row.getClientMessageId(), row.getReplyToId(), row.getCreatedAt(),
                 row.getEditedAt(), row.getDeletedAt(), Boolean.TRUE.equals(row.getMentionAll()),
                 row.getChangeVersion(), row.getGeneration(), row.getExpiresAt());
-    }
-
-    private record MentionRange(int start, int end, MessageMentionResponse mention) {
-    }
-
-    private record MentionState(List<MessageMentionResponse> mentions, boolean mentionAll) {
-    }
-
-    private MentionState validateMentions(UUID conversationId, UUID actorId, Message.Type type,
-                                          String content, List<MessageMentionRequest> rawMentions,
-                                          boolean mentionAll) {
-        List<MessageMentionRequest> requested = rawMentions == null ? List.of() : rawMentions;
-        if (requested.size() > 20) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "At most 20 members can be mentioned");
-        }
-        if (requested.isEmpty() && !mentionAll) {
-            return new MentionState(List.of(), false);
-        }
-        if (type != Message.Type.TEXT) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mentions are supported on TEXT messages only");
-        }
-
-        Conversation conversation = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
-                        "Conversation not found"));
-        if (conversation.getType() != Conversation.Type.GROUP) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mentions are supported in groups only");
-        }
-        if (mentionAll) {
-            ConversationMember actor = memberRepository.findByConversation_IdAndUser_Id(conversationId, actorId)
-                    .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a conversation member"));
-            if (actor.getRole() != ConversationMember.Role.ADMIN) {
-                throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Only group admins can mention all members");
-            }
-        }
-
-        Set<UUID> currentMemberIds = requested.isEmpty()
-                ? Set.of() : new HashSet<>(memberRepository.findMemberUserIds(conversationId));
-        Set<UUID> targetIds = new HashSet<>();
-        List<MentionRange> ranges = new ArrayList<>();
-        for (MessageMentionRequest request : requested) {
-            if (request == null || request.userId() == null || request.offset() == null
-                    || request.length() == null || request.offset() < 0 || request.length() <= 0) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is invalid");
-            }
-            long endLong = (long) request.offset() + request.length();
-            if (content == null || endLong > content.length()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention range is outside message content");
-            }
-            int end = (int) endLong;
-            if (!isCodePointBoundary(content, request.offset()) || !isCodePointBoundary(content, end)) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Mention range cannot split a Unicode surrogate pair");
-            }
-            if (!targetIds.add(request.userId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "A member can be mentioned only once");
-            }
-            if (!currentMemberIds.contains(request.userId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Mention target must be a current group member");
-            }
-            ranges.add(new MentionRange(request.offset(), end,
-                    new MessageMentionResponse(request.userId(), request.offset(), request.length())));
-        }
-
-        ranges.sort(Comparator.comparingInt(MentionRange::start));
-        for (int index = 1; index < ranges.size(); index++) {
-            if (ranges.get(index).start() < ranges.get(index - 1).end()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Mention ranges cannot overlap");
-            }
-        }
-        List<MessageMentionResponse> mentions = ranges.stream().map(MentionRange::mention).toList();
-        return new MentionState(mentions, mentionAll);
-    }
-
-    private static boolean isCodePointBoundary(String content, int index) {
-        return index == 0 || index == content.length()
-                || !(Character.isHighSurrogate(content.charAt(index - 1))
-                && Character.isLowSurrogate(content.charAt(index)));
     }
 
     private MessageMentionRepository requireMentionRepository() {
@@ -1770,13 +2067,13 @@ public class MessageService {
         return type;
     }
 
-    private static String normalizedContent(Message.Type type, String content) {
+    private static String normalizedContent(Message.Type type, String content, int maxLength) {
         if (type == Message.Type.TEXT && (content == null || content.isBlank())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "TEXT messages require content");
         }
-        if (content != null && (content.length() > MAX_CONTENT_LENGTH || content.indexOf('\0') >= 0)) {
+        if (content != null && (content.length() > maxLength || content.indexOf('\0') >= 0)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Message content must be at most " + MAX_CONTENT_LENGTH + " characters");
+                    "Message content must be at most " + maxLength + " characters");
         }
         return content;
     }
@@ -1808,103 +2105,6 @@ public class MessageService {
         return replyToId;
     }
 
-    private static List<UUID> distinctIds(List<UUID> attachmentIds) {
-        if (attachmentIds == null) {
-            return List.of();
-        }
-        return attachmentIds.stream().filter(Objects::nonNull).distinct().toList();
-    }
-
-    /**
-     * Static type contract (phase-09): TEXT carries no attachments; every
-     * media type (IMAGE/VIDEO/AUDIO/FILE) carries at least one — a media
-     * message with nothing to render is a client bug, not a state the API
-     * stores. The list is capped so one send cannot fan out into unbounded
-     * bind work. Runs BEFORE the insert so bad payloads fail fast.
-     */
-    private static void validateAttachmentContract(Message.Type type, List<UUID> attachmentIds) {
-        if (type == Message.Type.TEXT) {
-            if (!attachmentIds.isEmpty()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "TEXT messages do not carry attachments");
-            }
-            return;
-        }
-        // SYSTEM never reaches here — parseType already rejected it.
-        if (attachmentIds.isEmpty()) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    type.name() + " messages require attachmentIds");
-        }
-        if (attachmentIds.size() > MAX_ATTACHMENTS_PER_MESSAGE) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Too many attachments (max " + MAX_ATTACHMENTS_PER_MESSAGE + ")");
-        }
-    }
-
-    /**
-     * Locks attachment rows in stable ID order before the message INSERT, so
-     * validation and single-use binding form one claim across concurrent sends.
-     */
-    private List<MessageAttachment> lockAttachments(List<UUID> attachmentIds) {
-        if (attachmentIds.isEmpty()) {
-            return List.of();
-        }
-        return attachmentRepository.findAllByIdForUpdateOrderById(attachmentIds);
-    }
-
-    /**
-     * A claimable row must exist, belong to the sender, and remain unbound;
-     * the sniffed MIME must also match the declared message type. Runs after
-     * the row lock and before INSERT, so invalid claims cannot consume seq.
-     */
-    private void validateAttachmentsReady(UUID senderId, Message.Type type, List<UUID> attachmentIds,
-                                          List<MessageAttachment> found) {
-        if (attachmentIds.isEmpty()) {
-            return;
-        }
-        if (found.size() != attachmentIds.size()) {
-            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND, "Attachment not found");
-        }
-        for (MessageAttachment attachment : found) {
-            if (!senderId.equals(attachment.getOwner().getId())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment is owned by another user");
-            }
-            if (attachment.getMessage() != null) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment is already bound to a message");
-            }
-            if (!mimeMatchesType(type, attachment.getMimeType())) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        "Attachment content does not match message type " + type.name());
-            }
-        }
-    }
-
-    /** The same managed rows locked and validated before INSERT are bound here. */
-    private void bindAttachments(UUID messageId, List<MessageAttachment> lockedAttachments) {
-        if (lockedAttachments.isEmpty()) {
-            return;
-        }
-        Message target = messageRepository.getReferenceById(messageId);
-        for (MessageAttachment attachment : lockedAttachments) {
-            attachment.bindTo(target);
-        }
-    }
-
-    /** IMAGE/VIDEO/AUDIO accept only their own sniffed family; FILE is the catch-all. */
-    private static boolean mimeMatchesType(Message.Type type, String mimeType) {
-        if (mimeType == null) {
-            return false;
-        }
-        return switch (type) {
-            case IMAGE -> mimeType.startsWith("image/");
-            case VIDEO -> mimeType.startsWith("video/");
-            case AUDIO -> mimeType.startsWith("audio/");
-            default -> true; // FILE accepts any whitelisted sniff
-        };
-    }
-
     private static int normalizeLimit(Integer limit) {
         if (limit == null) {
             return DEFAULT_PAGE_LIMIT;
@@ -1927,7 +2127,7 @@ public class MessageService {
      * reflects the sender — reaction state is cosmetic on a fresh frame.
      */
     MessageResponse toBroadcastResponse(MessageRow row) {
-        return hydrateResponses(List.of(row), row.senderId(), false, false).get(0);
+        return responses.forBroadcast(row);
     }
 
     /**
@@ -1954,141 +2154,11 @@ public class MessageService {
      * not the message author).
      */
     MessageResponse toResponse(MessageRow row, UUID viewerId) {
-        return hydrateResponses(List.of(row), viewerId).get(0);
+        return responses.forViewer(row, viewerId);
     }
 
     /** Batch hydration shared by history and pinned-message read models. */
     List<MessageResponse> toResponses(List<MessageRow> rows, UUID viewerId) {
-        return hydrateResponses(rows, viewerId, true);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId) {
-        return hydrateResponses(rows, viewerId, false);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId, boolean sync) {
-        return hydrateResponses(rows, viewerId, sync, true);
-    }
-
-    private List<MessageResponse> hydrateResponses(List<MessageRow> rows, UUID viewerId,
-                                                   boolean sync, boolean scopeReplyRefsToViewer) {
-        if (rows.isEmpty()) {
-            return List.of();
-        }
-        List<UUID> messageIds = rows.stream().map(MessageRow::id).toList();
-        Map<UUID, List<AttachmentResponse>> attachmentsByMessage =
-                attachmentRepository.findByMessage_IdIn(messageIds).stream()
-                        .collect(Collectors.groupingBy(
-                                attachment -> attachment.getMessage().getId(),
-                                Collectors.mapping(this::toAttachmentResponse, Collectors.toList())));
-        Map<UUID, List<ReactionView>> reactionsByMessage = reactionsByMessage(messageIds, viewerId);
-        Map<UUID, List<MessageMentionResponse>> mentionsByMessage = mentionRepository == null
-                ? Map.of() : mentionRepository.findByMessageIds(messageIds);
-        Map<UUID, ReplyRefResponse> replyRefsById = replyRefsById(rows.stream()
-                .map(MessageRow::replyToId)
-                .filter(Objects::nonNull)
-                .toList(), viewerId, scopeReplyRefsToViewer);
-        Map<UUID, MessageE2eeRow> e2eeById = new HashMap<>();
-        for (MessageE2eeRow e2eeRow : messageRepository.findE2eeByIdIn(messageIds)) {
-            e2eeById.put(e2eeRow.id(), e2eeRow);
-        }
-
-        return rows.stream()
-                .map(row -> toResponse(row,
-                        attachmentsByMessage.getOrDefault(row.id(), List.of()),
-                        reactionsByMessage.getOrDefault(row.id(), List.of()),
-                        row.replyToId() == null ? null : replyRefsById.get(row.replyToId()),
-                        mentionsByMessage.getOrDefault(row.id(), List.of()),
-                        e2eeById.get(row.id()), sync))
-                .toList();
-    }
-
-    private static MessageResponse toResponse(MessageRow row,
-                                              List<AttachmentResponse> attachments,
-                                              List<ReactionView> reactions,
-                                              ReplyRefResponse replyTo,
-                                              List<MessageMentionResponse> mentions,
-                                              MessageE2eeRow e2ee,
-                                              boolean sync) {
-        boolean deleted = row.deletedAt() != null;
-        return new MessageResponse(
-                row.id(), row.conversationId(), row.seq(), row.senderId(), row.senderDisplayName(),
-                row.type().name(), deleted ? null : row.content(), row.clientMessageId(),
-                sync && replyTo == null ? null : row.replyToId(),
-                replyTo, deleted ? List.of() : attachments, deleted ? List.of() : reactions,
-                row.createdAt(), row.editedAt(), row.deletedAt(), deleted ? List.of() : mentions,
-                !deleted && row.mentionAll(), row.changeVersion(), row.generation(),
-                e2ee == null ? null : e2ee.encryption(),
-                e2ee == null || deleted ? null : E2eeEnvelopes.parse(e2ee.e2eeEnvelopes()),
-                row.expiresAt());
-    }
-
-    /**
-     * One IN query → per-message emoji summaries, ordered by emoji for a
-     * stable wire array. {@code byMe} is computed against {@code viewerId}.
-     */
-    private Map<UUID, List<ReactionView>> reactionsByMessage(Collection<UUID> messageIds,
-                                                           UUID viewerId) {
-        if (messageIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, Map<String, List<UUID>>> grouped = new LinkedHashMap<>();
-        for (ReactionRow row : reactionRepository.findRowsByMessageIdIn(messageIds)) {
-            grouped.computeIfAbsent(row.messageId(), k -> new TreeMap<>())
-                    .computeIfAbsent(row.emoji(), k -> new ArrayList<>())
-                    .add(row.userId());
-        }
-        Map<UUID, List<ReactionView>> result = new LinkedHashMap<>();
-        grouped.forEach((messageId, byEmoji) -> result.put(messageId,
-                byEmoji.entrySet().stream()
-                        .map(e -> new ReactionView(
-                                e.getKey(), e.getValue().size(), e.getValue().contains(viewerId)))
-                        .toList()));
-        return result;
-    }
-
-    /**
-     * One IN query → reply-target previews. A soft-deleted target keeps its
-     * id and sender but loses its content ({@code deleted=true} renders the
-     * "Tin nhắn đã bị xóa" placeholder — plan §9.3.6).
-     *
-     * <p>Every read model is admission-scoped: a target the viewer was not a
-     * member for is dropped, the same strip the realtime fan-out applies per
-     * recipient. Shared broadcast frames cannot encode one admission answer
-     * per recipient, so {@link #toBroadcastResponse} passes
-     * {@code scopeToViewer=false} and lets delivery filter instead.
-     */
-    private Map<UUID, ReplyRefResponse> replyRefsById(Collection<UUID> replyToIds, UUID viewerId,
-                                                    boolean scopeToViewer) {
-        if (replyToIds.isEmpty()) {
-            return Map.of();
-        }
-        Map<UUID, ReplyRefResponse> result = new LinkedHashMap<>();
-        List<ReplyRefRow> refs = scopeToViewer
-                ? messageRepository.findAdmittedReplyRefsByIdIn(viewerId, replyToIds)
-                : messageRepository.findReplyRefsByIdIn(replyToIds);
-        for (ReplyRefRow row : refs) {
-            // An expired target previews as deleted even before the purge lands.
-            boolean deleted = row.deletedAt() != null
-                    || (row.expiresAt() != null && !row.expiresAt().isAfter(clock.instant()));
-            boolean encrypted = row.encryption() != null;
-            result.put(row.id(), new ReplyRefResponse(
-                    row.id(), row.senderId(), row.senderDisplayName(), row.type().name(),
-                    deleted || encrypted ? null : row.content(), deleted, row.createdAt(), encrypted));
-        }
-        return result;
-    }
-
-    private AttachmentResponse toAttachmentResponse(MessageAttachment attachment) {
-        return new AttachmentResponse(
-                attachment.getId(),
-                storageService.resolveUrl(attachment.getStorageKey()),
-                attachment.getOriginalName(),
-                attachment.getMimeType(),
-                attachment.getSizeBytes(),
-                attachment.getWidth(),
-                attachment.getHeight(),
-                attachment.getDurationMs(),
-                attachment.getBlurHash());
+        return responses.forPage(rows, viewerId);
     }
 }

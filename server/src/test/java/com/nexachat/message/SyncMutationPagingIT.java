@@ -6,12 +6,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -80,6 +81,8 @@ class SyncMutationPagingIT {
     @Autowired
     private MessageService messageService;
     @Autowired
+    private com.nexachat.auth.RateLimitService rateLimitService;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private record TestUser(UUID id, String accessToken) {
@@ -100,6 +103,11 @@ class SyncMutationPagingIT {
         String tag = "SYNCMUT" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
+    }
+
+    @BeforeEach
+    void resetRateLimitsBetweenCases() {
+        rateLimitService.reset();
     }
 
     @Test
@@ -310,6 +318,17 @@ class SyncMutationPagingIT {
         return deltas.get(0);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(SyncMutationPagingIT.class);
         var result = mockMvc.perform(post("/api/v1/auth/register")
@@ -324,11 +343,12 @@ class SyncMutationPagingIT {
     }
 
     private UUID createGroup(String title) throws Exception {
+        TestUser spectator = minimumRosterFixtureUser();
         JsonNode body = objectMapper.readTree(mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", bearer(alice))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "title", title, "memberIds", List.of(bob.id().toString())))))
+                                "title", title, "memberIds", List.of(bob.id().toString(), spectator.id().toString())))))
                 .andExpect(status().isCreated())
                 .andReturn()
                 .getResponse()

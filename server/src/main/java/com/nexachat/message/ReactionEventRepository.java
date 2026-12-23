@@ -7,7 +7,9 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Long> {
@@ -24,6 +26,42 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
             SELECT 1 FROM lock_acquired
             """, nativeQuery = true)
     Integer lockConversationEvents(@Param("conversationId") UUID conversationId);
+
+    /**
+     * Serializes reaction-event delta reads across multiple conversations in
+     * one round trip. Acquiring locks in PostgreSQL UUID order matches the
+     * canonical lock order used by multi-conversation sync callers.
+     */
+    @Query(value = """
+            WITH locked AS MATERIALIZED (
+                SELECT pg_advisory_xact_lock(hashtextextended(CAST(c.id AS text), 0))
+                FROM (SELECT id FROM conversations WHERE id IN :conversationIds ORDER BY id) c
+            )
+            SELECT COUNT(*) FROM locked
+            """, nativeQuery = true)
+    Integer lockConversationEventsBatch(@Param("conversationIds") Collection<UUID> conversationIds);
+
+    /**
+     * Batched probe for conversations that have at least one caller-visible
+     * reaction event strictly after {@code since}. Multi-conversation syncs
+     * call this after acquiring conversation reaction locks so unchanged
+     * conversations skip per-conversation event scans.
+     */
+    @Query(value = """
+            SELECT DISTINCT event.conversation_id
+            FROM reaction_events event
+            JOIN conversation_members member ON member.conversation_id = event.conversation_id
+                                              AND member.user_id = :userId
+            JOIN messages message ON message.id = event.message_id
+            WHERE event.conversation_id IN :conversationIds
+              AND event.created_at > :since
+              AND event.created_at >= member.joined_at
+              AND message.created_at >= member.joined_at
+              AND (message.peer_suppressed = false OR message.sender_id = :userId)
+            """, nativeQuery = true)
+    Set<UUID> findConversationIdsWithEventsSince(@Param("userId") UUID userId,
+                                                 @Param("conversationIds") Collection<UUID> conversationIds,
+                                                 @Param("since") Instant since);
 
     /**
      * Append one reaction change. {@code clock_timestamp()} is evaluated
@@ -43,28 +81,12 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
                @Param("action") String action);
 
     /**
-     * Keyset page of reaction events for one conversation, oldest id first.
-     * {@code cursor} is the last event id the client already received (0 when
-     * absent); {@code limit} is the page size. The first page filters by
-     * {@code created_at > since}; continuation pages use only the id cursor.
-     * Writers and readers hold the same transaction lock so ids are allocated
-     * in commit order and a late commit cannot fall behind a cursor.
+     * Apply current membership to both event and target before the cursor
+     * lookahead/limit. A peer-suppressed message is invisible to everyone but
+     * its sender, so its reaction events must not leak to the blocked peer
+     * through the sync feed either: the viewer sees events on suppressed
+     * rows only when the viewer is the sender.
      */
-    @Query(value = """
-            SELECT id, message_id AS "messageId"
-            FROM reaction_events
-            WHERE conversation_id = :conversationId
-              AND (CAST(:cursor AS bigint) IS NOT NULL OR created_at > :since)
-              AND id > COALESCE(CAST(:cursor AS bigint), 0)
-            ORDER BY id ASC
-            LIMIT :limit
-            """, nativeQuery = true)
-    List<ReactionEventId> findEventIdsSince(@Param("conversationId") UUID conversationId,
-                                            @Param("since") Instant since,
-                                            @Param("cursor") Long cursor,
-                                            @Param("limit") int limit);
-
-    /** Apply current membership to both event and target before the cursor lookahead/limit. */
     @Query(value = """
             SELECT event.id, event.message_id AS "messageId"
             FROM reaction_events event
@@ -73,6 +95,7 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
             JOIN messages message ON message.id=event.message_id
             WHERE event.conversation_id=:conversationId
               AND event.created_at >= member.joined_at AND message.created_at >= member.joined_at
+              AND (message.peer_suppressed = false OR message.sender_id = :userId)
               AND (CAST(:cursor AS bigint) IS NOT NULL OR event.created_at > :since)
               AND event.id > COALESCE(CAST(:cursor AS bigint),0)
             ORDER BY event.id ASC

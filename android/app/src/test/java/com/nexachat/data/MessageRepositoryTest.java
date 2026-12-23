@@ -8,15 +8,21 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+
+import org.mockito.Mockito;
 
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
@@ -35,10 +41,13 @@ import com.nexachat.core.database.PinDao;
 import com.nexachat.core.database.PinnedMessageEntity;
 import com.nexachat.core.database.ReactionDao;
 import com.nexachat.core.network.MessageApi;
+import com.nexachat.core.network.E2eeApi;
 import com.nexachat.core.network.NetworkMonitor;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.EditMessageRequest;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.MessageMention;
@@ -50,6 +59,7 @@ import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
+import com.nexachat.core.storage.SessionSnapshot;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -57,6 +67,7 @@ import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.subjects.CompletableSubject;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
@@ -84,6 +95,7 @@ import com.nexachat.core.common.Unit;
 /** RxJava repository coverage. DAO mocks implement the Room Rx contracts in memory. */
 public class MessageRepositoryTest {
     private static final String CONVERSATION_ID = "c-1";
+    private static final String STAGED_METADATA = "{\"mime\":\"video/mp4\",\"durationMs\":4000}";
     private final Map<String, MessageEntity> messages = new LinkedHashMap<>();
     private final Map<String, OutboxEntity> outbox = new LinkedHashMap<>();
     private final Map<String, ConversationEntity> conversations = new LinkedHashMap<>();
@@ -167,6 +179,12 @@ public class MessageRepositoryTest {
                 .map(ignored -> messages.values().stream()
                         .filter(row -> call.getArgument(0).equals(row.getConversationId()))
                         .sorted(java.util.Comparator.comparingLong(MessageEntity::getSeq)).toList()));
+        when(messageDao.observeByIds(anyList())).thenAnswer(call -> {
+            List<String> ids = call.getArgument(0);
+            return messageChanges.map(ignored -> messages.values().stream()
+                    .filter(row -> ids.contains(row.getId()))
+                    .sorted(java.util.Comparator.comparingLong(MessageEntity::getSeq)).toList());
+        });
         when(messageDao.maxSeq(anyString())).thenAnswer(call -> Single.fromCallable(() -> messages.values().stream()
                 .filter(row -> call.getArgument(0).equals(row.getConversationId()))
                 .mapToLong(MessageEntity::getSeq).max().orElse(0L)));
@@ -176,6 +194,13 @@ public class MessageRepositoryTest {
         when(messageDao.exists(anyString())).thenAnswer(call -> Single.fromCallable(() -> messages.containsKey(call.getArgument(0))));
         when(messageDao.deleteAll()).thenAnswer(call -> {
             messages.clear(); messageChanges.onNext(messageChanges.getValue() + 1); return Completable.complete();
+        });
+        when(messageDao.deleteBelowSeq(anyString(), anyLong())).thenAnswer(call -> {
+            String cid = call.getArgument(0);
+            long floor = call.getArgument(1);
+            messages.values().removeIf(row -> cid.equals(row.getConversationId()) && row.getSeq() < floor);
+            messageChanges.onNext(messageChanges.getValue() + 1);
+            return Completable.complete();
         });
 
         when(outboxDao.insert(any())).thenAnswer(call -> {
@@ -236,6 +261,15 @@ public class MessageRepositoryTest {
             ConversationEntity row = conversations.get(call.getArgument(0));
             if (row != null) conversations.put(row.getId(), conversationCopy(row, row.getLastMessageContent(),
                     row.getPeerReadSeq(), 0, row.getLastMessageDeleted()));
+            return Completable.complete();
+        });
+        when(conversationDao.clearUnreadIfReadUpTo(anyString(), anyLong())).thenAnswer(call -> {
+            ConversationEntity row = conversations.get(call.getArgument(0));
+            long seq = call.getArgument(1);
+            if (row != null && row.getUnreadCount() > 0 && row.getLastMessageSeq() <= seq) {
+                conversations.put(row.getId(), conversationCopy(row, row.getLastMessageContent(),
+                        row.getPeerReadSeq(), 0, row.getLastMessageDeleted()));
+            }
             return Completable.complete();
         });
         when(conversationDao.updateLastMessage(anyString(), anyLong(), any(), any(), anyLong(), anyBoolean(),
@@ -406,16 +440,37 @@ public class MessageRepositoryTest {
         assertTrue(captured.get(1).isMentionAll());
     }
 
-    @Test public void serverMentionErrorsSurfaceForRealtimeAndRestRejections() {
+    @Test public void realtimeValidationFailureIdentifiesOnlyTheRejectedOutboxRow() {
         TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
+        TestSubscriber<MessageRepository.SendValidationFailure> failures =
+                repository.getSendValidationFailures().test();
         await(repository.send(CONVERSATION_ID, "bad @mention"));
         String clientId = outbox.keySet().iterator().next();
+        events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", "unknown-id"));
+        failures.assertNoValues();
         events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", clientId));
         assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
-        errors.assertValue(error -> error instanceof ApiError.Unknown unknown
-                && "VALIDATION_FAILED".equals(unknown.getCode()));
+        failures.assertValue(new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId));
+        errors.assertNoValues();
+    }
 
-        errors = repository.getInteractionEvents().test();
+    @Test public void restValidationFailureIdentifiesOnlyTheRejectedOutboxRow() {
+        TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
+        TestSubscriber<MessageRepository.SendValidationFailure> failures =
+                repository.getSendValidationFailures().test();
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(
+                Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}"))));
+        await(repository.send(CONVERSATION_ID, "Plain text"));
+        String clientId = outbox.keySet().iterator().next();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        failures.assertValue(new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId));
+        errors.assertNoValues();
+    }
+
+    @Test public void restMentionPermissionFailureStillSurfaces() {
+        TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
         isOpen.onNext(false);
         when(session.sendMessage(anyString(), any())).thenReturn(false);
         when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(
@@ -430,7 +485,8 @@ public class MessageRepositoryTest {
         events.onNext(new ChatEvent.ConversationUpdated(
                 CONVERSATION_ID, "MEMBER_REMOVED", List.of("other-user")));
 
-        await(repository.send(CONVERSATION_ID, "hello"));
+        TestObserver<Void> result = repository.send(CONVERSATION_ID, "hello").test();
+        result.awaitDone(5, TimeUnit.SECONDS).assertError(IllegalStateException.class);
 
         assertTrue(outbox.isEmpty());
         errors.assertValue(error -> error instanceof ApiError.Unknown unknown
@@ -615,6 +671,174 @@ public class MessageRepositoryTest {
         when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(Response.error(403, body(""))));
         await(repository.send(CONVERSATION_ID, "rejected"));
         assertEquals(OutboxState.FAILED, outbox.values().iterator().next().getState());
+    }
+
+    @Test public void notificationReplyReportsAcceptedRealtimeAndOfflineQueuedSends() {
+        assertTrue(await(repository.sendNotificationReply(CONVERSATION_ID, "accepted")));
+        assertEquals(OutboxState.SENDING, outbox.values().iterator().next().getState());
+
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(failedCall(new IOException("offline")));
+        assertTrue(await(repository.sendNotificationReply(CONVERSATION_ID, "queued")));
+        assertEquals(2, outbox.values().stream()
+                .filter(row -> OutboxState.SENDING.equals(row.getState())).count());
+    }
+
+    @Test public void notificationReplyReportsTerminalRejectionAsNotSent() {
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(Response.error(403, body(""))));
+        assertFalse(await(repository.sendNotificationReply(CONVERSATION_ID, "rejected")));
+        assertEquals(OutboxState.FAILED, outbox.values().iterator().next().getState());
+    }
+
+    @Test public void notificationReplyReportsE2eePauseAsNotSent() {
+        com.nexachat.core.crypto.E2eeSession e2ee =
+                mock(com.nexachat.core.crypto.E2eeSession.class);
+        ConversationEntity conv = mock(ConversationEntity.class);
+        when(conv.isE2eeEnabled()).thenReturn(true);
+        conversations.put(CONVERSATION_ID, conv);
+        com.nexachat.core.crypto.KeysetTrustStore trustStore =
+                new com.nexachat.core.crypto.KeysetTrustStore(changedTrustDao(1_000L));
+        when(e2ee.encryptFor(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(Single.error(new com.nexachat.core.crypto.E2eeSession.E2eeException(
+                        MessageRepository.ERROR_E2EE_KEYSET_CHANGED)));
+        MessageRepository repo = repositoryWithTrust(e2ee, trustStore);
+        try {
+            assertFalse(await(repo.sendNotificationReply(CONVERSATION_ID, "paused reply")));
+            assertEquals(OutboxState.FAILED_PAUSED, outbox.values().iterator().next().getState());
+            verify(session, never()).sendMessage(anyString(), any());
+            verify(messageApi, never()).sendMessage(anyString(), any());
+        } finally {
+            repo.dispose();
+        }
+    }
+
+    @Test public void workerCannotResendWhileForegroundRestRejectionIsInFlight() throws Exception {
+        RxJavaPlugins.setIoSchedulerHandler(scheduler -> scheduler);
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        CountDownLatch foregroundStarted = new CountDownLatch(1);
+        CountDownLatch releaseRejection = new CountDownLatch(1);
+        CountDownLatch workerWaitingForSnapshot = new CountDownLatch(1);
+        SingleSubject<List<OutboxEntity>> workerSnapshot = SingleSubject.create();
+        when(outboxDao.pendingList(anyString())).thenReturn(
+                workerSnapshot.doOnSubscribe(ignored -> workerWaitingForSnapshot.countDown()));
+        List<String> attemptedIds = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(messageApi.sendMessage(anyString(), any())).thenAnswer(call -> {
+            SendMessageRequest request = call.getArgument(1);
+            String clientId = request.getClientMessageId();
+            attemptedIds.add(clientId);
+            if (attemptedIds.size() == 1) {
+                return responseCall(Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}")),
+                        () -> {
+                            foregroundStarted.countDown();
+                            try {
+                                assertTrue("Timed out holding the first response",
+                                        releaseRejection.await(8, TimeUnit.SECONDS));
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new AssertionError(interrupted);
+                            }
+                        });
+            }
+            return responseCall(Response.success(dto("retry-ok", clientId, "me-1", 1L)));
+        });
+
+        TestObserver<Void> foreground = repository.send(CONVERSATION_ID, "terminal rejection").test();
+        TestObserver<Void> worker;
+        try {
+            assertTrue("Foreground REST send did not start", foregroundStarted.await(8, TimeUnit.SECONDS));
+            worker = repository.flushOutboxForWorker().test();
+            assertTrue("Worker did not ask for its queue snapshot", workerWaitingForSnapshot.await(8, TimeUnit.SECONDS));
+            workerSnapshot.onSuccess(List.copyOf(outbox.values()));
+            worker.assertNotComplete();
+            assertEquals("Worker sent a second request while the first response was held", 1, attemptedIds.size());
+        } finally {
+            releaseRejection.countDown();
+            foreground.awaitDone(8, TimeUnit.SECONDS);
+        }
+        foreground.assertComplete();
+        worker.awaitDone(8, TimeUnit.SECONDS).assertComplete();
+        assertEquals("Worker must leave a rejected row for an explicit Retry", 1, attemptedIds.size());
+        String clientId = attemptedIds.getFirst();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        when(outboxDao.pendingList(anyString())).thenReturn(
+                Single.fromCallable(() -> List.copyOf(outbox.values())));
+        repository.retry(clientId).test().awaitDone(8, TimeUnit.SECONDS).assertComplete();
+        assertEquals(List.of(clientId, clientId), attemptedIds);
+        assertTrue(outbox.isEmpty());
+    }
+
+    @Test public void workerWaitsForRealtimeValidationBeforeSendingOverRest() {
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}"))));
+        await(repository.send(CONVERSATION_ID, "invalid"));
+        String clientId = outbox.keySet().iterator().next();
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", clientId));
+
+        worker.assertComplete();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+    }
+
+    @Test public void workerFallsBackToRestWhenRealtimeSendDisconnects() {
+        await(repository.send(CONVERSATION_ID, "lost connection"));
+        String clientId = outbox.keySet().iterator().next();
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("fallback", clientId, "me-1", 1L))));
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        isOpen.onNext(false);
+
+        worker.assertComplete();
+        assertTrue(outbox.isEmpty());
+        verify(messageApi, times(1)).sendMessage(org.mockito.ArgumentMatchers.eq(CONVERSATION_ID),
+                org.mockito.ArgumentMatchers.argThat(request -> clientId.equals(request.getClientMessageId())));
+    }
+
+    @Test public void workerFallsBackToRestAfterRealtimeAcknowledgementTimeout() {
+        await(repository.send(CONVERSATION_ID, "missing receipt"));
+        String clientId = outbox.keySet().iterator().next();
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("fallback", clientId, "me-1", 1L))));
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        timer.advanceTimeBy(15, TimeUnit.SECONDS);
+
+        worker.assertComplete();
+        assertTrue(outbox.isEmpty());
+        verify(messageApi, times(1)).sendMessage(anyString(), any());
+    }
+
+    @Test public void workerCannotReplayAStaleSendingSnapshotAfterRejection() {
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        String clientId = "rejected-client-id";
+        OutboxEntity staleRow = outbox(clientId, "terminal rejection", OutboxState.SENDING, 10L);
+        await(outboxDao.insert(staleRow));
+        SingleSubject<List<OutboxEntity>> delayedSnapshot = SingleSubject.create();
+        when(outboxDao.pendingList(anyString())).thenReturn(delayedSnapshot);
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        assertTrue(delayedSnapshot.hasObservers());
+
+        await(outboxDao.updateState(clientId, "me-1", OutboxState.FAILED));
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("unexpected-delivery", clientId, "me-1", 1L))));
+        delayedSnapshot.onSuccess(List.of(staleRow));
+
+        worker.awaitDone(5, TimeUnit.SECONDS).assertComplete();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
     }
 
     @Test public void restRateLimitRetriesAfterWindow() {
@@ -1714,6 +1938,152 @@ public class MessageRepositoryTest {
         assertTrue(outbox.get("cm-failed").getCreatedAt() > outbox.get("cm-waiting").getCreatedAt());
     }
 
+    @Test public void stagedUploadPersistsSizeRejectionAndDoesNotRetryTheSameFile() throws IOException {
+        assertStagedUploadRejection(ChatMessage.AttachmentRejection.FILE_TOO_LARGE, 413);
+    }
+
+    @Test public void stagedUploadPersistsFormatRejectionAndDoesNotRetryTheSameFile() throws IOException {
+        assertStagedUploadRejection(ChatMessage.AttachmentRejection.MIME_NOT_ALLOWED, 415);
+    }
+
+    private void assertStagedUploadRejection(ChatMessage.AttachmentRejection rejection, int status)
+            throws IOException {
+        useStagedAttachmentRepository(new ApiError.Unknown(rejection.name(), status));
+        await(outboxDao.insert(stagedUpload(OutboxState.WAITING_UPLOAD, STAGED_METADATA)));
+        await(repository.flushOutboxForWorker());
+
+        OutboxEntity saved = outbox.get("staged");
+        assertEquals(OutboxState.FAILED_UPLOAD, saved.getState());
+        assertEquals("reply-1", saved.getReplyToId());
+        assertEquals("clip.mp4", saved.getContent());
+        assertEquals(1L, saved.getCreatedAt());
+        Map<?, ?> metadata = (Map<?, ?>) new Moshi.Builder().build().adapter(Object.class)
+                .fromJson(saved.getAttachmentsJson());
+        assertEquals("video/mp4", metadata.get("mime"));
+        assertEquals(4000L, ((Number) metadata.get("durationMs")).longValue());
+        assertEquals(rejection.name(), metadata.get("uploadRejection"));
+
+        ChatMessage restored = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        assertEquals(DeliveryStatus.FAILED, restored.getStatus());
+        assertEquals(rejection, restored.getAttachmentRejection());
+
+        await(repository.retry("staged"));
+        verify(outboxDao, never()).requeueUpload(anyString(), anyString(), anyString(), anyLong(),
+                anyString(), anyString(), anyLong());
+        assertEquals(OutboxState.FAILED_UPLOAD, outbox.get("staged").getState());
+    }
+
+    @Test public void transientStagedFailureStaysQueuedForWorkerRetry() {
+        useStagedAttachmentRepository(new ApiError.Network("offline"));
+        await(outboxDao.insert(stagedUpload(OutboxState.WAITING_UPLOAD, STAGED_METADATA)));
+        repository.flushOutboxForWorker().test().assertError(IOException.class);
+
+        OutboxEntity saved = outbox.get("staged");
+        assertEquals(OutboxState.WAITING_UPLOAD, saved.getState());
+        assertEquals(STAGED_METADATA, saved.getAttachmentsJson());
+        verify(outboxDao, never()).failUpload(anyString(), anyString(), nullable(String.class));
+    }
+
+    @Test public void restoredLegacyOrUnknownUploadRejectionCanStillRetry() {
+        useStagedAttachmentRepository(new ApiError.Network("offline"));
+        for (String metadata : List.of(STAGED_METADATA,
+                "{\"mime\":\"video/mp4\",\"uploadRejection\":\"OTHER\"}", "{")) {
+            await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+            ChatMessage restored = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+            assertEquals(DeliveryStatus.FAILED, restored.getStatus());
+            assertNull(restored.getAttachmentRejection());
+
+            await(repository.retry("staged"));
+            verify(outboxDao).requeueUpload(eq("staged"), eq("me-1"), eq(OutboxState.FAILED_UPLOAD),
+                    eq(1L), eq(metadata), eq(OutboxState.WAITING_UPLOAD), anyLong());
+        }
+    }
+
+    @Test public void discardRejectedAttachmentRemovesTheMatchingRowBeforeItsStagedCopy() throws IOException {
+        AttachmentRepository attachments = useStagedAttachmentRepository(new ApiError.Network("offline"));
+        String metadata = "{\"mime\":\"video/mp4\",\"uploadRejection\":\"FILE_TOO_LARGE\"}";
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        await(outboxDao.insert(outbox("other", "keep this", OutboxState.SENDING, 2L)));
+        ChatMessage confirmed = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        when(outboxDao.deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata))
+                .thenAnswer(call -> {
+                    outbox.remove("staged");
+                    syncOutbox();
+                    return 1;
+                });
+
+        await(repository.discardRejectedAttachment(confirmed));
+
+        var removalOrder = inOrder(outboxDao, attachments);
+        removalOrder.verify(outboxDao).deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata);
+        removalOrder.verify(attachments).discardStagedUpload("me-1", "staged");
+        assertEquals(List.of("other"), List.copyOf(outbox.keySet()));
+    }
+
+    @Test public void discardRejectedAttachmentLeavesTheFileWhenTheRowChanged() throws IOException {
+        AttachmentRepository attachments = useStagedAttachmentRepository(new ApiError.Network("offline"));
+        String metadata = "{\"mime\":\"video/mp4\",\"uploadRejection\":\"MIME_NOT_ALLOWED\"}";
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        ChatMessage confirmed = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, STAGED_METADATA)));
+
+        await(repository.discardRejectedAttachment(confirmed));
+        verify(outboxDao, never()).deleteRejectedUpload(anyString(), anyString(), anyString(), anyLong(), anyString());
+
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        when(outboxDao.deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata)).thenReturn(0);
+        await(repository.discardRejectedAttachment(confirmed));
+
+        verify(attachments, never()).discardStagedUpload(anyString(), anyString());
+        assertEquals(OutboxState.FAILED_UPLOAD, outbox.get("staged").getState());
+    }
+
+    private AttachmentRepository useStagedAttachmentRepository(ApiError uploadError) {
+        repository.dispose();
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        when(attachments.uploadStaged(eq("me-1"), eq("staged"), eq("clip.mp4"),
+                eq("video/mp4"), eq(4_000L), any()))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Failed(uploadError)));
+        E2eeApi eligibility = mock(E2eeApi.class);
+        when(eligibility.getE2ee(eq(CONVERSATION_ID), any()))
+                .thenReturn(responseCall(Response.success(new ConversationE2eeDto())));
+        TokenRefresher refresher = mock(TokenRefresher.class);
+        when(refresher.runIfSessionCurrent(eq(7L), any())).thenAnswer(call -> {
+            ((Runnable) call.getArgument(1)).run();
+            return true;
+        });
+        when(tokenStore.readSessionSnapshot()).thenReturn(Single.just(
+                new SessionSnapshot(7L, SessionSnapshot.Lifecycle.ACTIVE)));
+        when(tokenStore.readTokensForSession(7L)).thenReturn(
+                Maybe.just(new Tokens(jwtFor("me-1"), Long.MAX_VALUE, "refresh")));
+        when(outboxDao.hasEarlierUpload(anyString(), anyString(), anyLong())).thenReturn(Single.just(false));
+        when(outboxDao.pendingList(anyString())).thenAnswer(call -> Single.fromCallable(() ->
+                outbox.values().stream().filter(row -> call.getArgument(0).equals(row.getOwnerUserId()))
+                        .filter(row -> OutboxState.WAITING_UPLOAD.equals(row.getState())).toList()));
+        doAnswer(call -> {
+            String id = call.getArgument(0);
+            OutboxEntity row = outbox.get(id);
+            if (row != null && call.getArgument(1).equals(row.getOwnerUserId())
+                    && OutboxState.WAITING_UPLOAD.equals(row.getState())) {
+                String metadata = call.getArgument(2);
+                outbox.put(id, stagedUpload(OutboxState.FAILED_UPLOAD,
+                        metadata == null ? row.getAttachmentsJson() : metadata));
+                syncOutbox();
+            }
+            return null;
+        }).when(outboxDao).failUpload(anyString(), anyString(), nullable(String.class));
+        repository = new MessageRepository(messageApi, messageDao, conversationDao, outboxDao,
+                reactionDao, pinDao, session, tokenStore, sessionEvents, null, new Moshi.Builder().build(),
+                null, null, null, mock(OfflineOutboxScheduler.class), new SessionOperationTracker(),
+                null, null, null, null, attachments, eligibility, refresher);
+        return attachments;
+    }
+
+    private static OutboxEntity stagedUpload(String state, String metadata) {
+        return new OutboxEntity("staged", CONVERSATION_ID, "VIDEO", "clip.mp4", "reply-1", state,
+                1L, metadata, "[]", false, "me-1");
+    }
+
     @Test public void incomingPeerMessageBumpsUnreadWhenChatIsClosed() {
         await(conversationDao.upsert(conversation(0, null)));
         events.onNext(new ChatEvent.MessageCreated(dto("m-7", null, "u-other", 7L), CONVERSATION_ID, null));
@@ -1962,6 +2332,23 @@ public class MessageRepositoryTest {
         verify(messageApi).markRead(org.mockito.ArgumentMatchers.eq(CONVERSATION_ID), any());
     }
 
+    @Test public void sessionBoundariesReleaseThePreviousAccountsReadWatermark() {
+        repository.adoptInboxReadSeqFromCache(CONVERSATION_ID, 42L);
+        repository.adoptInboxReadSeq(CONVERSATION_ID, 7L);
+        assertEquals(42L, repository.peekLocalReadSeq(CONVERSATION_ID));
+
+        logoutEvents.onNext(SessionEvents.Event.LoggedOut.INSTANCE);
+        assertEquals(0L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        repository.adoptInboxReadSeq(CONVERSATION_ID, 12L);
+        logoutEvents.onNext(SessionEvents.Event.SessionAvailable.INSTANCE);
+        assertEquals(0L, repository.peekLocalReadSeq(CONVERSATION_ID));
+
+        await(conversationDao.upsert(conversation(4, "hi")));
+        await(repository.sendRead(CONVERSATION_ID, 4L));
+        verify(messageApi).markRead(eqConversation(), any());
+        assertEquals(4L, repository.peekLocalReadSeq(CONVERSATION_ID));
+    }
+
     @Test public void sendReadClampsToConversationLastMessageSeq() {
         await(conversationDao.upsert(conversation(4, "hi")));
         await(repository.sendRead(CONVERSATION_ID, 999L));
@@ -2012,6 +2399,41 @@ public class MessageRepositoryTest {
         await(repository.sendRead(CONVERSATION_ID, 0L));
         await(repository.sendRead(CONVERSATION_ID, -3L));
         verify(messageApi, org.mockito.Mockito.never()).markRead(anyString(), any());
+    }
+
+    @Test public void sendReadFailureDoesNotAdvanceTheLocalWatermark() {
+        // C1-01 regression: the acknowledged watermark must only move after the
+        // server accepts the receipt, otherwise the retry the next caller event
+        // should trigger is silently swallowed as a duplicate.
+        await(conversationDao.upsert(conversation(5, "hi")));
+        when(messageApi.markRead(eqConversation(), any()))
+                .thenReturn(responseCall(Response.error(500, body(""))));
+        await(repository.sendRead(CONVERSATION_ID, 5L));
+        assertEquals(0L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        verify(messageApi, times(1)).markRead(eqConversation(), any());
+    }
+
+    @Test public void sendReadRetriesTheSameSequenceAfterAFailedReceipt() {
+        // C1-01 regression: a failed POST must leave the watermark untouched so
+        // the next caller event sends the same acknowledged sequence again.
+        await(conversationDao.upsert(conversation(5, "hi")));
+        when(messageApi.markRead(eqConversation(), any())).thenReturn(
+                responseCall(Response.error(500, body(""))),
+                responseCall(Response.success(204, null)));
+        await(repository.sendRead(CONVERSATION_ID, 5L));
+        await(repository.sendRead(CONVERSATION_ID, 5L));
+        verify(messageApi, times(2)).markRead(eqConversation(),
+                org.mockito.ArgumentMatchers.argThat(request -> request.getUpToSeq() == 5L));
+        assertEquals(5L, repository.peekLocalReadSeq(CONVERSATION_ID));
+    }
+
+    @Test public void sendReadSuccessAdvancesTheLocalWatermarkOnce() {
+        await(conversationDao.upsert(conversation(5, "hi")));
+        await(repository.sendRead(CONVERSATION_ID, 5L));
+        assertEquals(5L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        await(repository.sendRead(CONVERSATION_ID, 5L));
+        verify(messageApi, times(1)).markRead(eqConversation(),
+                org.mockito.ArgumentMatchers.argThat(request -> request.getUpToSeq() == 5L));
     }
 
     @Test public void sendReadKeepsUnreadForAMessageNewerThanTheReceipt() {
@@ -2080,8 +2502,195 @@ public class MessageRepositoryTest {
                 .map(key -> key.emoji).collect(java.util.stream.Collectors.toSet()));
     }
 
-    @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {
-        await(messageDao.upsert(stored("m-9", 9L)));
+    @Test public void pinnedPreviewExpiresOnTheBannerTick() throws Exception {
+        long expiresAt = System.currentTimeMillis() + 1500L;
+        await(messageDao.upsert(new MessageEntity("m-exp", CONVERSATION_ID, 12L, "u-other", "Lan",
+                "TEXT", "secret", null, null, null, null, 12L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-exp", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.interval(50, TimeUnit.MILLISECONDS).startWithItem(0L))
+                .when(spy).pinExpiryTicks();
+        TestSubscriber<List<ChatMessage>> subscriber = spy.pinsFlow(CONVERSATION_ID).test();
+        long firstDeadline = System.currentTimeMillis() + 2000L;
+        while (subscriber.values().isEmpty() && System.currentTimeMillis() < firstDeadline) {
+            Thread.sleep(20L);
+        }
+        assertEquals("secret", subscriber.values().get(0).get(0).getContent());
+
+        long deadline = System.currentTimeMillis() + 3000L;
+        boolean expiredSeen = false;
+        while (System.currentTimeMillis() < deadline) {
+            List<List<ChatMessage>> values = subscriber.values();
+            List<ChatMessage> last = values.get(values.size() - 1);
+            if (last.size() == 1 && last.get(0).getContent().isEmpty()
+                    && last.get(0).getDeletedAtEpochMs() != null) {
+                expiredSeen = true;
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        subscriber.cancel();
+        assertTrue("pinned preview must tombstone when the banner tick re-evaluates expiry",
+                expiredSeen);
+    }
+
+    @Test public void messagesFlowWithoutExpiringRowsDoesNotScheduleOrRemapOnExpiryTimer() throws Exception {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        io.reactivex.rxjava3.processors.PublishProcessor<Long> phantomTicks =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        Mockito.doReturn(phantomTicks).when(spy).messageExpiryTimer(anyLong());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        assertEquals(1, subscriber.values().size());
+        assertEquals("m-1", subscriber.values().get(0).get(0).getId());
+
+        phantomTicks.onNext(0L);
+        Thread.sleep(20L);
+        assertEquals("no periodic tick may remap a conversation without expiring rows",
+                1, subscriber.values().size());
+        verify(spy, never()).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowSchedulesOnlyPendingExpiryDeadlineAndTombstonesAtExpiry() throws Exception {
+        long expiresAt = System.currentTimeMillis() + 800L;
+        await(messageDao.upsert(new MessageEntity("m-exp", CONVERSATION_ID, 12L, "u-other", "Lan",
+                "TEXT", "secret", null, null, null, null, 12L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        MessageRepository spy = Mockito.spy(repository);
+        io.reactivex.rxjava3.processors.PublishProcessor<Long> ticks =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        org.mockito.ArgumentCaptor<Long> delays = org.mockito.ArgumentCaptor.forClass(Long.class);
+        Mockito.doReturn(ticks).when(spy).messageExpiryTimer(delays.capture());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        assertEquals("secret", subscriber.values().get(0).get(0).getContent());
+
+        verify(spy, times(1)).messageExpiryTimer(anyLong());
+        long delay = delays.getValue();
+        assertTrue("deadline delay must be positive and within the expiry horizon",
+                delay > 0L && delay <= 1500L);
+        long waitUntil = System.currentTimeMillis() + 2000L;
+        while (System.currentTimeMillis() < expiresAt + 15L && System.currentTimeMillis() < waitUntil) {
+            Thread.sleep(10L);
+        }
+        ticks.onNext(0L);
+        long deadline = System.currentTimeMillis() + 2000L;
+        boolean tombstoneSeen = false;
+        while (System.currentTimeMillis() < deadline) {
+            List<List<ChatMessage>> values = subscriber.values();
+            List<ChatMessage> last = values.get(values.size() - 1);
+            if (last.size() == 1 && last.get(0).getContent().isEmpty()
+                    && last.get(0).getDeletedAtEpochMs() != null) {
+                tombstoneSeen = true;
+                break;
+            }
+            Thread.sleep(10L);
+        }
+        assertTrue("expiring message must tombstone when its scheduled deadline fires", tombstoneSeen);
+        int countAtTombstone = subscriber.values().size();
+        Thread.sleep(100L);
+        assertEquals("expiry wakeup must not keep remapping after the deadline",
+                countAtTombstone, subscriber.values().size());
+        verify(spy, times(1)).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowAlreadyExpiredRowTombstonesImmediatelyWithoutSchedulingTimer() {
+        long expiresAt = System.currentTimeMillis() - 1_000L;
+        await(messageDao.upsert(new MessageEntity("m-old-exp", CONVERSATION_ID, 13L, "u-other", "Lan",
+                "TEXT", "gone", null, null, null, null, 13L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.error(new AssertionError("no timer expected")))
+                .when(spy).messageExpiryTimer(anyLong());
+        TestSubscriber<List<ChatMessage>> subscriber = spy.messagesFlow(CONVERSATION_ID).test();
+        List<ChatMessage> rows = subscriber.values().get(0);
+        assertEquals(1, rows.size());
+        assertEquals("", rows.get(0).getContent());
+        assertEquals(Long.valueOf(expiresAt), rows.get(0).getDeletedAtEpochMs());
+        verify(spy, never()).messageExpiryTimer(anyLong());
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowWithoutExpiringPinsDoesNotSubscribeToPinTicks() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.error(new AssertionError("no pin tick expected")))
+                .when(spy).pinExpiryTicks();
+        TestSubscriber<List<ChatMessage>> subscriber = spy.pinsFlow(CONVERSATION_ID).test();
+        assertEquals(List.of("m-1"),
+                subscriber.values().get(0).stream().map(ChatMessage::getId).toList());
+        verify(spy, never()).pinExpiryTicks();
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowWithoutPinsSkipsConversationQueryAndOwnerRead() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertTrue(subscriber.values().get(0).isEmpty());
+        verify(messageDao, never()).messagesForConversation(CONVERSATION_ID);
+        verify(tokenStore, never()).observeLocallyHiddenMessageIds();
+        verify(tokenStore, never()).readTokens();
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowResolvesOwnerOncePerPinSetAndStillRemapsMessages() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertEquals("m-1", subscriber.values().get(0).get(0).getId());
+        verify(tokenStore, times(1)).readTokens();
+        await(messageDao.upsert(stored("m-2", 2L)));
+        List<ChatMessage> last = subscriber.values().get(subscriber.values().size() - 1);
+        assertEquals(List.of("m-1"), last.stream().map(ChatMessage::getId).toList());
+        verify(tokenStore, times(1)).readTokens();
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowDeduplicatesUnchangedSnapshotsFromUnrelatedInvalidations() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.messagesFlow(CONVERSATION_ID).test();
+        assertEquals(1, subscriber.values().size());
+        List<ChatMessage> first = subscriber.values().get(0);
+
+        // Another conversation's insert invalidates the shared messages table;
+        // this conversation's rendered snapshot is unchanged and must not re-emit.
+        messages.put("other-1", new MessageEntity("other-1", "other-conv", 1L, "u-other", "Lan",
+                "TEXT", "unrelated", null, null, null, null, 1L, null, null, null));
+        messageChanges.onNext(messageChanges.getValue() + 1);
+        assertEquals("unchanged snapshot must be dropped off the main thread",
+                1, subscriber.values().size());
+        assertEquals(first, subscriber.values().get(0));
+
+        // A real change in this conversation still emits.
+        await(messageDao.upsert(stored("m-2", 2L)));
+        assertEquals(2, subscriber.values().size());
+        assertEquals(List.of("m-1", "m-2"), subscriber.values().get(1).stream()
+                .map(ChatMessage::getId).toList());
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowUsesTargetedMessageQueryForPinnedIds() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(messageDao.upsert(stored("m-2", 2L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertEquals(List.of("m-1"),
+                subscriber.values().get(0).stream().map(ChatMessage::getId).toList());
+        verify(messageDao, never()).messagesForConversation(CONVERSATION_ID);
+        verify(messageDao, times(1)).observeByIds(List.of("m-1"));
+
+        // A non-pinned message insert re-runs only the targeted observer and the
+        // deduplicated pin list is not re-emitted to the main thread.
+        await(messageDao.upsert(stored("m-2", 3L)));
+        assertEquals(1, subscriber.values().size());
+        verify(messageDao, times(1)).observeByIds(List.of("m-1"));
+        subscriber.cancel();
+    }
+
+    @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {        await(messageDao.upsert(stored("m-9", 9L)));
         TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
         assertTrue(subscriber.values().get(0).isEmpty());
         events.onNext(new ChatEvent.PinUpdated(CONVERSATION_ID, "m-9", true));
@@ -2457,6 +3066,64 @@ public class MessageRepositoryTest {
         MessageJump jump = await(repository.loadUntilLoaded(CONVERSATION_ID, "m-old"));
         assertTrue(jump instanceof MessageJump.Failed);
         assertTrue(((MessageJump.Failed) jump).getError() instanceof ApiError.Network);
+    }
+
+    @Test public void loadUntilLoadedWithTargetSeqPagesContiguouslyAtMaxPageSizeInsideHorizon() {
+        await(messageDao.upsert(stored("m-500", 500L)));
+        when(messageApi.getMessages(CONVERSATION_ID, 500L, null, MessageApi.MAX_PAGE_SIZE))
+                .thenReturn(responseCall(Response.success(page(true, storedDto("m-120", 120L)))));
+
+        assertEquals(MessageJump.Found, await(repository.loadUntilLoaded(CONVERSATION_ID, "m-120", 120L, 20)));
+        verify(messageApi).getMessages(CONVERSATION_ID, 500L, null, MessageApi.MAX_PAGE_SIZE);
+    }
+
+    @Test public void loadUntilLoadedWithTargetSeqBeyondHorizonJumpsDirectlyAndCleansOnReopen() {
+        await(messageDao.upsert(stored("m-5000", 5000L)));
+        java.util.concurrent.atomic.AtomicLong recordedFloor = new java.util.concurrent.atomic.AtomicLong();
+        when(tokenStore.recordHistoryJumpFloorIfAbsent(eqConversation(), anyLong())).thenAnswer(call -> {
+            recordedFloor.compareAndSet(0L, call.getArgument(1));
+            return Completable.complete();
+        });
+        when(tokenStore.consumeHistoryJumpFloor(eqConversation()))
+                .thenAnswer(call -> Single.just(recordedFloor.getAndSet(0L)));
+        when(messageApi.getMessages(CONVERSATION_ID, 15L + MessageRepository.JUMP_ANCHOR_LOOKAHEAD,
+                null, MessageApi.DEFAULT_PAGE_SIZE))
+                .thenReturn(responseCall(Response.success(page(true, storedDto("m-15", 15L)))));
+        when(messageApi.getMessages(CONVERSATION_ID, null, 5000L, MessageApi.DEFAULT_PAGE_SIZE))
+                .thenReturn(responseCall(Response.success(page(false))));
+        when(messageApi.getPins(CONVERSATION_ID)).thenReturn(responseCall(Response.success(body("[]"))));
+
+        assertEquals(MessageJump.Found, await(repository.loadUntilLoaded(CONVERSATION_ID, "m-15", 15L, 20)));
+        assertTrue(messages.containsKey("m-15"));
+        assertEquals(5000L, recordedFloor.get());
+
+        await(repository.openConversation(CONVERSATION_ID));
+        assertFalse(messages.containsKey("m-15"));
+        assertTrue(messages.containsKey("m-5000"));
+    }
+
+    @Test public void loadUntilLoadedWithTargetSeqInsideLoadedRangeFetchesCenteredWithoutBackwardScan() {
+        await(messageDao.upsert(stored("m-10", 10L)));
+        await(messageDao.upsert(stored("m-30", 30L)));
+        when(messageApi.getMessages(CONVERSATION_ID, 20L + MessageRepository.JUMP_ANCHOR_LOOKAHEAD,
+                null, MessageApi.DEFAULT_PAGE_SIZE))
+                .thenReturn(responseCall(Response.success(page(true, storedDto("m-20", 20L)))));
+
+        assertEquals(MessageJump.Found, await(repository.loadUntilLoaded(CONVERSATION_ID, "m-20", 20L, 20)));
+        verify(messageApi, times(0)).getMessages(CONVERSATION_ID, 10L, null, MessageApi.DEFAULT_PAGE_SIZE);
+        verify(messageApi).getMessages(CONVERSATION_ID, 20L + MessageRepository.JUMP_ANCHOR_LOOKAHEAD,
+                null, MessageApi.DEFAULT_PAGE_SIZE);
+    }
+
+    @Test public void selfMessageReadEventAdoptsWatermarkAndClearsUnreadBadge() {
+        conversations.put(CONVERSATION_ID, conversationCopy(conversation(12L, "hello"),
+                "hello", 0L, 3, false));
+
+        events.onNext(new ChatEvent.MessageRead(CONVERSATION_ID, "me-1", 12L));
+
+        assertEquals(12L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        assertEquals(0, conversations.get(CONVERSATION_ID).getUnreadCount());
+        assertEquals(0L, conversations.get(CONVERSATION_ID).getPeerReadSeq());
     }
 
     private void syncOutbox() {

@@ -21,8 +21,13 @@ public interface UserDeviceTokenRepository extends JpaRepository<UserDeviceToken
     @Query("SELECT t FROM UserDeviceToken t WHERE t.user.id IN :userIds")
     List<UserDeviceToken> findByUserIdIn(@Param("userIds") Collection<UUID> userIds);
 
-    @Query("SELECT t FROM UserDeviceToken t WHERE t.token = :token")
-    Optional<UserDeviceToken> findByToken(@Param("token") String token);
+    @Query("SELECT t FROM UserDeviceToken t WHERE t.token IN :tokens")
+    List<UserDeviceToken> findByTokenIn(@Param("tokens") Collection<String> tokens);
+
+    @Query("SELECT t FROM UserDeviceToken t WHERE t.token = :token ORDER BY t.updatedAt DESC")
+    List<UserDeviceToken> findAllByTokenOrderByUpdatedAtDesc(@Param("token") String token);
+
+    Optional<UserDeviceToken> findFirstByTokenOrderByUpdatedAtDesc(String token);
 
     @org.springframework.transaction.annotation.Transactional
     @Modifying(clearAutomatically = true, flushAutomatically = true)

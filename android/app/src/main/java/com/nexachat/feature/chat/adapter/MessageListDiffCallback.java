@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat.adapter;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
 import com.nexachat.data.ChatMessage;
@@ -44,11 +45,24 @@ public final class MessageListDiffCallback extends DiffUtil.ItemCallback<Message
             return false;
         }
         return Objects.equals(oldItem.getGroupPosition(), newItem.getGroupPosition())
+                && oldItem.sharesNextTimestamp() == newItem.sharesNextTimestamp()
                 && oldItem.shouldShowSenderName() == newItem.shouldShowSenderName()
                 && oldItem.isSeenReceipt() == newItem.isSeenReceipt()
                 && oldItem.isDeliveredReceipt() == newItem.isDeliveredReceipt()
                 && oldItem.isPulsing() == newItem.isPulsing()
-                && oldItem.isStarred() == newItem.isStarred();
+                && oldItem.isStarred() == newItem.isStarred()
+                && Objects.equals(oldItem.getReceiptSummary(), newItem.getReceiptSummary());
+    }
+
+    /**
+     * Partial payload for a changed row. {@code null} means the row needs a
+     * full bind (or is not a message row this payload layer understands).
+     */
+    @Nullable
+    @Override
+    public Object getChangePayload(@NonNull MessageListItem oldItem,
+            @NonNull MessageListItem newItem) {
+        return MessageRowPayload.classify(oldItem, newItem);
     }
 
     private static boolean contentEquals(ChatMessage left, ChatMessage right) {
@@ -69,8 +83,11 @@ public final class MessageListDiffCallback extends DiffUtil.ItemCallback<Message
                 && Objects.equals(left.getSenderDisplayName(), right.getSenderDisplayName())
                 && Objects.equals(left.getMentions(), right.getMentions())
                 && left.isMentionAll() == right.isMentionAll()
+                && left.isEncrypted() == right.isEncrypted()
+                && Objects.equals(left.getExpiresAtEpochMs(), right.getExpiresAtEpochMs())
                 && left.isDecryptFailed() == right.isDecryptFailed()
                 && left.isPausedRefusal() == right.isPausedRefusal()
+                && left.getAttachmentRejection() == right.getAttachmentRejection()
                 && reactionsEqual(left.getReactions(), right.getReactions())
                 && Objects.equals(left.getAttachments(), right.getAttachments());
     }

@@ -89,6 +89,17 @@ public final class AskUiState {
         return status != Status.LOADING && turns.isEmpty() && draft.trim().isEmpty();
     }
 
+    /**
+     * True when the latest turn can offer follow-up (answer) or clarification (abstain) chips.
+     * Unlike starter templates, these stay visible when turns exist and regardless of the draft.
+     */
+    public boolean turnSuggestionsVisible() {
+        AskTurn last = lastTurn();
+        return status != Status.LOADING && last != null
+                && (last.getStatus() == AskTurn.Status.ANSWER
+                        || last.getStatus() == AskTurn.Status.NOT_FOUND);
+    }
+
     @Nullable
     public AskTurn lastTurn() {
         return turns.isEmpty() ? null : turns.get(turns.size() - 1);

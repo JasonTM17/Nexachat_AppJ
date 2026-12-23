@@ -176,7 +176,7 @@ public final class PollAdapter extends ListAdapter<PollAdapter.Row, PollAdapter.
             boolean checked = row.selection.contains(option.getId());
             String count = com.nexachat.res.QuantityStrings.pollOptionVoteCount(
                     context.getResources(), option.getVoteCount());
-            String names = voterNames(poll, option, row.voterNames);
+            String names = voterNames(context, poll, option, row.voterNames);
             String result = names.isEmpty()
                     ? count
                     : context.getString(R.string.poll_option_count_named, count, names);
@@ -222,7 +222,7 @@ public final class PollAdapter extends ListAdapter<PollAdapter.Row, PollAdapter.
             boolean checked = row.selection.contains(option.getId());
             String count = com.nexachat.res.QuantityStrings.pollOptionVoteCount(
                     context.getResources(), option.getVoteCount());
-            String names = voterNames(poll, option, row.voterNames);
+            String names = voterNames(context, poll, option, row.voterNames);
             String result = names.isEmpty()
                     ? count
                     : context.getString(R.string.poll_option_count_named, count, names);
@@ -259,15 +259,16 @@ public final class PollAdapter extends ListAdapter<PollAdapter.Row, PollAdapter.
             countView.setMaxLines(3);
         }
 
-        private static String voterNames(
-                Poll poll, PollOption option, Map<String, String> names) {
+        static String voterNames(
+                Context context, Poll poll, PollOption option, Map<String, String> names) {
             if (poll.isAnonymous() || option.getVoterIds().isEmpty()) {
                 return "";
             }
             List<String> labels = new ArrayList<>();
             for (String voterId : option.getVoterIds()) {
                 String name = names.get(voterId);
-                labels.add(name == null || name.isBlank() ? voterId : name);
+                labels.add(name == null || name.isBlank()
+                        ? context.getString(R.string.poll_unknown_voter) : name);
             }
             return String.join(", ", labels);
         }

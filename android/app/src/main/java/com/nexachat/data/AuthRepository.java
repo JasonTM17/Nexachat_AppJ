@@ -2,6 +2,8 @@ package com.nexachat.data;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import android.content.Context;
+import com.nexachat.call.service.CallNotifications;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.PhoneNormalizer;
 import com.nexachat.core.common.Result;
@@ -30,10 +32,13 @@ import com.nexachat.core.network.dto.LogoutRequest;
 import com.nexachat.core.network.dto.RegisterRequest;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.feature.auth.LoginNotice;
+import com.nexachat.feature.shortcut.ConversationShortcuts;
 import com.nexachat.notification.DeviceTokenRegistrationManager;
 import com.nexachat.notification.MessageNotifications;
 import com.nexachat.notification.ReminderNotifications;
+import com.nexachat.notification.SocialActivityNotifications;
 import com.squareup.moshi.Moshi;
+import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -242,7 +247,11 @@ public final class AuthRepository {
 
     /** Hilt also installs this at splash restore, including after a process restart. */
     @Inject
-    void observeSessionNotifications(MessageNotifications messages, ReminderNotifications reminders) {
+    void observeSessionNotifications(MessageNotifications messages,
+                                     ReminderNotifications reminders,
+                                     ConversationShortcuts shortcuts,
+                                     SocialActivityNotifications socialActivity,
+                                     @ApplicationContext Context context) {
         notificationObservers.add(Flowable.merge(
                         sessionEvents.getEvents(), sessionEvents.getLifecycleEvents())
                 .filter(event -> event instanceof SessionEvents.Event.SessionClosing
@@ -251,6 +260,9 @@ public final class AuthRepository {
                 .subscribe(event -> {
                     messages.dismissForSessionEnd();
                     reminders.dismissForSessionEnd();
+                    socialActivity.dismissForSessionEnd();
+                    CallNotifications.clearMissedForSessionEnd(context);
+                    shortcuts.clear();
                 }));
     }
 
@@ -373,12 +385,17 @@ public final class AuthRepository {
                                     .flatMapCompletable(userId ->
                                             e2eeSession.revokeCurrentDevice(userId))
                                     .onErrorComplete();
-                    return Completable.fromAction(tokenRefresher::onLogout)
+                    // The E2EE device revoke must run while the access token is still
+                    // valid: authApi.logout advances the server access-token cutoff,
+                    // so a device DELETE issued afterwards gets 401 and leaves this
+                    // installation as a live recipient in every peer's device roster.
+                    // The refresher stays open until both calls finish, and the token
+                    // store is only cleared once the server saw them.
+                    return deviceTokenRegistrationManager.onLogout().onErrorComplete()
                             .andThen(revokeDevice)
-                            .andThen(clearAndFinishLogout(deviceTokenRegistrationManager.onLogout()
-                                    .onErrorComplete()
-                                    .andThen(revoke)
-                                    .andThen(tokenStore.clear())
+                            .andThen(revoke)
+                            .andThen(Completable.fromAction(tokenRefresher::onLogout))
+                            .andThen(clearAndFinishLogout(clearTokensAfterRevocation()
                                     .andThen(Completable.fromAction(sessionEvents::emitLoggedOut))))
                             .andThen(Single.<Result<Unit>>fromCallable(
                                     () -> new Result.Success<>(Unit.INSTANCE)));
@@ -392,23 +409,30 @@ public final class AuthRepository {
      */
     @NonNull
     public Single<Result<Unit>> logoutAll() {
-        return Single.defer(() -> Completable.fromAction(tokenRefresher::onLogout)
-                        .andThen(clearAndFinishLogout(deviceTokenRegistrationManager.onLogout()
-                                .onErrorComplete()
-                                .andThen(ApiResult.safeApiCall(authApi.logoutAll())
-                                        .doOnSuccess(result -> {
-                                            if (!(result instanceof ApiResult.Success<?>)) {
-                                                markRemoteRevocationUnconfirmed();
-                                            }
-                                        })
-                                        .doOnError(ignored -> markRemoteRevocationUnconfirmed())
-                                        .ignoreElement().onErrorComplete())
-                                .andThen(tokenStore.clear())
+        return Single.defer(() -> deviceTokenRegistrationManager.onLogout()
+                        .onErrorComplete()
+                        .andThen(ApiResult.safeApiCall(authApi.logoutAll())
+                                .doOnSuccess(result -> {
+                                    if (!(result instanceof ApiResult.Success<?>)) {
+                                        markRemoteRevocationUnconfirmed();
+                                    }
+                                })
+                                .doOnError(ignored -> markRemoteRevocationUnconfirmed())
+                                .ignoreElement().onErrorComplete())
+                        // Local teardown is intentional even when server revocation is unconfirmed;
+                        // the unconfirmed state surfaces a notice on the next login.
+                        .andThen(Completable.fromAction(tokenRefresher::onLogout))
+                        .andThen(clearAndFinishLogout(clearTokensAfterRevocation()
                                 .andThen(Completable.fromAction(sessionEvents::emitLoggedOut)), true))
                         .andThen(Single.<Result<Unit>>fromCallable(
                                 () -> new Result.Success<>(Unit.INSTANCE)))
                 )
                 .subscribeOn(Schedulers.io());
+    }
+
+    private Completable clearTokensAfterRevocation() {
+        // RxDataStore starts updates when invoked. Defer clearing until revocation has used the stored bearer.
+        return Completable.defer(tokenStore::clear);
     }
 
     private void markRemoteRevocationUnconfirmed() {
@@ -460,7 +484,7 @@ public final class AuthRepository {
                         .onErrorComplete(), true)
                         .onErrorComplete())
                 .andThen(clearMediaCaches())
-                .andThen(tokenStore.clear().onErrorComplete())
+                .andThen(clearTokensAfterRevocation().onErrorComplete())
                 .andThen(Completable.fromAction(this::markAccountDeletedNotice))
                 .andThen(Completable.fromAction(sessionEvents::emitLoggedOut))
                 .onErrorComplete()
@@ -726,7 +750,11 @@ public final class AuthRepository {
             @NonNull String oldPassword,
             @NonNull String newPassword,
             @Nullable String keepToken) {
-        return new ChangePasswordRequest(oldPassword, newPassword, keepToken);
+        // Keep the caller's E2EE receiver key on password change; the server
+        // revokes every other active device key of the account (or all of
+        // them when this installation has no registered device yet).
+        return new ChangePasswordRequest(oldPassword, newPassword, keepToken,
+                e2eeSession == null ? null : e2eeSession.currentDeviceId());
     }
 
     @NonNull

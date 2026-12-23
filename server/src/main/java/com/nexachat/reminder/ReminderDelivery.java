@@ -10,10 +10,21 @@ import java.util.UUID;
 public record ReminderDelivery(
         UUID reminderId,
         UUID conversationId,
+        UUID createdById,
         String title,
         Instant remindAt,
         Instant anchorAt,
         ReminderRepeat repeat,
         UUID claimToken
 ) {
+    public ReminderDelivery(
+            UUID reminderId,
+            UUID conversationId,
+            String title,
+            Instant remindAt,
+            Instant anchorAt,
+            ReminderRepeat repeat,
+            UUID claimToken) {
+        this(reminderId, conversationId, null, title, remindAt, anchorAt, repeat, claimToken);
+    }
 }

@@ -93,19 +93,27 @@ public final class LabelViewModel extends ViewModel {
         this(repository, savedStateHandle);
         this.mainThreadScheduler = Objects.requireNonNull(
                 mainThreadScheduler, "mainThreadScheduler");
-        sessionEventsSubscription = Objects.requireNonNull(sessionEvents, "sessionEvents")
-                .getEvents()
-                .subscribe(event -> {
-                    if (event instanceof SessionEvents.Event.LoggedOut) {
-                        if (Thread.currentThread() == ownerThread) {
-                            resetForLoggedOutSession();
-                        } else {
-                            dispatchToOwnerThread(this::resetForLoggedOutSession);
-                        }
-                    }
-                });
+        io.reactivex.rxjava3.functions.Consumer<SessionEvents.Event> handler = event -> {
+            if (event instanceof SessionEvents.Event.LoggedOut
+                    || event instanceof SessionEvents.Event.ReauthenticationRequired
+                    || event instanceof SessionEvents.Event.SessionClosing) {
+                if (Thread.currentThread() == ownerThread) {
+                    resetForLoggedOutSession();
+                } else {
+                    dispatchToOwnerThread(this::resetForLoggedOutSession);
+                }
+            }
+        };
+        io.reactivex.rxjava3.disposables.CompositeDisposable subs =
+                new io.reactivex.rxjava3.disposables.CompositeDisposable();
+        subs.add(Objects.requireNonNull(sessionEvents, "sessionEvents").getEvents().subscribe(handler));
+        if (sessionEvents.getLifecycleEvents() != null) {
+            subs.add(sessionEvents.getLifecycleEvents().subscribe(handler));
+        }
+        sessionEventsSubscription = subs;
     }
 
+    @androidx.annotation.VisibleForTesting
     public LabelViewModel(LabelRepository repository) {
         this(repository, new SavedStateHandle());
     }
@@ -285,6 +293,18 @@ public final class LabelViewModel extends ViewModel {
      */
     public synchronized LabelUiState.Error createLabel(
             @Nullable String name, @NonNull LabelColor color) {
+        return createLabel(name, color, null);
+    }
+
+    /**
+     * Same synchronous validation as {@link #createLabel(String, LabelColor)}, plus an
+     * owner-thread {@code completion} callback for accepted requests once the server
+     * confirms or rolls back the mutation. Synchronous rejections return immediately and
+     * do not invoke the callback.
+     */
+    public synchronized LabelUiState.Error createLabel(
+            @Nullable String name, @NonNull LabelColor color,
+            @Nullable java.util.function.Consumer<LabelUiState.Error> completion) {
         if (!labelsLoaded && !labelsLoading) {
             loadLabelsLocked();
         }
@@ -324,6 +344,10 @@ public final class LabelViewModel extends ViewModel {
                                 labelsMutating = false;
                                 clearError();
                                 publish();
+                                if (completion != null) {
+                                    dispatchToOwnerThread(
+                                            () -> completion.accept(LabelUiState.Error.NONE));
+                                }
                             }
                         },
                         failure -> {
@@ -331,7 +355,11 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration) return;
                                 labels = previous;
                                 labelsMutating = false;
-                                setError(errorFor(failure));
+                                LabelUiState.Error reason = errorFor(failure);
+                                setError(reason);
+                                if (completion != null) {
+                                    dispatchToOwnerThread(() -> completion.accept(reason));
+                                }
                             }
                         }));
         return LabelUiState.Error.NONE;
@@ -340,6 +368,13 @@ public final class LabelViewModel extends ViewModel {
     /** See {@link #createLabel} for the return contract. */
     public synchronized LabelUiState.Error updateLabel(
             @NonNull String labelId, @Nullable String name, @NonNull LabelColor color) {
+        return updateLabel(labelId, name, color, null);
+    }
+
+    /** See {@link #createLabel(String, LabelColor, java.util.function.Consumer)}. */
+    public synchronized LabelUiState.Error updateLabel(
+            @NonNull String labelId, @Nullable String name, @NonNull LabelColor color,
+            @Nullable java.util.function.Consumer<LabelUiState.Error> completion) {
         if (!labelsLoaded && !labelsLoading) {
             loadLabelsLocked();
         }
@@ -374,6 +409,10 @@ public final class LabelViewModel extends ViewModel {
                                 labelsMutating = false;
                                 clearError();
                                 publish();
+                                if (completion != null) {
+                                    dispatchToOwnerThread(
+                                            () -> completion.accept(LabelUiState.Error.NONE));
+                                }
                             }
                         },
                         failure -> {
@@ -381,7 +420,11 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration) return;
                                 labels = previous;
                                 labelsMutating = false;
-                                setError(errorFor(failure));
+                                LabelUiState.Error reason = errorFor(failure);
+                                setError(reason);
+                                if (completion != null) {
+                                    dispatchToOwnerThread(() -> completion.accept(reason));
+                                }
                             }
                         }));
         return LabelUiState.Error.NONE;
@@ -513,9 +556,12 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration
                                         || requestFilterGeneration != filterGeneration
                                         || !labelId.equals(selectedFilterId)) return;
-                                filteredConversationIds = Set.of();
                                 filterLoading = false;
                                 filterError = errorFor(failure);
+                                if (filterError != LabelUiState.Error.OFFLINE
+                                        && filterError != LabelUiState.Error.RATE_LIMITED) {
+                                    filteredConversationIds = Set.of();
+                                }
                                 publish();
                             }
                         }));
@@ -647,6 +693,5 @@ public final class LabelViewModel extends ViewModel {
         disposables.clear();
         mainThreadDispatches.dispose();
         if (sessionEventsSubscription != null) sessionEventsSubscription.dispose();
-        super.onCleared();
     }
 }

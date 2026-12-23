@@ -2,8 +2,10 @@ package com.nexachat.core.auth;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.credentials.Credential;
 import androidx.credentials.CredentialManager;
@@ -52,12 +54,24 @@ public final class CredentialManagerGoogleSignIn implements GoogleSignInClient {
 
     @Override
     public Single<String> idToken(Context activityContext, String nonce) {
+        return idToken(activityContext, nonce, new CancellationSignal());
+    }
+
+    @Override
+    public Single<String> idToken(
+            Context activityContext,
+            String nonce,
+            @Nullable CancellationSignal callerSignal) {
         return Single.create(emitter -> {
             if (!isConfigured()) {
                 emitter.tryOnError(new GoogleSignInException(
                         GoogleSignInException.Reason.UNAVAILABLE));
                 return;
             }
+            CancellationSignal cancellationSignal = callerSignal != null
+                    ? callerSignal
+                    : new CancellationSignal();
+            emitter.setCancellable(cancellationSignal::cancel);
             GetGoogleIdOption option = new GetGoogleIdOption.Builder()
                     .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
                     .setNonce(nonce)
@@ -71,7 +85,7 @@ public final class CredentialManagerGoogleSignIn implements GoogleSignInClient {
             manager.getCredentialAsync(
                     activityContext,
                     request,
-                    null,
+                    cancellationSignal,
                     ContextCompat.getMainExecutor(appContext),
                     new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                         @Override

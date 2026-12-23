@@ -35,6 +35,7 @@ sys.path.insert(0, str(CALLS_DIR))
 from adb_ui import Device, Node  # noqa: E402
 from call_e2e import StompConnection, history_item, signal  # noqa: E402
 from e2e_common import Client, E2EFailure, PASSWORD, check, direct_conversation  # noqa: E402
+from fixture_db import attest_fixture_db  # noqa: E402
 
 SERIAL = "emulator-5554"
 PACKAGE = "com.nexachat.debug"
@@ -379,8 +380,18 @@ def fill_login_field(ui: Device, field_id: str, value: str) -> None:
     node = node_by_id(ui_nodes(ui, timeout=15), field_id)
     check(node is not None, f"login field {field_id} is not visible")
     ui.tap_node(node)
-    focused = node_by_id(ui_nodes(ui, timeout=15), field_id)
-    check(focused is not None and focused.attrs.get("focused") == "true",
+    # The first tap after the form draws can miss input focus while the IME
+    # settles: poll the node until focused="true" (~5s) rather than trusting
+    # one re-dump that merely proves the node exists.
+    focused = None
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        focused = node_by_id(ui_nodes(ui, timeout=15), field_id)
+        if focused is not None and focused.attrs.get("focused") == "true":
+            break
+        focused = None
+        time.sleep(0.3)
+    check(focused is not None,
           f"login field {field_id} did not receive input focus")
     if focused.text:
         ui.move_end()
@@ -413,6 +424,15 @@ def sign_in_as_device_account(ui: Device, evidence_dir: Path) -> None:
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         nodes = ui_nodes(ui, timeout=10)
+        # A queued streak milestone sheet hides the whole inbox tree (its own
+        # window wins the dump); --reset-app-data wipes the local shown-flag,
+        # so it re-pops on every seeded sign-in while the streak sits at a
+        # milestone. Dismiss it like stable_journeys._dismiss_occluder does.
+        done = node_by_id(nodes, "streakMilestoneDone")
+        if done is not None and done.clickable:
+            ui.tap_node(done)
+            time.sleep(1)
+            continue
         if inbox_visible(nodes):
             ui.screenshot(str(evidence_dir / "f4-device-home.png"))
             return
@@ -659,6 +679,7 @@ def query_room_messages(contents: list[str]) -> list[dict[str, str]] | None:
 
 def wait_server_rows(db_container: str, db_name: str, contents: list[str], timeout: float = 40
                      ) -> list[dict[str, Any]]:
+    target = attest_fixture_db(db_container, db_name)
     values = ",".join("'" + item.replace("'", "''") + "'" for item in contents)
     sql = (
         "SELECT content, client_message_id::text, count(*)::text FROM messages "
@@ -667,10 +688,12 @@ def wait_server_rows(db_container: str, db_name: str, contents: list[str], timeo
     deadline = time.monotonic() + timeout
     last_rows: list[dict[str, Any]] = []
     while time.monotonic() < deadline:
-        result = run([
-            "docker", "exec", "-i", db_container, "psql", "-U", "nexachat", "-d", db_name,
+        result = subprocess.run(target.exec_args(
+            "psql", "-U", "nexachat", "-d", db_name,
             "-tA", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", sql,
-        ], check_result=True, timeout=20)
+        ), env=target.environment, capture_output=True, text=True, timeout=20, check=False)
+        if result.returncode != 0:
+            raise RuntimeError("fixture DB read failed")
         last_rows = []
         for line in result.stdout.splitlines():
             fields = line.strip().split("|")

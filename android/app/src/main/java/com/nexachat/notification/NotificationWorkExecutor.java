@@ -1,8 +1,10 @@
 package com.nexachat.notification;
 
 import androidx.annotation.NonNull;
+import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.MessageDao;
 import com.nexachat.core.database.MessageEntity;
+import com.nexachat.data.MessageMentionCodec;
 import com.nexachat.data.SyncEngine;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -18,6 +20,7 @@ public final class NotificationWorkExecutor {
     private final SyncEngine syncEngine;
     private final MessageDao messageDao;
     private final ForegroundConversationTracker foreground;
+    private final NotificationAppVisibility appVisibility;
     private final NotificationOccurrenceLedger occurrenceLedger;
     private final MessageNotifications messageNotifications;
     private final ReminderNotifications reminderNotifications;
@@ -28,6 +31,7 @@ public final class NotificationWorkExecutor {
             @NonNull SyncEngine syncEngine,
             @NonNull MessageDao messageDao,
             @NonNull ForegroundConversationTracker foreground,
+            @NonNull NotificationAppVisibility appVisibility,
             @NonNull NotificationOccurrenceLedger occurrenceLedger,
             @NonNull MessageNotifications messageNotifications,
             @NonNull ReminderNotifications reminderNotifications) {
@@ -35,6 +39,7 @@ public final class NotificationWorkExecutor {
         this.syncEngine = syncEngine;
         this.messageDao = messageDao;
         this.foreground = foreground;
+        this.appVisibility = appVisibility;
         this.occurrenceLedger = occurrenceLedger;
         this.messageNotifications = messageNotifications;
         this.reminderNotifications = reminderNotifications;
@@ -43,6 +48,11 @@ public final class NotificationWorkExecutor {
     @NonNull
     public Single<Outcome> execute(@NonNull NotificationWorkRequest request) {
         if (!request.isValid()) return Single.just(Outcome.FAILURE);
+        if (NotificationWorkRequest.TYPE_SHORTCUT.equals(request.getType())) {
+            // Shortcut payloads only travel inside launcher intents; they must
+            // never reach the notification pipeline.
+            return Single.just(Outcome.SUCCESS);
+        }
         if (NotificationWorkRequest.TYPE_STREAK_REMINDER.equals(request.getType())) {
             // Streak reminders are posted directly by the push handler; they
             // carry no fetchable event and must never reach the reminder path.
@@ -52,7 +62,11 @@ public final class NotificationWorkExecutor {
             return Single.just(Outcome.SUCCESS);
         }
 
-        return admission.isCurrent(request.getRecipientId(), request.getSessionEpoch(),
+        // A background push may be picked up after the user enters another screen.
+        // Still perform the queued sync, even if the alert is no longer needed.
+        boolean silent = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
+                && appVisibility.isVisible();
+        return admission.ensureCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .subscribeOn(Schedulers.io())
                 .flatMap(current -> {
@@ -61,7 +75,7 @@ public final class NotificationWorkExecutor {
                             .andThen(admission.isCurrent(request.getRecipientId(),
                                     request.getSessionEpoch(), request.getConversationId()))
                             .flatMap(stillCurrent -> {
-                                if (!stillCurrent) return Single.just(Outcome.SUCCESS);
+                                if (!stillCurrent || silent) return Single.just(Outcome.SUCCESS);
                                 return hasFetchedEvent(request).flatMap(found -> found
                                         ? publish(request)
                                         : Single.just(Outcome.SUCCESS));
@@ -77,17 +91,30 @@ public final class NotificationWorkExecutor {
             return Single.just(true);
         }
         return messageDao.byId(request.getMessageId())
-                .map((MessageEntity message) -> request.getConversationId().equals(
-                                message.getConversationId())
-                        && request.getSequence() == message.getSeq())
-                .defaultIfEmpty(false);
+                .map(message -> matchesPointer(request, message))
+                .defaultIfEmpty(false)
+                .flatMap(found -> found ? Single.just(true) : hydrateMissingMessage(request));
+    }
+
+    /**
+     * A brand-new conversation hydrated from the inbox can have a watermark
+     * ahead of the local message table. Fetch the pointed message through the
+     * authoritative history endpoint so the alert still renders content.
+     */
+    private Single<Boolean> hydrateMissingMessage(NotificationWorkRequest request) {
+        Single<Boolean> hydration = syncEngine.hydrateMessageForNotification(
+                request.getConversationId(), request.getSequence());
+        if (hydration == null) return Single.just(false);
+        return hydration.flatMap(ignored -> messageDao.byId(request.getMessageId())
+                .map(message -> matchesPointer(request, message))
+                .defaultIfEmpty(false));
     }
 
     private Single<Outcome> publish(NotificationWorkRequest request) {
         return admission.isCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .map(current -> {
-                    if (!current || foreground.isForegroundConversation(request.getConversationId())) {
+                    if (!current || suppressAlert(request)) {
                         return Outcome.SUCCESS;
                     }
                     boolean message = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType());
@@ -97,14 +124,43 @@ public final class NotificationWorkExecutor {
                     if (!enabled) return Outcome.SUCCESS;
 
                     admission.runIfCurrent(request.getRecipientId(), request.getSessionEpoch(),
-                            request.getConversationId(), ignoredConversation -> {
-                                if (foreground.isForegroundConversation(
-                                        request.getConversationId())) return;
+                            request.getConversationId(), conversation -> {
+                                if (suppressAlert(request)) return;
+                                // A delayed FCM pointer may arrive after leaving a chat
+                                // already read here. A lagging inbox cannot prove that.
+                                if (message && conversation.getLastMessageSeq() >= request.getSequence()
+                                        && conversation.getUnreadCount() == 0) return;
+                                if (message && suppressedByMute(request, conversation)) return;
                                 occurrenceLedger.deliverOnce(request.occurrenceKey(), () -> message
                                         ? messageNotifications.show(request)
                                         : reminderNotifications.show(request));
                             });
                     return Outcome.SUCCESS;
                 });
+    }
+
+    private boolean suppressAlert(NotificationWorkRequest request) {
+        return foreground.isForegroundConversation(request.getConversationId())
+                || (NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
+                        && appVisibility.isVisible());
+    }
+
+    private boolean suppressedByMute(NotificationWorkRequest request, ConversationEntity conversation) {
+        if (!conversation.isMuted()) return false;
+        Long mutedUntil = conversation.getMutedUntilEpochMs();
+        if (mutedUntil != null && mutedUntil <= System.currentTimeMillis()) return false;
+
+        MessageEntity current = messageDao.byIdInTransaction(request.getMessageId());
+        if (!matchesPointer(request, current)) return true;
+        // The durable pointer cannot distinguish targeted SYSTEM notifications.
+        if ("SYSTEM".equals(current.getType())) return false;
+        return !current.isMentionAll() && MessageMentionCodec.decode(current.getMentionsJson()).stream()
+                .noneMatch(mention -> request.getRecipientId().equals(mention.getUserId()));
+    }
+
+    private static boolean matchesPointer(NotificationWorkRequest request, MessageEntity message) {
+        return message != null && request.getMessageId().equals(message.getId())
+                && request.getConversationId().equals(message.getConversationId())
+                && request.getSequence() == message.getSeq();
     }
 }

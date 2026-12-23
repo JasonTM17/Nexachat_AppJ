@@ -2,8 +2,12 @@ package com.nexachat.attachment;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Stores uploaded bytes under a server-generated key and resolves an API URL
@@ -18,6 +22,9 @@ public interface StorageService {
     /** Maximum allowed upload size, enforced before upload bytes are buffered by service code. */
     long MAX_FILE_SIZE_BYTES = 25L * 1024 * 1024;
 
+    /** Still-image formats accepted by the feed and staged-image storage path. */
+    Set<String> STILL_IMAGE_MIME_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+
     /**
      * Persists {@code bytes} under {@code subdir}.
      *
@@ -30,6 +37,29 @@ public interface StorageService {
      *                                                {@code FILE_TOO_LARGE}
      */
     StoredFile store(String subdir, String originalFilename, String contentTypeDeclared, byte[] bytes);
+
+    /**
+     * Stores a still image from a private, stable staging file without loading
+     * the whole file into a byte array. Rechecks actual size and signature;
+     * only JPEG, PNG and WebP are accepted. The caller retains ownership of
+     * the staging file and must keep it unchanged until this call returns.
+     */
+    StoredFile storeStillImage(String subdir, Path source);
+
+    /**
+     * Stores a verified MP4 video from a private staging file without buffering
+     * the full payload in heap on file/object storage backends.
+     */
+    default StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        try {
+            byte[] bytes = java.nio.file.Files.readAllBytes(source);
+            return store(subdir, "clip.mp4", "video/mp4", bytes);
+        } catch (IOException failure) {
+            throw com.nexachat.common.error.ApiException.of(
+                    com.nexachat.common.error.ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+    }
 
     /**
      * Reads back the bytes stored under {@code storageKey}.
@@ -140,6 +170,57 @@ public interface StorageService {
      */
     boolean exists(String storageKey);
 
+    /** Returns {@code true} when direct-to-object-store presigned PUT uploads are available. */
+    default boolean supportsDirectPresignedPut() {
+        return false;
+    }
+
+    /** Generates a time-limited presigned PUT URL for streaming direct upload into {@code subdir}. */
+    default PresignedPutUrl createPresignedPutUrl(String subdir, String mimeType, long contentLength, Duration ttl) {
+        throw new UnsupportedOperationException("Presigned PUT upload is not supported by this storage backend");
+    }
+
+    /** Reads authoritative size and stored content type for a previously stored or presigned object. */
+    default ObjectMetadata headObject(String storageKey) {
+        PrefixRead prefix = readPrefix(storageKey, 1);
+        return new ObjectMetadata(prefix.sizeBytes(), null);
+    }
+
+    /** Server-side copies an existing stored object to a newly minted key inside {@code subdir}. */
+    default StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        byte[] bytes = read(sourceStorageKey);
+        return store(subdir, "forwarded", expectedMimeType, bytes);
+    }
+
+    /**
+     * Server-side copies an existing stored object to an exact, server-chosen
+     * destination key. Presigned finalization uses this to move verified bytes
+     * away from a key whose write credential may still be valid: no presigned
+     * URL is ever issued for the destination key, so later PUTs against the
+     * original upload URL cannot change what the database references.
+     *
+     * <p>Implementations must apply the same key-safety guards as reads and
+     * must reject oversized sources.</p>
+     */
+    default StoredFile copyStoredObjectTo(String sourceStorageKey, String destinationStorageKey,
+                                           String expectedMimeType) {
+        throw new UnsupportedOperationException(
+                "Exact-key copy is not supported by this storage backend");
+    }
+
+    /** Metadata returned from an object-store HEAD probe. */
+    record ObjectMetadata(long contentLength, String contentType) {
+    }
+
+    /** Time-limited direct upload instructions signed for a specific storage key and Content-Type. */
+    record PresignedPutUrl(
+            String storageKey,
+            String uploadUrl,
+            String method,
+            Map<String, String> requiredHeaders,
+            Instant expiresAt) {
+    }
+
     /**
      * Deletes a stored file if it still exists.
      *
@@ -148,10 +229,8 @@ public interface StorageService {
      * file was removed but its attachment row was not committed.</p>
      *
      * @param storageKey server-generated key returned by {@link #store}
-     * @return {@code true} when a file was removed, or {@code false} when it
-     *         was already absent
      */
-    boolean deleteIfExists(String storageKey);
+    void deleteIfExists(String storageKey);
 
     /**
      * Lists the stored files directly inside {@code subdir}.

@@ -12,24 +12,23 @@
     <string name="signup_change_email">Change email</string>
     <string name="cd_signup_code">Sign-up verification code</string>
     <string name="error_login_identifier_required">Enter your email or phone number</string>
-    <string name="error_login_identifier_invalid">Enter a valid email or international phone number</string>
-    <string name="auth_phone_label">Phone number</string>
-    <string name="auth_phone_placeholder" translatable="false">+84 901 234 567</string>
+    <string name="error_login_identifier_invalid">Check your email address or phone number</string>
+    <string name="auth_phone_placeholder" translatable="false">0901234567</string>
     <string name="auth_password_label">Password</string>
     <string name="auth_display_name_label">Display name</string>
     <string name="auth_confirm_password_label">Confirm password</string>
     <string name="auth_current_password_label">Current password</string>
     <string name="auth_new_password_label">New password</string>
     <string name="profile_password_changed">Password changed. Other devices were signed out.</string>
+    <string name="profile_edit_title">Edit profile</string>
     <string name="profile_change_avatar">Change avatar</string>
     <string name="group_change_avatar">Change group avatar</string>
     <string name="error_current_password_required">Enter your current password</string>
     <string name="action_sign_in">Sign in</string>
+    <string name="auth_mode_sign_up">Sign up</string>
     <string name="action_create_account">Create account</string>
-    <string name="auth_tagline">Private messages, calls, and groups</string>
 
     <!-- Auth field validation -->
-    <string name="error_phone_required">Enter your phone number</string>
     <string name="error_phone_invalid">Enter a valid international phone number</string>
     <string name="error_password_short">Password must be at least 8 characters</string>
     <string name="error_display_name_required">Enter your display name</string>
@@ -42,15 +41,18 @@
     <string name="error_network">No connection. Check your network</string>
     <string name="server_starting">Server is starting, please wait…</string>
     <string name="error_generic">Something went wrong. Try again</string>
+    <string name="error_account_suspended">This account is suspended.</string>
     <string name="error_not_member">You are no longer in this conversation</string>
 
     <!-- Inbox -->
     <string name="inbox_title">Chats</string>
     <string name="inbox_empty">No conversations yet</string>
+    <string name="inbox_loading_conversations">Loading conversations…</string>
+    <string name="inbox_network_retry">Could not load conversations. Try again when you’re online.</string>
     <string name="inbox_empty_hint">Tap New chat to find someone on NexaChat.</string>
     <string name="inbox_empty_unread">No unread chats</string>
     <string name="inbox_empty_groups">No group chats</string>
-    <string name="inbox_search_hint">Find people</string>
+    <string name="inbox_search_hint">Search people or messages</string>
     <string name="inbox_active_now_header">ACTIVE NOW</string>
     <string name="inbox_view_all">View all</string>
     <string name="inbox_filter_all">All</string>
@@ -72,7 +74,10 @@
     <string name="conversation_marked_unread">Marked as unread</string>
     <string name="conversation_marked_read">Marked as read</string>
     <string name="inbox_preview_draft">Draft: %1$s</string>
+    <!-- Own last message preview prefix, matching Web's "You: " inbox prefix. -->
+    <string name="inbox_preview_you">You: %1$s</string>
     <string name="conversation_muted">Notifications muted</string>
+    <string name="conversation_muted_forever">Muted until you turn notifications back on</string>
     <string name="conversation_unmuted">Notifications on</string>
     <string name="conversation_archived">Archived</string>
     <string name="conversation_archived_snackbar">Conversation archived</string>
@@ -126,13 +131,12 @@
     <string name="a11y_contacts_section_jump">Jump to %1$s contacts</string>
     <string name="a11y_contacts_section_other">Jump to other contacts</string>
     <string name="search_title">Find people</string>
-    <string name="search_label">Phone or name</string>
     <string name="search_no_results">No users found</string>
-    <string name="search_no_results_hint">Try a different phone number or name.</string>
-    <string name="search_press_to_find">Enter a phone or name, then tap search.</string>
-    <string name="add_by_phone_title">Add by phone</string>
     <string name="contact_added">Added to contacts</string>
     <string name="contact_alias_label">Alias</string>
+    <string name="contact_alias_helper">Only you see this · Leave blank to clear</string>
+    <string name="contact_alias_saved">Alias saved</string>
+    <string name="contact_alias_saving">Saving…</string>
     <string name="action_search">Search</string>
     <string name="action_add_contact">Add contact</string>
     <string name="action_add">Add</string>
@@ -150,6 +154,9 @@
     <string name="loading_status">Loading</string>
     <string name="cd_back">Back</string>
     <string name="cd_edit_name">Edit name</string>
+    <string name="cd_edit_bio">Edit bio</string>
+    <string name="profile_bio_hint">Bio</string>
+    <string name="profile_bio_empty">Add a bio</string>
 
     <!-- Contacts errors -->
     <string name="error_already_contact">Already in your contacts</string>
@@ -171,6 +178,7 @@
     <!-- Chat placeholder -->
     <string name="chat_title">Chat</string>
     <string name="chat_empty">No messages yet</string>
+    <string name="chat_loading_messages">Loading messages…</string>
     <string name="chat_empty_hint">Say hello to start the conversation.</string>
     <string name="a11y_open_chat_actions">Message actions</string>
 
@@ -197,6 +205,12 @@
     <string name="e2ee_error_unsupported">Encryption is only available in direct chats.</string>
     <string name="e2ee_error_limit">The device limit was reached. Remove a device first.</string>
     <string name="e2ee_error_conflict">This device id is already registered on another account.</string>
+    <string name="e2ee_error_v2_required">Server policy requires signed E2EE v2. Ask your contact to update NexaChat and try again.</string>
+    <string name="e2ee_protocol_v2">Protocol: E2EE v2 (Ed25519 signed)</string>
+    <string name="e2ee_protocol_v1">Protocol: E2EE v1 (legacy)</string>
+    <string name="e2ee_v2_required_hint">Server policy requires signed E2EE v2 for new activations.</string>
+    <string name="e2ee_device_badge_v2">v2 signed</string>
+    <string name="e2ee_device_badge_v1">v1 legacy</string>
     <string name="e2ee_send_disabled_retry">Encryption was turned off. Review and resend.</string>
     <string name="e2ee_composer_unsupported">Media isn\'t available in encrypted chats yet</string>
     <string name="cd_e2ee_lock">End-to-end encrypted</string>
@@ -206,6 +220,10 @@
     <string name="e2ee_peer_fallback">your contact</string>
     <string name="e2ee_action_turn_on">Turn on</string>
     <string name="e2ee_action_turn_off">Turn off</string>
+    <string name="e2ee_action_remove_device">Remove</string>
+    <string name="e2ee_cd_remove_device">Remove device %1$s</string>
+    <string name="e2ee_remove_device_confirm_title">Remove this device’s encryption key?</string>
+    <string name="e2ee_remove_device_confirm_body">The device stays signed in and can register a new key automatically. If you lost the device, use “Sign out all devices”. You may need to compare security codes again.</string>
     <string name="e2ee_verify_state_not_verified">Not verified</string>
     <string name="e2ee_verify_state_verified">Verified</string>
     <string name="e2ee_verify_state_changed">Changed — compare again</string>
@@ -227,13 +245,11 @@
     <string name="message_not_sent">Not sent</string>
 
     <string name="chat_typing">typing…</string>
-    <string name="msg_seen">Seen</string>
     <string name="chat_offline">Disconnected</string>
     <string name="cd_send">Send</string>
-    <string name="cd_sending">Sending</string>
     <string name="cd_group_info">Group info</string>
+    <string name="cd_view_profile">View profile</string>
     <string name="cd_attach">Attach</string>
-    <string name="cd_remove_attachment">Remove attachment</string>
     <string name="cd_open_attachment">Open attachment</string>
     <string name="cd_play_video">Play video</string>
     <string name="cd_sent">Sent</string>
@@ -244,7 +260,6 @@
     <!-- Message interactions -->
     <string name="action_reply">Reply</string>
     <string name="action_reply_desc">Quote this message in the conversation</string>
-    <string name="dialog_reaction_picker_title">React</string>
     <string name="a11y_reaction_chip_by_me">%1$s, %2$d, yours</string>
     <string name="action_pin">Pin</string>
     <string name="action_pin_desc">Keep it at the top of this conversation</string>
@@ -261,7 +276,6 @@
     <string name="reply_unavailable">Message unavailable</string>
     <string name="cd_cancel_reply">Cancel reply</string>
     <string name="cd_reply_quote">Reply to %1$s: %2$s</string>
-    <string name="action_jump_to_message">Go to message</string>
     <string name="error_pin_limit">You can pin at most 3 messages</string>
     <string name="error_conversation_pin_limit">You can pin at most 5 conversations</string>
     <string name="cd_pinned_conversation">Pinned conversation</string>
@@ -282,13 +296,54 @@
     <string name="location_permission_required">Location permission is required to share your location</string>
     <string name="location_permission_rationale">Location access is needed to share your current position.</string>
     <string name="location_unavailable">Couldn\'t determine your location</string>
+    <string name="location_fetching">Getting your location…</string>
     <string name="location_disabled">Turn on location to share it</string>
+    <!-- Ephemeral live location: the sharer's own session, in-memory only. -->
+    <string name="live_location_channel">Live location</string>
+    <string name="live_location_channel_description">Shown while you are sharing your live position</string>
+    <string name="live_location_notification_title">Sharing your live location</string>
+    <string name="live_location_notification_text">Ends in %1$s</string>
+    <string name="live_location_notification_stop">Stop sharing</string>
+    <string name="live_location_notification_public_text">Ongoing notification</string>
+    <string name="live_location_share_title">Share live location</string>
+    <string name="live_location_duration_15m">15 min</string>
+    <string name="live_location_duration_1h">1 hour</string>
+    <string name="live_location_duration_8h">8 hours</string>
+    <string name="live_location_started">You are sharing your live location</string>
+    <string name="live_location_start_failed">Couldn\'t start live location sharing</string>
+    <string name="live_location_unavailable">Live location isn\'t available right now</string>
+    <string name="live_location_rate_limited">Too many attempts. Try again in a few minutes.</string>
+    <string name="live_location_blocked">You can\'t share a live location with this person</string>
+    <string name="live_location_stop_action">Stop</string>
+    <string name="cd_live_location_stop">Stop sharing your live location</string>
+    <string name="live_location_self_banner">Sharing your live location · %1$s left</string>
+    <string name="live_location_peer_banner">Someone is sharing a live location · %1$s left</string>
+    <!-- Map picker: the pin is a fixed cursor, so the copy talks about the map. -->
+    <string name="picker_title">Choose a spot</string>
+    <string name="picker_search_hint">Place, street, city</string>
+    <string name="picker_use_current">My location</string>
+    <string name="picker_share">Send this spot</string>
+    <string name="picker_address_resolving">Finding the address…</string>
+    <string name="picker_address_unavailable">No address for this spot</string>
+    <string name="picker_center_hint">Move the map to place the pin</string>
+    <string name="picker_search_empty">No places found</string>
+    <string name="picker_location_unavailable">Couldn\'t find your location. Move the map instead.</string>
+    <string name="cd_picker_pin">Pin marking the spot you are sending</string>
+    <string name="viewer_open_external">Open in Maps app</string>
+    <string name="viewer_live_active">Live · %1$s left</string>
+    <string name="viewer_live_ended">Live location ended</string>
+    <string name="viewer_live_waiting">Waiting for live position…</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>
     <string name="error_attachment_open">No app can open this file</string>
-    <string name="error_attachment_too_large">File exceeds the 25 MB limit</string>
-    <string name="error_attachment_mime_not_allowed">This file type is not supported</string>
+    <string name="error_attachment_too_large">This file exceeds 25 MB. Choose a smaller file.</string>
+    <string name="error_staged_attachment_too_large">File too large. Choose a smaller file.</string>
+    <string name="action_unsent_attachment_options">Open options for unsent file</string>
+    <string name="action_discard_unsent_attachment">Remove unsent file</string>
+    <string name="action_discard_unsent_attachment_desc">Remove this item from the chat</string>
+    <string name="dialog_discard_unsent_attachment_body">This removes the unsent item from this chat. The original file stays on your device.</string>
+    <string name="error_attachment_mime_not_allowed">This file type is not supported. Choose a different file.</string>
 
     <!-- Group -->
     <string name="group_create_title">New group</string>
@@ -299,7 +354,6 @@
     <string name="group_members_label">Members</string>
     <string name="group_add_member_empty">All your contacts are already in this group</string>
     <string name="group_role_admin">Admin</string>
-    <string name="group_member_self">%1$s (you)</string>
     <string name="group_remove_member_confirm">Remove %1$s from this group?</string>
     <string name="cd_remove_member_named">Remove %1$s from the group</string>
     <string name="group_leave_confirm">Leave this group?</string>
@@ -335,21 +389,16 @@
     <string name="action_delete_for_me_desc">Delete it only for you</string>
     <string name="action_admin_delete">Remove message</string>
     <string name="action_admin_delete_desc">Remove it for all members</string>
-    <string name="action_more_options">More options</string>
     <string name="attachment_picker_title">Add attachment</string>
-    <string name="attachment_pick_image">Photo</string>
-    <string name="attachment_pick_file">File</string>
     <string name="forwarded_snackbar">Forwarded</string>
+    <string name="chat_opening_message">Opening message…</string>
     <string name="action_view">View</string>
 
     <!-- Message Edit -->
-    <string name="edit_message_title">Edit message</string>
     <string name="cd_cancel_edit">Cancel edit</string>
     <string name="message_edited">Edited</string>
 
     <!-- Message Delete -->
-    <string name="dialog_delete_message_title">Delete message?</string>
-    <string name="dialog_delete_message_body">Delete this message for everyone?</string>
     <string name="dialog_recall_message_title">Recall message?</string>
     <string name="dialog_recall_message_body">Remove this message for everyone?</string>
     <string name="dialog_delete_for_me_title">Delete for me?</string>
@@ -361,10 +410,10 @@
 
     <!-- In-Chat Search -->
     <string name="search_in_chat_placeholder">Search in conversation…</string>
+    <string name="search_in_chat_loading">Searching messages…</string>
     <string name="search_in_chat_no_results">No messages found</string>
     <string name="search_in_chat_empty_hint">Try a different name or phrase.</string>
     <string name="search_in_chat_error">Could not search messages</string>
-    <string name="search_in_chat_too_short">Type at least 2 characters</string>
     <string name="cd_search_in_chat">Search in chat</string>
     <string name="cd_clear_search">Clear search</string>
     <string name="cd_close_search">Close search</string>
@@ -375,14 +424,9 @@
     <string name="forward_title">Forward message</string>
     <string name="forward_search_placeholder">Search conversations…</string>
     <string name="forward_send">Send</string>
-    <string name="forward_no_matches">No conversations match</string>
-
     <!-- Presence -->
-    <string name="presence_active_now">Active now</string>
+    <string name="presence_active_now">Online</string>
     <string name="presence_offline">Offline</string>
-    <string name="presence_minutes_ago">Active %1$d min ago</string>
-    <string name="presence_hours_ago">Active %1$d hr ago</string>
-    <string name="presence_yesterday">Active yesterday</string>
     <string name="cd_online_status">Online</string>
 
     <!-- Settings: Appearance & Privacy -->
@@ -401,6 +445,9 @@
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
+    <string name="settings_amoled_black_title">Pure black dark theme</string>
+    <string name="settings_amoled_black_summary">Uses true black in dark mode — easier on OLED screens and battery</string>
+    <string name="settings_app_color">App color</string>
     <string name="settings_chat_color">Chat color</string>
     <string name="chat_color_plum">Plum</string>
     <string name="chat_color_indigo">Indigo</string>
@@ -412,6 +459,10 @@
     <string name="chat_color_slate">Slate</string>
     <string name="privacy_show_presence">Show activity status</string>
     <string name="privacy_show_seen">Show seen status</string>
+    <string name="privacy_setting_saving">Saving…</string>
+    <string name="privacy_setting_save_failed">Couldn’t save. Try again.</string>
+    <string name="privacy_retry_presence">Retry saving activity status</string>
+    <string name="privacy_retry_seen">Retry saving seen status</string>
     <string name="cd_show_seen">Show seen status</string>
 
     <!-- Voice Recording -->
@@ -425,6 +476,8 @@
     <string name="voice_mic_rationale">Microphone access is needed to record voice messages.</string>
     <string name="voice_play">Play voice message</string>
     <string name="voice_pause">Pause voice message</string>
+    <string name="voice_playback_speed">Voice message playback speed</string>
+    <string name="voice_speed_default" translatable="false">1x</string>
     <string name="voice_loading">Loading voice message</string>
     <string name="voice_status_playing">playing</string>
     <string name="voice_status_paused">paused</string>
@@ -437,26 +490,52 @@
 
     <string name="voice_recording_duration_zero">00:00</string>
 
-    <string name="ask_action">Ask this chat</string>
-    <string name="ask_title">Ask this chat</string>
-    <string name="ask_empty_helper">Ask about this chat. Answers cite the messages they came from.</string>
-    <string name="ask_suggestions_label">Try asking</string>
-    <string name="ask_suggestion_decide">What did we decide?</string>
-    <string name="ask_suggestion_when">When is this happening?</string>
-    <string name="ask_suggestion_who">Who is involved?</string>
-    <string name="ask_suggestion_next">What is the next step?</string>
-    <string name="ask_follow_up_hint">Ask a follow-up</string>
+    <string name="ask_title">Ask AI</string>
+    <string name="ask_empty_helper">Answers use only messages in this chat; tap a source to open the original message.</string>
+    <string name="ask_draft_helper">Answers use only this chat. Add a name or date to make your question more specific.</string>
+    <string name="ask_suggestions_label">Choose a question to edit</string>
+    <string name="ask_starter_timing">Time</string>
+    <string name="ask_suggestion_timing">What time is %1$s?</string>
+    <string name="ask_topic_timing">the project meeting</string>
+    <string name="ask_starter_place">Place</string>
+    <string name="ask_suggestion_place">Where is %1$s?</string>
+    <string name="ask_topic_place">the year-end party</string>
+    <string name="ask_starter_people">Owner</string>
+    <string name="ask_suggestion_people">Who is responsible for %1$s?</string>
+    <string name="ask_topic_people">sending the design</string>
+    <string name="ask_starter_deadline">Deadline</string>
+    <string name="ask_suggestion_deadline">When is %1$s due?</string>
+    <string name="ask_topic_deadline">the report</string>
+    <string name="ask_starter_recent">Latest</string>
+    <string name="ask_suggestion_recent">What did we talk about in %1$s?</string>
+    <string name="ask_topic_recent">the latest messages</string>
+    <string name="ask_suggestion_recent_peer">What did %1$s say most recently?</string>
+    <string name="ask_starter_media">Photos &amp; files</string>
+    <string name="ask_suggestion_media">What photos, files, or links were shared (%1$s)?</string>
+    <string name="ask_topic_media">recently</string>
+    <string name="ask_starter_personal_plan">Plans</string>
+    <string name="ask_suggestion_personal_plan">When is %1$s?</string>
+    <string name="ask_topic_personal_plan">our next hangout or meeting</string>
+    <string name="ask_starter_reminder">To remember</string>
+    <string name="ask_suggestion_reminder">Are there any promises or reminders for %1$s?</string>
+    <string name="ask_topic_reminder">this week</string>
+    <string name="ask_follow_up_hint">Follow-up</string>
     <string name="ask_question_hint">Question</string>
     <string name="ask_send">Ask</string>
     <string name="ask_cancel">Cancel</string>
     <string name="ask_retry">Retry</string>
-    <string name="ask_close_accessibility">Close ask this chat</string>
-    <string name="ask_loading">Searching this chat…</string>
-    <string name="ask_not_found">No matching message was found.</string>
+    <string name="ask_close_accessibility">Close Ask AI</string>
+    <string name="action_allow">Allow</string>
+    <string name="ask_loading">Searching this chat and composing an answer…</string>
+    <string name="ask_not_found">The messages found don’t have enough information to answer. Try adding a name, topic, or time.</string>
+    <string name="ask_blocked">This question was blocked by the AI safety filter.</string>
     <string name="ask_error_generic">Could not get an answer. Try again.</string>
+    <string name="ask_error_offline">No connection. Check your network and try again.</string>
+    <string name="ask_e2ee_unavailable">Ask is unavailable in encrypted chats.</string>
     <string name="ask_chat_unavailable">This chat is no longer available.</string>
     <string name="ask_invalid_question">Enter a question with 1–500 characters.</string>
     <string name="ask_consent_title">Use AI to answer?</string>
+    <string name="ask_consent_message">NexaChat may send your question, verified recent questions and answers, and eligible message excerpts to an external AI service. NexaChat masks some details, such as email addresses and phone numbers, before sending.</string>
     <string name="ask_consent_required">AI consent is needed to answer this question.</string>
     <string name="ask_rate_limited">Too many questions. Please try again later.</string>
     <plurals name="ask_rate_limited_retry">
@@ -464,16 +543,60 @@
         <item quantity="other">Try again in %d seconds.</item>
     </plurals>
     <string name="ask_question_counter">Question: %1$d/500</string>
-    <string name="ask_from_message">From a message</string>
-    <string name="ask_citations_label">Sources</string>
-    <string name="ask_citation_accessibility">Open message: %1$s</string>
+    <string name="ask_follow_up_counter">Follow-up: %1$d/500</string>
+    <string name="ask_new_thread_confirm_title">Start a new thread?</string>
+    <string name="ask_new_thread_confirm_message">The current questions and answers will be cleared.</string>
+    <string name="ask_from_message">Quoted from chat</string>
+    <string name="ask_mode_ai">AI answer</string>
+    <string name="ask_mode_cache_from_ai">Saved answer · from AI</string>
+    <string name="ask_mode_cache_from_messages">Saved answer · from messages</string>
+    <string name="ask_citation_role_context">Context</string>
+    <string name="ask_follow_up_label">Ask next:</string>
+    <string name="ask_clarify_label">Try asking:</string>
+    <string name="ask_edit_question_chip">Edit question</string>
+    <string name="ask_followup_fallback_detail">What else was mentioned about this?</string>
+    <string name="ask_followup_fallback_who">Who said this?</string>
+    <string name="ask_fallback_when">When did this happen?</string>
+    <string name="ask_fallback_who">Who was involved?</string>
+    <string name="ask_fallback_recent">What was discussed recently?</string>
+    <string name="ask_answer_card_label">Answer</string>
+    <plurals name="ask_based_on_messages">
+        <item quantity="one">Based on %d message</item>
+        <item quantity="other">Based on %d messages</item>
+    </plurals>
+    <plurals name="ask_answer_ready">
+        <item quantity="one">Answer ready · %d source</item>
+        <item quantity="other">Answer ready · %d sources</item>
+    </plurals>
+    <string name="ask_citations_label">Original messages</string>
+    <string name="ask_source_number">Source %1$s</string>
+    <string name="ask_citation_label">Source %1$s · %2$s</string>
+    <string name="ask_citation_accessibility">Source %1$s. Open message: %2$s</string>
+    <string name="ask_source_unavailable">The source message is no longer available.</string>
+    <string name="ask_history_checking">Checking earlier answers…</string>
+    <string name="ask_history_check_failed">Couldn’t verify earlier answers. Try again or ask a new question.</string>
+    <string name="ask_history_unavailable">Earlier answers are no longer available.</string>
+    <string name="ask_history_retry">Retry verification</string>
+    <string name="ask_source_load_failed">Could not open the source message. Try again.</string>
     <string name="ask_context_omitted">Some messages in this chat were not included.</string>
+    <string name="ask_mode_cache">Saved answer</string>
+    <string name="ask_degraded_notice">This answer may be incomplete.</string>
+    <string name="ask_evidence_omitted_notice">Some relevant messages were not included.</string>
+    <string name="ask_redacted_notice">Sensitive details were removed from this answer.</string>
+    <string name="ask_source_updated_notice">Source updated or unavailable. Ask again for refreshed links.</string>
+    <string name="ask_copy_answer">Copy</string>
+    <string name="ask_share_answer">Share</string>
+    <string name="ask_regenerate_answer">Regenerate</string>
+    <string name="ask_feedback_helpful">Mark answer as helpful</string>
+    <string name="ask_feedback_not_helpful">Mark answer as not helpful</string>
+    <string name="ask_new_thread">New thread</string>
+    <string name="ask_copied">Answer copied</string>
     <string name="mention_all_picker">@all · Everyone</string>
     <string name="mention_person_picker">Mention %1$s</string>
     <string name="mention_limit_exceeded">Mention up to 20 people per message. Message text was cleared.</string>
     <string name="message_mentions_you">You were mentioned.</string>
     <string name="message_has_mentions">This message includes mentions.</string>
-    <string name="error_mention_validation">The mentions in this message are no longer valid. Review them and try again.</string>
+    <string name="error_message_validation">The content isn’t valid. Check it and try again.</string>
     <string name="error_mention_not_admin">Only group admins can mention everyone.</string>
 
     <!-- Group board, reminders and polls -->
@@ -512,12 +635,55 @@
     <string name="reminder_editor_title">Title</string>
     <string name="reminder_editor_repeat">Repeat</string>
     <string name="reminder_repeat_field">Repeat: %1$s</string>
-    <string name="reminder_editor_save">Save reminder</string>
+    <string name="reminder_editor_save">Save</string>
     <string name="reminder_date_picker">Select reminder date</string>
     <string name="reminder_time_picker">Select reminder time</string>
     <string name="reminder_date_field">Date: %1$s</string>
     <string name="reminder_time_field">Time: %1$s</string>
     <string name="cd_close">Close</string>
+
+    <string name="scheduled_menu_title">Scheduled messages</string>
+    <string name="scheduled_editor_title">Schedule send</string>
+    <string name="scheduled_editor_title_edit">Edit scheduled message</string>
+    <string name="scheduled_editor_message">Message</string>
+    <string name="scheduled_editor_save">Schedule</string>
+    <string name="scheduled_date_picker">Select send date</string>
+    <string name="scheduled_time_picker">Select send time</string>
+    <string name="scheduled_date_field">Date: %1$s</string>
+    <string name="scheduled_time_field">Time: %1$s</string>
+    <string name="scheduled_loading">Loading scheduled messages</string>
+    <string name="scheduled_empty">No scheduled messages</string>
+    <string name="scheduled_empty_hint">Messages you schedule in this chat will show up here.</string>
+    <string name="scheduled_error">Couldn’t load scheduled messages</string>
+    <string name="scheduled_error_not_member">You no longer have access to this conversation.</string>
+    <string name="scheduled_error_forbidden">You can’t change this scheduled message.</string>
+    <string name="scheduled_error_not_found">This scheduled message no longer exists.</string>
+    <string name="scheduled_error_validation">Check the scheduled message and try again.</string>
+    <string name="scheduled_error_limit">This chat has the maximum number of scheduled messages. Cancel one first.</string>
+    <string name="scheduled_error_conflict">This action conflicts with an earlier one. Try again.</string>
+    <string name="scheduled_error_dispatching">This message is already being sent.</string>
+    <string name="scheduled_error_e2ee">Scheduled messages aren’t available in encrypted chats.</string>
+    <string name="scheduled_error_body_required">Write a message first</string>
+    <string name="scheduled_error_body_too_long">Message is too long</string>
+    <string name="scheduled_error_time_required">Choose a date and time</string>
+    <string name="scheduled_error_time_too_soon">Choose a time at least a minute from now</string>
+    <string name="scheduled_options">Scheduled message options</string>
+    <string name="scheduled_action_cancel">Cancel message</string>
+    <string name="scheduled_action_edit">Edit message</string>
+    <string name="scheduled_snackbar_updated">Scheduled message updated for %1$s</string>
+    <string name="scheduled_cancel_confirm">Cancel this scheduled message?</string>
+    <string name="scheduled_snackbar">Message scheduled for %1$s</string>
+    <string name="scheduled_status_pending">Pending</string>
+    <string name="scheduled_status_sent">Sent</string>
+    <string name="scheduled_status_canceled">Canceled</string>
+    <string name="scheduled_body_unavailable">Message content unavailable</string>
+    <string name="scheduled_failure_not_member">You left this conversation.</string>
+    <string name="scheduled_failure_e2ee">Encrypted chats can’t send scheduled messages.</string>
+    <string name="scheduled_failure_validation">The message was invalid.</string>
+    <string name="scheduled_failure_limit">Too many scheduled messages.</string>
+    <string name="scheduled_failure_account_deleted">The account was deleted.</string>
+    <string name="scheduled_failure_retries">Sending failed after several attempts.</string>
+    <string name="scheduled_failure_generic">Sending failed.</string>
 
     <string name="poll_add">New poll</string>
     <string name="poll_empty">No polls yet</string>
@@ -531,6 +697,7 @@
     <string name="poll_open">Open</string>
     <string name="poll_multiple">Multiple answers</string>
     <string name="poll_anonymous">Anonymous</string>
+    <string name="poll_unknown_voter">Unknown voter</string>
     <string name="poll_closes">Closes %1$s</string>
     <string name="poll_closed_on">Closed %1$s</string>
     <string name="poll_vote">Vote</string>
@@ -551,6 +718,7 @@
     <string name="poll_delete_confirm">Delete this poll?</string>
     <string name="poll_create_title">New poll</string>
     <string name="poll_question">Question</string>
+    <string name="poll_option_default">Poll option</string>
     <string name="poll_option_hint">Option %1$d</string>
     <string name="poll_add_option">Add option</string>
     <string name="poll_remove_option">Remove option</string>
@@ -560,7 +728,7 @@
     <string name="poll_expiry_value">Closes %1$s</string>
     <string name="poll_expiry_clear">Remove expiry</string>
     <string name="poll_expiry_picker">Select closing date</string>
-    <string name="poll_create">Create poll</string>
+    <string name="poll_create">Create</string>
     <string name="poll_error_question">Enter a question</string>
     <string name="poll_error_question_long">Question is too long</string>
     <string name="poll_error_options_min">Add at least 2 options</string>
@@ -620,6 +788,7 @@
     <string name="session_expired_sign_in_again">Session expired, sign in again</string>
 
     <!-- Cluster B message interactions -->
+    <string name="message_reactions_actions">React or open message actions</string>
     <string name="message_actions_title">Message actions</string>
     <string name="reaction_like">Like</string>
     <string name="reaction_love">Love</string>
@@ -638,7 +807,9 @@
     <string name="media_zoom_out">Zoom out</string>
     <string name="media_zoom_level">Zoom %1$d%%</string>
     <string name="media_saved">File saved</string>
+    <string name="media_saved_to_gallery">Saved to gallery</string>
     <string name="media_save_failed">Could not save file</string>
+    <string name="attachment_upload_progress_pct" translatable="false">%1$d%%</string>
 
     <plurals name="chat_unread_divider">
         <item quantity="one">%d unread message</item>
@@ -678,17 +849,18 @@
     <!-- Forgot password (brief 306 E4) -->
     <string name="action_forgot_password">Forgot password?</string>
     <string name="forgot_password_title">Reset password</string>
+    <string name="forgot_password_help">Enter your account email or phone number. We’ll send a 6-digit code to your verified email.</string>
     <string name="forgot_password_send_code">Send code</string>
-    <string name="forgot_password_neutral_sent">If this account has a verified recovery email, we sent a code</string>
+    <string name="forgot_password_neutral_sent">If this account has a verified email address, check its inbox for the latest code.</string>
     <string name="forgot_password_code_label">Verification code</string>
     <string name="forgot_password_submit">Reset password</string>
     <string name="forgot_password_resend">Resend code</string>
     <string name="forgot_password_resend_countdown">Resend code (%1$d)</string>
-    <string name="forgot_password_code_invalid">Code is wrong or expired</string>
+    <string name="forgot_password_code_invalid">Check the 6-digit code or request a new one.</string>
     <string name="forgot_password_changed">Password changed. Sign in again.</string>
-    <string name="forgot_password_password_too_long">Password must be at most 72 bytes</string>
-    <string name="forgot_password_change_phone">Change</string>
-    <string name="auth_password_policy_hint">At least 8 characters, max 72 bytes</string>
+    <string name="forgot_password_password_too_long">Password must be at most 72 unaccented characters</string>
+    <string name="forgot_password_change_phone">Change email or phone number</string>
+    <string name="auth_password_policy_hint">At least 8 characters, up to 72 unaccented characters</string>
     <string name="cd_forgot_phone">Email or phone number for password reset</string>
     <string name="cd_forgot_change_identifier">Change email or phone number</string>
     <string name="cd_forgot_otp">Password reset verification code</string>
@@ -699,6 +871,7 @@
     <string name="recovery_email_remove">Remove email</string>
     <string name="recovery_email_remove_confirm">Remove this recovery email?</string>
     <string name="recovery_email_field_label">Email address</string>
+    <string name="recovery_email_google">Verify with Google</string>
     <string name="recovery_email_send_code">Send code</string>
     <string name="recovery_email_verify">Verify</string>
     <string name="recovery_email_resend">Resend code</string>
@@ -709,12 +882,15 @@
     <string name="recovery_email_in_use">This email is already verified on another account</string>
     <string name="recovery_email_code_invalid">Wrong or expired code</string>
     <string name="recovery_email_mail_unavailable">Email service unavailable</string>
+    <string name="recovery_email_current_password_label">Current password</string>
+    <string name="recovery_email_password_required">Enter your current password</string>
+    <string name="recovery_email_resend_password_required">Go back and verify your identity again to resend the code.</string>
     <string name="recovery_email_verified_status">Verified: %1$s</string>
     <string name="recovery_email_none_status">No recovery email</string>
     <string name="recovery_email_load_failed">Could not load recovery email status</string>
-    <string name="cd_recovery_email_row">Recovery email settings</string>
     <string name="cd_recovery_email_input">Recovery email address</string>
     <string name="cd_recovery_email_otp">Recovery email verification code</string>
+    <string name="cd_recovery_email_password">Current password for recovery email change</string>
     <string name="action_delete_account">Delete account</string>
     <string name="delete_account_title">Delete account</string>
     <string name="delete_account_consequences">Your account will be permanently deleted; your messages stay visible to others as from a deleted account.</string>
@@ -727,15 +903,15 @@
     <string name="cd_delete_account_code">Account deletion confirmation code</string>
     <string name="login_account_deleted_notice">Your account was deleted.</string>
     <string name="error_wrong_password">Current password is incorrect</string>
+    <string name="error_reauth_required">Use your linked Google account to confirm this change.</string>
     <!-- Sign in with Google (hidden when the build has no web client ID) -->
     <string name="action_continue_with_google">Continue with Google</string>
-    <string name="settings_google_account">Google account</string>
-    <string name="settings_google_linked">Linked</string>
     <string name="settings_google_not_linked">Not linked</string>
     <string name="action_link_google">Link Google</string>
     <string name="action_unlink_google">Unlink Google</string>
     <string name="google_link_password_prompt">Enter your password to link this account.</string>
     <string name="google_unlink_confirm">Unlink this Google account? You will sign in with your phone and password.</string>
+    <string name="google_unlink_passwordless_confirm">Unlink this Google account? You have not set a password; if Google is your only sign-in method, you will be asked to set one first.</string>
     <string name="error_google_sign_in">Google sign-in failed. Try again.</string>
     <string name="error_google_unavailable">Google Play services is unavailable. Update it, or sign in with your phone number.</string>
     <string name="error_google_not_linked">This Google account is not linked. Sign in with your phone and password, then link Google in Profile.</string>
@@ -755,6 +931,7 @@
     <string name="complete_profile_display_name_label">Display name</string>
     <string name="complete_profile_google_chip">Google</string>
     <string name="error_display_name_length">Enter 1–60 characters</string>
+    <string name="error_bio_length">Bio must be 280 characters or fewer</string>
     <string name="action_continue">Continue</string>
     <string name="cd_complete_profile_avatar">Your profile picture</string>
     <string name="cd_complete_profile_email_verified">Email verified</string>
@@ -768,6 +945,7 @@
     <string name="cd_sign_in_method_google">Google sign-in method</string>
     <string name="add_contact_title">Add contact</string>
     <string name="add_contact_field_label">Phone or email</string>
+    <string name="add_contact_invalid_input">Enter a valid phone number or email.</string>
     <!-- chat recovery -->
     <string name="action_open_app_settings">Open settings</string>
     <!-- group leave -->
@@ -782,10 +960,16 @@
     <string name="action_show_original_desc">Hide the translation</string>
     <string name="translation_loading">Translating…</string>
     <string name="translation_caption">Translated from %1$s</string>
+    <string name="translation_same_language">Already written in %1$s</string>
     <string name="translation_failed">Translation failed</string>
     <string name="translation_failed_retry_cd">Translation failed. Activate to retry.</string>
     <string name="translation_error_generic">Could not translate. Try again.</string>
-    <string name="translation_error_offline">You are offline. Check your connection.</string>
+    <string name="translation_error_consent">To translate, turn on “%1$s” in your profile.</string>
+    <string name="translation_error_opted_out">This person has excluded their messages from AI in this chat.</string>
+    <string name="translation_error_e2ee_unavailable">Translation is unavailable for end-to-end encrypted messages.</string>
+    <string name="translation_error_unsupported">Translation is not supported for this message.</string>
+    <string name="translation_error_offline">Could not connect to translate. Check your connection and try again.</string>
+    <string name="translation_error_timeout">Translation is taking too long. Try again.</string>
     <string name="translation_error_rate_limited">Too many translations. Try again later.</string>
     <string name="translate_auto_title">Auto-translate</string>
     <string name="translate_target_language_title">Translate to</string>
@@ -798,6 +982,7 @@
     <string name="translate_glossary_term_hint">Term</string>
     <string name="translate_glossary_replacement_hint">Translate as (optional)</string>
     <string name="translate_glossary_remove">Remove term</string>
+    <string name="shortcut_disabled_signed_out">Sign in to NexaChat to open this chat</string>
     <!-- language names -->
     <string name="lang_vi">Vietnamese</string>
     <string name="lang_en">English</string>
@@ -813,6 +998,284 @@
     <string name="lang_ar">Arabic</string>
     <string name="lang_pt">Portuguese</string>
     <string name="lang_hi">Hindi</string>
+    <!-- scrollable container content descriptions -->
+    <string name="cd_conversation_list">Conversations</string>
+    <string name="cd_message_list">Message list</string>
+    <string name="cd_chat_toolbar_actions">Chat actions</string>
+    <string name="cd_archive_tabs">Archive sections</string>
+    <string name="cd_clickable_tabs">Tabs</string>
+    <string name="cd_archive_filter_chips">Archive filters</string>
+    <string name="cd_active_now_contacts">Active now contacts</string>
+    <string name="cd_inbox_filters">Inbox filters</string>
+    <string name="cd_clickable_list">List</string>
+    <string name="cd_clickable_scrollable_content">Scrollable content</string>
+    <string name="cd_clickable_list_of_people">People</string>
+    <!-- Chat wallpapers (R3) -->
+    <string name="wallpaper_aurora">Aurora</string>
+    <string name="wallpaper_sunset">Sunset</string>
+    <string name="wallpaper_lavender">Lavender</string>
+    <string name="wallpaper_mint">Mint</string>
+    <string name="wallpaper_peach">Peach</string>
+    <string name="wallpaper_ocean">Ocean</string>
+    <string name="wallpaper_midnight">Midnight</string>
+    <string name="wallpaper_dune">Dune</string>
+    <string name="wallpaper_section_title">Chat wallpaper</string>
+    <string name="wallpaper_default">Default</string>
+    <string name="wallpaper_custom_photo">Custom photo</string>
+    <string name="wallpaper_dim_label">Dim background</string>
+    <string name="wallpaper_reset">Reset to default</string>
+    <string name="wallpaper_save_failed">Couldn\'t update chat wallpaper</string>
+    <string name="cd_chat_wallpaper_preview">Chat wallpaper</string>
+    <string name="cd_wallpaper_dim_slider">Wallpaper dim slider</string>
+    <!-- Unified inbox search & QR add friend (R4) -->
+    <string name="search_section_conversations">Conversations</string>
+    <string name="search_section_people">People</string>
+    <string name="search_recent_conversations">Recent conversations</string>
+    <string name="qr_my_code_title">My QR code</string>
+    <string name="qr_my_code_subtitle">Let friends scan this to add you</string>
+    <string name="qr_scan_button">Scan QR code</string>
+    <string name="qr_scan_title">Scan friend QR</string>
+    <string name="qr_pick_from_gallery">Choose QR from gallery</string>
+    <string name="qr_invalid_code">That QR code isn\'t a NexaChat profile</string>
+    <string name="qr_self_error">You can\'t add yourself as a friend</string>
+    <string name="qr_scan_hint">Point the camera at a friend\'s NexaChat QR code</string>
+    <string name="qr_camera_permission_required">Camera permission is needed to scan QR codes</string>
+    <string name="qr_adding_friend">Adding friend…</string>
+    <string name="qr_friend_added">Added %1$s to contacts</string>
+    <string name="qr_already_friends">Already in your contacts</string>
+    <string name="qr_copy_link">Copy profile link</string>
+    <string name="qr_share_link">Share link</string>
+    <string name="qr_link_copied">Profile link copied</string>
+    <string name="qr_add_friend_failed">Couldn\'t add this person right now</string>
+    <string name="qr_confirm_add_title">Add this person?</string>
+    <string name="qr_confirm_add_message">This external link asks to add a NexaChat account to your contacts. Only continue if you trust the sender.</string>
+    <string name="qr_confirm_add_button">Add contact</string>
+    <string name="cd_my_qr_image">Your NexaChat QR code</string>
+    <string name="cd_qr_viewfinder">QR camera viewfinder</string>
+    <!-- Production hardening & global status (2309 P1 + 1746 P2) -->
+    <string name="push_sync_notification_channel">Background sync</string>
+    <string name="push_sync_notification_text">Syncing messages…</string>
+    <string name="inbox_new_group">New group</string>
+    <string name="banner_offline">You\'re offline</string>
+    <string name="banner_reconnecting">Reconnecting…</string>
+    <!-- Self-hosted APK update & 15-day grace cutoff (1746 P5) -->
+    <plurals name="app_update_days_remaining">
+        <item quantity="one">%d day left to update NexaChat</item>
+        <item quantity="other">%d days left to update NexaChat</item>
+    </plurals>
+    <string name="app_update_banner_action">Update</string>
+    <string name="app_update_banner_later">Later</string>
+    <string name="app_update_required_title">Update required</string>
+    <string name="app_update_grace_title">New version available</string>
+    <string name="app_update_required_body">This version is no longer supported. Update to v%1$s to keep chatting.</string>
+    <string name="app_update_min_supported_body">Update to NexaChat v%1$s to continue using new features.</string>
+    <string name="app_update_version_label">Version %1$s</string>
+    <string name="app_update_downloading">Downloading update… %1$d%%</string>
+    <string name="app_update_downloading_indeterminate">Downloading update…</string>
+    <string name="app_update_installing">Opening installer…</string>
+    <string name="app_update_install_now">Download &amp; install</string>
+    <string name="app_update_open_store">Update on Google Play</string>
+    <string name="app_update_retry">Retry download</string>
+    <string name="app_update_permission_required">Allow NexaChat to install updates in Settings, then return and tap Install.</string>
+    <string name="app_update_download_failed">Download or checksum verification failed. Please try again.</string>
+    <string name="app_update_notes_heading">What\'s new</string>
+    <string name="cd_app_update_icon">App update icon</string>
+    <string name="app_update_notification_channel">App updates</string>
+    <string name="app_update_notification_channel_description">Alerts when a new NexaChat release is available</string>
+    <string name="app_update_notification_title">NexaChat v%1$s is available</string>
+    <string name="app_update_notification_text">Tap to update to the latest version.</string>
+    <string name="app_update_notification_text_required">This update is required to keep chatting. Tap to update.</string>
+    <!-- MessagingStyle notifications, quick reply & bubbles (1746 P6) -->
+    <string name="notification_reply">Reply</string>
+    <string name="notification_reply_hint">Write a reply…</string>
+    <string name="notification_person_me">You</string>
+    <string name="notification_snippet_photo">Sent a photo</string>
+    <string name="notification_snippet_video">Sent a video</string>
+    <string name="notification_snippet_voice">Sent a voice message</string>
+    <string name="notification_snippet_file">Sent an attachment</string>
+    <string name="notification_snippet_encrypted">Encrypted message</string>
+    <string name="notification_health_title">Notifications &amp; call reliability</string>
+    <string name="notification_health_ok">Ready</string>
+    <string name="notification_health_fix">Needs setup</string>
+    <string name="notification_health_app_alerts">App notifications: %1$s</string>
+    <string name="notification_health_fullscreen_calls">Full-screen incoming calls: %1$s</string>
+    <string name="notification_health_battery">Background battery optimization: %1$s</string>
+    <string name="notification_health_channels">Message &amp; call channels: %1$s</string>
+    <string name="notification_health_open_settings">System settings</string>
+    <string name="notification_fullscreen_prompt_title">Allow full-screen call alerts</string>
+    <string name="notification_fullscreen_prompt_message">To show incoming calls on the lock screen while NexaChat is closed, allow full-screen notifications in system settings.</string>
+    <string name="notification_fullscreen_prompt_open">Open settings</string>
+    <string name="notification_fullscreen_prompt_later">Not now</string>
+    <!-- Unified social/chat bottom nav, CameraX GLSL, Short videos & Feed interactions (1746 P8) -->
+    <string name="nav_tab_chats">Chats</string>
+    <string name="nav_tab_feed">Feed</string>
+    <string name="nav_tab_reels">Short videos</string>
+    <string name="cd_camera_capture">Open camera</string>
+    <string name="media_pick_camera">Camera</string>
+    <string name="camera_capture_title">Camera</string>
+    <string name="camera_mode_photo">Photo</string>
+    <string name="camera_mode_video">Video</string>
+    <string name="camera_shutter_photo_cd">Take photo</string>
+    <string name="camera_shutter_video_start_cd">Start recording video</string>
+    <string name="camera_shutter_video_stop_cd">Stop recording video</string>
+    <string name="camera_switch_lens_cd">Switch front or rear camera</string>
+    <string name="camera_filter_toggle_cd">Toggle camera filters</string>
+    <string name="camera_permission_needed">Camera permission is needed to take photos or videos.</string>
+    <string name="camera_capture_failed">Couldn\'t capture media. Please try again.</string>
+    <string name="camera_recording_duration" translatable="false">%02d:%02d</string>
+    <string name="filter_preset_original">Original</string>
+    <string name="filter_preset_warm">Warm</string>
+    <string name="filter_preset_cool">Cool</string>
+    <string name="filter_preset_vivid">Vivid</string>
+    <string name="filter_preset_bw">B&amp;W</string>
+    <string name="filter_preset_vintage">Vintage</string>
+    <string name="feed_compose_camera">Camera</string>
+    <string name="feed_share_to_chat">Send to chat</string>
+    <string name="short_video_comments_cd">Open comments</string>
+    <string name="short_video_author_cd">Open creator profile</string>
+    <string name="short_video_scrubber_cd">Seek video position</string>
+    <string name="share_chat_sheet_title">Send to chat</string>
+    <string name="share_chat_search_hint">Search conversations</string>
+    <string name="share_chat_no_matches">No matching conversations</string>
+    <string name="cd_bubble_seen_by">Seen</string>
+    <string name="receipt_seen_names">Seen: %1$s</string>
+    <string name="receipt_unseen_names">Not seen: %1$s</string>
+    <string name="receipt_seen_and_unseen">Seen: %1$s · Not seen: %2$s</string>
+    <string name="receipt_seen_by_name">Seen by %1$s</string>
+    <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
+    <string name="activity_title">Activity</string>
+    <string name="activity_cd_bell">Activity notifications</string>
+    <plurals name="activity_unread_cd">
+        <item quantity="one">%d new activity notification</item>
+        <item quantity="other">%d new activity notifications</item>
+    </plurals>
+    <string name="activity_empty">No recent social activity yet</string>
+    <string name="activity_error">Could not load activity. Check your connection and try again.</string>
+    <string name="activity_read_failed">Could not mark as read. Please try again.</string>
+    <string name="activity_mark_all_read">Mark all read</string>
+    <string name="activity_post_reaction">%1$s reacted %2$s to your post</string>
+    <string name="activity_post_reaction_default">%1$s reacted to your post</string>
+    <string name="activity_post_comment">%1$s commented: %2$s</string>
+    <string name="activity_post_comment_default">%1$s commented on your post</string>
+    <string name="activity_note_reply">%1$s replied to your note: %2$s</string>
+    <string name="activity_note_reply_default">%1$s replied to your note</string>
+    <string name="activity_friend_request">%1$s sent you a friend request</string>
+    <string name="activity_friend_accepted">%1$s accepted your friend request</string>
+    <string name="activity_user_followed">%1$s started following you</string>
+    <string name="activity_friend_disclosure">Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.</string>
+    <string name="activity_friend_accept">Accept</string>
+    <string name="activity_friend_decline">Decline</string>
+    <string name="activity_friend_failed">Could not respond. Check the request and try again.</string>
+    <string name="activity_friend_connected">You are now friends</string>
+    <string name="activity_friend_declined">Request declined</string>
+    <string name="activity_contact_added">%1$s added you to contacts</string>
+    <string name="activity_notification_channel">Social activity</string>
+    <string name="activity_push_title">NexaChat Activity</string>
+    <string name="activity_push_body_generic">%1$s interacted with you</string>
+    <string name="social_notifications_title">Social activity notifications</string>
+    <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
+    <string name="feed_album_more" translatable="false">+%1$d</string>
+    <string name="notes_audience_close_friends">Close friends</string>
+    <string name="notes_close_friends_hint">Only mutual contacts on your close friends list see this note.</string>
+    <string name="notes_manage_close_friends">Choose close friends</string>
+    <string name="notes_close_friends_empty">Add mutual contacts first to pick close friends.</string>
+    <string name="notes_add_photo">Add photo</string>
+    <string name="notes_remove_photo">Remove photo</string>
+    <string name="notes_photo_cd">Note story background photo</string>
+    <string name="link_preview_cd">Open link preview</string>
+    <string name="link_preview_load_image">Load preview image</string>
+    <string name="link_preview_load_image_from">Load preview image from %1$s</string>
+    <string name="preview_show_more">Read more</string>
+    <string name="preview_show_less">Show less</string>
+    <string name="profile_cover">Cover photo</string>
+    <string name="profile_cover_add">Add cover photo</string>
+    <string name="profile_cover_change">Change cover photo</string>
+    <string name="profile_cover_choose">Choose a photo</string>
+    <string name="profile_cover_remove">Remove cover</string>
+    <string name="profile_cover_remove_prompt">Remove this photo from your public profile? Your personal wallpaper will stay the same.</string>
+    <string name="profile_cover_public">Everyone who can view your profile will see this photo.</string>
+    <string name="profile_cover_publish">Publish photo</string>
+    <string name="profile_cover_failed">Unable to read this photo. Try another image.</string>
+    <string name="profile_cover_saving">Saving photo…</string>
+    <string name="feed_wallpaper">Social wallpaper</string>
+    <string name="feed_wallpaper_info">Only you can see this wallpaper. Syncing replaces your Social wallpaper on all devices. Chat backgrounds stay the same.</string>
+    <string name="feed_wallpaper_sync">Sync wallpaper</string>
+    <string name="feed_wallpaper_photo">Choose photo</string>
+    <string name="feed_wallpaper_remove">Remove synced wallpaper</string>
+    <string name="feed_wallpaper_failed">Cannot load or save your wallpaper. Try again.</string>
+    <string name="feed_wallpaper_conflict">Your wallpaper changed elsewhere. Open the picker again to review it.</string>
+    <string name="feed_wallpaper_loading">Loading wallpaper…</string>
+    <string name="feed_wallpaper_remove_info">This removes your private wallpaper from the account. Local backgrounds on other devices are kept.</string>
+    <string name="feed_comment_parent">Replying to %1$s</string>
+    <string name="feed_comment_reaction_error">Could not save reaction. Try again.</string>
+    <string name="feed_comment_sent">Comment posted.</string>
+    <string name="a11y_state_on">On</string>
+    <string name="a11y_state_off">Off</string>
+    <string name="friend_request_notification_channel">Friend requests</string>
+    <string name="social_activity_alert_friend_request_title">Friend request</string>
+    <string name="social_activity_alert_friend_accepted_title">New friend</string>
+    <string name="social_activity_alert_view_request">View request</string>
+    <string name="social_activity_alert_view_friends">View friends</string>
+    <string name="people_title">Friends</string>
+    <string name="people_entry_title">Friend suggestions</string>
+    <string name="people_find_friends">Find friends on NexaChat</string>
+    <string name="people_search_hint">Search by name</string>
+    <plurals name="people_search_results">
+        <item quantity="one">%d result</item>
+        <item quantity="other">%d results</item>
+    </plurals>
+    <string name="people_no_match">No matching names.</string>
+    <string name="people_tab_suggestions">Suggestions</string>
+    <string name="people_tab_incoming">Requests</string>
+    <string name="people_tab_incoming_count">Requests (%1$d)</string>
+    <string name="people_tab_outgoing">Sent</string>
+    <string name="people_tab_friends">Friends</string>
+    <string name="people_hint_suggestions">People on NexaChat. Once you become friends, you will be in each other’s contacts and may see each other’s phone numbers.</string>
+    <string name="people_hint_incoming">Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.</string>
+    <string name="people_hint_outgoing">Requests awaiting a reply. After cancelling, wait 24 hours before sending again.</string>
+    <string name="people_hint_friends">Choose a friend to start chatting.</string>
+    <string name="people_empty_suggestions">No new suggestions.</string>
+    <string name="people_empty_incoming">No requests.</string>
+    <string name="people_empty_outgoing">No pending requests.</string>
+    <string name="people_empty_friends">No friends yet.</string>
+    <string name="people_see_suggestions">See friend suggestions</string>
+    <string name="people_loading">Loading…</string>
+    <string name="people_error_load">Could not load friends.</string>
+    <string name="people_action_failed">Unable to finish. Please try again.</string>
+    <string name="people_stale">Details changed. Reload the list.</string>
+    <string name="people_action_cooldown">You have reached the request limit. Try again later.</string>
+    <string name="people_action_request">Add friend</string>
+    <string name="people_action_request_sent">Request sent</string>
+    <string name="people_action_accept">Accept</string>
+    <string name="people_action_decline">Decline</string>
+    <string name="people_action_cancel">Cancel request</string>
+    <string name="people_action_hide">Hide</string>
+    <string name="people_view_profile">View %1$s’s profile</string>
+    <string name="people_action_for">%1$s for %2$s</string>
+    <string name="cd_people_filters">Friend filters</string>
+    <string name="people_done_request">Friend request sent.</string>
+    <string name="people_done_accept">You are now friends. Send a message to start chatting.</string>
+    <string name="people_done_decline">Request declined.</string>
+    <string name="people_done_cancel">Request cancelled.</string>
+    <string name="people_done_hide">Suggestion hidden.</string>
+    <string name="people_info_title">About friends</string>
+    <string name="people_view_profile_status">%1$s, %2$s. View profile.</string>
+    <string name="people_status_suggestions">Suggested friend</string>
+    <string name="people_status_incoming">Wants to be friends</string>
+    <string name="people_status_outgoing">Request sent</string>
+    <string name="people_status_friends">Friend</string>
+    <string name="people_status_new">New friend</string>
+    <string name="people_empty_suggestions_hint">No new suggestions right now. Pull down to refresh.</string>
+    <string name="people_empty_incoming_hint">New requests will appear here.</string>
+    <string name="people_empty_outgoing_hint">Requests you send will appear here until they are answered.</string>
+    <string name="people_empty_friends_hint">Add a friend from suggestions to start chatting.</string>
+    <string name="people_see_incoming">See requests</string>
+    <string name="people_see_friends">See friends</string>
+    <string name="people_refresh">Refresh</string>
+    <string name="group_info_on">On</string>
+    <string name="action_ok">OK</string>
+    <string name="contact_detail_friend_incoming">They sent you a friend request. Respond in Activity.</string>
+    <string name="contact_detail_friend_already">You are already friends.</string>
     <string name="bot_title">Bots</string>
     <string name="bot_close">Close</string>
     <string name="bot_retry">Retry</string>

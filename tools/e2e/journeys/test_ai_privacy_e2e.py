@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ai_privacy_e2e as journey  # noqa: E402
+from e2e_common import E2EFailure, Response
 
 
 def _ask(mode="EXTRACTIVE", answer="The pin is x", citations=None, cached=False, llm_calls=0,
@@ -201,6 +203,72 @@ class BatchItemOutcomeTest(unittest.TestCase):
                      {"messageId": "m", "text": "x", "error": "E"},
                      {"messageId": "m", "text": None, "error": None}):
             self.assertEqual(journey.batch_item_outcome(item), "malformed")
+
+
+class ScenarioConsentContractTest(unittest.TestCase):
+    def test_keyless_scenario_checks_real_response_contract(self):
+        self.exercise()
+
+    def test_invalid_batch_outcome_fails_and_restores_consent(self):
+        self.exercise(invalid=True)
+
+    def exercise(self, invalid=False):
+        class Client:
+            def __init__(self):
+                self.consent = True
+                self.messages = {}
+                self.events = []
+
+            def post(self, path, *, token, body):
+                if body["targetLang"] != "vi":
+                    raise AssertionError("unexpected target language")
+                if path == "/api/v1/conversations/c1/translate-batch":
+                    self.events.append(("batch", self.consent))
+                    code = "TRANSLATION_UNAVAILABLE" if self.consent else "AI_CONSENT_REQUIRED"
+                    results = []
+                    for mid in body["messageIds"]:
+                        shortcut = mid == "m3"
+                        error = None if shortcut else code
+                        if invalid and not self.consent and mid == "m1":
+                            error = "TRANSLATION_UNAVAILABLE"
+                        results.append({"messageId": mid,
+                            "text": self.messages[mid] if shortcut else None,
+                            "error": error, "cached": False})
+                    return Response(200, {}, json.dumps({"results": results}).encode())
+                if path not in ("/api/v1/messages/m0/translate", "/api/v1/messages/m1/translate"):
+                    raise AssertionError("unexpected endpoint " + path)
+                status, code = (503, "TRANSLATION_UNAVAILABLE") if self.consent else (403, "AI_CONSENT_REQUIRED")
+                self.events.append(("single", self.consent))
+                return Response(status, {}, json.dumps({"error": {"code": code}}).encode())
+
+        class OfflineContext(journey.Context):
+            def conversation_id(self):
+                return "c1"
+
+            def token(self, phone):
+                return "fixture-token"
+
+            def send(self, phone, content):
+                mid = "m" + str(len(self.client.messages))
+                self.client.messages[mid] = content
+                return {"id": mid, "content": content}
+
+            def set_consent(self, phone, value):
+                self.client.consent = value
+                self.client.events.append(("consent", value))
+
+        client = Client()
+        ctx = OfflineContext(client)  # real constructor initializes nonce
+        if invalid:
+            with self.assertRaises(E2EFailure):
+                journey.scenario_revoke_consent_mid_batch(ctx)
+            self.assertEqual(client.events, [("single", True), ("consent", False),
+                ("batch", False), ("consent", True)])
+        else:
+            journey.scenario_revoke_consent_mid_batch(ctx)
+            self.assertEqual(client.events, [("single", True), ("consent", False),
+                ("batch", False), ("single", False), ("consent", True), ("batch", True)])
+        self.assertTrue(client.consent)
 
 
 if __name__ == "__main__":

@@ -11,10 +11,14 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.AppConfig;
 import dagger.hilt.android.EntryPointAccessors;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -26,8 +30,10 @@ import okhttp3.ResponseBody;
  *
  * <p>Remote videos are read through the authenticated client with HTTP range
  * requests, so only the container header and one key frame are downloaded
- * instead of the whole file. Frames are kept in a small in-memory cache keyed
- * by URL. A failure leaves the caller's placeholder in place.
+ * instead of the whole file. Frames are kept only in a small in-memory cache
+ * keyed by URL; the decoded preview is never written to disk (audit M-06), so a
+ * later app run or recycled row re-extracts the frame over the authenticated
+ * range connection. A failure leaves the caller's placeholder in place.
  */
 public final class VideoThumbnailLoader {
 
@@ -37,6 +43,8 @@ public final class VideoThumbnailLoader {
 
     private static final BoundedLruCache<String, Bitmap> CACHE =
             new BoundedLruCache<>(MAX_CACHED_FRAMES);
+    // The cache monitor guards both frame entries and the session generation.
+    private static long generation;
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(2, runnable -> {
         Thread thread = new Thread(runnable, "video-thumbnail");
         thread.setDaemon(true);
@@ -45,27 +53,84 @@ public final class VideoThumbnailLoader {
 
     private VideoThumbnailLoader() {}
 
+    /** Drops decrypted preview frames from memory when the account session ends. */
+    public static void clear() {
+        synchronized (CACHE) {
+            generation++;
+            CACHE.clear();
+        }
+    }
+
+    /**
+     * Session boundary: drops the in-memory frames and sweeps the legacy plaintext frame
+     * directory left by older app versions. New previews are never written to disk.
+     */
+    public static void clearCachedFrames(@NonNull Context context) {
+        clear();
+        deleteLegacyDiskFrames(MediaCacheConfig.videoFrameCacheDirectory(context.getCacheDir()));
+    }
+
+    private static void deleteLegacyDiskFrames(@NonNull File directory) {
+        File[] children = directory.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                if (child.isDirectory()) {
+                    deleteLegacyDiskFrames(child);
+                } else if (!child.delete()) {
+                    child.deleteOnExit();
+                }
+            }
+        }
+        if (directory.exists() && !directory.delete()) {
+            directory.deleteOnExit();
+        }
+    }
+
     /**
      * Loads the preview for {@code url} into {@code target}. The caller must have
      * tagged {@code target} with the same {@code url}; a recycled row whose tag
      * changed meanwhile is left untouched.
      */
     public static void load(@NonNull ImageView target, @NonNull String url) {
-        Bitmap cached = CACHE.get(url);
-        if (cached != null) {
-            target.setImageBitmap(cached);
-            return;
-        }
         Context context = target.getContext().getApplicationContext();
-        EXECUTOR.execute(() -> {
-            Bitmap frame = extract(context, url);
+        load(target, url, () -> extract(context, url), EXECUTOR,
+                action -> new Handler(Looper.getMainLooper()).post(action));
+    }
+
+    // Injectable scheduling and decoding allow the session boundary to be tested
+    // without Android media or real network requests.
+    static void load(ImageView target, String url, Supplier<Bitmap> decoder,
+            Executor worker, Consumer<Runnable> postToMain) {
+        final long requestGeneration;
+        synchronized (CACHE) {
+            requestGeneration = generation;
+            Bitmap cached = CACHE.get(url);
+            if (cached != null) {
+                target.setImageBitmap(cached);
+                return;
+            }
+        }
+        worker.execute(() -> {
+            synchronized (CACHE) {
+                if (generation != requestGeneration) {
+                    return;
+                }
+            }
+            Bitmap frame = decoder.get();
             if (frame == null) {
                 return;
             }
-            CACHE.put(url, frame);
-            new Handler(Looper.getMainLooper()).post(() -> {
-                if (url.equals(target.getTag())) {
-                    target.setImageBitmap(frame);
+            synchronized (CACHE) {
+                if (generation != requestGeneration) {
+                    return;
+                }
+                CACHE.put(url, frame);
+            }
+            postToMain.accept(() -> {
+                synchronized (CACHE) {
+                    if (generation == requestGeneration && url.equals(target.getTag())) {
+                        target.setImageBitmap(frame);
+                    }
                 }
             });
         });

@@ -115,14 +115,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
         postJson("/api/v1/contacts", Map.of("phone", ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553007")), member.accessToken())
                 .andExpect(status().isCreated());
 
-        var group = postJson("/api/v1/conversations/group",
-                Map.of("title", "Delete probe", "memberIds",
-                        List.of(member.userId().toString())),
-                owner.accessToken())
-                .andExpect(status().isCreated())
-                .andReturn();
-        UUID groupId = UUID.fromString(
-                objectMapper.readTree(group.getResponse().getContentAsString()).get("id").asText());
+        UUID groupId = createGroup(owner, List.of(member.userId()));
 
         deleteMe(member.accessToken(), "secret123").andExpect(status().isNoContent());
 
@@ -294,14 +287,26 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered creator, List<UUID> memberIds) throws Exception {
+        // Keep legacy-roster deletion/administrator tests about the same
+        // surviving users; reach their two-person fixture via a normal leave.
+        Registered temporary = null;
+        if (memberIds.size() == 1) {
+            temporary = register(ItPhoneRanges.nextPhone(AccountDeletionFlowIT.class), "secret123");
+            memberIds = List.of(memberIds.get(0), temporary.userId());
+        }
         var result = postJson("/api/v1/conversations/group",
                 Map.of("title", "Acct del " + UUID.randomUUID(), "memberIds",
                         memberIds.stream().map(UUID::toString).toList()),
                 creator.accessToken())
                 .andExpect(status().isCreated())
                 .andReturn();
-        return UUID.fromString(
+        UUID groupId = UUID.fromString(
                 objectMapper.readTree(result.getResponse().getContentAsString()).get("id").asText());
+        if (temporary != null) {
+            postJson("/api/v1/conversations/" + groupId + "/leave", Map.of(), temporary.accessToken())
+                    .andExpect(status().isNoContent());
+        }
+        return groupId;
     }
 
     private void setDisplayName(UUID userId, String name) {

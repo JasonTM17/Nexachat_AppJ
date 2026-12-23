@@ -31,6 +31,14 @@ class GoogleSignInDisabledIT extends SecurityITBase {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
 
+        postJson("/api/v1/auth/google", Map.of())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+
+        postJson("/api/v1/auth/google", Map.of("idToken", "", "nonce", ""))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
+
         getWithAuth("/api/v1/auth/identities", user.accessToken())
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));

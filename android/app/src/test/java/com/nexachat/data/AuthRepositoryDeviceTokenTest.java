@@ -94,8 +94,11 @@ public final class AuthRepositoryDeviceTokenTest {
         ArgumentCaptor<LogoutRequest> request = ArgumentCaptor.forClass(LogoutRequest.class);
         verify(authApi).logout(request.capture());
         Assert.assertEquals("refresh-fixture", request.getValue().getRefreshToken());
-        verify(tokenStore).clear();
-        verify(sessionEvents).emitLoggedOut();
+        // RxDataStore starts the update when clear() is invoked, before subscription.
+        InOrder order = inOrder(call, tokenStore, sessionEvents);
+        order.verify(call).execute();
+        order.verify(tokenStore).clear();
+        order.verify(sessionEvents).emitLoggedOut();
     }
 
     @Test
@@ -120,7 +123,7 @@ public final class AuthRepositoryDeviceTokenTest {
 
         AuthRepository repository = new AuthRepository(
                 authApi, tokenStore, sessionEvents, tokenRefresher, tokenManager, cleaner);
-        repository.logout().blockingGet();
+        repository.logout().ignoreElement().blockingAwait();
 
         InOrder order = inOrder(database, sessionEvents);
         order.verify(database).clearAccountDataPreservingOutbox();
@@ -175,7 +178,7 @@ public final class AuthRepositoryDeviceTokenTest {
         AuthRepository repository = new AuthRepository(authApi, tokenStore, sessionEvents,
                 tokenRefresher, tokenManager, cleaner, new Moshi.Builder().build());
 
-        repository.refresh().blockingGet();
+        repository.refresh().ignoreElement().blockingAwait();
 
         InOrder order = inOrder(outboxDao, tokenRefresher);
         order.verify(outboxDao).sealUnassignedLegacyOwners();

@@ -23,10 +23,26 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:drawablePadding="@dimen/space_sm"
+            app:drawableStartCompat="@drawable/ic_ask"
+            app:drawableTint="?attr/colorPrimary"
+            android:gravity="center_vertical"
             android:text="@string/ask_title"
             android:textAppearance="?attr/textAppearanceTitleLarge"
             android:textColor="?attr/colorOnSurface"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/askNewThread"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/ask_new_thread"
+            android:tooltipText="@string/ask_new_thread"
+            android:padding="12dp"
+            android:src="@drawable/ic_add"
+            android:visibility="gone"
+            app:tint="?attr/colorOnSurfaceVariant" />
 
         <ImageButton
             android:id="@+id/askClose"
@@ -69,24 +85,44 @@
                 android:id="@+id/askSuggestionsLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/space_xs"
+                android:paddingTop="@dimen/space_md"
+                android:paddingBottom="@dimen/space_sm"
+                android:textStyle="bold"
                 android:text="@string/ask_suggestions_label"
                 android:textAppearance="?attr/textAppearanceTitleSmall"
                 android:textColor="?attr/colorOnSurface" />
 
-            <com.google.android.material.chip.ChipGroup
+            <LinearLayout
                 android:id="@+id/askSuggestions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingBottom="@dimen/space_sm"
-                app:chipSpacingHorizontal="@dimen/space_xs"
-                app:chipSpacingVertical="@dimen/space_xs" />
+                android:orientation="vertical" />
 
-            <LinearLayout
+            <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/askThread"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical" />
+                android:nestedScrollingEnabled="false" />
+
+            <TextView
+                android:id="@+id/askHistoryMessage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:accessibilityLiveRegion="polite"
+                android:paddingVertical="@dimen/space_sm"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/askHistoryRetry"
+                style="@style/Widget.NexaChat.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/ask_history_retry"
+                android:visibility="gone" />
 
             <LinearLayout
                 android:id="@+id/askSkeleton"
@@ -105,12 +141,14 @@
                     android:textColor="?attr/colorOnSurfaceVariant" />
 
                 <View
+                    android:id="@+id/askSkeletonLine1"
                     android:layout_width="match_parent"
                     android:layout_height="18dp"
                     android:layout_marginTop="@dimen/space_md"
                     android:background="@drawable/bg_ask_skeleton" />
 
                 <View
+                    android:id="@+id/askSkeletonLine2"
                     android:layout_width="match_parent"
                     android:layout_height="18dp"
                     android:layout_marginTop="@dimen/space_sm"
@@ -118,6 +156,7 @@
                     android:background="@drawable/bg_ask_skeleton" />
 
                 <View
+                    android:id="@+id/askSkeletonLine3"
                     android:layout_width="match_parent"
                     android:layout_height="18dp"
                     android:layout_marginTop="@dimen/space_sm"
@@ -159,6 +198,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:gravity="bottom"
         android:orientation="horizontal"
         android:paddingStart="@dimen/space_md"
@@ -170,26 +210,34 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="@string/ask_question_hint">
+            app:boxBackgroundMode="outline"
+            app:boxCornerRadiusTopStart="@dimen/corner_xl"
+            app:boxCornerRadiusTopEnd="@dimen/corner_xl"
+            app:boxCornerRadiusBottomStart="@dimen/corner_xl"
+            app:boxCornerRadiusBottomEnd="@dimen/corner_xl"
+            app:hintEnabled="false">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/askQuestion"
+                android:hint="@string/ask_question_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="start|top"
                 android:imeOptions="actionSend|flagNoExtractUi"
                 android:inputType="textCapSentences|textMultiLine"
                 android:maxLength="500"
-                android:maxLines="5"
+                android:maxLines="3"
                 android:minLines="1" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/askSend"
+            style="@style/Widget.NexaChat.Button"
+            android:paddingHorizontal="@dimen/space_md"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_sm"
-            android:minHeight="@dimen/min_touch_target"
+            android:minHeight="56dp"
             android:text="@string/ask_send" />
     </LinearLayout>
 
@@ -197,12 +245,30 @@
         android:id="@+id/askCounter"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
         android:gravity="end"
         android:paddingStart="@dimen/space_md"
         android:paddingEnd="@dimen/space_md"
         android:textAppearance="?attr/textAppearanceLabelSmall"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="1dp">
+
+        <TextView
+            android:id="@+id/askLiveAnnouncement"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:alpha="0"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="yes"
+            android:includeFontPadding="false"
+            android:textAppearance="?attr/textAppearanceLabelSmall" />
+    </FrameLayout>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/askCancel"

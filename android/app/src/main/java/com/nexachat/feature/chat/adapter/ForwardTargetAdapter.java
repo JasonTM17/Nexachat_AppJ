@@ -144,6 +144,9 @@ public final class ForwardTargetAdapter extends ListAdapter<ConversationSummary,
             title.setText(label);
             avatar.setName(label);
             avatar.setAvatarUrl(conversation.getDisplayAvatar());
+            // The row is one tap target with its own content description; the
+            // avatar's label would repeat the title.
+            avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             bindSelection(conversation, selectedId);
             itemView.setOnClickListener(v -> {
                 notifier.onSelected(conversation.getId());

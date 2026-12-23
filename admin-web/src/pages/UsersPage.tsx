@@ -1,13 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   type Page,
+  type UserBulkAction,
+  type UserBulkResult,
   type UserDetail,
   type UserSummary,
 } from '../api';
-import { useI18n, type StringKey } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
+import MessageMonitor from '../components/MessageMonitor';
+import LoginHistory from '../components/LoginHistory';
+import UserActivityHistory from '../components/UserActivityHistory';
+import UserE2eeDevices from '../components/UserE2eeDevices';
+import UserNotices from '../components/UserNotices';
+import UserSessions from '../components/UserSessions';
+import { UserDataTools } from '../components/UserDataTools';
 import { useSession } from '../auth';
-import { useDebouncedValue, useLatestRequest } from '../lib/async';
+import {
+  ASSIGNABLE_ROLES,
+  canModerateTarget,
+  canOperate,
+  canRevokeSessionsFor,
+  isAdmin as isAdminRole,
+} from '../lib/roles';
+import { useLatestRequest } from '../lib/async';
+import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
+import {
+  enumParam,
+  pageParam,
+  textParam,
+  useUrlDraft,
+  useUrlState,
+  uuidParam,
+} from '../lib/url-state';
 import {
   Chip,
   ConfirmDialog,
@@ -16,10 +41,27 @@ import {
   ErrorBlock,
   Loading,
   Pager,
+  SelectAllCheckbox,
+  Toast,
+  fmtNum,
   fmtTime,
+  useApiErrorMessage,
+  useToast,
 } from '../components/ui';
 
 const PAGE_SIZE = 25;
+
+// `userId` is the legacy deep-link param still emitted by alerts/feed/reports/
+// e2ee links; `user` is the canonical drawer param written by this page and
+// the command palette. Both are validated and cleared together on close.
+const USER_URL_PARAMS = {
+  q: textParam('', 254),
+  status: enumParam(['', 'active', 'suspended', 'deleted'] as const, ''),
+  role: enumParam(['', 'USER', 'MODERATOR', 'ADMIN', 'AUDITOR', 'SUPPORT'] as const, ''),
+  page: pageParam(),
+  user: uuidParam(),
+  userId: uuidParam(),
+};
 
 type Action =
   | { kind: 'suspend' }
@@ -28,19 +70,42 @@ type Action =
   | { kind: 'warn' }
   | { kind: 'role'; role: string };
 
+const BULK_ACTIONS: { action: UserBulkAction; key: StringKey; danger: boolean }[] = [
+  { action: 'SUSPEND', key: 'users.action.suspend', danger: true },
+  { action: 'UNSUSPEND', key: 'users.action.unsuspend', danger: false },
+  { action: 'WARN', key: 'users.action.warn', danger: false },
+  { action: 'REVOKE_SESSIONS', key: 'users.action.revoke', danger: true },
+];
+
 function statusOf(u: UserSummary): StringKey {
   if (u.deletedAt) return 'users.status.deleted';
   if (u.suspendedAt) return 'users.status.suspended';
   return 'users.status.active';
 }
 
+function normalizeUserDetail(value: unknown): UserDetail {
+  if (!isRecord(value) || !isRecord(value.user)) throw malformedResponse('user detail');
+  return value as unknown as UserDetail;
+}
+
 export default function UsersPage() {
   const { t } = useI18n();
-  const { isAdmin } = useSession();
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [role, setRole] = useState('');
-  const [page, setPage] = useState(0);
+  const { isAdmin, me } = useSession();
+  const actorRole = me?.role;
+  // Isolated renders without a session keep the legacy operator layout;
+  // once /me resolves (always before routing in the real app) role gating applies.
+  const canBulk = me === null ? true : canOperate(actorRole);
+  const [url, updateUrl] = useUrlState(USER_URL_PARAMS);
+  const commitSearch = useCallback(
+    (next: string) => updateUrl({ q: next, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const searchDraft = useUrlDraft(url.q, commitSearch, 300);
+  const search = searchDraft.value;
+  const setSearch = searchDraft.setValue;
+  const searchInput = url.q;
+  const status = url.status;
+  const role = url.role;
   const [data, setData] = useState<Page<UserSummary> | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<UserDetail | null>(null);
@@ -48,63 +113,170 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const [deleted, setDeleted] = useState<UserSummary[] | null>(null);
-  const [actionError, setActionError] = useState(false);
+  const [deletedBusy, setDeletedBusy] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState<UserBulkAction | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkError, setBulkError] = useState<unknown>(null);
+  const [bulkResult, setBulkResult] = useState<UserBulkResult | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionError, setActionError] = useState<unknown>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailFailed, setDetailFailed] = useState<string | null>(null);
-  const searchInput = useDebouncedValue(search, 300);
+  const [detailError, setDetailError] = useState<unknown>(null);
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
+  const latestDeleted = useLatestRequest();
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selected?.user.id ?? null;
+  const detailBusyRef = useRef<string | null>(null);
+  detailBusyRef.current = detailBusy;
+  const formatError = useApiErrorMessage();
+  const toast = useToast();
+
+  const effectivePage = Number(url.page);
+  const setPage = useCallback(
+    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
+    [updateUrl],
+  );
 
   const params = useMemo(() => {
     const q = new URLSearchParams();
     if (searchInput.trim()) q.set('search', searchInput.trim());
     if (status) q.set('status', status);
     if (role) q.set('role', role);
-    q.set('page', String(page));
+    q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [searchInput, status, role, page]);
+  }, [searchInput, status, role, effectivePage]);
 
   const load = useCallback(() => {
+    const requestedPage = effectivePage;
     setFailed(false);
-    latest(api<Page<UserSummary>>(`/api/v1/admin/users?${params}`), (res) => {
-      if (!res) {
-        setFailed(true);
-        return;
-      }
-      setData(res);
-      // Acting on the last row of a page (e.g. suspending the only match of
-      // a filtered status) can leave it empty past the end of the list; step
-      // back to the last page that still has rows.
-      if (res.items.length === 0 && page > 0) {
-        setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
-      }
-    });
-  }, [params, page, latest]);
+    setRefreshing(true);
+    latest(
+      api<unknown>(`/api/v1/admin/users?${params}`)
+        .then((res) => expectPage<UserSummary>(res, 'users')),
+      (res, err) => {
+        setRefreshing(false);
+        if (!res) {
+          setLoadError(err);
+          setFailed(true);
+          return;
+        }
+        setLoadError(null);
+        setData(res);
+        // Acting on the last row of a page (e.g. suspending the only match of
+        // a filtered status) can leave it empty past the end of the list; step
+        // back to the last page that still has rows.
+        if (res.items.length === 0 && requestedPage > 0) {
+          updateUrl(
+            { page: String(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)) },
+            { replace: true },
+          );
+        }
+      },
+    );
+  }, [params, effectivePage, latest, updateUrl]);
 
   useEffect(() => {
     load();
   }, [load]);
 
+  // A filter or page change starts a new result set; stale row ids must not
+  // remain selected for a bulk action against another slice.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [params]);
+
   // The clicked row carries its own busy/error feedback: a failure here must
   // not surface only in a banner above the (possibly scrolled-away) table,
   // where the click would read as dead. `latestDetail` drops responses for
   // anything but the newest click.
-  const openDetail = (id: string) => {
-    setActionError(false);
+  const openDetail = (
+    id: string,
+    options: { syncUrl?: boolean; bannerOnFailure?: boolean; silent?: boolean } = {},
+  ) => {
+    const { syncUrl = false, bannerOnFailure = false, silent = false } = options;
+    setActionError(null);
     setDetailFailed(null);
-    setDetailBusy(id);
-    latestDetail(api<UserDetail>(`/api/v1/admin/users/${id}`), (res) => {
-      setDetailBusy(null);
-      if (res) setSelected(res);
-      else setDetailFailed(id);
-    });
+    if (!silent) {
+      setAction(null);
+      setDetailBusy(id);
+    }
+    latestDetail(
+      api<unknown>(`/api/v1/admin/users/${id}`).then(normalizeUserDetail),
+      (res, err) => {
+        if (!silent) setDetailBusy(null);
+        if (res) {
+          if (!silent) setAction(null);
+          setSelected(res);
+          if (syncUrl) updateUrl({ user: id, userId: '' });
+        } else if (selectedIdRef.current || bannerOnFailure) {
+          setActionError(err);
+        } else {
+          setDetailError(err);
+          setDetailFailed(id);
+        }
+      },
+    );
   };
 
+  const closeDetail = useCallback(
+    (clearUrl: boolean) => {
+      // Cancel any in-flight detail fetch so a late response cannot reopen the
+      // drawer the user just dismissed; the row's busy and error markers
+      // belong to the dismissed view too.
+      latestDetail.cancel();
+      setActionError(null);
+      setDetailBusy(null);
+      setDetailFailed(null);
+      setSelected(null);
+      if (clearUrl) updateUrl({ user: '', userId: '' }, { replace: true });
+    },
+    [latestDetail, updateUrl],
+  );
+
+  // URL-backed drawer: deep links, palette jumps, row clicks, and back/forward
+  // all converge on `?user=<uuid>` (or legacy `?userId=<uuid>`). Removing the
+  // param closes the drawer; opening one pushes a history entry so Back
+  // dismisses it naturally.
+  const urlOpenId = url.user || url.userId;
+  const urlOpenedRef = useRef<string | null>(null);
+  const previousUrlOpenIdRef = useRef('');
+  useEffect(() => {
+    const previous = previousUrlOpenIdRef.current;
+    previousUrlOpenIdRef.current = urlOpenId;
+    if (!urlOpenId) {
+      urlOpenedRef.current = null;
+      // Only a real param removal (Back/Forward) closes the drawer; a row
+      // click resolves before its own URL param lands, so an absent param
+      // from the start must not dismiss the drawer that just opened.
+      if (previous && (selectedIdRef.current !== null || detailBusyRef.current !== null)) {
+        closeDetail(false);
+      }
+      return;
+    }
+    if (selectedIdRef.current === urlOpenId) {
+      urlOpenedRef.current = urlOpenId;
+      return;
+    }
+    if (urlOpenedRef.current === urlOpenId) return;
+    urlOpenedRef.current = urlOpenId;
+    if (selectedIdRef.current && selectedIdRef.current !== urlOpenId) {
+      setSelected(null);
+      setActionError(null);
+    }
+    openDetail(urlOpenId, { bannerOnFailure: true });
+    // openDetail is recreated per render; the effect is keyed on the URL id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlOpenId, closeDetail]);
+
   const runAction = async (reason: string) => {
-    if (!selected || !action) return;
+    if (!selected || !action || detailBusy) return;
     setBusy(true);
-    setActionError(false);
+    setActionError(null);
     const id = selected.user.id;
     try {
       switch (action.kind) {
@@ -115,16 +287,10 @@ export default function UsersPage() {
           });
           break;
         case 'unsuspend':
-          await api(`/api/v1/admin/users/${id}/unsuspend`, {
-            method: 'POST',
-            body: { reason: reason || undefined },
-          });
+          await api(`/api/v1/admin/users/${id}/unsuspend`, reason ? { method: 'POST', body: { reason } } : { method: 'POST' });
           break;
         case 'revoke':
-          await api(`/api/v1/admin/users/${id}/revoke-sessions`, {
-            method: 'POST',
-            body: { reason: reason || undefined },
-          });
+          await api(`/api/v1/admin/users/${id}/revoke-sessions`, reason ? { method: 'POST', body: { reason } } : { method: 'POST' });
           break;
         case 'warn':
           await api(`/api/v1/admin/users/${id}/actions`, {
@@ -140,35 +306,98 @@ export default function UsersPage() {
           break;
       }
       setAction(null);
-      openDetail(id);
+      toast.show(t('users.success.action'));
+      // Refresh the detail silently so mounted investigation panels (notices,
+      // sessions, activity, monitor) keep their loaded state and purpose.
+      openDetail(id, { silent: true });
       load();
-    } catch {
+    } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
       // failure is shown inside the drawer instead (see below). Refetch the
       // detail as well: the server may have applied part of the action
       // before failing, and the drawer must not stay stale.
-      openDetail(id);
-      setActionError(true);
+      openDetail(id, { silent: true });
+      setActionError(err);
       setAction(null);
     } finally {
       setBusy(false);
     }
   };
 
+  const runBulk = async (action: UserBulkAction, reason: string) => {
+    if (bulkBusy || selectedIds.size === 0) return;
+    setBulkBusy(true);
+    setBulkError(null);
+    const userIds = [...selectedIds];
+    try {
+      const res = await api<UserBulkResult>('/api/v1/admin/users/bulk', {
+        method: 'POST',
+        body: { action, userIds, ...(reason ? { reason } : {}) },
+      });
+      if (!isRecord(res) || !Array.isArray(res.results)) {
+        throw malformedResponse('bulk moderation result');
+      }
+      const result = res as unknown as UserBulkResult;
+      setBulkResult(result);
+      setSelectedIds(new Set());
+      setBulkAction(null);
+      toast.show(t('users.bulk.done', { succeeded: result.succeeded, failed: result.failed }));
+      load();
+      if (selectedIdRef.current) openDetail(selectedIdRef.current, { silent: true });
+    } catch (err) {
+      setBulkError(err);
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const toggleDeleted = () => {
+    setActionError(null);
     if (showDeleted) {
       setShowDeleted(false);
       return;
     }
-    api<UserSummary[]>('/api/v1/admin/users/deleted?limit=50')
-      .then((rows) => {
-        setDeleted(rows);
-        setShowDeleted(true);
-      })
-      .catch(() => setActionError(true));
+    if (deletedBusy) return;
+    setDeletedBusy(true);
+    latestDeleted(
+      api<unknown>('/api/v1/admin/users/deleted?limit=50')
+        .then((rows) => expectRecords<UserSummary>(rows, 'deleted users')),
+      (rows, err) => {
+        setDeletedBusy(false);
+        if (rows) {
+          setDeleted(rows);
+          setShowDeleted(true);
+        } else {
+          setActionError(err);
+        }
+      },
+    );
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  // Only ADMIN/MODERATOR can bulk-moderate; non-admins stop at plain USER accounts.
+  const selectable = data && canBulk
+    ? data.items.filter((u) => !u.deletedAt && canModerateTarget(actorRole, u.role))
+    : [];
+  const allSelected = selectable.length > 0 && selectable.every((u) => selectedIds.has(u.id));
+  const someSelected = selectable.some((u) => selectedIds.has(u.id));
+  const toggleSelectAll = () => {
+    if (allSelected) setSelectedIds(new Set());
+    else setSelectedIds(new Set(selectable.map((u) => u.id)));
+  };
+  const toggleSelected = (id: string) => {
+    setSelectedIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const bulkActionEntry = BULK_ACTIONS.find((entry) => entry.action === bulkAction);
+  const userName = (id: string) => {
+    const found = data?.items.find((u) => u.id === id);
+    return found?.displayName || found?.phone || id;
+  };
 
   return (
     <>
@@ -179,10 +408,11 @@ export default function UsersPage() {
             className="input"
             placeholder={t('common.search')}
             aria-label={t('common.search')}
+            maxLength={254}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setPage(0);
+              setShowDeleted(false);
             }}
           />
         </label>
@@ -193,8 +423,8 @@ export default function UsersPage() {
             aria-label={t('users.col.status')}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(0);
+              updateUrl({ status: e.target.value, page: '0' });
+              setShowDeleted(false);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -210,26 +440,92 @@ export default function UsersPage() {
             aria-label={t('users.col.role')}
             value={role}
             onChange={(e) => {
-              setRole(e.target.value);
-              setPage(0);
+              updateUrl({ role: e.target.value, page: '0' });
+              setShowDeleted(false);
             }}
           >
             <option value="">{t('common.all')}</option>
-            <option value="USER">USER</option>
-            <option value="MODERATOR">MODERATOR</option>
-            <option value="ADMIN">ADMIN</option>
+            {ASSIGNABLE_ROLES.map((value) => (
+              <option key={value} value={value}>{labelFromMap(ROLE_KEYS, value, t)}</option>
+            ))}
           </select>
         </label>
-        <button className="btn ghost" onClick={toggleDeleted} aria-pressed={showDeleted}>
-          {t('users.deleted')}
+        <button className="btn ghost" onClick={toggleDeleted} disabled={deletedBusy} aria-pressed={showDeleted}>
+          {deletedBusy ? t('common.loading') : t('users.deleted')}
         </button>
       </div>
 
+      {canBulk && selectedIds.size > 0 && (
+        <div className="bulk-toolbar" role="group" aria-label={t('users.bulk.toolbar')}>
+          <span className="muted meta-copy">
+            {t('common.selected', { n: selectedIds.size })}
+          </span>
+          {BULK_ACTIONS.map((entry) => (
+            <button
+              key={entry.action}
+              type="button"
+              className={`btn ${entry.danger ? 'danger' : 'ghost'} sm`}
+              disabled={bulkBusy}
+              onClick={() => {
+                setBulkError(null);
+                setBulkAction(entry.action);
+              }}
+            >
+              {t(entry.key)}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {bulkError !== null && bulkAction === null && (
+        <div className="form-error" role="alert">{formatError(bulkError)}</div>
+      )}
+
+      {bulkResult && (
+        <section className="card bulk-result" aria-label={t('users.bulk.resultTitle')}>
+          <div className="action-row">
+            <strong>
+              {t('users.bulk.summary', {
+                succeeded: bulkResult.succeeded,
+                failed: bulkResult.failed,
+                total: bulkResult.total,
+              })}
+            </strong>
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => setBulkResult(null)}
+            >
+              {t('common.close')}
+            </button>
+          </div>
+          {bulkResult.results.length > 0 && (
+            <ul className="bulk-result-list">
+              {bulkResult.results.map((item) => (
+                <li key={item.userId}>
+                  <span>{userName(item.userId)}</span>{' '}
+                  <code dir="ltr">{item.userId}</code>{' '}
+                  <span className={item.success ? 'chip success' : 'chip high'}>
+                    {t(item.success ? 'reports.bulk.itemOk' : 'reports.bulk.itemFailed')}
+                  </span>
+                  {!item.success && (
+                    <span className="muted">
+                      {' '}
+                      {[item.code, item.message].filter(Boolean).join(' · ')}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       {/* With the drawer open, its scrim covers the page, so the page-top
           alert is only for failures that happen without a drawer. */}
-      {actionError && !selected && (
+      {actionError !== null && !selected && (
         <div className="form-error" role="alert">
-          {t('common.error')}
+          {formatError(actionError)}
         </div>
       )}
 
@@ -237,7 +533,7 @@ export default function UsersPage() {
         deleted.length === 0 ? (
           <Empty />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards">
             <table>
               <thead>
                 <tr>
@@ -249,12 +545,12 @@ export default function UsersPage() {
               <tbody>
                 {deleted.map((u) => (
                   <tr className="plain" key={u.id}>
-                    <td>
+                    <td data-label={t('users.col.user')}>
                       <div>{u.displayName ?? '—'}</div>
                       <div className="muted mono">{u.phone ?? '—'}</div>
                     </td>
-                    <td>{fmtTime(u.createdAt)}</td>
-                    <td>
+                    <td data-label={t('users.col.joined')} className="col-time">{fmtTime(u.createdAt)}</td>
+                    <td data-label={t('users.col.status')}>
                       <Chip tone="low">{t('users.status.deleted')}</Chip>
                     </td>
                   </tr>
@@ -264,29 +560,39 @@ export default function UsersPage() {
           </div>
         )
       ) : failed ? (
-        <ErrorBlock onRetry={load} />
+        <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
         <Loading />
       ) : data.items.length === 0 ? (
         <Empty
-          hint={search || status || role ? t('common.empty.filtered') : undefined}
+          title={!(search || status || role) ? t('users.empty.title') : undefined}
+          hint={search || status || role ? t('common.empty.filtered') : t('users.empty.hint')}
           onClearFilters={
             search || status || role
               ? () => {
-                  setSearch('');
-                  setStatus('');
-                  setRole('');
-                  setPage(0);
+                  searchDraft.reset('');
+                  updateUrl({ q: '', status: '', role: '', page: '0' }, { replace: true });
                 }
               : undefined
           }
         />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
+                  {canBulk && (
+                    <th scope="col" className="col-select">
+                      <SelectAllCheckbox
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onChange={toggleSelectAll}
+                        label={t('common.selectAll')}
+                        disabled={selectable.length === 0}
+                      />
+                    </th>
+                  )}
                   <th scope="col">{t('users.col.user')}</th>
                   <th scope="col" className="col-lo">{t('users.col.role')}</th>
                   <th scope="col">{t('users.col.status')}</th>
@@ -301,151 +607,215 @@ export default function UsersPage() {
                     tabIndex={0}
                     aria-busy={detailBusy === u.id || undefined}
                     className={detailBusy === u.id ? 'row-loading' : undefined}
-                    onClick={() => openDetail(u.id)}
+                    onClick={() => openDetail(u.id, { syncUrl: true })}
                     onKeyDown={(e) => {
                       if (e.target !== e.currentTarget) return;
                       if (e.key !== 'Enter' && e.key !== ' ') return;
                       e.preventDefault();
-                      openDetail(u.id);
+                      openDetail(u.id, { syncUrl: true });
                     }}
                   >
-                    <td>
-                      <div>{u.displayName ?? '—'}</div>
-                      <div className="muted mono">{u.phone ?? '—'}</div>
+                    {canBulk && (
+                      <td className="col-select" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          className="checkbox"
+                          aria-label={`${t('common.select')} ${u.id}`}
+                          disabled={Boolean(u.deletedAt) || !canModerateTarget(actorRole, u.role)}
+                          checked={selectedIds.has(u.id)}
+                          onChange={() => toggleSelected(u.id)}
+                        />
+                      </td>
+                    )}
+                    <td data-label={t('users.col.user')}>
+                      <div>
+                        <div>{u.displayName ?? '—'}</div>
+                        <div className="muted mono">{u.phone ?? '—'}</div>
+                      </div>
                       {detailBusy === u.id && (
-                        <div className="muted" style={{ fontSize: 12 }}>
+                        <div className="muted meta-copy">
                           {t('common.loading')}
                         </div>
                       )}
                       {detailFailed === u.id && (
                         <div className="form-error" role="alert">
-                          {t('common.error')}
+                          {formatError(detailError)}
                         </div>
                       )}
                     </td>
-                    <td className="col-lo">
-                      <Chip>{u.role}</Chip>
+                    <td data-label={t('users.col.role')}>
+                      <Chip>{labelFromMap(ROLE_KEYS, u.role, t)}</Chip>
                     </td>
-                    <td>
+                    <td data-label={t('users.col.status')}>
                       <Chip
                         tone={
-                          u.suspendedAt ? 'high' : u.deletedAt ? 'low' : 'success'
+                          u.deletedAt ? 'low' : u.suspendedAt ? 'high' : 'success'
                         }
                       >
                         {t(statusOf(u))}
                       </Chip>
                     </td>
-                    <td className="col-lo">{fmtTime(u.createdAt)}</td>
-                    <td className="col-lo">{fmtTime(u.lastSeenAt)}</td>
+                    <td data-label={t('users.col.joined')}>{fmtTime(u.createdAt)}</td>
+                    <td data-label={t('users.col.lastSeen')}>{fmtTime(u.lastSeenAt)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
         </>
       )}
 
       {selected && (
         <Drawer
+          key={selected.user.id}
           title={selected.user.displayName ?? selected.user.phone ?? selected.user.id}
           sub={selected.user.id}
-          onClose={() => {
-            // Cancel any in-flight detail fetch so a late response cannot
-            // reopen the drawer the user just dismissed; the row's busy and
-            // error markers belong to the dismissed view too.
-            latestDetail.cancel();
-            setDetailBusy(null);
-            setDetailFailed(null);
-            setSelected(null);
-          }}
+          onClose={() => closeDetail(true)}
         >
-          {actionError && (
+          {actionError !== null && (
             <div className="form-error" role="alert">
-              {t('common.error')}
+              {formatError(actionError)}
             </div>
           )}
-          <div className="action-row">
-            {!selected.user.suspendedAt ? (
-              <button
-                className="btn danger sm"
-                onClick={() => setAction({ kind: 'suspend' })}
-              >
-                {t('users.action.suspend')}
-              </button>
-            ) : (
-              <button
-                className="btn primary sm"
-                onClick={() => setAction({ kind: 'unsuspend' })}
-              >
-                {t('users.action.unsuspend')}
-              </button>
-            )}
-            <button
-              className="btn ghost sm"
-              onClick={() => setAction({ kind: 'revoke' })}
-            >
-              {t('users.action.revoke')}
-            </button>
-            {isAdmin && (
-              <>
-                <select
-                  className="select"
-                  style={{ width: 'auto' }}
-                  aria-label={t('users.action.role')}
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) setAction({ kind: 'role', role: e.target.value });
-                    e.target.value = '';
-                  }}
-                >
-                  <option value="">{t('users.action.role')}</option>
-                  {['USER', 'MODERATOR', 'ADMIN']
-                    .filter((r) => r !== selected.user.role)
-                    .map((r) => (
-                      <option key={r} value={r}>{r}</option>
-                    ))}
-                </select>
-              </>
-            )}
-            <button
-              className="btn ghost sm"
-              onClick={() => setAction({ kind: 'warn' })}
-            >
-              {t('users.action.warn')}
-            </button>
-          </div>
+          {detailBusy && <Loading />}
+          {(() => {
+            if (detailBusy || selected.user.deletedAt) return null;
+            if (me && selected.user.id === me.userId) return null;
+            const knownSession = me !== null;
+            const canOperateTarget = knownSession
+              ? canOperate(actorRole) && (isAdminRole(actorRole) || selected.user.role === 'USER')
+              : selected.user.role === 'USER';
+            const canRevokeTarget = knownSession
+              ? canRevokeSessionsFor(actorRole, selected.user.role)
+              : selected.user.role === 'USER';
+            const canChangeRoleTarget = isAdmin;
+            if (!canOperateTarget && !canRevokeTarget && !canChangeRoleTarget) return null;
+            return (
+              <div className="action-row">
+                {canOperateTarget && (
+                  !selected.user.suspendedAt ? (
+                    <button
+                      className="btn danger sm"
+                      onClick={() => setAction({ kind: 'suspend' })}
+                    >
+                      {t('users.action.suspend')}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn primary sm"
+                      onClick={() => setAction({ kind: 'unsuspend' })}
+                    >
+                      {t('users.action.unsuspend')}
+                    </button>
+                  )
+                )}
+                {canRevokeTarget && (
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => setAction({ kind: 'revoke' })}
+                  >
+                    {t('users.action.revoke')}
+                  </button>
+                )}
+                {canChangeRoleTarget && (
+                  <select
+                    className="select sm"
+                    style={{ width: 'auto' }}
+                    aria-label={t('users.action.role')}
+                    value=""
+                    onChange={(e) => {
+                      if (e.target.value) setAction({ kind: 'role', role: e.target.value });
+                      e.target.value = '';
+                    }}
+                  >
+                    <option value="">{t('users.action.role')}</option>
+                    {ASSIGNABLE_ROLES
+                      .filter((r) => r !== selected.user.role)
+                      .map((r) => (
+                        <option key={r} value={r}>{labelFromMap(ROLE_KEYS, r, t)}</option>
+                      ))}
+                  </select>
+                )}
+                {canOperateTarget && (
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => setAction({ kind: 'warn' })}
+                  >
+                    {t('users.action.warn')}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <section>
             <h3>{t('users.col.status')}</h3>
             <div>
-              <Chip tone={selected.user.suspendedAt ? 'high' : 'success'}>
+              <Chip tone={selected.user.deletedAt ? 'low' : selected.user.suspendedAt ? 'high' : 'success'}>
                 {t(statusOf(selected.user))}
               </Chip>{' '}
-              <Chip>{selected.user.role}</Chip>
+              <Chip>{labelFromMap(ROLE_KEYS, selected.user.role, t)}</Chip>
             </div>
             {selected.user.suspendedReason && (
               <div className="snippet">{selected.user.suspendedReason}</div>
             )}
           </section>
+          {!detailBusy && (
+            <UserNotices key={'notices-' + selected.user.id} userId={selected.user.id} />
+          )}
+          {!detailBusy && isAdmin && (
+            <>
+              <UserDataTools key={'data-tools-' + selected.user.id} userId={selected.user.id} />
+              {!selected.user.deletedAt && (
+                <>
+                  <LoginHistory
+                    key={selected.user.id}
+                    userId={selected.user.id}
+                    onOpen={(id) => openDetail(id, { syncUrl: true, bannerOnFailure: true })}
+                  />
+                  <UserSessions
+                    key={'sessions-' + selected.user.id}
+                    userId={selected.user.id}
+                    onChanged={() => openDetail(selected.user.id, { silent: true })}
+                  />
+                  <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
+                </>
+              )}
+              <UserActivityHistory key={'activity-' + selected.user.id} userId={selected.user.id} />
+              {!selected.user.deletedAt && (
+                <UserE2eeDevices
+                  key={'e2ee-' + selected.user.id}
+                  userId={selected.user.id}
+                  onChanged={() => openDetail(selected.user.id, { silent: true })}
+                />
+              )}
+            </>
+          )}
           <section>
             <h3>{t('users.col.user')}</h3>
             <table>
               <tbody>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.sessions')}</td>
-                  <td>{selected.sessionCount}</td>
+                  <td>{fmtNum(selected.sessionCount)}</td>
                 </tr>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.devices')}</td>
-                  <td>{selected.deviceCount}</td>
+                  <td>{fmtNum(selected.deviceCount)}</td>
                 </tr>
+                {selected.e2eeDeviceCount !== undefined && (
+                  <tr className="plain">
+                    <td className="muted">{t('users.detail.e2eeDevices')}</td>
+                    <td>{fmtNum(selected.e2eeDeviceCount)}</td>
+                  </tr>
+                )}
                 <tr className="plain">
                   <td className="muted">{t('users.detail.conversations')}</td>
-                  <td>{selected.conversationCount}</td>
+                  <td>{fmtNum(selected.conversationCount)}</td>
                 </tr>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.alerts')}</td>
-                  <td>{selected.alertCount}</td>
+                  <td>{fmtNum(selected.alertCount)}</td>
                 </tr>
                 {/* Joined/Last seen are dropped from the table on narrow
                     screens; the drawer must still carry them. */}
@@ -463,6 +833,27 @@ export default function UsersPage() {
         </Drawer>
       )}
 
+      <Toast message={toast.message} />
+      {bulkAction && bulkActionEntry && (
+        <ConfirmDialog
+          title={t(bulkActionEntry.key)}
+          requireReason={bulkAction === 'SUSPEND' || bulkAction === 'WARN'}
+          allowReason={bulkAction !== 'SUSPEND' && bulkAction !== 'WARN'}
+          maxReasonLength={500}
+          confirmDanger={bulkAction === 'SUSPEND' || bulkAction === 'REVOKE_SESSIONS'}
+          busy={bulkBusy}
+          onConfirm={(reason) => void runBulk(bulkAction, reason)}
+          onCancel={() => {
+            setBulkError(null);
+            setBulkAction(null);
+          }}
+        >
+          <p className="muted meta-copy">{t('common.selected', { n: selectedIds.size })}</p>
+          {bulkError !== null && (
+            <div className="form-error" role="alert">{formatError(bulkError)}</div>
+          )}
+        </ConfirmDialog>
+      )}
       {action && (
         <ConfirmDialog
           title={
@@ -474,18 +865,28 @@ export default function UsersPage() {
                   ? t('users.action.revoke')
                   : action.kind === 'warn'
                     ? t('users.action.warn')
-                    : t('users.action.role.to', { role: action.role })
+                    : t('users.action.role.to', { role: labelFromMap(ROLE_KEYS, action.role, t) })
           }
           requireReason={action.kind !== 'revoke' && action.kind !== 'unsuspend'}
+          allowReason={action.kind === 'revoke' || action.kind === 'unsuspend'}
+          maxReasonLength={500}
           confirmDanger={
             action.kind === 'suspend' ||
             action.kind === 'revoke' ||
-            (action.kind === 'role' && action.role === 'ADMIN')
+            (action.kind === 'role'
+              && (action.role === 'ADMIN' || selected?.user.role === 'ADMIN'))
           }
           busy={busy}
           onConfirm={(reason) => void runAction(reason)}
           onCancel={() => setAction(null)}
-        />
+        >
+          {selected && (
+            <p className="muted meta-copy">
+              {selected.user.displayName ?? selected.user.phone ?? selected.user.id}
+              {selected.user.phone && selected.user.displayName ? ` · ${selected.user.phone}` : ''}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </>
   );

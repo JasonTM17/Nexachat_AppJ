@@ -11,9 +11,11 @@ import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.PinRequest;
 import com.nexachat.message.dto.PinUpdatedPayload;
 import com.nexachat.message.dto.PinnedMessageView;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +63,7 @@ public class PinService {
     private final PinnedMessageRepository pinRepository;
     private final MessageService messageService;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     public PinService(ConversationRepository conversationRepository,
@@ -70,12 +73,26 @@ public class PinService {
                       MessageService messageService,
                       UserRepository userRepository,
                       ApplicationEventPublisher eventPublisher) {
+        this(conversationRepository, memberRepository, messageRepository, pinRepository,
+                messageService, userRepository, null, eventPublisher);
+    }
+
+    @Autowired
+    public PinService(ConversationRepository conversationRepository,
+                      ConversationMemberRepository memberRepository,
+                      MessageRepository messageRepository,
+                      PinnedMessageRepository pinRepository,
+                      MessageService messageService,
+                      UserRepository userRepository,
+                      UserBlockRepository blockRepository,
+                      ApplicationEventPublisher eventPublisher) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
         this.pinRepository = pinRepository;
         this.messageService = messageService;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.eventPublisher = eventPublisher;
     }
 
@@ -88,10 +105,12 @@ public class PinService {
      */
     @Transactional(readOnly = true)
     public List<PinnedMessageView> listPins(UUID userId, UUID conversationId) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            if (!conversationRepository.existsById(conversationId)) {
+                throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+            }
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
         }
-        requireMember(conversationId, userId);
 
         List<PinnedMessage> pins =
                 pinRepository.findByConversation_IdOrderByPinnedAtDesc(conversationId);
@@ -141,12 +160,17 @@ public class PinService {
         // Identity-first authorization stays first (no join on a foreign id);
         // the pinning user is then locked FOR KEY SHARE before the conversation
         // row so the pinned_messages user FK never inverts user -> conversation.
-        ConversationMember member = requireMember(conversationId, userId);
+        requireMember(conversationId, userId);
         userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = lockConversation(conversationId);
-        member = requireMember(conversationId, userId);
-        requirePinRole(conversation, member);
-        Message message = requireConversationMessage(conversationId, messageId);
+        ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+        requirePinRole(conversation, currentRole);
+        enforceDirectBlockPolicy(conversation, userId);
+        Message message = requireConversationMessage(conversationId, messageId, true);
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
 
         // A suppressed row is invisible to everyone but its sender: a member
         // who could not see it must not pin it into shared visibility either —
@@ -156,7 +180,17 @@ public class PinService {
         }
 
         if (!pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId)) {
-            if (pinRepository.countByConversation_Id(conversationId) >= MAX_PINS_PER_CONVERSATION) {
+            pinRepository.deleteExpiredForConversation(conversationId, java.time.Instant.now());
+            // The ceiling is enforced against the pins the pinner can see —
+            // a silently blocked peer's peer_suppressed pins must not consume
+            // the victim's 3-pin budget. Pinning a suppressed message (only
+            // its sender can) counts against the suppressed pins instead, so
+            // both sides stay within the same per-conversation ceiling without
+            // the victim ever learning that hidden pins exist.
+            long currentPins = message.isPeerSuppressed()
+                    ? pinRepository.countSuppressedByConversation(conversationId)
+                    : pinRepository.countVisibleByConversation(conversationId, userId);
+            if (currentPins >= MAX_PINS_PER_CONVERSATION) {
                 throw ApiException.of(ApiErrorCode.PIN_LIMIT,
                         "At most " + MAX_PINS_PER_CONVERSATION + " pins per conversation");
             }
@@ -177,13 +211,22 @@ public class PinService {
      */
     @Transactional
     public void unpin(UUID userId, UUID conversationId, UUID messageId) {
-        ConversationMember member = requireMember(conversationId, userId);
+        requireMember(conversationId, userId);
         userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = lockConversation(conversationId);
-        requirePinRole(conversation, member);
-        // Same-conversation check as pin() — without it a member could
-        // inject a spurious PIN_UPDATED{pinned:false} for a foreign id.
-        Message message = requireConversationMessage(conversationId, messageId);
+        ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+        requirePinRole(conversation, currentRole);
+        enforceDirectBlockPolicy(conversation, userId);
+        // Same-conversation + admission check as pin() — allow unpinning stale
+        // deleted or expired disappearing pins while blocking pre-join leaks.
+        Message message = requireConversationMessage(conversationId, messageId, false);
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
+        if (message.isPeerSuppressed() && !message.getSender().getId().equals(userId)) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
+        }
 
         int removed = pinRepository.deleteOne(conversationId, messageId);
         if (removed > 0) {
@@ -212,16 +255,34 @@ public class PinService {
                         ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
     }
 
+    private void enforceDirectBlockPolicy(Conversation conversation, UUID userId) {
+        if (blockRepository == null || conversation.getType() != Conversation.Type.DIRECT) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversation.getId(), userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot change pins in this conversation");
+        }
+    }
+
     /** DIRECT: any member; GROUP: ADMIN only (plan §10.2 authz column). */
-    private static void requirePinRole(Conversation conversation, ConversationMember member) {
+    private static void requirePinRole(Conversation conversation, ConversationMember.Role role) {
         if (conversation.getType() == Conversation.Type.GROUP
-                && member.getRole() != ConversationMember.Role.ADMIN) {
+                && role != ConversationMember.Role.ADMIN) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Group admin role required");
         }
     }
 
     /** The pinned target must live in THIS conversation — same rule as reply targets. */
-    private Message requireConversationMessage(UUID conversationId, UUID messageId) {
+    private Message requireConversationMessage(UUID conversationId, UUID messageId, boolean requireAlive) {
         Message message = messageRepository.findById(messageId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
@@ -229,9 +290,9 @@ public class PinService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "messageId belongs to a different conversation");
         }
-        if (message.getDeletedAt() != null
+        if (requireAlive && (message.getDeletedAt() != null
                 || (message.getExpiresAt() != null
-                && !message.getExpiresAt().isAfter(java.time.Instant.now()))) {
+                && !message.getExpiresAt().isAfter(java.time.Instant.now())))) {
             throw ApiException.of(ApiErrorCode.MESSAGE_DELETED, "Message was deleted");
         }
         return message;

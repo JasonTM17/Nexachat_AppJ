@@ -1,6 +1,7 @@
 package com.nexachat.notification;
 
 import android.Manifest;
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -10,70 +11,371 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.service.notification.StatusBarNotification;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
+import androidx.core.app.RemoteInput;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.LocusIdCompat;
+import androidx.core.graphics.drawable.IconCompat;
 import com.nexachat.R;
+import com.nexachat.core.config.HardeningFlags;
+import com.nexachat.core.database.ConversationDao;
+import com.nexachat.core.database.ConversationEntity;
+import com.nexachat.core.database.MessageDao;
+import com.nexachat.core.database.MessageEntity;
+import com.nexachat.feature.shortcut.ConversationShortcuts;
 import dagger.hilt.android.qualifiers.ApplicationContext;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
-/** Posts one privacy-safe, coalesced message alert per account and conversation. */
+/**
+ * Posts per-conversation alerts upgraded with {@link NotificationCompat.MessagingStyle}, inline
+ * {@link RemoteInput} quick reply, long-lived dynamic shortcuts, and Android Chat Bubbles
+ * (API 30–36), while keeping lockscreen {@code setPublicVersion} content privacy-safe.
+ */
 @Singleton
 public final class MessageNotifications {
-    private static final String CHANNEL_ID = "messages";
+    static final String LEGACY_CHANNEL_ID = "messages";
+    public static final String CHANNEL_MESSAGES_V2 = "messages_v2";
+    private static final int MAX_MESSAGING_STYLE_TURNS = 8;
+
     private final Context context;
+    private final NotificationAppVisibility appVisibility;
+    @Nullable private final ConversationDao conversationDao;
+    @Nullable private final MessageDao messageDao;
+    @Nullable private final ConversationShortcuts shortcuts;
+
+    @VisibleForTesting
+    MessageNotifications(@NonNull Context context) {
+        this(context, null, null, null, new NotificationAppVisibility());
+    }
 
     @Inject
-    public MessageNotifications(@ApplicationContext @NonNull Context context) {
+    public MessageNotifications(
+            @ApplicationContext @NonNull Context context,
+            @Nullable ConversationDao conversationDao,
+            @Nullable MessageDao messageDao,
+            @Nullable ConversationShortcuts shortcuts,
+            @NonNull NotificationAppVisibility appVisibility) {
         this.context = context.getApplicationContext();
+        this.appVisibility = appVisibility;
+        this.conversationDao = conversationDao;
+        this.messageDao = messageDao;
+        this.shortcuts = shortcuts;
+    }
+
+    private String activeChannelId() {
+        return HardeningFlags.messagesChannelV2Enabled() ? CHANNEL_MESSAGES_V2 : LEGACY_CHANNEL_ID;
     }
 
     public boolean isEnabled() {
-        ensureChannel();
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
+        Context localized = localized();
+        ensureChannel(localized);
+        if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) return false;
         if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                && ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
-            return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
-        }
-        return true;
+        NotificationManager manager = localized.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(activeChannelId());
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
     public boolean show(@NonNull NotificationWorkRequest request) {
         if (!isEnabled()) return false;
+        return postConversationNotification(request, null);
+    }
+
+    /** Appends the user's inline quick reply to the active notification to clear the spinner cleanly. */
+    public void updateAfterQuickReply(
+            @NonNull NotificationWorkRequest request, @NonNull String sentReplyText) {
+        if (!isEnabled() || sentReplyText.isBlank()) {
+            return;
+        }
+        postConversationNotification(request, sentReplyText);
+    }
+
+    /** Rebuilds the notification without appending a reply the outbox rejected or paused. */
+    public void refreshAfterQuickReplyFailure(@NonNull NotificationWorkRequest request) {
+        if (!isEnabled()) {
+            return;
+        }
+        postConversationNotification(request, null);
+    }
+
+    private boolean postConversationNotification(
+            @NonNull NotificationWorkRequest request, @Nullable String appendedSelfReply) {
+        Context localized = localized();
         int notificationId = notificationId(request.getRecipientId(), request.getConversationId());
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_chat_bubble_outline)
-                .setContentTitle(context.getString(R.string.message_notification_title))
-                .setContentText(context.getString(R.string.message_notification_generic))
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setOnlyAlertOnce(true)
-                .setAutoCancel(true)
-                .setContentIntent(contentIntent(request, notificationId));
+        ConversationEntity conversation = conversationDao == null
+                ? null : conversationDao.byIdSync(request.getConversationId());
+        List<MessageEntity> recentTurns = loadRecentTurns(request);
+
+        String title = resolveConversationTitle(localized, conversation);
+        boolean isGroup = isGroupConversation(conversation);
+        String avatarUrl = resolveConversationAvatar(conversation);
+        IconCompat peerIcon = shortcuts != null
+                ? shortcuts.pushConversationShortcutSync(
+                        request.getRecipientId(),
+                        request.getSessionEpoch(),
+                        request.getConversationId(),
+                        title,
+                        avatarUrl,
+                        isGroup)
+                : IconCompat.createWithResource(
+                        localized, isGroup ? R.drawable.ic_people : R.drawable.ic_person_outline);
+
+        Notification notification = buildMessageNotification(
+                localized,
+                request,
+                conversation,
+                recentTurns,
+                peerIcon,
+                notificationId,
+                appendedSelfReply,
+                Build.VERSION.SDK_INT,
+                HardeningFlags.bubblesEnabled());
+        // Shortcut avatar loading can block while an activity starts. Keep inline
+        // reply acknowledgement working on the notification the user acted on.
+        if (appendedSelfReply == null && appVisibility.isVisible()) return false;
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build());
+            NotificationManagerCompat.from(localized).notify(notificationId, notification);
             return true;
         } catch (SecurityException permissionRevoked) {
             return false;
         }
     }
 
+    private List<MessageEntity> loadRecentTurns(@NonNull NotificationWorkRequest request) {
+        if (messageDao == null) {
+            return List.of();
+        }
+        long watermark = request.getSequence() > 0L ? request.getSequence() : Long.MAX_VALUE;
+        List<MessageEntity> descending = messageDao.recentVisibleInTransaction(
+                request.getConversationId(), watermark, MAX_MESSAGING_STYLE_TURNS);
+        if (descending == null || descending.isEmpty()) {
+            return List.of();
+        }
+        List<MessageEntity> chronological = new ArrayList<>(descending);
+        Collections.reverse(chronological);
+        return chronological;
+    }
+
+    @VisibleForTesting
+    @NonNull
+    public Notification buildMessageNotification(
+            @NonNull NotificationWorkRequest request,
+            @Nullable ConversationEntity conversation,
+            @NonNull List<MessageEntity> chronologicalTurns,
+            @NonNull IconCompat bubbleIcon,
+            int notificationId,
+            @Nullable String appendedSelfReply,
+            int sdkInt,
+            boolean bubblesFlagEnabled) {
+        return buildMessageNotification(
+                localized(), request, conversation, chronologicalTurns, bubbleIcon,
+                notificationId, appendedSelfReply, sdkInt, bubblesFlagEnabled);
+    }
+
+    @NonNull
+    private Notification buildMessageNotification(
+            @NonNull Context context,
+            @NonNull NotificationWorkRequest request,
+            @Nullable ConversationEntity conversation,
+            @NonNull List<MessageEntity> chronologicalTurns,
+            @NonNull IconCompat bubbleIcon,
+            int notificationId,
+            @Nullable String appendedSelfReply,
+            int sdkInt,
+            boolean bubblesFlagEnabled) {
+        String conversationTitle = resolveConversationTitle(context, conversation);
+        boolean isGroup = isGroupConversation(conversation);
+        String channelId = activeChannelId();
+
+        Person mePerson = new Person.Builder()
+                .setKey(request.getRecipientId())
+                .setName(context.getString(R.string.notification_person_me))
+                .build();
+        NotificationCompat.MessagingStyle style = new NotificationCompat.MessagingStyle(mePerson)
+                .setConversationTitle(conversationTitle)
+                .setGroupConversation(isGroup);
+
+        if (chronologicalTurns.isEmpty()) {
+            Person peer = new Person.Builder()
+                    .setKey("conv:" + request.getConversationId())
+                    .setName(conversationTitle)
+                    .setIcon(bubbleIcon)
+                    .build();
+            style.addMessage(
+                    context.getString(R.string.message_notification_generic),
+                    System.currentTimeMillis(),
+                    peer);
+        } else {
+            for (MessageEntity turn : chronologicalTurns) {
+                boolean mine = request.getRecipientId().equals(turn.getSenderId());
+                Person author = mine ? mePerson : senderPerson(turn, conversationTitle, isGroup, bubbleIcon);
+                style.addMessage(formatSnippet(context, turn), Math.max(0L, turn.getCreatedAt()), author);
+            }
+        }
+        if (appendedSelfReply != null && !appendedSelfReply.isBlank()) {
+            style.addMessage(appendedSelfReply, System.currentTimeMillis(), mePerson);
+        }
+
+        Notification publicGeneric = new NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_chat_bubble_outline)
+                .setContentTitle(context.getString(R.string.message_notification_title))
+                .setContentText(context.getString(R.string.message_notification_generic))
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+                .build();
+
+        RemoteInput remoteInput = new RemoteInput.Builder(QuickReplyReceiver.KEY_TEXT_REPLY)
+                .setLabel(context.getString(R.string.notification_reply_hint))
+                .build();
+        NotificationCompat.Action quickReplyAction = new NotificationCompat.Action.Builder(
+                R.drawable.ic_send,
+                context.getString(R.string.notification_reply),
+                quickReplyPendingIntent(request, notificationId, sdkInt))
+                .addRemoteInput(remoteInput)
+                .setAllowGeneratedReplies(true)
+                .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+                .build();
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.drawable.ic_chat_bubble_outline)
+                .setStyle(style)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(publicGeneric)
+                .setOnlyAlertOnce(appendedSelfReply != null)
+                .setAutoCancel(true)
+                .setShortcutId(ConversationShortcuts.shortcutId(request.getConversationId()))
+                .setLocusId(new LocusIdCompat(request.getConversationId()))
+                .setContentIntent(contentIntent(request, notificationId, sdkInt))
+                .addAction(quickReplyAction);
+
+        if (isBubbleEligible(sdkInt, bubblesFlagEnabled)) {
+            PendingIntent bubbleIntent = bubblePendingIntent(request, notificationId, sdkInt);
+            NotificationCompat.BubbleMetadata bubble =
+                    new NotificationCompat.BubbleMetadata.Builder(bubbleIntent, bubbleIcon)
+                            .setDesiredHeightResId(R.dimen.bubble_desired_height)
+                            .setAutoExpandBubble(false)
+                            .setSuppressNotification(false)
+                            .build();
+            builder.setBubbleMetadata(bubble);
+        }
+
+        return builder.build();
+    }
+
+    private Person senderPerson(
+            @NonNull MessageEntity turn,
+            @NonNull String conversationTitle,
+            boolean isGroup,
+            @NonNull IconCompat conversationIcon) {
+        String name = turn.getSenderDisplayName() != null && !turn.getSenderDisplayName().isBlank()
+                ? turn.getSenderDisplayName()
+                : conversationTitle;
+        Person.Builder builder = new Person.Builder()
+                .setKey(turn.getSenderId())
+                .setName(name);
+        if (!isGroup) {
+            builder.setIcon(conversationIcon);
+        }
+        return builder.build();
+    }
+
+    private static boolean isGroupConversation(@Nullable ConversationEntity conversation) {
+        return conversation != null && "GROUP".equalsIgnoreCase(conversation.getType());
+    }
+
+    @Nullable
+    private static String resolveConversationAvatar(@Nullable ConversationEntity conversation) {
+        if (conversation == null) {
+            return null;
+        }
+        return conversation.getAvatarUrl() != null
+                ? conversation.getAvatarUrl()
+                : conversation.getOtherUserAvatar();
+    }
+
+    private String resolveConversationTitle(
+            @NonNull Context context, @Nullable ConversationEntity conversation) {
+        if (conversation == null) {
+            return context.getString(R.string.message_notification_title);
+        }
+        String display = conversation.getTitle();
+        if (display == null || display.isBlank()) {
+            display = conversation.getOtherUserName();
+        }
+        return display == null || display.isBlank()
+                ? context.getString(R.string.message_notification_title)
+                : display;
+    }
+
+    private CharSequence formatSnippet(
+            @NonNull Context context, @NonNull MessageEntity message) {
+        if (message.isEncrypted() && message.isDecryptFailed()) {
+            return context.getString(R.string.notification_snippet_encrypted);
+        }
+        String type = message.getType();
+        if ("IMAGE".equalsIgnoreCase(type)) {
+            return context.getString(R.string.notification_snippet_photo);
+        }
+        if ("VIDEO".equalsIgnoreCase(type)) {
+            return context.getString(R.string.notification_snippet_video);
+        }
+        if ("VOICE".equalsIgnoreCase(type) || "AUDIO".equalsIgnoreCase(type)) {
+            return context.getString(R.string.notification_snippet_voice);
+        }
+        if ("FILE".equalsIgnoreCase(type)) {
+            return context.getString(R.string.notification_snippet_file);
+        }
+        String content = message.getContent();
+        return content == null || content.isBlank()
+                ? context.getString(R.string.message_notification_generic)
+                : content;
+    }
+
     public static int notificationId(String recipientId, String conversationId) {
         return stableId("message:" + recipientId + ":" + conversationId);
     }
 
-    public void dismissForSessionEnd() {
-        dismissChannel(context, CHANNEL_ID);
+    @VisibleForTesting
+    public static int interactivePendingIntentFlags(int sdkInt) {
+        return sdkInt >= Build.VERSION_CODES.S
+                ? PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE
+                : PendingIntent.FLAG_UPDATE_CURRENT;
     }
 
-    /** Enumerate persisted alerts too; in-memory ids disappear on process death. */
+    @VisibleForTesting
+    public static int staticPendingIntentFlags(int sdkInt) {
+        return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    }
+
+    /** Bubbles only launch ChatBubbleActivity; their fixed intent needs no mutability. */
+    @VisibleForTesting
+    public static int bubblePendingIntentFlags(int sdkInt) {
+        return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+    }
+
+    @VisibleForTesting
+    public static boolean isBubbleEligible(int sdkInt, boolean bubblesFlagEnabled) {
+        return bubblesFlagEnabled && sdkInt >= Build.VERSION_CODES.R;
+    }
+
+    public void dismissForSessionEnd() {
+        dismissChannel(context, CHANNEL_MESSAGES_V2);
+        dismissChannel(context, LEGACY_CHANNEL_ID);
+    }
+
     static void dismissChannel(Context context, String channelId) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
@@ -86,16 +388,34 @@ public final class MessageNotifications {
                 }
             }
         } catch (SecurityException unavailable) {
-            // Notification access must not prevent token cleanup or session navigation.
         }
     }
 
-    private PendingIntent contentIntent(NotificationWorkRequest request, int requestCode) {
+    private PendingIntent contentIntent(
+            NotificationWorkRequest request, int requestCode, int sdkInt) {
         Intent intent = new Intent(context, NotificationOpenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         request.putInIntent(intent);
-        return PendingIntent.getActivity(context, requestCode, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        return PendingIntent.getActivity(
+                context, requestCode, intent, staticPendingIntentFlags(sdkInt));
+    }
+
+    private PendingIntent quickReplyPendingIntent(
+            NotificationWorkRequest request, int requestCode, int sdkInt) {
+        Intent intent = new Intent(context, QuickReplyReceiver.class)
+                .setAction(QuickReplyReceiver.ACTION_QUICK_REPLY);
+        request.putInIntent(intent);
+        return PendingIntent.getBroadcast(
+                context, requestCode ^ 0x10203, intent, interactivePendingIntentFlags(sdkInt));
+    }
+
+    private PendingIntent bubblePendingIntent(
+            NotificationWorkRequest request, int requestCode, int sdkInt) {
+        Intent intent = new Intent(context, ChatBubbleActivity.class)
+                .setAction(Intent.ACTION_VIEW);
+        request.putInIntent(intent);
+        return PendingIntent.getActivity(
+                context, requestCode ^ 0x40506, intent, bubblePendingIntentFlags(sdkInt));
     }
 
     static int stableId(String value) {
@@ -103,15 +423,54 @@ public final class MessageNotifications {
         return result == 0 ? 1 : result;
     }
 
-    private void ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+    private void ensureChannel(@NonNull Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.message_notification_channel),
-                NotificationManager.IMPORTANCE_DEFAULT);
-        channel.setDescription(context.getString(R.string.message_notification_channel_description));
-        manager.createNotificationChannel(channel);
+        if (manager == null) return;
+        String channelId = activeChannelId();
+        if (!HardeningFlags.messagesChannelV2Enabled()) {
+            if (manager.getNotificationChannel(channelId) != null) return;
+            NotificationChannel channel = new NotificationChannel(
+                    channelId,
+                    context.getString(R.string.message_notification_channel),
+                    NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription(context.getString(R.string.message_notification_channel_description));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                channel.setAllowBubbles(true);
+            }
+            manager.createNotificationChannel(channel);
+            return;
+        }
+        NotificationChannel existingV2 = manager.getNotificationChannel(CHANNEL_MESSAGES_V2);
+        NotificationChannel legacy = manager.getNotificationChannel(LEGACY_CHANNEL_ID);
+        if (existingV2 == null) {
+            boolean legacyMuted = legacy != null
+                    && legacy.getImportance() == NotificationManager.IMPORTANCE_NONE;
+            int importance = legacyMuted
+                    ? NotificationManager.IMPORTANCE_NONE
+                    : NotificationManager.IMPORTANCE_HIGH;
+            NotificationChannel v2 = new NotificationChannel(
+                    CHANNEL_MESSAGES_V2,
+                    context.getString(R.string.message_notification_channel),
+                    importance);
+            v2.setDescription(context.getString(R.string.message_notification_channel_description));
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                v2.setAllowBubbles(true);
+            }
+            if (!legacyMuted) {
+                v2.enableVibration(true);
+            }
+            manager.createNotificationChannel(v2);
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !existingV2.canBubble()) {
+            existingV2.setAllowBubbles(true);
+            manager.createNotificationChannel(existingV2);
+        }
+        if (legacy != null) {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+        }
+    }
+
+    @NonNull
+    private Context localized() {
+        return NotificationChannelLabels.localizedContext(context);
     }
 }

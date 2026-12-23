@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+import subprocess
 from unittest.mock import patch
 import uuid
 
@@ -24,6 +25,7 @@ if str(_DIR) not in sys.path:
     sys.path.insert(0, str(_DIR))
 
 import reminder_clock
+from fixture_db import attest_fixture_db, FixtureDbRefused
 from reminder_clock import (
     DEFAULT_CONTAINER,
     DEFAULT_DB_NAME,
@@ -350,6 +352,59 @@ class TestReminderClock(unittest.TestCase):
                 ret = reminder_clock.main(["occurrence", SAMPLE_UUID])
                 self.assertEqual(ret, 0)
                 self.assertEqual(mock_stdout.getvalue().strip(), expected)
+
+
+
+class FixtureDbAttestationTest(unittest.TestCase):
+    ID = "4d7cb9b0-1cd2-4c91-99a6-36f588f22212"
+    CONTAINER = "nexa-fixture-db"
+    DB = "nexachat_test"
+    SHA = "a" * 64
+    ENV = {"DOCKER_HOST": "unix:///var/run/docker.sock",
+           "NEXACHAT_E2E_FIXTURE_ID": ID, "NEXACHAT_E2E_DB_CONTAINER": CONTAINER,
+           "NEXACHAT_E2E_DB_NAME": DB}
+
+    def test_missing_binding_refuses_before_docker(self):
+        with patch.dict(os.environ, {}, clear=True), patch("subprocess.run") as run:
+            with self.assertRaises(TargetRefusalError):
+                reminder_clock.execute_psql_docker("SELECT 1")
+            run.assert_not_called()
+
+    def test_remote_docker_and_invalid_loopback_refused(self):
+        self.assertFalse(is_local_host("127.evil.example"))
+        with patch.dict(os.environ, dict(self.ENV, DOCKER_HOST="tcp://127.0.0.1:2375"), clear=True), patch("subprocess.run") as run:
+            with self.assertRaises(FixtureDbRefused):
+                attest_fixture_db(self.CONTAINER, self.DB)
+            run.assert_not_called()
+
+    def test_wrong_container_or_database_prevents_inspection(self):
+        with patch.dict(os.environ, self.ENV, clear=True), patch("subprocess.run") as run:
+            for container, db in (("prod-db", self.DB), (self.CONTAINER, "nexachat_prod")):
+                with self.subTest(container=container, db=db), self.assertRaises(FixtureDbRefused):
+                    attest_fixture_db(container, db)
+            run.assert_not_called()
+
+    def test_unlabeled_stopped_or_wrong_fixture_prevents_any_sql(self):
+        for evidence in (f"{self.SHA}|true||{self.DB}",
+                         f"{self.SHA}|false|{self.ID}|{self.DB}",
+                         f"{self.SHA}|true|other|{self.DB}",
+                         f"{self.SHA}|true|{self.ID}|nexachat_prod"):
+            with self.subTest(evidence=evidence), patch.dict(os.environ, self.ENV, clear=True), patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, evidence, "")) as run:
+                with self.assertRaises(TargetRefusalError):
+                    reminder_clock.execute_psql_docker("UPDATE test SET x=1", container=self.CONTAINER, db_name=self.DB)
+                self.assertEqual(run.call_count, 1)
+                self.assertIn("inspect", run.call_args.args[0])
+                self.assertNotIn("psql", run.call_args.args[0])
+
+    def test_sql_pins_inspected_id_and_same_local_host(self):
+        inspect = subprocess.CompletedProcess([], 0, f"{self.SHA}|true|{self.ID}|{self.DB}", "")
+        sql = subprocess.CompletedProcess([], 0, b"one\n", b"")
+        with patch.dict(os.environ, self.ENV, clear=True), patch("subprocess.run", side_effect=[inspect, sql]) as run:
+            self.assertEqual(reminder_clock.execute_psql_docker("SELECT 1", container=self.CONTAINER, db_name=self.DB), "one\n")
+            argv = run.call_args.args[0]
+            self.assertEqual(argv[:7], ["docker", "--host", self.ENV["DOCKER_HOST"], "exec", "-i", self.SHA, "psql"])
+            self.assertEqual(run.call_args.kwargs["input"], b"SELECT 1")
+            self.assertNotIn("DOCKER_HOST", run.call_args.kwargs["env"])
 
 
 if __name__ == "__main__":

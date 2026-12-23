@@ -1,5 +1,6 @@
 package com.nexachat.feature.profile;
 
+import android.content.Context;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -12,8 +13,10 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.common.LanguageOption;
+import com.nexachat.notification.NotificationChannelLabels;
 import com.nexachat.databinding.FragmentLanguageSettingsBinding;
 import dagger.hilt.android.AndroidEntryPoint;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 
 @AndroidEntryPoint
 public final class LanguageSettingsFragment extends Fragment {
@@ -43,7 +46,14 @@ public final class LanguageSettingsFragment extends Fragment {
                     new ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT));
-            button.setOnClickListener(v -> AppLocaleManager.apply(requireContext(), option));
+            button.setOnClickListener(v -> {
+                Context appContext = requireContext().getApplicationContext();
+                AppLocaleManager.apply(requireContext(), option);
+                // Channel labels hit PackageManager/NotificationManager binder
+                // state; keep that work off the main thread like app startup.
+                Schedulers.io().scheduleDirect(
+                        () -> NotificationChannelLabels.refreshAll(appContext));
+            });
         }
     }
     @Override public void onDestroyView() { super.onDestroyView(); binding = null; }

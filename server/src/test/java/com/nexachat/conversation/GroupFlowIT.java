@@ -10,14 +10,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler;
@@ -98,6 +98,8 @@ class GroupFlowIT {
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
+        registry.add("nexachat.rate-limit.messages.conversation-mutation-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-membership-per-minute", () -> "1000");
     }
 
     private static String env(String name, String fallback) {
@@ -128,6 +130,7 @@ class GroupFlowIT {
     private TestUser alice; // group creator → ADMIN
     private TestUser bob;
     private TestUser carol;
+    private TestUser dave;
 
     private final List<WebSocketStompClient> stompClients = new ArrayList<>();
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
@@ -139,6 +142,7 @@ class GroupFlowIT {
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
         carol = registerUser(tag + " Carol");
+        dave = registerUser(tag + " Dave");
     }
 
     @AfterAll
@@ -219,8 +223,8 @@ class GroupFlowIT {
 
     @Test
     void groupLifecycleRestFlow() throws Exception {
-        // --- create: alice ADMIN + bob MEMBER in one tx; SYSTEM line seeds history ---
-        UUID groupId = createGroup(alice, "Study Group", List.of(bob.id()));
+        // --- create: alice ADMIN + bob and dave MEMBERs in one tx; SYSTEM line seeds history ---
+        UUID groupId = createGroup(alice, "Study Group", List.of(bob.id(), dave.id()));
         String role = jdbcTemplate.queryForObject(
                 "SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
                 String.class, groupId, alice.id());
@@ -248,20 +252,20 @@ class GroupFlowIT {
                 .andExpect(status().isNoContent());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
-                Integer.class, groupId)).isEqualTo(3);
+                Integer.class, groupId)).isEqualTo(4);
         getJson("/api/v1/conversations/" + groupId + "/messages", carol.accessToken())
                 .andExpect(status().isOk());
         assertThat(inboxEntryFor(groupId, carol)).isNotNull();
         assertThat(systemMessages(groupId, carol))
                 .anySatisfy(item -> assertThat(item.get("content").asText()).contains("added"));
 
-        // --- idempotent re-add: still 3 members, no extra SYSTEM rows ---
+        // --- idempotent re-add: still 4 members, no extra SYSTEM rows ---
         postJson("/api/v1/conversations/" + groupId + "/members", alice.accessToken(),
                 Map.of("userIds", List.of(carol.id().toString())))
                 .andExpect(status().isNoContent());
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
-                Integer.class, groupId)).isEqualTo(3);
+                Integer.class, groupId)).isEqualTo(4);
         long systemCountAfterReAdd = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM messages WHERE conversation_id = ? AND type = 'SYSTEM'",
                 Long.class, groupId);
@@ -274,7 +278,7 @@ class GroupFlowIT {
                         .content(objectMapper.writeValueAsString(Map.of("title", "New Name"))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("New Name"))
-                .andExpect(jsonPath("$.members.length()").value(3))
+                .andExpect(jsonPath("$.members.length()").value(4))
                 .andReturn();
         assertThat(objectMapper.readTree(patched.getResponse().getContentAsString())
                 .get("members").findValuesAsText("role")).contains("ADMIN");
@@ -317,6 +321,10 @@ class GroupFlowIT {
         assertThat(systemMessages(groupId, alice))
                 .anySatisfy(item -> assertThat(item.get("content").asText()).contains("left"));
 
+        // Dave, the second required initial member, may also leave.
+        postJson("/api/v1/conversations/" + groupId + "/leave", dave.accessToken(), Map.of())
+                .andExpect(status().isNoContent());
+
         // --- last member (sole admin, alone) may leave: empty group persists ---
         postJson("/api/v1/conversations/" + groupId + "/leave", alice.accessToken(), Map.of())
                 .andExpect(status().isNoContent());
@@ -331,13 +339,38 @@ class GroupFlowIT {
     }
 
     @Test
+    void groupCreationRequiresThreeDistinctPeopleAndDoesNotPersistRejectedRoster() throws Exception {
+        String title = "Minimum roster " + System.nanoTime();
+        postJson("/api/v1/conversations/group", alice.accessToken(),
+                Map.of("title", title, "memberIds", List.of(bob.id().toString())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        postJson("/api/v1/conversations/group", alice.accessToken(),
+                Map.of("title", title, "memberIds",
+                        List.of(bob.id().toString(), bob.id().toString(), alice.id().toString())))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversations WHERE created_by = ? AND title = ?",
+                Integer.class, alice.id(), title)).isZero();
+
+        UUID groupId = createGroup(alice, title, List.of(bob.id(), dave.id(), bob.id(), alice.id()));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
+                Integer.class, groupId)).isEqualTo(3);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversations WHERE created_by = ? AND title = ?",
+                Integer.class, alice.id(), title)).isEqualTo(1);
+    }
+
+    @Test
     void groupCreateAndMemberValidation() throws Exception {
         // blank / overlong / empty-list creates → 400
         postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "  ", "memberIds", List.of(bob.id().toString())))
+                Map.of("title", "  ", "memberIds", List.of(bob.id().toString(), dave.id().toString())))
                 .andExpect(status().isBadRequest());
         postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "x".repeat(81), "memberIds", List.of(bob.id().toString())))
+                Map.of("title", "x".repeat(81), "memberIds", List.of(bob.id().toString(), dave.id().toString())))
                 .andExpect(status().isBadRequest());
         postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "Solo", "memberIds", List.of()))
@@ -348,11 +381,11 @@ class GroupFlowIT {
                 .andExpect(status().isBadRequest());
         // unknown member → 404 USER_NOT_FOUND
         postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "Ghost", "memberIds", List.of(UUID.randomUUID().toString())))
+                Map.of("title", "Ghost", "memberIds", List.of(UUID.randomUUID().toString(), dave.id().toString())))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
 
-        UUID groupId = createGroup(alice, "Checks", List.of(bob.id()));
+        UUID groupId = createGroup(alice, "Checks", List.of(bob.id(), dave.id()));
 
         // unknown user to add → 404
         postJson("/api/v1/conversations/" + groupId + "/members", alice.accessToken(),
@@ -403,7 +436,7 @@ class GroupFlowIT {
 
     private WebSocketStompClient newStompClient() {
         WebSocketStompClient client = new WebSocketStompClient(new StandardWebSocketClient());
-        client.setMessageConverter(new MappingJackson2MessageConverter());
+        client.setMessageConverter(new JacksonJsonMessageConverter());
         client.setTaskScheduler(new ConcurrentTaskScheduler(stompTaskScheduler));
         client.setDefaultHeartbeat(new long[]{0, 0});
         stompClients.add(client);
@@ -540,7 +573,7 @@ class GroupFlowIT {
 
     @Test
     void nonAdminMemberCannotUploadGroupAvatarOverHttp() throws Exception {
-        UUID groupId = createGroup(alice, "Avatar authorization", List.of(bob.id()));
+        UUID groupId = createGroup(alice, "Avatar authorization", List.of(bob.id(), dave.id()));
         MockMultipartFile file = new MockMultipartFile(
                 "file", "avatar.png", "image/png", new byte[]{1, 2, 3});
 
@@ -553,7 +586,7 @@ class GroupFlowIT {
 
     @Test
     void inboxPushReachesAddedMember() throws Exception {
-        UUID groupId = createGroup(alice, "WS Room", List.of(bob.id()));
+        UUID groupId = createGroup(alice, "WS Room", List.of(bob.id(), dave.id()));
 
         // carol is NOT a member yet — her user queue subscription is still
         // allowed (it is her own queue) so the push lands when she is added.

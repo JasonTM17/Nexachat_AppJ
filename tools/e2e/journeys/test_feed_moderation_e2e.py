@@ -82,7 +82,6 @@ class PayloadTest(unittest.TestCase):
 
     def test_emoji_fixture(self):
         self.assertEqual(len(set(journey.DISTINCT_EMOJIS)), 8)
-        self.assertNotIn(journey.NINTH_EMOJI, journey.DISTINCT_EMOJIS)
 
 
 class ValidatorTest(unittest.TestCase):

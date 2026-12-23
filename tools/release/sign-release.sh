@@ -36,7 +36,6 @@ Set RELEASE_SIGNING_PROPERTIES to read a properties file outside the repo.
 Signed releases require an HTTPS API_BASE_URL. The explicit --allow-http-smoke
 flag permits HTTP only for a local smoke build.
 Requires ANDROID_HOME or ANDROID_SDK_ROOT, JDK 21+, and a configured keystore.
-PowerShell twin: tools/release/sign-release.ps1.
 USAGE
     exit 0
 fi
@@ -94,7 +93,7 @@ GRADLE_ARGS=(
 
 OUT_DIR="release"
 PROPS_INPUT="${RELEASE_SIGNING_PROPERTIES:-release/keystore/signing.properties}"
-GRADLE_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+GRADLE_APK="android/app/build/outputs/apk/direct/release/app-direct-release-unsigned.apk"
 UNSIGNED_OUT="$OUT_DIR/nexachat-${VERSION_TAG}-unsigned.apk"
 SIGNED_OUT="$OUT_DIR/nexachat-${VERSION_TAG}.apk"
 
@@ -151,8 +150,10 @@ say "keystore    : configured (alias $KEY_ALIAS)"
 
 # ---- 1. Assemble release APK ------------------------------------------------
 say "assembleRelease (Gradle)…"
-(cd android && ./gradlew assembleRelease "${GRADLE_ARGS[@]}" --no-parallel --max-workers=2 --console=plain)
-if [[ ! -f "$GRADLE_APK" && -f "android/app/build/outputs/apk/release/app-release.apk" ]]; then
+(cd android && ./gradlew assembleDirectRelease "${GRADLE_ARGS[@]}" --no-parallel --max-workers=2 --console=plain)
+if [[ ! -f "$GRADLE_APK" && -f "android/app/build/outputs/apk/direct/release/app-direct-release.apk" ]]; then
+    GRADLE_APK="android/app/build/outputs/apk/direct/release/app-direct-release.apk"
+elif [[ ! -f "$GRADLE_APK" && -f "android/app/build/outputs/apk/release/app-release.apk" ]]; then
     GRADLE_APK="android/app/build/outputs/apk/release/app-release.apk"
 fi
 [[ -f "$GRADLE_APK" ]] || fail "Gradle finished but $GRADLE_APK is missing."

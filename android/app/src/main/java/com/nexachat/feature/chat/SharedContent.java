@@ -16,12 +16,15 @@ public final class SharedContent {
 
     public static final String LOCATION_PREFIX = "nexachat:loc:v1";
     public static final String CONTACT_PREFIX = "nexachat:contact:v1";
+    public static final String STICKER_PREFIX = "nexachat:sticker:v1";
     /** Shared cap for a location label or a contact display name. */
     public static final int MAX_TEXT_CHARS = 80;
+    /** Max length of a sticker pack id or sticker id ({@code [a-z0-9-]}). */
+    public static final int MAX_STICKER_ID_CHARS = 32;
     private static final int MAX_E164_DIGITS = 15;
 
     /** Parsed shared payload; the wire format stays an implementation detail. */
-    public sealed interface Shared permits Location, Contact {
+    public sealed interface Shared permits Location, Contact, Sticker {
     }
 
     /** A geo point with an optional short label. */
@@ -97,6 +100,47 @@ public final class SharedContent {
         }
     }
 
+    /**
+     * A catalog sticker reference. The wire form is a single line,
+     * {@code nexachat:sticker:v1 <packId>/<stickerId>}; both ids are limited to
+     * {@code [a-z0-9-]} with 1..32 chars so a token can never smuggle in spaces,
+     * slashes or control characters.
+     */
+    public static final class Sticker implements Shared {
+        private final String packId;
+        private final String stickerId;
+
+        public Sticker(@NonNull String packId, @NonNull String stickerId) {
+            if (!isValidStickerId(packId) || !isValidStickerId(stickerId)) {
+                throw new IllegalArgumentException("Invalid sticker reference: " + packId + "/" + stickerId);
+            }
+            this.packId = packId;
+            this.stickerId = stickerId;
+        }
+
+        @NonNull
+        public String getPackId() {
+            return packId;
+        }
+
+        @NonNull
+        public String getStickerId() {
+            return stickerId;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Sticker that
+                    && packId.equals(that.packId)
+                    && stickerId.equals(that.stickerId);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(packId, stickerId);
+        }
+    }
+
     private SharedContent() {
     }
 
@@ -117,17 +161,22 @@ public final class SharedContent {
         if (raw.startsWith(CONTACT_PREFIX)) {
             return parseContact(raw);
         }
+        if (raw.startsWith(STICKER_PREFIX)) {
+            return parseSticker(raw);
+        }
         return null;
     }
 
-    /** Wire text for a location payload: {@code nexachat:loc:v1 lat,lon[ label]}. */
+    /** Wire text for a shared payload, dispatched on the concrete type. */
     @NonNull
     public static String encode(@NonNull Shared shared) {
         if (shared instanceof Location location) {
             return encodeLocation(location.getLatitude(), location.getLongitude(), location.getLabel());
         }
-        Contact contact = (Contact) shared;
-        return encodeContact(contact.getDisplayName(), contact.getPhone());
+        if (shared instanceof Contact contact) {
+            return encodeContact(contact.getDisplayName(), contact.getPhone());
+        }
+        return encodeSticker((Sticker) shared);
     }
 
     @NonNull
@@ -149,14 +198,24 @@ public final class SharedContent {
         return CONTACT_PREFIX + '\n' + sanitizeText(displayName) + '\n' + sanitizePhone(phone);
     }
 
+    /** Wire text for a sticker: {@code nexachat:sticker:v1 <packId>/<stickerId>}. */
+    @NonNull
+    public static String encodeSticker(@NonNull Sticker sticker) {
+        return STICKER_PREFIX + ' ' + sticker.getPackId() + '/' + sticker.getStickerId();
+    }
+
     /**
      * Neutral preview text for previews that lack resource access: the label
-     * or "Location" for a geo point, "Contact: name" for a contact card.
+     * or "Location" for a geo point, "Contact: name" for a contact card,
+     * "[Sticker]" for a sticker — never the raw wire token.
      */
     @NonNull
     public static String previewText(@NonNull Shared shared) {
         if (shared instanceof Location location) {
             return location.getLabel() != null ? location.getLabel() : "Location";
+        }
+        if (shared instanceof Sticker) {
+            return "[Sticker]";
         }
         return "Contact: " + ((Contact) shared).getDisplayName();
     }
@@ -169,6 +228,9 @@ public final class SharedContent {
             return location.getLabel() != null
                     ? location.getLabel() + " (" + coords + ")"
                     : coords;
+        }
+        if (shared instanceof Sticker) {
+            return "[Sticker]";
         }
         Contact contact = (Contact) shared;
         return contact.getDisplayName() + ", " + contact.getPhone();
@@ -185,6 +247,23 @@ public final class SharedContent {
     public static String coordinates(@NonNull Location location) {
         return formatCoordinate(location.getLatitude())
                 + ", " + formatCoordinate(location.getLongitude());
+    }
+
+    /**
+     * True when {@code value} is a valid sticker pack id or sticker id:
+     * 1..32 chars of {@code [a-z0-9-]} and nothing else.
+     */
+    public static boolean isValidStickerId(@Nullable String value) {
+        if (value == null || value.isEmpty() || value.length() > MAX_STICKER_ID_CHARS) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** True when {@code value} is a plausible {@code +digits} E.164 phone. */
@@ -277,6 +356,28 @@ public final class SharedContent {
             return null;
         }
         return value;
+    }
+
+    @Nullable
+    private static Shared parseSticker(@NonNull String raw) {
+        // Format: "nexachat:sticker:v1 <packId>/<stickerId>" on exactly one line,
+        // exactly one space after the prefix and exactly one slash in the body.
+        if (raw.indexOf('\n') >= 0 || raw.indexOf('\r') >= 0
+                || raw.length() <= STICKER_PREFIX.length() + 1
+                || raw.charAt(STICKER_PREFIX.length()) != ' ') {
+            return null;
+        }
+        String body = raw.substring(STICKER_PREFIX.length() + 1);
+        int slash = body.indexOf('/');
+        if (slash <= 0 || slash != body.lastIndexOf('/') || slash == body.length() - 1) {
+            return null;
+        }
+        String packId = body.substring(0, slash);
+        String stickerId = body.substring(slash + 1);
+        if (!isValidStickerId(packId) || !isValidStickerId(stickerId)) {
+            return null;
+        }
+        return new Sticker(packId, stickerId);
     }
 
     @Nullable

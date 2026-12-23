@@ -16,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -27,8 +28,10 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.ui.GroupDetailListRules;
+import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.data.GroupMember;
 import com.nexachat.databinding.FragmentGroupDetailBinding;
+import com.nexachat.feature.feed.AuthorProfileSheetFragment;
 import com.nexachat.feature.group.adapter.GroupMemberAdapter;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
 import com.nexachat.feature.ui.FormDialogs;
@@ -44,11 +47,14 @@ public final class GroupDetailFragment extends Fragment {
     private FragmentGroupDetailBinding binding;
     private GroupDetailViewModel viewModel;
     private GroupMemberAdapter memberAdapter;
+    private GroupInfoActions infoActions;
     private ActivityResultLauncher<String> avatarPicker;
     @Nullable private AlertDialog renameDialog;
     @Nullable private AlertDialog removeDialog;
     @Nullable private AlertDialog leaveDialog;
     @Nullable private AlertDialog onlyAdminDialog;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private EditText renameInput;
     private boolean renderingRename;
     @Nullable private ApiError lastSnackbarError;
@@ -56,13 +62,40 @@ public final class GroupDetailFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        avatarPicker = registerForActivityResult(
+        // The picker callback can fire before onViewCreated assigns the view model on a
+        // fast restore, so the store is created here, ahead of the registration.
+        viewModel = new ViewModelProvider(this).get(GroupDetailViewModel.class);
+        ActivityResultLauncher<String> rawPicker = registerForActivityResult(
                 new ActivityResultContracts.GetContent(),
                 uri -> {
-                    if (uri != null) {
+                    if (uri != null && viewModel != null) {
                         viewModel.setGroupAvatar(uri);
                     }
                 });
+        avatarPicker = new ActivityResultLauncher<>() {
+            @Override
+            public void launch(String input, @Nullable androidx.core.app.ActivityOptionsCompat options) {
+                try {
+                    rawPicker.launch(input, options);
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    if (binding != null) {
+                        Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                                Snackbar.LENGTH_SHORT).show();
+                    }
+                }
+            }
+
+            @Override
+            public void unregister() {
+                rawPicker.unregister();
+            }
+
+            @NonNull
+            @Override
+            public androidx.activity.result.contract.ActivityResultContract<String, ?> getContract() {
+                return rawPicker.getContract();
+            }
+        };
     }
 
     @Nullable
@@ -79,7 +112,9 @@ public final class GroupDetailFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(GroupDetailViewModel.class);
         memberAdapter = new GroupMemberAdapter(new GroupMemberAdapter.Listener() {
-            @Override public void onMemberClick(@NonNull String id) {}
+            @Override public void onMemberClick(@NonNull String id) {
+                openMemberProfile(id);
+            }
 
             @Override public void onRemoveMember(@NonNull String id) {
                 for (GroupMember member : viewModel.getUiState().getValue().getMembers()) {
@@ -92,6 +127,26 @@ public final class GroupDetailFragment extends Fragment {
         });
         binding.memberList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.memberList.setAdapter(memberAdapter);
+        android.content.res.Configuration config = getResources().getConfiguration();
+        applyQuickActionLayout(
+                binding.quickActionsRow1,
+                binding.quickActionsRow2,
+                binding.addMemberButton,
+                binding.searchTile,
+                config.fontScale >= 1.5f || config.screenWidthDp < 360);
+        binding.memberSearchClear.setOnClickListener(v -> binding.memberSearch.setText(""));
+        binding.memberSearch.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable text) {
+                if (binding != null) {
+                    binding.memberSearchClear.setVisibility(
+                            text == null || text.length() == 0 ? View.GONE : View.VISIBLE);
+                }
+                GroupDetailUiState state = viewModel.getUiState().getValue();
+                if (state != null && binding != null) filterMembers(state);
+            }
+        });
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         MenuItem renameItem = binding.toolbar.getMenu().add(
                 Menu.NONE, MENU_RENAME, Menu.NONE, R.string.action_rename_group);
@@ -104,6 +159,7 @@ public final class GroupDetailFragment extends Fragment {
         binding.inviteLinkButton.setOnClickListener(v -> openInviteManager());
         binding.leaveGroupButton.setOnClickListener(v -> onLeaveClicked());
         binding.muteTile.setOnClickListener(v -> onMuteClicked());
+        infoActions = new GroupInfoActions(this, binding, dialogTracker);
         binding.errorState.setOnRetry(viewModel::loadMembers);
         binding.emptyState.setTitle(getString(R.string.group_members_empty));
         binding.emptyState.setMessage(getString(R.string.group_members_empty_hint));
@@ -121,13 +177,52 @@ public final class GroupDetailFragment extends Fragment {
                 });
     }
 
+    @Override public void onResume() {
+        super.onResume();
+        if (infoActions != null) infoActions.onResumed();
+    }
+
+    @Override public void onPause() {
+        if (infoActions != null) infoActions.onPaused();
+        super.onPause();
+    }
+
     void openInviteManager() {
         Bundle args = getArguments();
         String conversationId = args == null ? null : args.getString("conversationId");
         if (conversationId == null || conversationId.isBlank()) return;
         Bundle inviteArgs = new Bundle();
         inviteArgs.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.inviteManageFragment, inviteArgs);
+        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                this, R.id.groupDetailFragment, R.id.inviteManageFragment, inviteArgs);
+    }
+
+    /** Member rows open the same author-profile sheet used by chat and activity. */
+    void openMemberProfile(@NonNull String userId) {
+        if (!isAdded() || viewModel == null) return;
+        GroupDetailUiState state = viewModel.getUiState().getValue();
+        if (state == null) return;
+        GroupMember selected = null;
+        for (GroupMember member : state.getMembers()) {
+            if (member.getUserId().equals(userId)) {
+                selected = member;
+                break;
+            }
+        }
+        if (selected == null) return;
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(AuthorProfileSheetFragment.TAG) != null) {
+            return;
+        }
+        boolean isMine = state.getMyUserId() != null
+                && state.getMyUserId().equals(selected.getUserId());
+        AuthorProfileSheetFragment.newInstance(
+                        selected.getUserId(),
+                        selected.getDisplayName(),
+                        selected.getAvatarUrl(),
+                        isMine,
+                        false)
+                .show(fm, AuthorProfileSheetFragment.TAG);
     }
 
     private boolean onMenuItem(@NonNull MenuItem item) {
@@ -136,6 +231,39 @@ public final class GroupDetailFragment extends Fragment {
             return true;
         }
         return false;
+    }
+
+    public static void applyQuickActionLayout(
+            @NonNull android.widget.LinearLayout row1,
+            @NonNull android.widget.LinearLayout row2,
+            @NonNull View addMember,
+            @NonNull View search,
+            boolean twoRows) {
+        android.widget.LinearLayout target = twoRows ? row2 : row1;
+        for (View tile : new View[] { addMember, search }) {
+            if (tile.getParent() != target) {
+                if (tile.getParent() instanceof ViewGroup oldParent) {
+                    oldParent.removeView(tile);
+                }
+                target.addView(tile);
+            }
+        }
+        row2.setVisibility(twoRows ? View.VISIBLE : View.GONE);
+    }
+
+    private void filterMembers(GroupDetailUiState state) {
+        String query = Objects.toString(binding.memberSearch.getText(), "").trim().toLowerCase(java.util.Locale.ROOT);
+        boolean show = state.getMembers().size() >= 6 || !query.isEmpty();
+        binding.memberSearchBar.setVisibility(show ? View.VISIBLE : View.GONE);
+        CharSequence rawQuery = binding.memberSearch.getText();
+        binding.memberSearchClear.setVisibility(
+                rawQuery == null || rawQuery.length() == 0 ? View.GONE : View.VISIBLE);
+        java.util.List<GroupMember> matches = new java.util.ArrayList<>();
+        for (GroupMember member : state.getMembers()) {
+            if (member.getDisplayName().toLowerCase(java.util.Locale.ROOT).contains(query)) matches.add(member);
+        }
+        memberAdapter.submitList(matches);
+        binding.noMembersFound.setVisibility(!query.isEmpty() && matches.isEmpty() ? View.VISIBLE : View.GONE);
     }
 
     private void render(@NonNull GroupDetailUiState state) {
@@ -150,8 +278,15 @@ public final class GroupDetailFragment extends Fragment {
         binding.groupAvatar.setName(title);
         binding.groupAvatar.setAvatarUrl(state.getGroupAvatar());
         boolean isAdmin = state.isIAmAdmin();
+        infoActions.setAdmin(isAdmin);
         if (isAdmin) {
-            binding.groupAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
+            // The launcher is registered in onCreate; the null-check keeps a restored
+            // view without it from ever NPE-ing inside the click listener.
+            if (avatarPicker != null) {
+                binding.groupAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
+            } else {
+                binding.groupAvatar.setOnClickListener(null);
+            }
             binding.groupTitle.setOnClickListener(v -> viewModel.openRename());
             binding.groupAvatar.setContentDescription(getString(R.string.group_change_avatar));
             binding.groupTitle.setContentDescription(
@@ -168,10 +303,11 @@ public final class GroupDetailFragment extends Fragment {
         binding.groupTitle.setFocusable(isAdmin);
         binding.avatarEditBadge.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
         memberAdapter.setShowRemove(state.isIAmAdmin());
-        memberAdapter.submitList(state.getMembers());
+        filterMembers(state);
         binding.groupSubtitle.setText(com.nexachat.res.QuantityStrings.memberCount(
                 getResources(), state.getMembers().size()));
-        binding.membersHeader.setTitle(getString(R.string.group_members_label));
+        binding.membersHeader.setTitle(getString(R.string.group_members_label)
+                + " (" + state.getMembers().size() + ")");
         binding.addMemberButton.setVisibility(state.isIAmAdmin() ? View.VISIBLE : View.GONE);
         binding.inviteLinkButton.setVisibility(state.isIAmAdmin() ? View.VISIBLE : View.GONE);
         binding.toolbar.getMenu().findItem(MENU_RENAME).setVisible(state.isIAmAdmin());
@@ -180,9 +316,7 @@ public final class GroupDetailFragment extends Fragment {
         boolean muted = mutedNow(state);
         binding.muteIcon.setImageResource(
                 muted ? R.drawable.ic_notifications_off : R.drawable.ic_notifications);
-        binding.muteText.setText(muted ? R.string.unmute : R.string.mute_menu_title);
-        binding.muteTile.setContentDescription(
-                getString(muted ? R.string.unmute : R.string.mute_menu_title));
+        binding.muteValue.setText(muted ? R.string.group_info_off : R.string.group_info_on);
 
         boolean showLoadError = GroupDetailListRules.showLoadError(
                 state.isLoading(), state.getMembers().isEmpty(), state.getError() != null);
@@ -197,12 +331,17 @@ public final class GroupDetailFragment extends Fragment {
         }
 
         ApiError error = state.getError();
-        if (error != null && !showLoadError && !Objects.equals(error, lastSnackbarError)) {
+        if (error != null && !showLoadError && !state.isShowAddPicker()
+                && !Objects.equals(error, lastSnackbarError)) {
             lastSnackbarError = error;
-            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(error)), Snackbar.LENGTH_SHORT)
+            ApiError shownError = error;
+            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(shownError)), Snackbar.LENGTH_SHORT)
                     .addCallback(new Snackbar.Callback() {
                         @Override public void onDismissed(Snackbar transientBottomBar, int event) {
-                            viewModel.dismissError();
+                            GroupDetailUiState current = viewModel.getUiState().getValue();
+                            if (current != null && Objects.equals(current.getError(), shownError)) {
+                                viewModel.dismissError();
+                            }
                         }
                     })
                     .show();
@@ -253,12 +392,11 @@ public final class GroupDetailFragment extends Fragment {
 
     private void onMuteClicked() {
         GroupDetailUiState state = viewModel.getUiState().getValue();
-        if (state != null && mutedNow(state)) {
-            viewModel.unmuteConversation();
-            return;
-        }
-        ConversationPreferenceMenu.showMutePresets(
-                requireContext(), false, preferenceListener());
+        // Route every tap through the dialog with the live flag: presets when
+        // unmuted, the dialog's Unmute item when muted — the hardcoded false used
+        // to make that branch dead code from this entry too.
+        dialogTracker.track(ConversationPreferenceMenu.showMutePresets(
+                requireContext(), state != null && mutedNow(state), preferenceListener()));
     }
 
     private ConversationPreferenceMenu.Listener preferenceListener() {
@@ -288,6 +426,7 @@ public final class GroupDetailFragment extends Fragment {
                 Snackbar.LENGTH_LONG);
         Runnable undo = feedback.getUndo();
         if (undo != null) {
+            snackbar.setDuration(SnackbarDurations.UNDO_MS);
             snackbar.setAction(R.string.action_undo, ignored -> undo.run());
         }
         snackbar.show();
@@ -303,6 +442,7 @@ public final class GroupDetailFragment extends Fragment {
                 .setMessage(getString(R.string.group_remove_member_confirm, member.getDisplayName()))
                 .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissRemoveMember())
                 .setPositiveButton(R.string.action_remove, (d, w) -> viewModel.confirmRemoveMember())
+                .setOnCancelListener(d -> viewModel.dismissRemoveMember())
                 .setOnDismissListener(d -> removeDialog = null)
                 .show());
     }
@@ -338,6 +478,7 @@ public final class GroupDetailFragment extends Fragment {
                 .setMessage(R.string.group_leave_confirm)
                 .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissLeave())
                 .setPositiveButton(R.string.action_leave_group, (d, w) -> viewModel.confirmLeave())
+                .setOnCancelListener(d -> viewModel.dismissLeave())
                 .setOnDismissListener(d -> leaveDialog = null)
                 .show());
     }
@@ -371,6 +512,7 @@ public final class GroupDetailFragment extends Fragment {
                     .setView(container)
                     .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissRename())
                     .setPositiveButton(R.string.action_save, (d, w) -> viewModel.confirmRename())
+                    .setOnCancelListener(d -> viewModel.dismissRename())
                     .setOnDismissListener(d -> {
                         renameDialog = null;
                         renameInput = null;
@@ -385,11 +527,12 @@ public final class GroupDetailFragment extends Fragment {
             }
             renderingRename = false;
         }
-        // Save stays disabled until the name differs from the current one, so a
-        // no-op tap cannot pretend to save.
+        // Save stays disabled while blank or unchanged, so a
+        // no-op or blank tap cannot pretend to save.
         if (renameDialog != null) {
+            String trimmed = state.getRenameInput().trim();
             renameDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(
-                    !state.getRenameInput().trim().equals(state.getTitle()));
+                    !trimmed.isEmpty() && !trimmed.equals(state.getTitle()));
         }
     }
 
@@ -401,6 +544,9 @@ public final class GroupDetailFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (infoActions != null) infoActions.onPaused();
+        infoActions = null;
+        dialogTracker.dismissAll();
         if (renameDialog != null) {
             renameDialog.dismiss();
         }

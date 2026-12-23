@@ -144,7 +144,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
         getWithAuth("/api/v1/users/me", rotatedAccessToken)
                 .andExpect(status().isOk());
 
-        // Replaying the logged-out token is reuse: the whole family is revoked.
+        // Replaying the logged-out token reports TOKEN_REUSED without treating an explicit logout as token theft.
         postJson("/api/v1/auth/refresh", Map.of("refreshToken", first.refreshToken()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("TOKEN_REUSED"));
@@ -188,6 +188,25 @@ class AccessTokenRevocationIT extends SecurityITBase {
         getWithAuth("/api/v1/users/me", user.accessToken())
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("TOKEN_INVALID"));
+    }
+
+    @Test
+    void repeatedRevocationInOneClockSecondInvalidatesImmediateLogin() throws Exception {
+        String phone = ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551208");
+        cutoffClock.set(Instant.now().truncatedTo(ChronoUnit.SECONDS));
+        Registered first = register(phone);
+        postJson("/api/v1/auth/logout-all", Map.of(), first.accessToken())
+                .andExpect(status().isNoContent());
+
+        Registered next = login(phone);
+        getWithAuth("/api/v1/users/me", next.accessToken()).andExpect(status().isOk());
+        postJson("/api/v1/auth/logout-all", Map.of(), next.accessToken())
+                .andExpect(status().isNoContent());
+        getWithAuth("/api/v1/users/me", next.accessToken())
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_INVALID"));
+
+        getWithAuth("/api/v1/users/me", login(phone).accessToken()).andExpect(status().isOk());
     }
 
     /**
@@ -242,6 +261,12 @@ class AccessTokenRevocationIT extends SecurityITBase {
         @Primary
         CutoffClock cutoffClock() {
             return new CutoffClock();
+        }
+
+        @Bean
+        @Primary
+        JwtService testJwtService(JwtProperties properties, CutoffClock clock) {
+            return new JwtService(properties, clock);
         }
     }
 

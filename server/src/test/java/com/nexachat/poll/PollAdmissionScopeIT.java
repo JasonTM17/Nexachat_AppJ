@@ -9,7 +9,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -75,6 +75,8 @@ class PollAdmissionScopeIT {
         registry.add("nexachat.rate-limit.polls.create-per-minute", () -> "1000");
         registry.add("nexachat.rate-limit.polls.votes-per-minute", () -> "5000");
         registry.add("nexachat.rate-limit.polls.manage-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-mutation-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-membership-per-minute", () -> "1000");
     }
 
     @AfterAll
@@ -110,6 +112,17 @@ class PollAdmissionScopeIT {
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
         carol = registerUser(tag + " Carol");
+    }
+
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
     }
 
     private TestUser registerUser(String displayName) throws Exception {
@@ -149,6 +162,9 @@ class PollAdmissionScopeIT {
     }
 
     private UUID createGroup(TestUser creator, List<TestUser> members, String title) throws Exception {
+        if (members.size() == 1) {
+            members = List.of(members.get(0), minimumRosterFixtureUser());
+        }
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title,
                         "memberIds", members.stream().map(u -> u.id().toString()).toList()))

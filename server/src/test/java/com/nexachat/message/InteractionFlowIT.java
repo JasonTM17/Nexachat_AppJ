@@ -8,7 +8,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -223,9 +223,10 @@ class InteractionFlowIT {
 
     @Test
     void nonAdminPinInGroupIsForbiddenButDirectMemberPins() throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         // GROUP: alice is creator (ADMIN), bob a plain MEMBER.
         MvcResult group = postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "Pin team", "memberIds", List.of(bob.id().toString())))
+                Map.of("title", "Pin team", "memberIds", List.of(bob.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         UUID groupId = UUID.fromString(objectMapper

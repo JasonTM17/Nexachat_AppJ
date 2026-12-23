@@ -313,6 +313,176 @@ public final class ViewLayerAccessibilityContractTest {
                 assignment.contains("R.string.action_rename_group"));
     }
 
+    private static final String[][] SWITCH_ROWS = {
+            {"fragment_profile.xml", "amoledBlackRow"},
+            {"fragment_profile.xml", "aiConsentRow"},
+            {"fragment_profile.xml", "showPresenceRow"},
+            {"fragment_profile.xml", "showSeenRow"},
+            {"fragment_profile.xml", "streakRemindersRow"},
+            {"fragment_profile.xml", "socialNotificationsRow"},
+            {"dialog_conversation_settings.xml", "aiOptOutRow"},
+            {"dialog_conversation_settings.xml", "autoTranslateRow"},
+    };
+
+    /**
+     * Clickable whole-row wrappers around switches carry explicit labels so
+     * TalkBack and flat UI dumps never encounter an unnamed clickable container (#254).
+     */
+    @Test
+    public void switchRowWrappersHaveAccessibilityDescriptions() throws Exception {
+        List<String> violations = new ArrayList<>();
+        for (String[] entry : SWITCH_ROWS) {
+            String layout = entry[0];
+            String rowId = entry[1];
+            Element row = findById(parse(layout), rowId);
+            if (row == null) {
+                violations.add(layout + ": missing @id/" + rowId);
+                continue;
+            }
+            if (attr(row, "contentDescription").isEmpty()) {
+                violations.add(layout + ": " + rowId + " must declare android:contentDescription");
+            }
+        }
+        if (!violations.isEmpty()) {
+            fail("Switch row accessibility:\n" + String.join("\n", violations));
+        }
+    }
+
+    /**
+     * Each switch setting row is ONE accessible focus target: the clickable row
+     * carries the label and state, while the inner focusable MaterialSwitch and
+     * the repeated visible label stay out of the accessibility tree so TalkBack
+     * cannot stop twice or announce a duplicate label without state.
+     */
+    @Test
+    public void switchRowWrappersExposeOneAccessibilityFocusTarget() throws Exception {
+        List<String> violations = new ArrayList<>();
+        for (String[] entry : SWITCH_ROWS) {
+            String layout = entry[0];
+            String rowId = entry[1];
+            Element row = findById(parse(layout), rowId);
+            if (row == null) {
+                violations.add(layout + ": missing @id/" + rowId);
+                continue;
+            }
+            if (!"true".equals(attr(row, "clickable")) || !"true".equals(attr(row, "focusable"))) {
+                violations.add(layout + ": " + rowId
+                        + " must be the clickable, focusable row target");
+            }
+            if (attr(row, "contentDescription").isEmpty()) {
+                violations.add(layout + ": " + rowId + " must carry the row label");
+            }
+            int switches = 0;
+            for (Element descendant : descendants(row)) {
+                String tag = descendant.getTagName();
+                if (tag.endsWith("MaterialSwitch") || tag.endsWith("SwitchCompat")) {
+                    switches++;
+                    if (!"no".equals(attr(descendant, "importantForAccessibility"))) {
+                        violations.add(layout + ": " + rowId + " inner switch "
+                                + attr(descendant, "id")
+                                + " must be importantForAccessibility=\"no\"");
+                    }
+                    if (!"false".equals(attr(descendant, "clickable"))
+                            || !"false".equals(attr(descendant, "focusable"))) {
+                        violations.add(layout + ": " + rowId + " inner switch "
+                                + attr(descendant, "id")
+                                + " must be clickable=\"false\" and focusable=\"false\"");
+                    }
+                    if (!attr(descendant, "contentDescription").isEmpty()) {
+                        violations.add(layout + ": " + rowId + " inner switch "
+                                + attr(descendant, "id")
+                                + " must not repeat a contentDescription outside the row label");
+                    }
+                }
+                if (tag.endsWith("TextView") && !attr(descendant, "text").isEmpty()
+                        && !"no".equals(attr(descendant, "importantForAccessibility"))) {
+                    violations.add(layout + ": " + rowId + " label TextView \""
+                            + attr(descendant, "text")
+                            + "\" repeats the row label and must be importantForAccessibility=\"no\"");
+                }
+            }
+            if (switches != 1) {
+                violations.add(layout + ": " + rowId + " expected one inner switch, found "
+                        + switches);
+            }
+        }
+        if (!violations.isEmpty()) {
+            fail("Switch row single focus target:\n" + String.join("\n", violations));
+        }
+    }
+
+    /**
+     * The row label is refreshed from the switch's checked state by the shared
+     * helper, and both locales provide on/off words, so TalkBack never hears a
+     * stale state after a tap or a model-driven rebind.
+     */
+    @Test
+    public void switchRowsDescribeStateChangesInCode() throws Exception {
+        List<String> violations = new ArrayList<>();
+        String helper = readSource("core/ui/components/SwitchRowAccessibility.java");
+        if (!helper.contains("setContentDescription(")) {
+            violations.add("SwitchRowAccessibility must apply the composed row description");
+        }
+        if (!helper.contains("R.string.a11y_state_on")
+                || !helper.contains("R.string.a11y_state_off")) {
+            violations.add("SwitchRowAccessibility must append the on/off state words");
+        }
+        String profile = readSource("feature/profile/ProfileFragment.java")
+                .replaceAll("\\s+", " ");
+        String[] profileRows = {
+                "SwitchRowAccessibility.describe(binding.amoledBlackRow",
+                "SwitchRowAccessibility.describe(binding.aiConsentRow",
+                "SwitchRowAccessibility.describe(binding.streakRemindersRow",
+                "SwitchRowAccessibility.describe(binding.socialNotificationsRow",
+                "SwitchRowAccessibility.describe(row, labelRes",
+                "R.string.privacy_show_presence",
+                "R.string.privacy_show_seen",
+        };
+        for (String marker : profileRows) {
+            if (!profile.contains(marker)) {
+                violations.add("ProfileFragment must update row state via " + marker);
+            }
+        }
+        String chat = readSource("feature/chat/ChatFragment.java").replaceAll("\\s+", " ");
+        if (!chat.contains("SwitchRowAccessibility.describe(row, "
+                + "R.string.conversation_ai_opt_out_title")) {
+            violations.add("ChatFragment must describe aiOptOutRow with its current state");
+        }
+        String translation = readSource("feature/chat/ChatTranslationDialogs.java")
+                .replaceAll("\\s+", " ");
+        if (!translation.contains("SwitchRowAccessibility.describe(autoRow, "
+                + "R.string.translate_auto_title")) {
+            violations.add("ChatTranslationDialogs must describe autoTranslateRow with its state");
+        }
+        String en = new String(Files.readAllBytes(
+                new File(resDir, "values/strings.xml").toPath()), StandardCharsets.UTF_8);
+        String vi = new String(Files.readAllBytes(
+                new File(resDir, "values-vi/strings.xml").toPath()), StandardCharsets.UTF_8);
+        for (String key : new String[] {"a11y_state_on", "a11y_state_off"}) {
+            if (!en.contains("name=\"" + key + "\"") || !vi.contains("name=\"" + key + "\"")) {
+                violations.add("missing " + key + " in values/ and values-vi/ strings.xml");
+            }
+        }
+        if (!violations.isEmpty()) {
+            fail("Switch row state description:\n" + String.join("\n", violations));
+        }
+    }
+
+    private static List<Element> descendants(Element root) {
+        List<Element> found = new ArrayList<>();
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node child = children.item(i);
+            if (child.getNodeType() != Node.ELEMENT_NODE) {
+                continue;
+            }
+            Element element = (Element) child;
+            found.add(element);
+            found.addAll(descendants(element));
+        }
+        return found;
+    }
+
     private static List<Element> descendantsWithText(Element root) {
         List<Element> found = new ArrayList<>();
         NodeList children = root.getChildNodes();

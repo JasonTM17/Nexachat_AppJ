@@ -10,7 +10,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -180,12 +180,13 @@ class E2eeActivationPolicyIT {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
         // Non-DIRECT conversations keep the type guard ahead of the policy.
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult group = mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", "Bearer " + pair.a().accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 Map.of("title", "grp", "memberIds",
-                                        List.of(pair.b().id().toString())))))
+                                        List.of(pair.b().id().toString(), spectator.id().toString())))))
                 .andExpect(status().is2xxSuccessful())
                 .andReturn();
         String groupId = objectMapper.readTree(group.getResponse().getContentAsString())

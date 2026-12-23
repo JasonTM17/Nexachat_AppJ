@@ -16,13 +16,17 @@ import com.nexachat.recovery.OtpPurpose;
 import com.nexachat.ws.StompRevocationFence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -60,6 +64,7 @@ public class AccountDeletionService {
     private final StompRevocationFence revocationFence;
     private final EmailOtpService emailOtpService;
     private final org.springframework.beans.factory.ObjectProvider<com.nexachat.e2ee.E2eeDeviceService> e2eeDeviceService;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public AccountDeletionService(UserRepository userRepository,
                                   PasswordEncoder passwordEncoder,
@@ -78,6 +83,31 @@ public class AccountDeletionService {
                                   StompRevocationFence revocationFence,
                                   EmailOtpService emailOtpService,
                                   org.springframework.beans.factory.ObjectProvider<com.nexachat.e2ee.E2eeDeviceService> e2eeDeviceService) {
+        this(userRepository, passwordEncoder, tokenService, deviceTokenRepository, memberRepository,
+                callRecordRepository, groupService, storageService, avatarReferenceCoordinator,
+                contactRepository, clock, jdbcSupport, eventPublisher, coordination,
+                revocationFence, emailOtpService, e2eeDeviceService, null);
+    }
+
+    @Autowired
+    public AccountDeletionService(UserRepository userRepository,
+                                  PasswordEncoder passwordEncoder,
+                                  TokenService tokenService,
+                                  UserDeviceTokenRepository deviceTokenRepository,
+                                  ConversationMemberRepository memberRepository,
+                                  @Lazy CallRecordRepository callRecordRepository,
+                                  GroupService groupService,
+                                  StorageService storageService,
+                                  AvatarReferenceCoordinator avatarReferenceCoordinator,
+                                  ContactRepository contactRepository,
+                                  Clock clock,
+                                  AccountDeletionJdbcSupport jdbcSupport,
+                                  ApplicationEventPublisher eventPublisher,
+                                  AccountDeletionCoordination coordination,
+                                  StompRevocationFence revocationFence,
+                                  EmailOtpService emailOtpService,
+                                  org.springframework.beans.factory.ObjectProvider<com.nexachat.e2ee.E2eeDeviceService> e2eeDeviceService,
+                                  ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
@@ -95,9 +125,9 @@ public class AccountDeletionService {
         this.revocationFence = revocationFence;
         this.emailOtpService = emailOtpService;
         this.e2eeDeviceService = e2eeDeviceService;
+        this.transactionManagerProvider = transactionManagerProvider;
     }
 
-    @Transactional
     public void deleteAccount(UUID userId, String password) {
         deleteAccount(userId, password, null);
     }
@@ -107,32 +137,81 @@ public class AccountDeletionService {
      * {@code code} is ignored in that case. An account with no hash requires a
      * live DELETE_ACCOUNT code for its own verified email.
      */
-    @Transactional
     public void deleteAccount(UUID userId, String password, String code) {
-        revocationFence.holdWriteUntilTransactionCompletion(userId);
-        User user = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (user.getDeletedAt() != null) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
-        if (user.isBot()) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
-        if (user.hasPassword()) {
+        // Phase 1: check password OUTSIDE transaction, admin locks, user lock, and revocationFence.
+        final String verifiedHash = executeInTx(() -> {
+            User snapshot = userRepository.findById(userId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (snapshot.getDeletedAt() != null || snapshot.isBot()) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            return snapshot.hasPassword() ? snapshot.getPasswordHash() : null;
+        }, true);
+
+        if (verifiedHash != null) {
             if (password == null || password.isBlank()
-                    || !passwordEncoder.matches(password, user.getPasswordHash())) {
+                    || !passwordEncoder.matches(password, verifiedHash)) {
                 throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
             }
-        } else if (!emailOtpService.consume(user, OtpPurpose.DELETE_ACCOUNT, code)) {
-            throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
 
-        deleteLockedAccount(user);
+        // Phase 2: lock fence, admins (if needed), and user row; confirm hash unchanged, then delete.
+        executeInTx(() -> {
+            revocationFence.holdWriteUntilTransactionCompletion(userId);
+            Integer activeAdmins = lockAdminSetIfTargetIsAdmin(userId);
+            User user = userRepository.findByIdForUpdate(userId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (user.getDeletedAt() != null || user.isBot()) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            if (user.hasPassword()) {
+                if (verifiedHash == null || !verifiedHash.equals(user.getPasswordHash())) {
+                    throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+                }
+            } else if (!emailOtpService.consume(user, OtpPurpose.DELETE_ACCOUNT, code)) {
+                throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
+            }
+            requireNotLastActiveAdmin(user, activeAdmins);
+
+            deleteLockedAccount(user);
+            return null;
+        }, false);
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work, boolean readOnly) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return work.get();
+        }
+        TransactionTemplate template = new TransactionTemplate(txManager);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> work.get());
+    }
+
+    /**
+     * Pre-locks active-admin rows in canonical {@code id} order when the target
+     * is currently an admin, preventing AB-BA deadlocks when callers subsequently
+     * acquire {@code findByIdForUpdate(userId)}. Returns {@code -1} otherwise so
+     * concurrent admin promotion still fails closed.
+     */
+    public Integer lockAdminSetIfTargetIsAdmin(UUID userId) {
+        return isAdminTarget(userId) ? jdbcSupport.lockedActiveAdminCount() : Integer.valueOf(-1);
     }
 
     /** Uses the same tombstoning path after the recovery-email OTP is consumed. */
     @Transactional
     public void deleteAccountByVerifiedRecovery(UUID userId) {
+        revocationFence.holdWriteUntilTransactionCompletion(userId);
+        deleteAccountByVerifiedRecovery(userId, lockAdminSetIfTargetIsAdmin(userId));
+    }
+
+    /**
+     * Variant used when the caller has already acquired the admin lock set in
+     * canonical order before locking {@code userId}.
+     */
+    @Transactional
+    public void deleteAccountByVerifiedRecovery(UUID userId, Integer activeAdmins) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE,
@@ -140,7 +219,23 @@ public class AccountDeletionService {
         if (user.getDeletedAt() != null || user.isBot() || !user.hasVerifiedEmail()) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
+        requireNotLastActiveAdmin(user, activeAdmins);
         deleteLockedAccount(user);
+    }
+
+    private boolean isAdminTarget(UUID userId) {
+        return userRepository.findRoleById(userId)
+                .map(role -> role == User.Role.ADMIN)
+                .orElse(false);
+    }
+
+    private static void requireNotLastActiveAdmin(User user, Integer activeAdmins) {
+        if (user.getRole() == User.Role.ADMIN
+                && activeAdmins != null
+                && activeAdmins <= 1
+                && !user.isSuspended()) {
+            throw ApiException.of(ApiErrorCode.LAST_ADMIN, "Cannot delete the last admin");
+        }
     }
 
     private void deleteLockedAccount(User user) {
@@ -152,6 +247,7 @@ public class AccountDeletionService {
                 .distinct().sorted().toList();
 
         String avatarStorageKey = avatarStorageKey(user.getAvatarUrl());
+        String coverKey = avatarStorageKey(user.getCoverUrl());
         // Delete the account's unbound upload rows before any group
         // conversation row is locked. A send locks its attachment rows first
         // and only then references the sender row and advances the
@@ -173,6 +269,13 @@ public class AccountDeletionService {
         jdbcSupport.deleteGoogleIdentityData(userId);
         jdbcSupport.deleteEmailOtps(userId);
         jdbcSupport.softDeleteFeedContent(userId);
+        // Tombstoned users never fire the sender FK cascade, so their queued
+        // scheduled messages are canceled explicitly (amendment 1).
+        jdbcSupport.cancelPendingScheduledMessages(userId);
+        // Capture the blocked peers BEFORE deleteRemainingUserRecords removes the
+        // user_blocks rows, so the deletion event can carry them for RTDB cleanup.
+        List<UUID> blockedPeerIds = jdbcSupport.findBlockedPeerIds(userId);
+        unboundKeys.addAll(jdbcSupport.deleteRemainingUserRecords(userId));
 
         tokenService.revokeAllForUser(userId);
         var e2eeDevices = e2eeDeviceService.getIfAvailable();
@@ -191,9 +294,12 @@ public class AccountDeletionService {
         userRepository.saveAndFlush(user);
 
         deleteStorageAfterCommit(avatarStorageKey, unboundKeys);
+        if (com.nexachat.attachment.AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(coverKey)) {
+            avatarReferenceCoordinator.deleteIfUnreferencedAfterCommit(coverKey);
+        }
         eventPublisher.publishEvent(new AccessTokensRevokedEvent(userId));
         eventPublisher.publishEvent(new UserAccountDeletedEvent(
-                userId, firebaseConversationIds, firebaseDirectPeerIds, List.of(), firebaseCallIds));
+                userId, firebaseConversationIds, firebaseDirectPeerIds, blockedPeerIds, firebaseCallIds));
         log.info("Account deleted for user {}", userId);
     }
 
@@ -227,10 +333,25 @@ public class AccountDeletionService {
 
     private void deleteStorageKeys(String avatarKey, List<String> unboundKeys) {
         if (avatarKey != null) {
-            avatarReferenceCoordinator.deleteIfUnreferenced(avatarKey);
+            deleteKeySafely(avatarKey, () -> avatarReferenceCoordinator.deleteIfUnreferenced(avatarKey));
         }
         for (String key : unboundKeys) {
-            storageService.deleteIfExists(key);
+            deleteKeySafely(key, () -> storageService.deleteIfExists(key));
+        }
+    }
+
+    /**
+     * The account transaction has already committed here, so a storage failure
+     * must not surface as a failed deletion or stop the remaining keys; each
+     * object is attempted independently and logged for operator cleanup.
+     */
+    static boolean deleteKeySafely(String storageKey, Runnable delete) {
+        try {
+            delete.run();
+            return true;
+        } catch (RuntimeException | Error ex) {
+            log.warn("Could not delete stored object {} after account deletion commit", storageKey, ex);
+            return false;
         }
     }
 }

@@ -54,6 +54,20 @@ public final class LabelEditorDialogContractTest {
         assertFalse(Pattern.compile("setMinimumWidth|setWidth\\(").matcher(onCreateDialog).find());
     }
 
+    @Test
+    public void editorDismissesOnlyAfterConfirmedSaveAndShowsAsyncErrorsInField() throws Exception {
+        String source = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
+        assertTrue(source.contains("this::onSaveOutcome"));
+        assertTrue(source.contains("dismissAllowingStateLoss()"));
+        assertTrue(source.contains("saveInFlight"));
+        String outcome = source.substring(source.indexOf("private void onSaveOutcome("));
+        outcome = outcome.substring(0, outcome.indexOf("\n    private ", 10));
+        assertTrue(outcome.contains("nameLayout.setError(getString(LabelText.errorMessage(outcome)))"));
+        assertTrue("assignment rows update in place to preserve scroll and TalkBack focus",
+                read("com/nexachat/feature/label/LabelDialogFragment.java")
+                        .contains("void renderAssignmentRows(@NonNull LabelUiState state)"));
+    }
+
     private static String methodBody(String signature) throws Exception {
         String source = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
         int start = source.indexOf(signature);

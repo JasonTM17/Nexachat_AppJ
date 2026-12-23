@@ -354,7 +354,6 @@ public final class GroupDetailViewModel extends ViewModel {
     protected void onCleared() {
         disposables.clear();
         refreshRequests.onComplete();
-        super.onCleared();
     }
 
     private static final class MemberLoad {

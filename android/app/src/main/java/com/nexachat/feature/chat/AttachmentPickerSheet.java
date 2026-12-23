@@ -19,7 +19,9 @@ public final class AttachmentPickerSheet extends NexaBottomSheetFragment {
     /** Launches the host's pickers; results land on the host's launchers. */
     public interface Host {
         void onPickVisual();
+        default void onPickCamera() { }
         void onPickDocument();
+        void onPickSticker();
         void onPickLocation();
         void onPickContact();
     }
@@ -59,11 +61,25 @@ public final class AttachmentPickerSheet extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        applySheetInsets(view);
         Bundle args = getArguments();
         boolean mediaAllowed = args == null || args.getBoolean(ARG_MEDIA_ALLOWED, true);
         int mediaVisibility = mediaAllowed ? View.VISIBLE : View.GONE;
         binding.pickVisualRow.setVisibility(mediaVisibility);
+        binding.pickCameraRow.setVisibility(mediaVisibility);
         binding.pickDocumentRow.setVisibility(mediaVisibility);
+        binding.pickStickerRow.setOnClickListener(v -> {
+            dismiss();
+            Host host = host();
+            if (host != null) host.onPickSticker();
+        });
+        binding.pickCameraRow.setOnClickListener(v -> {
+            dismiss();
+            Host host = host();
+            if (host != null) {
+                host.onPickCamera();
+            }
+        });
         binding.pickVisualRow.setOnClickListener(v -> {
             dismiss();
             Host host = host();

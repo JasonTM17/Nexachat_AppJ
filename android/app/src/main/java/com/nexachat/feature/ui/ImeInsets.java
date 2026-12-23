@@ -38,18 +38,25 @@ public final class ImeInsets {
     }
 
     public static void applyBottomPadding(@NonNull View target) {
+        applyBottomPadding(target, WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+    }
+
+    /** Window resize already removes the keyboard from a form sheet's available height. */
+    public static void applySystemBarBottomPadding(@NonNull View target) {
+        applyBottomPadding(target, WindowInsetsCompat.Type.systemBars());
+    }
+
+    private static void applyBottomPadding(@NonNull View target, int insetTypes) {
         final int baseLeft = target.getPaddingLeft();
         final int baseTop = target.getPaddingTop();
         final int baseRight = target.getPaddingRight();
         final int baseBottom = target.getPaddingBottom();
         ViewCompat.setOnApplyWindowInsetsListener(target, (view, insets) -> {
-            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
-            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             view.setPadding(
                     baseLeft,
                     baseTop,
                     baseRight,
-                    bottomOffset(baseBottom, bars.bottom, ime.bottom));
+                    baseBottom + insets.getInsets(insetTypes).bottom);
             return insets;
         });
         ViewCompat.requestApplyInsets(target);

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -63,7 +63,7 @@ class ReactionDeltaIdempotencyIT {
     @DynamicPropertySource
     static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
-                () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5432/nexachat_test"));
+                () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
@@ -103,6 +103,17 @@ class ReactionDeltaIdempotencyIT {
         bob = registerUser("Delta Bob");
         carol = registerUser("Delta Carol");
         dave = registerUser("Delta Dave");
+    }
+
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
     }
 
     private TestUser registerUser(String displayName) throws Exception {
@@ -151,9 +162,10 @@ class ReactionDeltaIdempotencyIT {
      * window; a GROUP is always a new row, which isolates the event stream.
      */
     private UUID openDeltaRoom(TestUser creator, TestUser member, String label) throws Exception {
+        TestUser spectator = minimumRosterFixtureUser();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", "delta-" + label + "-" + UUID.randomUUID(),
-                        "memberIds", List.of(member.id().toString())))
+                        "memberIds", List.of(member.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(objectMapper

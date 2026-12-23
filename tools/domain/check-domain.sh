@@ -12,7 +12,7 @@ DEFAULT_WWW_DOMAIN="www.nexachat.io.vn"
 DEFAULT_EXPECTED_IP="76.76.21.21"
 DEFAULT_EXPECTED_CNAME="cname.vercel-dns.com"
 DEFAULT_EXPECTED_PACKAGE="com.nexachat"
-DEFAULT_EXPECTED_FINGERPRINT="AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"
+DEFAULT_EXPECTED_FINGERPRINT="E7:41:9A:48:A4:9D:20:4E:55:70:60:6E:B8:33:96:8D:CD:A7:28:E2:AC:99:D7:24:3B:2C:FE:8C:15:8A:39:DF"
 
 DOMAIN="$DEFAULT_DOMAIN"
 WWW_DOMAIN="$DEFAULT_WWW_DOMAIN"
@@ -118,6 +118,7 @@ eval_dns_cname() {
 eval_tls_cert() {
     local raw="$1"
     local expired_code="$2"
+    local verify_code="${3:-0}"
     if [ -z "$raw" ]; then
         echo "NOT_RUN: TLS handshake could not connect (host unreachable or connection refused)"
         return 0
@@ -134,9 +135,135 @@ eval_tls_cert() {
 
     if [ "$expired_code" -ne 0 ]; then
         echo "FAIL: TLS certificate is expired ($expiry, $subject)"
+    elif [ "$verify_code" -ne 0 ]; then
+        echo "FAIL: TLS certificate chain or hostname verification failed ($subject, $expiry)"
     else
         echo "PASS: TLS certificate valid ($subject, $expiry)"
     fi
+}
+
+# True only when openssl output proves the chain and hostname verified. Some
+# OpenSSL 3.5 builds exit 1 after a successful handshake ("unexpected eof while
+# reading" when the server closes without close_notify), so the verification
+# result is read from the output instead of the s_client exit status alone.
+tls_verification_passed() {
+    local output="$1"
+    if printf '%s\n' "$output" | grep -q 'verify error:'; then
+        return 1
+    fi
+    printf '%s\n' "$output" | grep -q 'Verify return code: 0 (ok)'
+}
+
+validate_assetlinks_json() {
+    local body="$1"
+    local expected_pkg="$2"
+    local expected_fp="$3"
+    local python_bin=""
+    if command -v python3 >/dev/null 2>&1; then
+        python_bin="python3"
+    elif command -v python >/dev/null 2>&1; then
+        python_bin="python"
+    fi
+    if [ -z "$python_bin" ]; then
+        echo "python-unavailable"
+        return 1
+    fi
+    local script
+    script=$(mktemp)
+    cat > "$script" <<'PY'
+import json
+import sys
+
+expected_pkg, expected_fp = sys.argv[1], sys.argv[2]
+try:
+    payload = json.load(sys.stdin)
+except Exception:
+    print("unparseable")
+    raise SystemExit(1)
+if not isinstance(payload, list) or not payload:
+    print("empty")
+    raise SystemExit(1)
+statement = payload[0]
+if not isinstance(statement, dict):
+    print("malformed-statement")
+    raise SystemExit(1)
+relations = statement.get("relation")
+if not isinstance(relations, list) or "delegate_permission/common.handle_all_urls" not in relations:
+    print("relation")
+    raise SystemExit(1)
+target = statement.get("target")
+if (not isinstance(target, dict)
+        or target.get("namespace") != "android_app"
+        or target.get("package_name") != expected_pkg):
+    print("package")
+    raise SystemExit(1)
+fingerprints = target.get("sha256_cert_fingerprints")
+if not isinstance(fingerprints, list) or expected_fp not in fingerprints:
+    print("fingerprint")
+    raise SystemExit(1)
+print("ok")
+PY
+    local output
+    output=$(printf '%s' "$body" | "$python_bin" "$script" "$expected_pkg" "$expected_fp")
+    local status=$?
+    rm -f "$script"
+    echo "$output"
+    return "$status"
+}
+
+validate_dal_statements() {
+    local raw="$1"
+    local expected_pkg="$2"
+    local expected_fp="$3"
+    local python_bin=""
+    if command -v python3 >/dev/null 2>&1; then
+        python_bin="python3"
+    elif command -v python >/dev/null 2>&1; then
+        python_bin="python"
+    fi
+    if [ -z "$python_bin" ]; then
+        echo "python-unavailable"
+        return 1
+    fi
+    local script
+    script=$(mktemp)
+    cat > "$script" <<'PY'
+import json
+import sys
+
+expected_pkg, expected_fp = sys.argv[1], sys.argv[2]
+try:
+    payload = json.load(sys.stdin)
+except Exception:
+    print("unparseable")
+    raise SystemExit(1)
+statements = payload.get("statements") if isinstance(payload, dict) else None
+if not isinstance(statements, list) or not statements:
+    print("no-statements")
+    raise SystemExit(1)
+for statement in statements:
+    if not isinstance(statement, dict):
+        continue
+    relation = statement.get("relation")
+    if relation not in (None, "delegate_permission/common.handle_all_urls"):
+        continue
+    target = statement.get("target")
+    android_app = target.get("androidApp") if isinstance(target, dict) else None
+    if not isinstance(android_app, dict) or android_app.get("packageName") != expected_pkg:
+        continue
+    certificate = android_app.get("certificate")
+    if isinstance(certificate, dict) and certificate.get("sha256Fingerprint") == expected_fp:
+        print("ok")
+        raise SystemExit(0)
+print("mismatch")
+raise SystemExit(1)
+PY
+    local output
+    output=$(printf '%s' "$raw" | "$python_bin" "$script" "$expected_pkg" "$expected_fp")
+    local status=$?
+    rm -f "$script"
+    echo "$output"
+    return "$status"
 }
 
 eval_assetlinks() {
@@ -168,17 +295,41 @@ eval_assetlinks() {
         return 0
     fi
 
-    if ! echo "$body" | grep -q "$expected_pkg"; then
-        echo "FAIL: Assetlinks payload does not contain expected package '$expected_pkg'"
-        return 0
-    fi
+    local validation
+    validation=$(validate_assetlinks_json "$body" "$expected_pkg" "$expected_fp")
+    case "$validation" in
+        ok) ;;
+        unparseable)
+            echo "FAIL: Assetlinks payload is not valid JSON"
+            return 0
+            ;;
+        empty|malformed-statement)
+            echo "FAIL: Assetlinks payload has no valid first statement"
+            return 0
+            ;;
+        relation)
+            echo "FAIL: Assetlinks first statement lacks delegate_permission/common.handle_all_urls"
+            return 0
+            ;;
+        package)
+            echo "FAIL: Assetlinks first statement target does not match package '$expected_pkg'"
+            return 0
+            ;;
+        fingerprint)
+            echo "FAIL: Assetlinks first statement does not contain expected fingerprint '$expected_fp'"
+            return 0
+            ;;
+        python-unavailable)
+            echo "NOT_RUN: Python 3 is required to validate assetlinks JSON structure"
+            return 0
+            ;;
+        *)
+            echo "FAIL: Assetlinks validation failed ($validation)"
+            return 0
+            ;;
+    esac
 
-    if ! echo "$body" | grep -q "$expected_fp"; then
-        echo "FAIL: Assetlinks payload does not contain expected fingerprint '$expected_fp'"
-        return 0
-    fi
-
-    echo "PASS: Assetlinks fetched directly (status: 200, redirects: 0, Content-Type: $content_type, package and fingerprint verified)"
+    echo "PASS: Assetlinks fetched directly (status: 200, redirects: 0, Content-Type: $content_type, first statement package and fingerprint verified)"
 }
 
 eval_google_dal_api() {
@@ -198,27 +349,26 @@ eval_google_dal_api() {
         return 0
     fi
 
-    if ! echo "$raw" | grep -q '"statements"'; then
-        echo "FAIL: Google DAL API returned response with no statements: $raw"
+    local validation
+    validation=$(validate_dal_statements "$raw" "$expected_pkg" "$expected_fp")
+    if [ "$validation" = "ok" ]; then
+        echo "PASS: Google DAL API returned valid statements containing package '$expected_pkg' and fingerprint '$expected_fp'"
         return 0
     fi
-
-    local has_pkg=0
-    local has_fp=0
-    if echo "$raw" | grep -q "$expected_pkg"; then
-        has_pkg=1
-    fi
-    if echo "$raw" | grep -q "$expected_fp"; then
-        has_fp=1
-    fi
-
-    if [ "$has_pkg" -eq 1 ] && [ "$has_fp" -eq 1 ]; then
-        echo "PASS: Google DAL API returned valid statements containing package '$expected_pkg' and fingerprint '$expected_fp'"
-    elif [ "$has_pkg" -eq 0 ]; then
-        echo "FAIL: Google DAL API statements missing expected package '$expected_pkg'"
-    else
-        echo "FAIL: Google DAL API statements missing expected fingerprint '$expected_fp'"
-    fi
+    case "$validation" in
+        python-unavailable)
+            echo "NOT_RUN: Python 3 is required to validate Google DAL API statements"
+            ;;
+        unparseable)
+            echo "FAIL: Google DAL API response is not valid JSON"
+            ;;
+        no-statements)
+            echo "FAIL: Google DAL API returned response with no statements: $raw"
+            ;;
+        *)
+            echo "FAIL: Google DAL API statements do not contain a matching package '$expected_pkg' and fingerprint '$expected_fp' statement"
+            ;;
+    esac
 }
 
 # --- Live Check Functions ---
@@ -282,9 +432,18 @@ check_tls_handshake() {
     local checkend_ec=0
     echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" 2>/dev/null | openssl x509 -checkend 0 -noout >/dev/null 2>&1
     checkend_ec=$?
+    local verify_ec=0
+    if [ -n "$tls_raw" ]; then
+        local verify_out
+        verify_out=$(echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" \
+            -verify_return_error -verify_hostname "$DOMAIN" 2>&1) || true
+        if ! tls_verification_passed "$verify_out"; then
+            verify_ec=1
+        fi
+    fi
 
     local tls_res
-    tls_res=$(eval_tls_cert "$tls_raw" "$checkend_ec")
+    tls_res=$(eval_tls_cert "$tls_raw" "$checkend_ec" "$verify_ec")
     local tls_status="${tls_res%%:*}"
     local tls_msg="${tls_res#*: }"
     if [ "$tls_status" = "PASS" ]; then
@@ -393,28 +552,64 @@ run_self_tests() {
     assert_eval "TLS Cert valid future" "PASS" "$(eval_tls_cert "$canned_tls_pass" 0)"
     assert_eval "TLS Cert expired" "FAIL" "$(eval_tls_cert "$canned_tls_pass" 1)"
     assert_eval "TLS Cert unreachable" "NOT_RUN" "$(eval_tls_cert "" 1)"
+    assert_eval "TLS Cert verify failure" "FAIL" "$(eval_tls_cert "$canned_tls_pass" 0 1)"
+    local canned_tls_ok
+    canned_tls_ok=$(printf 'depth=0 CN=nexachat.io.vn\nVerify return code: 0 (ok)\nE8990000:error:0A000126:SSL routines::unexpected eof while reading')
+    local canned_tls_bad
+    canned_tls_bad=$(printf 'verify error:num=62:hostname mismatch\nVerify return code: 62 (hostname mismatch)')
+    local canned_tls_none=""
+    if tls_verification_passed "$canned_tls_ok"; then
+        echo "[SELF-TEST PASS] TLS verify output with trailing EOF accepted"
+    else
+        echo "[SELF-TEST FAIL] TLS verify output with trailing EOF accepted"
+        self_failures=$((self_failures + 1))
+    fi
+    if tls_verification_passed "$canned_tls_bad"; then
+        echo "[SELF-TEST FAIL] TLS verify hostname mismatch rejected"
+        self_failures=$((self_failures + 1))
+    else
+        echo "[SELF-TEST PASS] TLS verify hostname mismatch rejected"
+    fi
+    if tls_verification_passed "$canned_tls_none"; then
+        echo "[SELF-TEST FAIL] TLS verify missing result rejected"
+        self_failures=$((self_failures + 1))
+    else
+        echo "[SELF-TEST PASS] TLS verify missing result rejected"
+    fi
 
     # 4. Assetlinks Serving Tests
-    local canned_asset_body='[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"com.nexachat","sha256_cert_fingerprints":["AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"]}}]'
-    assert_eval "Assetlinks valid 200" "PASS" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_body" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "Assetlinks redirected" "FAIL" "$(eval_assetlinks 200 1 "application/json" "$canned_asset_body" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "Assetlinks wrong content type" "FAIL" "$(eval_assetlinks 200 0 "text/html" "$canned_asset_body" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "Assetlinks 404" "FAIL" "$(eval_assetlinks 404 0 "application/json" "$canned_asset_body" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "Assetlinks missing pkg" "FAIL" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_body" "com.other" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "Assetlinks unreachable" "NOT_RUN" "$(eval_assetlinks 0 0 "" "" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 6)"
+    local release_fp="E7:41:9A:48:A4:9D:20:4E:55:70:60:6E:B8:33:96:8D:CD:A7:28:E2:AC:99:D7:24:3B:2C:FE:8C:15:8A:39:DF"
+    local upload_fp="AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"
+    local canned_asset_body="[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"com.nexachat\",\"sha256_cert_fingerprints\":[\"$release_fp\",\"$upload_fp\"]}}]"
+    local canned_asset_upload_only="[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"com.nexachat\",\"sha256_cert_fingerprints\":[\"$upload_fp\"]}}]"
+    local canned_asset_wrong_pkg="[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"com.other\",\"sha256_cert_fingerprints\":[\"$release_fp\"]}}]"
+    local canned_asset_second_statement="[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"com.other\",\"sha256_cert_fingerprints\":[\"$release_fp\"]}},{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"android_app\",\"package_name\":\"com.nexachat\",\"sha256_cert_fingerprints\":[\"$release_fp\"]}}]"
+    assert_eval "Assetlinks valid 200" "PASS" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_body" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks redirected" "FAIL" "$(eval_assetlinks 200 1 "application/json" "$canned_asset_body" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks wrong content type" "FAIL" "$(eval_assetlinks 200 0 "text/html" "$canned_asset_body" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks 404" "FAIL" "$(eval_assetlinks 404 0 "application/json" "$canned_asset_body" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks missing pkg" "FAIL" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_body" "com.other" "$release_fp" 0)"
+    assert_eval "Assetlinks upload-only fingerprint" "FAIL" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_upload_only" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks wrong package same fingerprint" "FAIL" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_wrong_pkg" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks fingerprint only in later statement" "FAIL" "$(eval_assetlinks 200 0 "application/json" "$canned_asset_second_statement" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks malformed JSON" "FAIL" "$(eval_assetlinks 200 0 "application/json" "not-json" "com.nexachat" "$release_fp" 0)"
+    assert_eval "Assetlinks unreachable" "NOT_RUN" "$(eval_assetlinks 0 0 "" "" "com.nexachat" "$release_fp" 6)"
 
     # 5. Google DAL API Tests
-    local canned_dal_pass='{"statements":[{"relation":"delegate_permission/common.handle_all_urls","target":{"androidApp":{"packageName":"com.nexachat","certificate":{"sha256Fingerprint":"AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"}}}}]}'
+    local canned_dal_pass="{\"statements\":[{\"relation\":\"delegate_permission/common.handle_all_urls\",\"target\":{\"androidApp\":{\"packageName\":\"com.nexachat\",\"certificate\":{\"sha256Fingerprint\":\"$release_fp\"}}}}]}"
     local canned_dal_notrun='{"debugString":"* Error: deadline_exceeded: Timeout occurred while fetching Web statements"}'
-    local canned_dal_fail_pkg='{"statements":[{"relation":"delegate_permission/common.handle_all_urls","target":{"androidApp":{"packageName":"com.wrong","certificate":{"sha256Fingerprint":"AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"}}}}]}'
-    assert_eval "DAL API valid statement" "PASS" "$(eval_google_dal_api "$canned_dal_pass" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "DAL API deadline exceeded" "NOT_RUN" "$(eval_google_dal_api "$canned_dal_notrun" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "DAL API pkg mismatch" "FAIL" "$(eval_google_dal_api "$canned_dal_fail_pkg" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 0)"
-    assert_eval "DAL API connection fail" "NOT_RUN" "$(eval_google_dal_api "" "com.nexachat" "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A" 7)"
+    local canned_dal_fail_pkg="{\"statements\":[{\"relation\":\"delegate_permission/common.handle_all_urls\",\"target\":{\"androidApp\":{\"packageName\":\"com.wrong\",\"certificate\":{\"sha256Fingerprint\":\"$release_fp\"}}}}]}"
+    local canned_dal_mismatched_pair="{\"statements\":[{\"relation\":\"delegate_permission/common.handle_all_urls\",\"target\":{\"androidApp\":{\"packageName\":\"com.nexachat\",\"certificate\":{\"sha256Fingerprint\":\"$upload_fp\"}}}}]}"
+    assert_eval "DAL API valid statement" "PASS" "$(eval_google_dal_api "$canned_dal_pass" "com.nexachat" "$release_fp" 0)"
+    assert_eval "DAL API deadline exceeded" "NOT_RUN" "$(eval_google_dal_api "$canned_dal_notrun" "com.nexachat" "$release_fp" 0)"
+    assert_eval "DAL API pkg mismatch" "FAIL" "$(eval_google_dal_api "$canned_dal_fail_pkg" "com.nexachat" "$release_fp" 0)"
+    assert_eval "DAL API mismatched package/fingerprint" "FAIL" "$(eval_google_dal_api "$canned_dal_mismatched_pair" "com.nexachat" "$release_fp" 0)"
+    assert_eval "DAL API malformed JSON" "FAIL" "$(eval_google_dal_api "not-json" "com.nexachat" "$release_fp" 0)"
+    assert_eval "DAL API connection fail" "NOT_RUN" "$(eval_google_dal_api "" "com.nexachat" "$release_fp" 7)"
 
     echo ""
     if [ "$self_failures" -eq 0 ]; then
-        echo "=== Self-test completed: all 16 unit checks passed ==="
+        echo "=== Self-test completed: all unit checks passed ==="
         exit 0
     else
         echo "=== Self-test FAILED with $self_failures failure(s) ==="

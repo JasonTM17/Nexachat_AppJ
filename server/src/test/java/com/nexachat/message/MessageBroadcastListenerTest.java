@@ -22,6 +22,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
@@ -161,9 +162,83 @@ class MessageBroadcastListenerTest {
         assertThat(((MessageResponse) toB.getValue().payload()).replyTo()).isNull();
     }
 
+    /**
+     * Fan-out snapshot contract (GH#313): when the event carries the
+     * publisher-computed member list, the listener must NOT re-read the
+     * database — neither the admitted-members snapshot nor the
+     * peer-suppression probe.
+     */
+    @Test
+    void messageCreated_withFanOutSnapshot_skipsThePostCommitQueries() {
+        MessageResponse message = new MessageResponse(
+                UUID.randomUUID(), conversationId, 11L, memberA, "A", "TEXT",
+                "hi", UUID.randomUUID(), null, null, List.of(), List.of(),
+                Instant.now(), null, null, List.of(), false);
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message, null, false,
+                List.of(memberA, memberB), null));
+
+        verify(messaging).convertAndSend(
+                eq("/topic/conversations." + conversationId), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(memberRepository, never()).findAdmittedUserIds(any(), any());
+        verify(messageRepository, never()).findPeerSuppressedSenderId(any());
+    }
+
+    /** The snapshot carries the suppressed sender id: only that sender's inbox is pushed. */
+    @Test
+    void messageCreated_withSnapshotPeerSuppressedSender_reachesOnlyTheSenderInbox() {
+        MessageResponse message = new MessageResponse(
+                UUID.randomUUID(), conversationId, 12L, memberA, "A", "TEXT",
+                "hi", UUID.randomUUID(), null, null, List.of(), List.of(),
+                Instant.now(), null, null, List.of(), false);
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message, null, false,
+                List.of(memberA, memberB), memberA));
+
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging, never()).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(memberRepository, never()).findAdmittedUserIds(any(), any());
+        verify(messageRepository, never()).findPeerSuppressedSenderId(any());
+    }
+
+    /**
+     * Fallback contract: an event WITHOUT the snapshot (replay or a legacy
+     * publisher) keeps broadcasting correctly through the post-commit
+     * queries.
+     */
+    @Test
+    void messageCreated_withoutFanOutSnapshot_fallsBackToThePostCommitQueries() {
+        Instant createdAt = Instant.parse("2026-01-01T00:00:00Z");
+        MessageResponse message = new MessageResponse(
+                UUID.randomUUID(), conversationId, 13L, memberA, "A", "TEXT",
+                "hi", UUID.randomUUID(), null, null, List.of(), List.of(),
+                createdAt, null, null, List.of(), false);
+        when(memberRepository.findAdmittedUserIds(conversationId, createdAt))
+                .thenReturn(List.of(memberA, memberB));
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message, null, false,
+                null, null));
+
+        verify(memberRepository).findAdmittedUserIds(conversationId, createdAt);
+        verify(messageRepository).findPeerSuppressedSenderId(message.id());
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+    }
+
     @Test
     void messageRead_broadcastsReceiptToTopic() {
         when(userRepository.findShowSeenById(memberA)).thenReturn(java.util.Optional.of(true));
+        when(memberRepository.findOtherMemberIds(conversationId, memberA)).thenReturn(List.of(memberB));
+        when(userRepository.findShowSeenByIdIn(List.of(memberB)))
+                .thenReturn(List.<Object[]>of(new Object[] { memberB, Boolean.TRUE }));
 
         listener.onMessageRead(new MessageReadEvent(conversationId, memberA, 88L));
 
@@ -172,15 +247,56 @@ class MessageBroadcastListenerTest {
                 eq("/topic/conversations." + conversationId), event.capture());
         assertThat(event.getValue().eventType()).isEqualTo(WsEventType.MESSAGE_READ);
         assertThat(event.getValue().conversationId()).isEqualTo(conversationId);
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
     }
 
     @Test
-    void messageRead_isNotBroadcastWhenTheReaderHidesSeen() {
+    void messageRead_isNotBroadcastToPeersWhenTheReaderHidesSeen() {
         when(userRepository.findShowSeenById(memberA)).thenReturn(java.util.Optional.of(false));
 
         listener.onMessageRead(new MessageReadEvent(conversationId, memberA, 88L));
 
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging, never()).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
         verifyNoMoreInteractions(messaging);
+    }
+
+    @Test
+    void messageRead_inboxPushHonorsPeerShowSeenPrivacy() {
+        UUID memberC = UUID.randomUUID();
+        when(userRepository.findShowSeenById(memberA)).thenReturn(java.util.Optional.of(true));
+        when(memberRepository.findOtherMemberIds(conversationId, memberA))
+                .thenReturn(List.of(memberB, memberC));
+        when(userRepository.findShowSeenByIdIn(List.of(memberB, memberC)))
+                .thenReturn(List.of(
+                        new Object[] { memberB, Boolean.TRUE },
+                        new Object[] { memberC, Boolean.FALSE }));
+
+        listener.onMessageRead(new MessageReadEvent(conversationId, memberA, 88L));
+
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging, never()).convertAndSendToUser(
+                eq(memberC.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+    }
+
+    @Test
+    void messageDelivered_pushesToPeerInboxesForUnreadAndTickConvergence() {
+        when(memberRepository.findOtherMemberIds(conversationId, memberB)).thenReturn(List.of(memberA));
+
+        listener.onMessageDelivered(new MessageDeliveredEvent(conversationId, memberB, 42L));
+
+        verify(messaging).convertAndSend(
+                eq("/topic/conversations." + conversationId), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
     }
 
     @Test
@@ -201,6 +317,24 @@ class MessageBroadcastListenerTest {
     }
 
     @Test
+    void messageUpdated_pushesToAdmittedMemberInboxes() {
+        Instant createdAt = Instant.parse("2026-01-01T00:00:00Z");
+        MessageResponse message = new MessageResponse(
+                UUID.randomUUID(), conversationId, 8L, memberA, "A", "TEXT",
+                "edited text", UUID.randomUUID(), null, null, List.of(), List.of(),
+                createdAt, Instant.now(), null);
+        when(memberRepository.findAdmittedUserIds(conversationId, createdAt))
+                .thenReturn(List.of(memberA, memberB));
+
+        listener.onMessageUpdated(new MessageUpdatedEvent(conversationId, message));
+
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+    }
+
+    @Test
     void messageDeletedIsBroadcastOnceWithOnlyIdAndTimestamp() {
         var payload = new com.nexachat.message.dto.MessageDeletedPayload(
                 UUID.randomUUID(), Instant.parse("2026-11-05T12:00:00Z"));
@@ -213,5 +347,24 @@ class MessageBroadcastListenerTest {
         assertThat(event.getValue().eventType()).isEqualTo(WsEventType.MESSAGE_DELETED);
         assertThat(event.getValue().payload()).isSameAs(payload);
         verifyNoMoreInteractions(messaging);
+    }
+
+    @Test
+    void messageDeleted_pushesToAdmittedInboxesAndRespectsPeerSuppression() {
+        UUID messageId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-01-01T00:00:00Z");
+        var payload = new com.nexachat.message.dto.MessageDeletedPayload(
+                messageId, Instant.parse("2026-11-05T12:00:00Z"), 2L, 1L, createdAt);
+        when(memberRepository.findAdmittedUserIds(conversationId, createdAt))
+                .thenReturn(List.of(memberA, memberB));
+        when(messageRepository.findPeerSuppressedSenderId(messageId))
+                .thenReturn(java.util.Optional.of(memberA));
+
+        listener.onMessageDeleted(new MessageDeletedEvent(conversationId, payload));
+
+        verify(messaging).convertAndSendToUser(
+                eq(memberA.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
+        verify(messaging, never()).convertAndSendToUser(
+                eq(memberB.toString()), eq("/queue/inbox"), any(EventEnvelope.class));
     }
 }

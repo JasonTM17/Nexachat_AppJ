@@ -117,11 +117,8 @@ class BotMessageDispatchTest {
         when(users.findAccountKindById(sender)).thenReturn(Optional.of(User.AccountKind.HUMAN));
         when(users.findAuthValidityById(sender)).thenReturn(Optional.empty());
         when(conversations.findByIdForUpdate(chat)).thenReturn(Optional.of(conversation));
-        when(conversations.incrementChangeVersion(chat)).thenAnswer(inv -> {
-            changeVersion.incrementAndGet();
-            return 1;
-        });
-        when(conversations.findChangeVersion(chat)).thenAnswer(inv -> changeVersion.get());
+        when(conversations.incrementAndGetChangeVersion(chat))
+                .thenAnswer(inv -> changeVersion.incrementAndGet());
         when(attachments.findByMessage_IdIn(any())).thenReturn(List.of());
         when(reactions.findRowsByMessageIdIn(any())).thenReturn(List.of());
         when(messages.findAdmittedReplyRefsByIdIn(any(), any())).thenReturn(List.of());

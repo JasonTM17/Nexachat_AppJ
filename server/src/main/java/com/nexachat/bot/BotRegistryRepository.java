@@ -22,7 +22,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * JDBC projections over the V49 dynamic bot registry, its authoritative
+ * JDBC projections over the V98 dynamic bot registry, its authoritative
  * commands, installed conversation snapshots and current delivery status.
  * Every count comes from real rows (never a fabricated zero/status), and no
  * query reads token hashes or webhook secret material.

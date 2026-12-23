@@ -5,6 +5,7 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.dto.CoverResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.ContactsRepository;
@@ -112,6 +113,62 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void newerProfileLoadCancelsPendingRequestAndWins() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+        assertTrue(first.hasObservers());
+
+        viewModel.load();
+
+        assertFalse("The superseded request must release its observer", first.hasObservers());
+        assertTrue(second.hasObservers());
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        UserDto updated = me.withDisplayName("Updated");
+        second.onSuccess(new Result.Success<>(updated));
+        first.onSuccess(new Result.Success<>(me));
+
+        assertEquals(updated, viewModel.getUiState().getValue().getUser());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+    }
+
+    @Test
+    public void supersededFailureDoesNotStopCurrentLoadingOrShowError() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+
+        viewModel.load();
+        first.onSuccess(Result.failure(new ApiError.Network("old request failed")));
+
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+        second.onSuccess(new Result.Success<>(me));
+        assertEquals(me, viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
+    public void signOutCancelsProfileLoadInsteadOfOnlyIgnoringItsResult() {
+        SingleSubject<Result<UserDto>> pending = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(pending);
+        SessionEvents events = new SessionEvents();
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository, events);
+        assertTrue(pending.hasObservers());
+
+        events.emitLoggedOut();
+
+        assertFalse(pending.hasObservers());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
     public void startEditNamePrefillsFieldAndCancelClearsIt() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
 
@@ -144,6 +201,24 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void renameKeepsTheCurrentAvatarWhenTheSaveResponseIsStale() {
+        UserDto withAvatar = new UserDto(me.getId(), me.getPhone(), me.getDisplayName(),
+                "https://cdn.example/a.png");
+        UserDto staleResponse = new UserDto(me.getId(), me.getPhone(), "Tien Son", null);
+        when(contactsRepository.updateDisplayName(anyString()))
+                .thenReturn(Single.just(new Result.Success<>(staleResponse)));
+
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(withAvatar));
+        viewModel.startEditName();
+        viewModel.onNameInputChange("Tien Son");
+        viewModel.saveDisplayName();
+
+        UserDto saved = viewModel.getUiState().getValue().getUser();
+        assertEquals("Tien Son", saved.getDisplayName());
+        assertEquals("https://cdn.example/a.png", saved.getAvatarUrl());
+    }
+
+    @Test
     public void blankNameInputIsBlockedBeforeRepository() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
         viewModel.startEditName();
@@ -152,6 +227,32 @@ public final class ProfileViewModelTest {
 
         assertTrue(viewModel.getUiState().getValue().isEditingName());
         verify(contactsRepository, never()).updateDisplayName(anyString());
+    }
+
+    @Test
+    public void overlongDisplayNameIsBlockedBeforeRepository() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.startEditName();
+        viewModel.onNameInputChange("a".repeat(61));
+        viewModel.saveDisplayName();
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertTrue(state.isEditingName());
+        assertEquals(new ApiError.Unknown("DISPLAY_NAME_TOO_LONG"), state.getSaveError());
+        verify(contactsRepository, never()).updateDisplayName(anyString());
+    }
+
+    @Test
+    public void overlongBioIsBlockedBeforeRepository() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.startEditBio();
+        viewModel.onBioInputChange("a".repeat(281));
+        viewModel.saveBio();
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertTrue(state.isEditingBio());
+        assertEquals(new ApiError.Unknown("BIO_TOO_LONG"), state.getSaveError());
+        verify(contactsRepository, never()).updateBio(any());
     }
 
     @Test
@@ -374,6 +475,33 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void coverIsOwnerBoundAndFailureKeepsPublicPhoto() {
+        UserDto before = me.withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        ProfileViewModel model = createViewModel(new Result.Success<>(before));
+        model.saveCover("another", null);
+        org.mockito.Mockito.verify(contactsRepository, org.mockito.Mockito.never()).removeCover();
+        byte[] jpeg = new byte[]{1};
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(Single.just(
+                Result.failure(new ApiError.Network("offline"))));
+        model.saveCover(me.getId(), jpeg);
+        assertEquals(before, model.getUiState().getValue().getUser());
+        assertFalse(model.getUiState().getValue().isAvatarUploading());
+        assertEquals(new ApiError.Network("offline"), model.getUiState().getValue().getAvatarError());
+    }
+
+    @Test
+    public void removingCoverRetainsAvatar() {
+        UserDto before = me.withAvatarUrl("/api/v1/files/avatars/avatar.jpg")
+                .withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        ProfileViewModel model = createViewModel(new Result.Success<>(before));
+        when(contactsRepository.removeCover()).thenReturn(Single.just(new Result.Success<Void>(null)));
+        model.saveCover(me.getId(), null);
+        var current = model.getUiState().getValue().getUser();
+        assertNull(current.getCoverUrl());
+        assertEquals(before.getAvatarUrl(), current.getAvatarUrl());
+    }
+
+    @Test
     public void avatarUploadSuccessRefreshesUserRecordFromRepository() {
         Uri uri = mock(Uri.class);
         UserDto withAvatar = me.withAvatarUrl("/api/v1/files/avatars/me-1.png");
@@ -423,6 +551,99 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void avatarUploadDoesNotReportTheCoverAsSaving() {
+        Uri uri = mock(Uri.class);
+        SingleSubject<Result<UserDto>> pending = SingleSubject.create();
+        when(contactsRepository.uploadAvatar(uri)).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.uploadAvatar(uri);
+
+        ProfileViewModel.UiState uploading = viewModel.getUiState().getValue();
+        assertTrue(uploading.isAvatarUploading());
+        assertFalse(uploading.isCoverSaving());
+        assertTrue(uploading.isPhotoSaving());
+
+        pending.onSuccess(new Result.Success<>(me.withAvatarUrl("/api/v1/files/avatars/me-1.png")));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isAvatarUploading());
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isPhotoSaving());
+    }
+
+    @Test
+    public void coverSaveReportsCoverSavingNotAvatarUploading() {
+        byte[] jpeg = new byte[]{1};
+        SingleSubject<Result<CoverResponse>> pending = SingleSubject.create();
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.saveCover(me.getId(), jpeg);
+
+        ProfileViewModel.UiState saving = viewModel.getUiState().getValue();
+        assertTrue(saving.isCoverSaving());
+        assertFalse(saving.isAvatarUploading());
+        assertTrue(saving.isPhotoSaving());
+
+        CoverResponse response = mock(CoverResponse.class);
+        when(response.getCoverUrl()).thenReturn("/api/v1/files/avatars/cover.jpg");
+        pending.onSuccess(new Result.Success<>(response));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isAvatarUploading());
+        assertFalse(done.isPhotoSaving());
+        assertEquals("/api/v1/files/avatars/cover.jpg", done.getUser().getCoverUrl());
+    }
+
+    @Test
+    public void coverRemovalReportsCoverSavingUntilThePhotoIsGone() {
+        UserDto before = me.withCoverUrl("/api/v1/files/avatars/cover.jpg");
+        SingleSubject<Result<Void>> pending = SingleSubject.create();
+        when(contactsRepository.removeCover()).thenReturn(pending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(before));
+
+        viewModel.saveCover(me.getId(), null);
+
+        ProfileViewModel.UiState saving = viewModel.getUiState().getValue();
+        assertTrue(saving.isCoverSaving());
+        assertFalse(saving.isAvatarUploading());
+        assertTrue(saving.isPhotoSaving());
+
+        pending.onSuccess(new Result.Success<>(null));
+
+        ProfileViewModel.UiState done = viewModel.getUiState().getValue();
+        assertFalse(done.isCoverSaving());
+        assertFalse(done.isPhotoSaving());
+        assertNull(done.getUser().getCoverUrl());
+    }
+
+    @Test
+    public void avatarUploadAndCoverSaveNeverRunAtTheSameTime() {
+        Uri uri = mock(Uri.class);
+        byte[] jpeg = new byte[]{1};
+        SingleSubject<Result<UserDto>> avatarPending = SingleSubject.create();
+        SingleSubject<Result<CoverResponse>> coverPending = SingleSubject.create();
+        when(contactsRepository.uploadAvatar(uri)).thenReturn(avatarPending);
+        when(contactsRepository.uploadCover(jpeg)).thenReturn(coverPending);
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+
+        viewModel.uploadAvatar(uri);
+        viewModel.saveCover(me.getId(), jpeg);
+        verify(contactsRepository, never()).uploadCover(jpeg);
+        avatarPending.onSuccess(new Result.Success<>(me));
+
+        viewModel.saveCover(me.getId(), jpeg);
+        viewModel.saveCover(me.getId(), jpeg);
+        viewModel.uploadAvatar(uri);
+        verify(contactsRepository, times(1)).uploadCover(jpeg);
+        verify(contactsRepository, times(1)).uploadAvatar(uri);
+        assertTrue(viewModel.getUiState().getValue().isCoverSaving());
+        assertFalse(viewModel.getUiState().getValue().isAvatarUploading());
+    }
+
+    @Test
     public void presenceToggleDelegatesToSettingsRepository() {
         when(settingsRepository.setShowPresence(anyBoolean()))
                 .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
@@ -431,7 +652,7 @@ public final class ProfileViewModelTest {
         viewModel.setShowPresence(false);
 
         verify(settingsRepository, times(1)).setShowPresence(false);
-        assertNull(viewModel.getUiState().getValue().getSaveError());
+        assertNull(viewModel.getPresenceSave().getValue().error());
     }
 
     @Test
@@ -442,7 +663,8 @@ public final class ProfileViewModelTest {
 
         viewModel.setShowPresence(false);
 
-        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getUiState().getValue().getSaveError());
+        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getPresenceSave().getValue().error());
+        assertEquals(Boolean.FALSE, viewModel.getPresenceSave().getValue().retryValue());
     }
 
     @Test
@@ -454,7 +676,7 @@ public final class ProfileViewModelTest {
         viewModel.setShowSeen(false);
 
         verify(settingsRepository, times(1)).setShowSeen(false);
-        assertNull(viewModel.getUiState().getValue().getSaveError());
+        assertNull(viewModel.getSeenSave().getValue().error());
     }
 
     @Test
@@ -465,7 +687,30 @@ public final class ProfileViewModelTest {
 
         viewModel.setShowSeen(false);
 
-        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getUiState().getValue().getSaveError());
+        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getSeenSave().getValue().error());
+        assertEquals(Boolean.FALSE, viewModel.getSeenSave().getValue().retryValue());
+    }
+
+    @Test
+    public void aPendingPrivacyWriteBlocksTheSameFieldAndResetsOnSessionEnd() {
+        SingleSubject<Result<Unit>> pending = SingleSubject.create();
+        when(settingsRepository.setShowPresence(false)).thenReturn(pending);
+        when(settingsRepository.setShowSeen(false)).thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        SessionEvents events = new SessionEvents();
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me), events);
+
+        viewModel.setShowPresence(false);
+        assertTrue(viewModel.getPresenceSave().getValue().saving());
+        viewModel.setShowPresence(true);
+        verify(settingsRepository, never()).setShowPresence(true);
+        viewModel.setShowSeen(false);
+        verify(settingsRepository).setShowSeen(false);
+        assertFalse(viewModel.getSeenSave().getValue().saving());
+
+        events.emitLoggedOut();
+        pending.onSuccess(Result.failure(ApiError.RateLimited.INSTANCE));
+        assertFalse(viewModel.getPresenceSave().getValue().saving());
+        assertNull(viewModel.getPresenceSave().getValue().retryValue());
     }
 
     @Test
@@ -677,7 +922,7 @@ public final class ProfileViewModelTest {
     @Test
     public void removePhoneSuccessUpdatesUserAndClosesDialog() {
         UserDto phoneless = new UserDto("me-1", null, "Son", null);
-        when(contactsRepository.removePhone())
+        when(contactsRepository.removePhone(null))
                 .thenReturn(Single.just(new Result.Success<>(phoneless)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -689,13 +934,29 @@ public final class ProfileViewModelTest {
         assertNull(state.getUser().getPhone());
         assertFalse(state.isShowPhoneDialog());
         assertFalse(state.isPhoneSaving());
-        verify(contactsRepository, times(1)).removePhone();
+        verify(contactsRepository, times(1)).removePhone(null);
+    }
+
+    @Test
+    public void removePhoneWithPasswordPassesPasswordToRepository() {
+        UserDto phoneless = new UserDto("me-1", null, "Son", null);
+        when(contactsRepository.removePhone("current-pass-1"))
+                .thenReturn(Single.just(new Result.Success<>(phoneless)));
+
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.openPhoneDialog();
+        viewModel.removePhone("current-pass-1");
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals(phoneless, state.getUser());
+        assertFalse(state.isShowPhoneDialog());
+        verify(contactsRepository, times(1)).removePhone("current-pass-1");
     }
 
     @Test
     public void removePhoneFailureKeepsDialogOpenWithError() {
         ApiError lastMethod = new ApiError.Unknown("LAST_SIGN_IN_METHOD", 409);
-        when(contactsRepository.removePhone()).thenReturn(Single.just(
+        when(contactsRepository.removePhone(null)).thenReturn(Single.just(
                 Result.failure(lastMethod)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -726,6 +987,37 @@ public final class ProfileViewModelTest {
         ProfileViewModel.UiState state = viewModel.getUiState().getValue();
         assertNull(state.getUser());
         assertFalse(state.isPhoneSaving());
+    }
+
+    @Test
+    public void latePasswordChangeAfterSignOutIsIgnoredWithoutSettingPasswordChanged() {
+        SessionEvents sessionEvents = new SessionEvents();
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me), sessionEvents);
+        SingleSubject<Result<Unit>> pendingChange = SingleSubject.create();
+        when(authRepository.changePassword(anyString(), anyString())).thenReturn(pendingChange);
+        openAndFillPassword(viewModel, "old-pass-1", "new-pass-1", "new-pass-1");
+        viewModel.submitPasswordChange();
+
+        sessionEvents.emitLoggedOut();
+        pendingChange.onSuccess(new Result.Success<>(Unit.INSTANCE));
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertNull(state.getUser());
+        assertFalse(state.isPasswordSaving());
+        assertFalse(state.isPasswordChanged());
+    }
+
+    @Test
+    public void notificationPermissionPromptConsumesSharedCooldownOnce() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(true);
+
+        assertTrue(viewModel.consumeNotificationPermissionPrompt());
+        verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
+
+        when(settingsRepository.shouldPromptNotificationPermission()).thenReturn(false);
+        assertFalse(viewModel.consumeNotificationPermissionPrompt());
+        verify(settingsRepository, times(1)).recordNotificationPermissionPrompt();
     }
 
     private static void openAndFillPassword(

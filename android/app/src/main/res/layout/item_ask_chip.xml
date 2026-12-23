@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/askChip"
+    style="@style/Widget.NexaChat.Button.Outlined"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="@dimen/space_xs"
+    android:gravity="start|center_vertical"
+    android:minHeight="@dimen/min_touch_target"
+    android:minWidth="48dp"
+    android:textAlignment="viewStart"
+    android:textAllCaps="false"
+    app:iconPadding="@dimen/space_xs" />

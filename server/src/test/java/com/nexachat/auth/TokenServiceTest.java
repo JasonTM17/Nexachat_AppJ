@@ -24,7 +24,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -172,10 +171,31 @@ class TokenServiceTest {
     }
 
     @Test
-    void rotate_revokedToken_throwsReusedWithUserId_andDoesNotRotate() {
+    void rotate_tokenRevokedWithoutSuccessor_throwsReusedWithoutUserId_andDoesNotRotate() {
         UUID userId = UUID.randomUUID();
         RefreshToken old = liveToken(userId, "rt-1");
         old.revoke(NOW.minusSeconds(10));
+        when(refreshTokenRepository.findUserIdByTokenHash(TokenService.sha256Hex("rt-1")))
+                .thenReturn(Optional.of(userId));
+        stubUserLock(userId);
+        when(refreshTokenRepository.findByTokenHashForUpdate(TokenService.sha256Hex("rt-1")))
+                .thenReturn(Optional.of(old));
+
+        RefreshTokenException ex = catchThrowableOfType(RefreshTokenException.class,
+                () -> tokenService.rotate("rt-1", null, null));
+
+        assertThat(ex.errorCode()).isEqualTo(ApiErrorCode.TOKEN_REUSED);
+        assertThat(ex.userId()).isNull();
+        verify(refreshTokenRepository, never()).save(any());
+        verify(refreshTokenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rotate_spentRotatedToken_throwsReusedWithUserId_andDoesNotRotate() {
+        UUID userId = UUID.randomUUID();
+        RefreshToken old = liveToken(userId, "rt-1");
+        old.revoke(NOW.minusSeconds(10));
+        old.markReplacedBy(UUID.randomUUID());
         when(refreshTokenRepository.findUserIdByTokenHash(TokenService.sha256Hex("rt-1")))
                 .thenReturn(Optional.of(userId));
         stubUserLock(userId);
@@ -220,10 +240,10 @@ class TokenServiceTest {
         when(userRepository.findByIdForUpdate(owner)).thenReturn(Optional.of(userWithId(owner)));
         when(refreshTokenRepository.findAllByUserIdForUpdate(owner)).thenReturn(List.of(token));
 
-        tokenService.revokeIfOwned("rt-1", UUID.randomUUID());
+        assertThat(tokenService.revokeIfOwned("rt-1", UUID.randomUUID())).isFalse();
         assertThat(token.getRevokedAt()).isNull();
 
-        tokenService.revokeIfOwned("rt-1", owner);
+        assertThat(tokenService.revokeIfOwned("rt-1", owner)).isTrue();
         assertThat(token.getRevokedAt()).isEqualTo(NOW);
     }
 
@@ -231,7 +251,7 @@ class TokenServiceTest {
     void revokeIfOwned_unknownToken_isNoOp() {
         when(refreshTokenRepository.findUserIdByTokenHash(anyString())).thenReturn(Optional.empty());
 
-        assertThatCode(() -> tokenService.revokeIfOwned("ghost", UUID.randomUUID())).doesNotThrowAnyException();
+        assertThat(tokenService.revokeIfOwned("ghost", UUID.randomUUID())).isFalse();
         verify(userRepository, never()).findByIdForUpdate(any());
     }
 

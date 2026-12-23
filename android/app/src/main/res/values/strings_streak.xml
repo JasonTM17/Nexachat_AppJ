@@ -23,8 +23,13 @@
     <string name="streak_milestone_done">Done</string>
     <string name="streak_reminders_title">Streak reminders</string>
     <string name="streak_reminders_update_failed">Couldn\'t update. Try again</string>
-    <string name="cd_streak_reminders">Streak reminders switch</string>
     <string name="streak_notification_title">Streak at risk</string>
     <string name="streak_notification_text">Keep your %1$d-day streak with %2$s</string>
     <string name="streak_notification_text_generic">Keep your streak going</string>
+    <string name="streak_reminders_badge_cd">%1$s. Manage streak reminders</string>
+    <string name="streak_reminders_description">Get up to one reminder a day if you haven’t messaged and a streak is at risk. This applies to all your direct chats except muted ones.</string>
+    <string name="streak_reminders_blocked">Reminders are blocked on this device. Allow notifications for NexaChat and the Reminders channel.</string>
+    <string name="streak_reminders_settings">Open notification settings</string>
+    <string name="streak_reminders_fetch_failed">Couldn’t load reminder settings.</string>
+    <string name="streak_reminders_loading">Loading streak reminder settings</string>
 </resources>

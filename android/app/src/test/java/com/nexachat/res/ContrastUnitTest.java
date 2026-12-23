@@ -285,8 +285,10 @@ public final class ContrastUnitTest {
     public void darkModeFallsBackToBaseResources() throws Exception {
         Map<String, String> day = loadTheme(false);
         Map<String, String> night = loadTheme(true);
-        assertEquals("#FF733F68", day.get("ic_launcher_background"));
-        assertEquals("Launcher plate stays aubergine when night does not override it",
+        assertEquals("#FFFFFFFF", day.get("colorBackground"));
+        assertEquals("#FF151316", night.get("colorBackground"));
+        assertEquals("#FFFCF8FC", day.get("ic_launcher_background"));
+        assertEquals("Launcher plate stays porcelain when night does not override it",
                 day.get("ic_launcher_background"), night.get("ic_launcher_background"));
         assertFalse("Night must override brand_indigo",
                 day.get("brand_indigo").equals(night.get("brand_indigo")));
@@ -310,6 +312,18 @@ public final class ContrastUnitTest {
                         Element match = firstMatch(items, enabled, checked, pressed);
                         assertNotNull(name + " missing state e=" + enabled + " c=" + checked + " p=" + pressed, match);
                         String reference = match.getAttribute("android:color");
+                        if (reference.startsWith("?attr/")) {
+                            String attr = reference.substring("?attr/".length());
+                            Document styles = builder.parse(new File(resDir, "values/styles_nexachat.xml"));
+                            NodeList attrs = styles.getElementsByTagName("style").item(0).getChildNodes();
+                            for (int i = 0; i < attrs.getLength(); i++) {
+                                if (attrs.item(i) instanceof Element e && attr.equals(e.getAttribute("name"))) {
+                                    reference = e.getTextContent();
+                                    break;
+                                }
+                            }
+                            assertTrue("Missing default theme binding", reference.startsWith("@color/"));
+                        }
                         for (Map<String, String> theme : new Map[] {light, dark}) {
                             String hex = reference.startsWith("@color/")
                                     ? theme.get(reference.substring("@color/".length()))

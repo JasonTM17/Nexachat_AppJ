@@ -73,7 +73,7 @@ class BotHumanRelationshipsIT extends BotTestSupport {
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(failure(() -> userService.updateDisplayName(botId, "Hijacked")).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
-        assertThat(failure(() -> userService.removePhone(botId)).getCode())
+        assertThat(failure(() -> userService.removePhone(botId, null)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(failure(() -> userService.linkPhone(botId, "+84912345678", null)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
@@ -162,7 +162,7 @@ class BotHumanRelationshipsIT extends BotTestSupport {
                 direct.body().id())).isEqualTo(2);
 
         assertThat(failure(() -> groupService.createGroup(alice.id(),
-                new CreateGroupRequest("Bot Group", List.of(botId)))).getCode())
+                new CreateGroupRequest("Bot Group", List.of(botId, bob.id())))).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(failure(() -> groupService.createGroup(botId,
                 new CreateGroupRequest("Bot Group", List.of(bob.id())))).getCode())
@@ -186,7 +186,7 @@ class BotHumanRelationshipsIT extends BotTestSupport {
         assertThat(failure(() -> groupService.leave(botId, chat)).getCode())
                 .isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id = ?", chat))
-                .isEqualTo(2);
+                .isEqualTo(3);
         assertThat(countRows("SELECT count(*) FROM conversations WHERE title = 'Bot Group'")).isZero();
 
         // Suspended HUMAN members remain supported in group rosters.

@@ -1,16 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet_surface"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:paddingBottom="@dimen/space_md">
+    android:orientation="vertical">
 
     <include layout="@layout/include_sheet_handle" />
 
-    <ImageView
-        android:id="@+id/streakMilestoneFlame"
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingBottom="@dimen/space_md">
+
+            <ImageView
+                android:id="@+id/streakMilestoneFlame"
         android:layout_width="@dimen/streak_milestone_disc_size"
         android:layout_height="@dimen/streak_milestone_disc_size"
         android:layout_marginTop="@dimen/space_md"
@@ -25,6 +35,7 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/space_md"
         android:layout_marginTop="@dimen/space_md"
+        tools:targetApi="p"
         android:accessibilityHeading="true"
         android:gravity="center"
         android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -49,4 +60,6 @@
         android:layout_marginTop="@dimen/space_lg"
         android:minHeight="@dimen/min_touch_target"
         android:text="@string/streak_milestone_done" />
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

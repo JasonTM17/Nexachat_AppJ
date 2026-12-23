@@ -19,6 +19,7 @@ import java.util.Set;
  */
 public final class EphemeralStateRouter implements AutoCloseable {
     private final TokenRefresher tokenRefresher;
+    private final SessionEvents sessionEvents;
     private final EphemeralStateSource firebase;
     private final StompEphemeralStateSource stomp;
     private final boolean firebaseEnabled;
@@ -30,6 +31,8 @@ public final class EphemeralStateRouter implements AutoCloseable {
 
     private EphemeralScope scope = EphemeralScope.empty();
     private boolean foreground;
+    private boolean subscribed;
+    private boolean closed;
     private boolean firebaseRequested;
     private long activeSessionEpoch = Long.MIN_VALUE;
     private long firebaseGeneration;
@@ -41,10 +44,17 @@ public final class EphemeralStateRouter implements AutoCloseable {
             @NonNull EphemeralStateSource firebase,
             boolean firebaseEnabled) {
         this.tokenRefresher = Objects.requireNonNull(tokenRefresher, "tokenRefresher");
+        this.sessionEvents = Objects.requireNonNull(sessionEvents, "sessionEvents");
         this.firebase = Objects.requireNonNull(firebase, "firebase");
         this.stomp = Objects.requireNonNull(stomp, "stomp");
         this.firebaseEnabled = firebaseEnabled;
+        // Source subscriptions attach on the first foreground transition so Application
+        // start-up does not allocate seven Rx chains before any UI or session exists.
+    }
 
+    private void subscribeIfNeeded() {
+        if (subscribed || closed) return;
+        subscribed = true;
         subscriptions.add(stomp.presenceUpdates().subscribe(this::onStompPresence));
         subscriptions.add(stomp.typingUpdates().subscribe(this::onStompTyping));
         subscriptions.add(firebase.statusUpdates().subscribe(this::onFirebaseStatus));
@@ -76,7 +86,9 @@ public final class EphemeralStateRouter implements AutoCloseable {
     }
 
     public synchronized void onAppForeground() {
+        if (closed) return;
         foreground = true;
+        subscribeIfNeeded();
         long epoch = tokenRefresher.sessionEpoch();
         if (tokenRefresher.isSessionCurrent(epoch)) {
             activate(epoch);
@@ -91,6 +103,8 @@ public final class EphemeralStateRouter implements AutoCloseable {
         stopFirebase();
         activeSessionEpoch = Long.MIN_VALUE;
         setSelected(EphemeralTransport.STOMP);
+        subscriptions.clear();
+        subscribed = false;
     }
 
     /** Direct inbox presence scopes are derived from the authenticated inbox response. */
@@ -193,7 +207,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         }
     }
 
-    private synchronized void onStompPresence(EphemeralStateSource.Stamped<PresenceUpdate> event) {
+    private void onStompPresence(EphemeralStateSource.Stamped<PresenceUpdate> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
                 if (selected.getValue() == EphemeralTransport.STOMP
@@ -205,7 +219,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onStompTyping(EphemeralStateSource.Stamped<TypingEvent> event) {
+    private void onStompTyping(EphemeralStateSource.Stamped<TypingEvent> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
                 if (selected.getValue() == EphemeralTransport.STOMP
@@ -217,7 +231,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onFirebasePresence(
+    private void onFirebasePresence(
             EphemeralStateSource.Stamped<PresenceUpdate> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
@@ -229,7 +243,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onFirebaseTyping(
+    private void onFirebaseTyping(
             EphemeralStateSource.Stamped<TypingEvent> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
@@ -266,8 +280,11 @@ public final class EphemeralStateRouter implements AutoCloseable {
 
     @Override
     public synchronized void close() {
+        if (closed) return;
+        closed = true;
         onAppBackground();
         subscriptions.clear();
+        subscribed = false;
         presenceEvents.onComplete();
         typingEvents.onComplete();
     }

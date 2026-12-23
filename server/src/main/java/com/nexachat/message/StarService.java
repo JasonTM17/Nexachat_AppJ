@@ -100,9 +100,18 @@ public class StarService {
      */
     @Transactional(readOnly = true)
     public StarredPageResponse listStarred(UUID userId, Integer limit, String cursorToken) {
+        return listStarred(userId, limit, cursorToken, null);
+    }
+
+    @Transactional(readOnly = true)
+    public StarredPageResponse listStarred(UUID userId, Integer limit, String cursorToken, UUID conversationId) {
         int pageSize = normalizeLimit(limit);
         Cursor cursor = cursorToken == null ? null : decodeCursor(cursorToken);
-        List<StarRef> refs = cursor == null
+        List<StarRef> refs = conversationId != null
+                ? starRepository.findInConversation(userId, conversationId,
+                        cursor == null ? null : cursor.starredAt(), cursor == null ? null : cursor.messageId(),
+                        PageRequest.of(0, pageSize + 1))
+                : cursor == null
                 ? starRepository.findStarredRefsFirst(userId, PageRequest.of(0, pageSize + 1))
                 : starRepository.findStarredRefsAfter(userId, cursor.starredAt(), cursor.messageId(),
                         PageRequest.of(0, pageSize + 1));

@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { matchRoutes, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useSession } from './auth';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
@@ -6,37 +6,92 @@ import OverviewPage from './pages/OverviewPage';
 import UsersPage from './pages/UsersPage';
 import AlertsPage from './pages/AlertsPage';
 import FeedPage from './pages/FeedPage';
+import ReportsPage from './pages/ReportsPage';
+import ModerationPage from './pages/ModerationPage';
+import SocialPage from './pages/SocialPage';
+import E2eePage from './pages/E2eePage';
 import RulesPage from './pages/RulesPage';
 import AuditPage from './pages/AuditPage';
 import SystemPage from './pages/SystemPage';
+import SecurityPage from './pages/SecurityPage';
+import OpsPage from './pages/OpsPage';
 import { useI18n } from './i18n';
+import { ErrorBlock } from './components/ui';
+
+const adminRoutes = [
+  { path: '/overview', Component: OverviewPage },
+  { path: '/users', Component: UsersPage },
+  { path: '/alerts', Component: AlertsPage },
+  { path: '/feed', Component: FeedPage },
+  { path: '/reports', Component: ReportsPage },
+  { path: '/moderation', Component: ModerationPage },
+  { path: '/social', Component: SocialPage },
+  { path: '/e2ee', Component: E2eePage },
+  { path: '/rules', Component: RulesPage },
+  { path: '/audit', Component: AuditPage },
+  { path: '/system', Component: SystemPage },
+  { path: '/security', Component: SecurityPage },
+  { path: '/ops', Component: OpsPage },
+];
+
+type LoginState = { returnTo?: { pathname?: unknown; search?: unknown } };
 
 export default function App() {
-  const { me, loading } = useSession();
+  const { me, loading, bootError, retryBoot, signOut } = useSession();
   const { t } = useI18n();
+  const location = useLocation();
 
   if (loading) {
     return <div className="loading" role="status">{t('common.loading')}</div>;
+  }
+  if (!me && bootError !== null) {
+    return (
+      <main className="login-page">
+        <div className="login-stage">
+          <ErrorBlock error={bootError} onRetry={retryBoot} />
+          <div style={{ textAlign: 'center', marginTop: 12 }}>
+            <button type="button" className="btn ghost sm" onClick={() => void signOut()}>
+              {t('nav.logout')}
+            </button>
+          </div>
+        </div>
+      </main>
+    );
   }
   if (!me) {
     return (
       <Routes>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
+        <Route
+          path="*"
+          element={
+            <Navigate to="/login" replace state={{
+              returnTo: { pathname: location.pathname, search: location.search },
+            }} />
+          }
+        />
       </Routes>
     );
   }
+  const returnTo = (location.state as LoginState | null)?.returnTo;
+  const requestedPath = returnTo?.pathname;
+  const destination = typeof requestedPath === 'string'
+    ? matchRoutes(adminRoutes, { pathname: requestedPath })?.[0]?.route.path
+    : undefined;
+  const search = returnTo?.search;
+  const signInDestination = {
+    pathname: destination ?? '/overview',
+    search: destination && typeof search === 'string' && search.startsWith('?') ? search : '',
+  };
+
   return (
     <Routes>
+      <Route path="/login" element={<Navigate to={signInDestination} replace />} />
       <Route element={<Layout />}>
         <Route index element={<Navigate to="/overview" replace />} />
-        <Route path="/overview" element={<OverviewPage />} />
-        <Route path="/users" element={<UsersPage />} />
-        <Route path="/alerts" element={<AlertsPage />} />
-        <Route path="/feed" element={<FeedPage />} />
-        <Route path="/rules" element={<RulesPage />} />
-        <Route path="/audit" element={<AuditPage />} />
-        <Route path="/system" element={<SystemPage />} />
+        {adminRoutes.map(({ path, Component: Page }) => (
+          <Route key={path} path={path} element={<Page />} />
+        ))}
         <Route path="*" element={<Navigate to="/overview" replace />} />
       </Route>
     </Routes>

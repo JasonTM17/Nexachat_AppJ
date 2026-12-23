@@ -4,6 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
+import binascii
+import hashlib
+import hmac
+import http.client
 import logging
 import os
 import re
@@ -12,10 +17,14 @@ import subprocess
 import sys
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 import uuid
+from dataclasses import dataclass, field
+from email.utils import formatdate
 from pathlib import Path
 from typing import BinaryIO
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from manifest import (
     COMPLETE_MARKER,
@@ -28,6 +37,7 @@ from manifest import (
     is_canonical_storage_key,
     lock_path,
     manifest_path,
+    sha256_bytes,
     sha256_file,
     utc_now_iso,
     write_complete_marker,
@@ -64,19 +74,28 @@ def parse_db_config() -> dict[str, str]:
     )
     if not user or not password:
         raise SystemExit("Database user/password must come from environment or *_FILE vars.")
-    return {
+    db = {
         "host": host,
         "port": port,
         "database": database,
         "user": user,
         "password": password,
     }
+    # Providers such as Supabase require TLS parameters in the connection URL
+    # (?sslmode=require&sslrootcert=...); keep them instead of silently
+    # dropping the query string.
+    query = parse_qs(parsed.query)
+    for param in ("sslmode", "sslrootcert"):
+        values = query.get(param)
+        if values and values[-1]:
+            db[param] = values[-1]
+    return db
 
 
 def storage_kind() -> str:
     provider = (os.environ.get("NEXACHAT_STORAGE_PROVIDER") or "local").strip().lower()
-    if provider not in {"local", "s3"}:
-        raise SystemExit("NEXACHAT_STORAGE_PROVIDER must be local or s3.")
+    if provider not in {"local", "s3", "azure"}:
+        raise SystemExit("NEXACHAT_STORAGE_PROVIDER must be local, s3 or azure.")
     return provider
 
 
@@ -146,20 +165,36 @@ def docker_db_host(db: dict[str, str]) -> str:
     return db["host"]
 
 
-def docker_pg_env(password: str) -> dict[str, str]:
+def docker_pg_env(db: dict[str, str]) -> dict[str, str]:
     env = os.environ.copy()
-    env["PGPASSWORD"] = password
+    env["PGPASSWORD"] = db["password"]
+    # Forward TLS connection parameters (Supabase/Neon style) so the dockerized
+    # pg tools negotiate the same TLS mode the URL asked for.
+    if db.get("sslmode"):
+        env["PGSSLMODE"] = db["sslmode"]
+    if db.get("sslrootcert"):
+        rootcert = db["sslrootcert"]
+        env["PGSSLROOTCERT"] = "/run/pg-sslrootcert.crt" if Path(rootcert).is_file() else rootcert
     return env
 
 
 def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host: str) -> list[str]:
     """Build docker argv for pg client tools; password is supplied via subprocess env only."""
-    return [
+    cmd = [
         "docker",
         "run",
         "--rm",
         "-e",
         "PGPASSWORD",
+    ]
+    if db.get("sslmode"):
+        cmd += ["-e", "PGSSLMODE"]
+    if db.get("sslrootcert"):
+        cert_path = Path(db["sslrootcert"])
+        if cert_path.is_file():
+            cmd += ["-v", f"{cert_path.resolve()}:/run/pg-sslrootcert.crt:ro"]
+        cmd += ["-e", "PGSSLROOTCERT"]
+    cmd += [
         image,
         tool,
         "-h",
@@ -171,10 +206,11 @@ def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host
         "-d",
         db["database"],
     ]
+    return cmd
 
 
 def build_pg_dump_command(db: dict[str, str], image: str | None = None) -> list[str]:
-    image = image or os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18")
+    image = image or os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d")
     host = docker_db_host(db)
     return build_docker_pg_tool_command(image, "pg_dump", db, host) + [
         "--no-owner",
@@ -271,9 +307,9 @@ class StderrCollector:
 
 
 def run_pg_dump(db: dict[str, str], dest: Path) -> dict[str, int]:
-    image = os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18")
+    image = os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d")
     host = docker_db_host(db)
-    env = docker_pg_env(db["password"])
+    env = docker_pg_env(db)
     client_major = pg_dump_client_major(image, env)
     server_major = pg_server_major(db, image, env, host)
     if client_major < server_major:
@@ -302,7 +338,7 @@ def run_pg_dump(db: dict[str, str], dest: Path) -> dict[str, int]:
 
 
 def inventory_storage_keys(lines: list[str]) -> set[str]:
-    """Resolve attachment keys and avatar URLs to one set of canonical keys.
+    """Resolve stored media keys and avatar URLs to one set of canonical keys.
 
     Avatar URLs are decoded with the same query, fragment, and percent-encoding
     rules as the server. A local reference that does not resolve is an error;
@@ -330,9 +366,19 @@ def query_referenced_keys_psql(db: dict[str, str]) -> set[str]:
 COPY (
   SELECT storage_key FROM message_attachments
   UNION
+  SELECT storage_key FROM public_images
+  UNION
+  SELECT image_key FROM account_notes WHERE image_key IS NOT NULL AND trim(image_key) <> ''
+  UNION
+  SELECT storage_key FROM pending_presigned_uploads WHERE storage_key IS NOT NULL AND trim(storage_key) <> ''
+  UNION
+  SELECT cover_url FROM users WHERE cover_url LIKE '%/api/v1/files/%'
+  UNION
   SELECT avatar_url FROM users WHERE avatar_url LIKE '%/api/v1/files/%'
   UNION
   SELECT avatar_url FROM conversations WHERE avatar_url LIKE '%/api/v1/files/%'
+  UNION
+  SELECT wallpaper_image_key FROM conversations WHERE wallpaper_image_key IS NOT NULL AND trim(wallpaper_image_key) <> ''
 ) TO STDOUT;
 """
     container = os.environ.get("BACKUP_PG_CONTAINER")
@@ -344,10 +390,10 @@ COPY (
             check=False,
         )
     else:
-        env = docker_pg_env(db["password"])
+        env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18"),
+                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
                 "psql",
                 db,
                 docker_db_host(db),
@@ -379,10 +425,10 @@ WHERE datname = current_database()
             check=False,
         )
     else:
-        env = docker_pg_env(db["password"])
+        env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18"),
+                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
                 "psql",
                 db,
                 docker_db_host(db),
@@ -413,36 +459,330 @@ def copy_local_object(storage_root: Path, storage_key: str, dest: Path) -> int:
     return len(data)
 
 
-def copy_s3_object(storage_key: str, dest: Path) -> int:
+def _env_flag_enabled(value: str | None) -> bool:
+    return bool(value and value.strip().lower() in {"1", "true", "yes", "on"})
+
+
+AZURE_API_VERSION = "2023-11-03"
+AZURE_REQUEST_TIMEOUT_SECONDS = 60.0
+LEGACY_S3_FALLBACK_ENV = "BACKUP_LEGACY_S3_FALLBACK"
+_AZURE_ERROR_CODE_RE = re.compile(r"<Code>\s*([^<]{1,100})\s*</Code>")
+
+
+@dataclass(frozen=True)
+class AzureStorageConfig:
+    """Validated Azure Blob coordinates; the decoded account key is hidden from repr."""
+
+    account_name: str
+    container: str
+    endpoint: str
+    base_path: str
+    decoded_key: bytes = field(repr=False)
+
+
+def load_azure_config() -> AzureStorageConfig:
+    """Read and validate Azure Blob settings from environment/secret-file variables."""
+    account = (os.environ.get("NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME") or "").strip()
+    container = (os.environ.get("NEXACHAT_STORAGE_AZURE_CONTAINER") or "").strip()
+    raw_key = (read_secret("NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY") or "").strip()
+    missing: list[str] = []
+    if not account:
+        missing.append("NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME")
+    if not raw_key:
+        missing.append("NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY")
+    if not container:
+        missing.append("NEXACHAT_STORAGE_AZURE_CONTAINER")
+    if missing:
+        raise SystemExit("Azure storage backup requires " + ", ".join(missing) + ".")
+    for value, variable, label in (
+        (account, "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", "account"),
+        (container, "NEXACHAT_STORAGE_AZURE_CONTAINER", "container"),
+    ):
+        if any(ch.isspace() or ch in "/\\?#" for ch in value) or any(ord(ch) < 32 for ch in value):
+            raise SystemExit(f"{variable} is not a valid Azure {label} name.")
+    try:
+        decoded_key = base64.b64decode(raw_key, validate=True)
+    except (binascii.Error, ValueError):
+        raise SystemExit("NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY must be valid Base64.") from None
+    if not decoded_key:
+        raise SystemExit("NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY must not be empty.")
+    endpoint = (os.environ.get("NEXACHAT_STORAGE_AZURE_ENDPOINT") or "").strip()
+    if endpoint:
+        endpoint = endpoint.rstrip("/")
+        parsed = urlparse(endpoint)
+        try:
+            parsed.port
+        except ValueError:
+            parsed = None
+        if (
+            parsed is None
+            or parsed.scheme.lower() not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or "?" in endpoint
+            or "#" in endpoint
+            or any(ch.isspace() or ord(ch) < 32 for ch in endpoint)
+        ):
+            raise SystemExit("NEXACHAT_STORAGE_AZURE_ENDPOINT must be an absolute HTTP(S) URL.")
+    else:
+        endpoint = f"https://{account}.blob.core.windows.net"
+    raw_path = urlparse(endpoint).path
+    base_path = "" if raw_path in {"", "/"} else raw_path
+    return AzureStorageConfig(
+        account_name=account,
+        container=container,
+        endpoint=endpoint,
+        base_path=base_path,
+        decoded_key=decoded_key,
+    )
+
+
+def _quote_azure_key(storage_key: str) -> str:
+    return "/".join(quote(segment, safe="") for segment in storage_key.split("/"))
+
+
+def build_azure_blob_url(config: AzureStorageConfig, storage_key: str) -> tuple[str, str]:
+    """Return (request URL, encoded key path) for one canonical storage key."""
+    if not is_canonical_storage_key(storage_key):
+        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
+    encoded_key = _quote_azure_key(storage_key)
+    url = f"{config.endpoint}/{config.container}/{encoded_key}"
+    return url, encoded_key
+
+
+def build_azure_canonical_resource(config: AzureStorageConfig, encoded_key: str) -> str:
+    """SharedKey CanonicalizedResource for a GET without query parameters."""
+    return f"/{config.account_name}{config.base_path}/{config.container}/{encoded_key}"
+
+
+def _canonical_azure_headers(xms_headers: dict[str, str]) -> str:
+    normalized: list[tuple[str, str]] = []
+    for name, value in xms_headers.items():
+        clean_name = name.lower().strip()
+        clean_value = value.strip().replace("\r", " ").replace("\n", " ")
+        normalized.append((clean_name, clean_value))
+    normalized.sort(key=lambda item: item[0])
+    return "".join(f"{name}:{value}\n" for name, value in normalized)
+
+
+def build_azure_string_to_sign(
+    method: str, canonical_resource: str, xms_headers: dict[str, str]
+) -> str:
+    """SharedKey StringToSign matching AzureBlobStorageService.buildSharedKeyAuthorization."""
+    canonical_headers = _canonical_azure_headers(xms_headers)
+    fields = [method.upper(), "", "", "", "", "", "", "", "", "", "", ""]
+    return "\n".join(fields) + "\n" + canonical_headers + canonical_resource
+
+
+def build_azure_request_headers(
+    config: AzureStorageConfig,
+    method: str,
+    canonical_resource: str,
+    xms_date: str | None = None,
+    api_version: str = AZURE_API_VERSION,
+) -> dict[str, str]:
+    date_value = xms_date or formatdate(usegmt=True)
+    xms_headers = {"x-ms-date": date_value, "x-ms-version": api_version}
+    string_to_sign = build_azure_string_to_sign(method, canonical_resource, xms_headers)
+    signature = base64.b64encode(
+        hmac.new(config.decoded_key, string_to_sign.encode("utf-8"), hashlib.sha256).digest()
+    ).decode("ascii")
+    return {
+        "x-ms-date": date_value,
+        "x-ms-version": api_version,
+        "Authorization": f"SharedKey {config.account_name}:{signature}",
+    }
+
+
+def _extract_azure_error_code(data: bytes | bytearray | str) -> str:
+    if isinstance(data, (bytes, bytearray)):
+        text = bytes(data).decode("utf-8", errors="replace")
+    else:
+        text = data
+    match = _AZURE_ERROR_CODE_RE.search(text)
+    if not match:
+        return ""
+    return "".join(ch for ch in match.group(1).strip() if ch.isprintable())
+
+
+def _read_azure_error_code(response: object) -> str:
+    try:
+        body = response.read(65536)  # type: ignore[attr-defined]
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
+        return ""
+    return _extract_azure_error_code(body)
+
+
+def copy_azure_object(
+    storage_key: str,
+    dest: Path,
+    config: AzureStorageConfig | None = None,
+) -> int:
+    """Stream one blob from Azure Blob Storage over stdlib SharedKey REST."""
+    if not is_canonical_storage_key(storage_key):
+        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
+    if config is None:
+        config = load_azure_config()
+    url, encoded_key = build_azure_blob_url(config, storage_key)
+    canonical_resource = build_azure_canonical_resource(config, encoded_key)
+    headers = build_azure_request_headers(config, "GET", canonical_resource)
+    request = urllib.request.Request(url, headers=headers, method="GET")
+    try:
+        response = urllib.request.urlopen(request, timeout=AZURE_REQUEST_TIMEOUT_SECONDS)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            code = _read_azure_error_code(exc)
+        finally:
+            _close_quietly(exc)
+        if status == 404:
+            raise FileNotFoundError(storage_key) from None
+        detail = f" ({code})" if code else ""
+        raise SystemExit(f"Azure Blob get failed for {storage_key!r}: HTTP {status}{detail}.") from None
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        reason = getattr(exc, "reason", None) or type(exc).__name__
+        raise SystemExit(f"Azure Blob get failed for {storage_key!r}: {reason}") from None
+    try:
+        status = getattr(response, "status", None)
+        if status is None and hasattr(response, "getcode"):
+            status = response.getcode()
+        if status is not None and not (200 <= int(status) < 300):
+            code = _read_azure_error_code(response)
+            detail = f" ({code})" if code else ""
+            raise SystemExit(
+                f"Azure Blob get failed for {storage_key!r}: HTTP {status}{detail}."
+            )
+        expected_length: int | None = None
+        getheader = getattr(response, "getheader", None)
+        if callable(getheader):
+            raw_length = getheader("Content-Length")
+            if raw_length is not None and str(raw_length).strip().isdigit():
+                expected_length = int(str(raw_length).strip())
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        total_bytes = 0
+        with dest.open("wb") as handle:
+            while True:
+                try:
+                    chunk = response.read(65536)
+                except (OSError, http.client.HTTPException) as exc:
+                    raise SystemExit(
+                        f"Azure Blob read failed for {storage_key!r}: {type(exc).__name__}"
+                    ) from None
+                if not chunk:
+                    break
+                handle.write(chunk)
+                total_bytes += len(chunk)
+        if expected_length is not None and total_bytes != expected_length:
+            raise SystemExit(
+                f"Azure Blob read failed for {storage_key!r}: incomplete body "
+                f"({total_bytes} of {expected_length} bytes)"
+            )
+        return total_bytes
+    finally:
+        _close_quietly(response)
+
+
+def _build_s3_client() -> tuple[object, str]:
     try:
         import boto3  # type: ignore[import-not-found]
         from botocore.config import Config  # type: ignore[import-not-found]
     except ImportError as exc:
         raise SystemExit("S3 backup requires boto3 installed in the operator environment.") from exc
-    if not is_canonical_storage_key(storage_key):
-        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
     endpoint = os.environ.get("NEXACHAT_STORAGE_S3_ENDPOINT")
     bucket = os.environ.get("NEXACHAT_STORAGE_S3_BUCKET")
     access = os.environ.get("NEXACHAT_STORAGE_S3_ACCESS_KEY_ID")
     secret = os.environ.get("NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY")
     if not all([endpoint, bucket, access, secret]):
         raise SystemExit("S3 env vars missing for backup.")
+    # Region is required for AWS SigV4 buckets outside the default partition;
+    # "auto" lets S3-compatible providers (Cloudflare R2, MinIO) pick theirs.
+    region = (
+        os.environ.get("NEXACHAT_STORAGE_S3_REGION")
+        or os.environ.get("AWS_REGION")
+        or "auto"
+    )
+    config_kwargs: dict[str, object] = {"signature_version": "s3v4"}
+    raw_path_style = os.environ.get("NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS")
+    # Match S3StorageConfiguration.java: path-style addressing is the default
+    # for Supabase Storage / MinIO / R2 unless explicitly opted out.
+    if raw_path_style is None or not raw_path_style.strip() or _env_flag_enabled(raw_path_style):
+        config_kwargs["s3"] = {"addressing_style": "path"}
     client = boto3.client(
         "s3",
         endpoint_url=endpoint,
         aws_access_key_id=access,
         aws_secret_access_key=secret,
-        config=Config(signature_version="s3v4"),
+        region_name=region,
+        config=Config(**config_kwargs),  # type: ignore[arg-type]
     )
+    return client, str(bucket)
+
+
+def _close_quietly(resource: object | None) -> None:
+    if resource is None:
+        return
+    closer = getattr(resource, "close", None)
+    if callable(closer):
+        closer()
+
+
+def copy_s3_object(
+    storage_key: str,
+    dest: Path,
+    client: object | None = None,
+    bucket: str | None = None,
+) -> int:
+    try:
+        from botocore.exceptions import ClientError  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise SystemExit("S3 backup requires boto3 installed in the operator environment.") from exc
+    if not is_canonical_storage_key(storage_key):
+        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
+    owns_client = client is None
+    if client is None or not bucket:
+        created_client, resolved_bucket = _build_s3_client()
+        if client is None:
+            client = created_client
+        else:
+            _close_quietly(created_client)
+        if not bucket:
+            bucket = resolved_bucket
     dest.parent.mkdir(parents=True, exist_ok=True)
-    response = client.get_object(Bucket=bucket, Key=storage_key)
-    body = response["Body"].read()
-    dest.write_bytes(body)
-    return len(body)
+    try:
+        try:
+            response = client.get_object(Bucket=bucket, Key=storage_key)  # type: ignore[attr-defined]
+        except ClientError as exc:
+            response_meta = getattr(exc, "response", None) or {}
+            error = response_meta.get("Error") or {}
+            code = str(error.get("Code") or "")
+            status = (response_meta.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if code in {"NoSuchKey", "404"} or status == 404:
+                raise FileNotFoundError(storage_key) from exc
+            raise SystemExit(
+                f"S3 get_object failed for {storage_key!r}: {code or 'ClientError'} (HTTP {status})"
+            ) from exc
+        body = response["Body"]
+        total_bytes = 0
+        try:
+            with dest.open("wb") as handle:
+                while True:
+                    chunk = body.read(65536)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    total_bytes += len(chunk)
+        finally:
+            _close_quietly(body)
+        return total_bytes
+    finally:
+        if owns_client:
+            _close_quietly(client)
 
 
 def object_backup_name(storage_key: str) -> str:
-    return storage_key.replace("/", "__")
+    """Use a fixed-length key-derived filename, not an ambiguous path flattening."""
+    return sha256_bytes(storage_key.encode("utf-8"))
 
 
 def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, int]:
@@ -462,24 +802,59 @@ def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, 
     missing: list[str] = []
     object_entries: dict[str, dict[str, object]] = {}
     root = local_storage_root()
-    for key in referenced:
-        rel = object_backup_name(key)
-        dest = objects_dir / rel
-        try:
-            if kind == "local":
-                size = copy_local_object(root, key, dest)
-            else:
-                size = copy_s3_object(key, dest)
-            present.append(key)
-            object_entries[key] = {
-                "backup_name": rel,
-                "sha256": sha256_file(dest),
-                "size_bytes": size,
-            }
-        except FileNotFoundError:
-            missing.append(key)
-        except ValueError as err:
-            raise SystemExit(str(err)) from err
+    s3_client: object | None = None
+    s3_bucket: str | None = None
+    azure_config: AzureStorageConfig | None = None
+    legacy_s3_client: object | None = None
+    legacy_s3_bucket: str | None = None
+    if kind != "local" and referenced:
+        if kind == "azure":
+            azure_config = load_azure_config()
+            if _env_flag_enabled(os.environ.get(LEGACY_S3_FALLBACK_ENV)):
+                legacy_s3_client, legacy_s3_bucket = _build_s3_client()
+        else:
+            s3_client, s3_bucket = _build_s3_client()
+    try:
+        for key in referenced:
+            rel = object_backup_name(key)
+            dest = objects_dir / rel
+            if dest.exists():
+                raise SystemExit("Duplicate object backup destination; refusing to overwrite.")
+            try:
+                source: str | None = None
+                if kind == "local":
+                    size = copy_local_object(root, key, dest)
+                elif kind == "azure":
+                    assert azure_config is not None
+                    try:
+                        size = copy_azure_object(key, dest, config=azure_config)
+                        source = "azure"
+                    except FileNotFoundError:
+                        if legacy_s3_client is None:
+                            raise
+                        assert legacy_s3_bucket is not None
+                        size = copy_s3_object(
+                            key, dest, client=legacy_s3_client, bucket=legacy_s3_bucket
+                        )
+                        source = "s3"
+                else:
+                    size = copy_s3_object(key, dest, client=s3_client, bucket=s3_bucket)
+                present.append(key)
+                entry: dict[str, object] = {
+                    "backup_name": rel,
+                    "sha256": sha256_file(dest),
+                    "size_bytes": size,
+                }
+                if source is not None:
+                    entry["source"] = source
+                object_entries[key] = entry
+            except FileNotFoundError:
+                missing.append(key)
+            except ValueError as err:
+                raise SystemExit(str(err)) from err
+    finally:
+        _close_quietly(s3_client)
+        _close_quietly(legacy_s3_client)
     reconciliation = Reconciliation(len(referenced), len(present), missing)
     if missing:
         raise SystemExit(f"Referenced objects missing from storage: {missing}")
@@ -512,10 +887,13 @@ def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, 
 def run_backup(target: str, output_dir: Path, quiesced: bool) -> dict[str, object]:
     if not quiesced:
         raise SystemExit("Refusing backup without --quiesced acknowledgement.")
-    refuse_existing_destination(output_dir)
+    # A bundle holds the full database dump and media; keep every created file
+    # and directory owner-only instead of the process default umask.
+    previous_umask = os.umask(0o077)
     token: str | None = None
     staging: Path | None = None
     try:
+        refuse_existing_destination(output_dir)
         token = acquire_lock(output_dir, target)
         staging = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent))
         payload, total_bytes, object_count = capture_staged(target, staging)
@@ -532,6 +910,7 @@ def run_backup(target: str, output_dir: Path, quiesced: bool) -> dict[str, objec
             shutil.rmtree(staging, ignore_errors=True)
         if token is not None:
             release_lock(output_dir, token)
+        os.umask(previous_umask)
 
 
 def build_parser() -> argparse.ArgumentParser:

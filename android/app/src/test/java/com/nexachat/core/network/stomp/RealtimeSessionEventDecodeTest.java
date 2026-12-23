@@ -83,6 +83,109 @@ public final class RealtimeSessionEventDecodeTest {
     }
 
     @Test
+    public void conversationUpdatedDecodesWallpaperFields() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"CONVERSATION_UPDATED\",\"conversationId\":\"c-wp\","
+                + "\"payload\":{\"conversationId\":\"c-wp\",\"change\":\"WALLPAPER_UPDATED\","
+                + "\"wallpaperKey\":\"photo:deadbeef01\",\"wallpaperDim\":45}}"));
+        ChatEvent.ConversationUpdated event =
+                (ChatEvent.ConversationUpdated) observer.awaitCount(1).values().get(0);
+        assertEquals("c-wp", event.getConversationId());
+        assertEquals("WALLPAPER_UPDATED", event.getChange());
+        assertEquals("photo:deadbeef01", event.getWallpaperKey());
+        assertEquals(Integer.valueOf(45), event.getWallpaperDim());
+    }
+
+    @Test
+    public void everyOpenSubscribesTheActivityQueue() {
+        TokenStore store = tokenStore(true);
+        StompClient stomp = stomp();
+        when(stomp.connect(any(), any())).thenReturn(Flowable.just(StompClient.State.Open.INSTANCE));
+        session(store, stomp, null, true);
+
+        verify(stomp, times(1)).subscribe(RealtimeSession.USER_ACTIVITY_DESTINATION);
+        verify(stomp, times(1)).subscribe(RealtimeSession.USER_INBOX_DESTINATION);
+        verify(stomp, times(1)).subscribe(RealtimeSession.USER_PRESENCE_DESTINATION);
+    }
+
+    @Test
+    public void activityCreatedDecodesPayloadFields() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"ACTIVITY_CREATED\",\"conversationId\":null,"
+                + "\"serverTs\":\"2026-12-19T03:04:05Z\",\"payload\":{\"id\":\"act-1\","
+                + "\"kind\":\"FRIEND_REQUEST\",\"actorId\":\"u-9\",\"actorName\":\"Lan\","
+                + "\"actorAvatarUrl\":\"https://cdn.example/a.jpg\",\"targetId\":\"u-1\","
+                + "\"createdAt\":\"2026-12-19T03:04:04Z\"}}"));
+        ChatEvent.ActivityCreated event =
+                (ChatEvent.ActivityCreated) observer.awaitCount(1).values().get(0);
+        assertEquals("act-1", event.id());
+        assertEquals("act-1", event.getId());
+        assertEquals("FRIEND_REQUEST", event.kind());
+        assertEquals("u-9", event.actorId());
+        assertEquals("Lan", event.actorName());
+        assertEquals("https://cdn.example/a.jpg", event.actorAvatarUrl());
+        assertEquals("u-1", event.targetId());
+        assertEquals("2026-12-19T03:04:04Z", event.createdAt());
+        assertEquals("2026-12-19T03:04:05Z", event.serverTs());
+        assertEquals(null, event.conversationId());
+        observer.assertNoErrors();
+    }
+
+    @Test
+    public void activityCreatedToleratesOptionalFields() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"ACTIVITY_CREATED\","
+                + "\"payload\":{\"id\":\"act-2\",\"kind\":\"FRIEND_ACCEPTED\","
+                + "\"actorId\":\"u-3\",\"actorName\":\"Minh\"}}"));
+        ChatEvent.ActivityCreated event =
+                (ChatEvent.ActivityCreated) observer.awaitCount(1).values().get(0);
+        assertEquals("act-2", event.id());
+        assertEquals("FRIEND_ACCEPTED", event.kind());
+        assertEquals("u-3", event.actorId());
+        assertEquals("Minh", event.actorName());
+        assertEquals(null, event.actorAvatarUrl());
+        assertEquals(null, event.targetId());
+        assertEquals(null, event.createdAt());
+        assertEquals(null, event.serverTs());
+        observer.assertNoErrors();
+    }
+
+    @Test
+    public void malformedActivityCreatedPayloadBecomesUnknownAndStreamSurvives() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        // Missing kind: nothing actionable to present.
+        frames.onNext(message("{\"eventType\":\"ACTIVITY_CREATED\",\"payload\":{\"id\":\"act-1\"}}"));
+        // Malformed payload shape (object where id should be text): typed parse
+        // fails into Unknown without killing the stream.
+        frames.onNext(message("{\"eventType\":\"ACTIVITY_CREATED\","
+                + "\"payload\":{\"id\":{\"bad\":true},\"kind\":\"FRIEND_REQUEST\"}}"));
+        // Valid event after malformed frames still decodes.
+        frames.onNext(message("{\"eventType\":\"ACTIVITY_CREATED\",\"payload\":{\"id\":\"act-3\","
+                + "\"kind\":\"FRIEND_REQUEST\",\"actorId\":\"u-4\",\"actorName\":\"An\"}}"));
+        observer.awaitCount(3);
+        assertTrue(observer.values().get(0) instanceof ChatEvent.Unknown);
+        assertTrue(observer.values().get(1) instanceof ChatEvent.Unknown);
+        ChatEvent.ActivityCreated valid =
+                (ChatEvent.ActivityCreated) observer.values().get(2);
+        assertEquals("act-3", valid.id());
+        assertEquals("FRIEND_REQUEST", valid.kind());
+        observer.assertNoErrors();
+    }
+
+    @Test
+    public void signedInAgainAfterLogoutRestoresActivityQueue() {
+        TokenStore store = tokenStore(true);
+        StompClient stomp = stomp();
+        when(stomp.connect(any(), any())).thenReturn(Flowable.just(StompClient.State.Open.INSTANCE));
+        session(store, stomp, null, true);
+        verify(stomp, times(1)).subscribe(RealtimeSession.USER_ACTIVITY_DESTINATION);
+    }
+
+    @Test
     public void everyOpenResubscribesPresenceQueue() {
         TokenStore store = tokenStore(true);
         StompClient stomp = stomp();
@@ -132,6 +235,7 @@ public final class RealtimeSessionEventDecodeTest {
         verify(stomp).subscribe(RealtimeSession.USER_INBOX_DESTINATION);
         verify(stomp).subscribe(RealtimeSession.USER_ERRORS_DESTINATION);
         verify(stomp).subscribe(RealtimeSession.USER_PRESENCE_DESTINATION);
+        verify(stomp).subscribe(RealtimeSession.USER_ACTIVITY_DESTINATION);
         verify(stomp, never()).subscribe(RealtimeSession.TOPIC_PREFIX + "previous-account");
     }
 
@@ -182,6 +286,42 @@ public final class RealtimeSessionEventDecodeTest {
     }
 
     @Test
+    public void scheduledMessageUpdatedDecodesTerminalPayload() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"SCHEDULED_MESSAGE_UPDATED\","
+                + "\"conversationId\":\"c-1\",\"serverTs\":\"2026-12-01T02:00:01Z\","
+                + "\"payload\":{\"scheduledId\":\"s-1\",\"clientMessageId\":\"cm-1\","
+                + "\"status\":\"FAILED\",\"failureCode\":\"FAILED_RETRY_EXHAUSTED\","
+                + "\"sendAt\":\"2026-12-01T02:00:00Z\",\"sentMessageId\":null}}"));
+        ChatEvent.ScheduledMessageUpdated event =
+                (ChatEvent.ScheduledMessageUpdated) observer.awaitCount(1).values().get(0);
+        assertEquals("c-1", event.getConversationId());
+        assertEquals("s-1", event.getScheduledId());
+        assertEquals("cm-1", event.getClientMessageId());
+        assertEquals("FAILED", event.getStatus());
+        assertEquals("FAILED_RETRY_EXHAUSTED", event.getFailureCode());
+        assertEquals("2026-12-01T02:00:00Z", event.getSendAt());
+        assertEquals(null, event.getSentMessageId());
+        observer.assertNoErrors();
+    }
+
+    @Test
+    public void scheduledMessageUpdatedToleratesAMinimalPayload() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"SCHEDULED_MESSAGE_UPDATED\","
+                + "\"conversationId\":\"c-1\",\"payload\":{\"scheduledId\":\"s-2\","
+                + "\"status\":\"SENT\",\"sentMessageId\":\"m-44\"}}"));
+        ChatEvent.ScheduledMessageUpdated event =
+                (ChatEvent.ScheduledMessageUpdated) observer.awaitCount(1).values().get(0);
+        assertEquals("s-2", event.getScheduledId());
+        assertEquals("SENT", event.getStatus());
+        assertEquals("m-44", event.getSentMessageId());
+        observer.assertNoErrors();
+    }
+
+    @Test
     public void errorQueueDecodesBothCodes() {
         RealtimeSession session = session(true, "errors-sub");
         TestSubscriber<ChatEvent> observer = session.getEvents().test();
@@ -198,6 +338,20 @@ public final class RealtimeSessionEventDecodeTest {
         assertEquals("client-1", first.getClientMessageId());
         assertEquals("INTERNAL_ERROR", second.getCode());
         assertEquals(null, second.getClientMessageId());
+    }
+
+    @Test
+    public void errorQueuePreservesCallAttribution() {
+        RealtimeSession session = session(true, "errors-sub");
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(new StompFrame(StompCommand.MESSAGE,
+                java.util.Collections.singletonMap("subscription", "errors-sub"),
+                "{\"code\":\"NOT_MEMBER\",\"callId\":\"call-9\",\"conversationId\":\"conv-3\"}"));
+        observer.awaitCount(1);
+        ChatEvent.SendRejected event = (ChatEvent.SendRejected) observer.values().get(0);
+        assertEquals("NOT_MEMBER", event.getCode());
+        assertEquals("call-9", event.getCallId());
+        assertEquals("conv-3", event.getConversationId());
     }
 
     @Test

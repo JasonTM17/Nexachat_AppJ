@@ -26,6 +26,8 @@ import org.webrtc.Camera1Enumerator;
 import org.webrtc.Camera2Enumerator;
 import org.webrtc.CameraEnumerator;
 import org.webrtc.CameraVideoCapturer;
+import org.webrtc.DefaultVideoDecoderFactory;
+import org.webrtc.DefaultVideoEncoderFactory;
 import org.webrtc.EglBase;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
@@ -51,8 +53,12 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private static final int VIDEO_CAPTURE_WIDTH = 640;
     private static final int VIDEO_CAPTURE_HEIGHT = 480;
     private static final int VIDEO_CAPTURE_FPS = 24;
+    /** Playout volume while another app only asked the call to duck. */
+    private static final double DUCKED_REMOTE_VOLUME = 0.2;
     private static final Object FACTORY_LOCK = new Object();
     private static PeerConnectionFactory sharedFactory;
+    // Codecs and call-local camera/render contexts share textures through this process-owned root.
+    private static EglBase sharedVideoEglBase;
     @SuppressWarnings("unused")
     private static AudioDeviceModule sharedAudioDeviceModule;
 
@@ -64,22 +70,29 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         thread.setDaemon(true);
         return thread;
     });
+    private final IceRecoveryWatchdog iceRecoveryWatchdog = new IceRecoveryWatchdog(mediaExecutor);
     private final AtomicLong generation = new AtomicLong();
 
     private volatile boolean muted;
     private volatile boolean speakerOn;
     private volatile boolean cameraOn;
+    private volatile boolean focusMuted;
     private volatile Listener listener;
     private PeerConnection peerConnection;
     private AudioSource localAudioSource;
     private AudioTrack localAudioTrack;
     private CallMediaType activeMediaType = CallMediaType.AUDIO;
-    private EglBase eglBase;
+    private final Object eglLock = new Object();
+    private volatile EglBase eglBase;
     private SurfaceTextureHelper surfaceTextureHelper;
     private VideoCapturer videoCapturer;
+    private CameraEnumerator cameraDevices;
+    private boolean frontFacingCamera = true;
+    private boolean cameraSwitchInProgress;
     private VideoSource localVideoSource;
     private VideoTrack localVideoTrack;
     private VideoTrack remoteVideoTrack;
+    private AudioTrack remoteAudioTrack;
     private long activeGeneration;
     private long failedGeneration = -1L;
     private boolean remoteDescriptionSet;
@@ -90,9 +103,6 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private AudioDeviceInfo previousCommunicationDevice;
     private boolean audioFocusHeld;
     private AudioFocusRequest audioFocusRequest;
-    private AudioManager.OnAudioFocusChangeListener legacyAudioFocusListener;
-    private PeerConnection.IceConnectionState lastIceState = PeerConnection.IceConnectionState.NEW;
-    private ScheduledFuture<?> disconnectTimeout;
     private ScheduledFuture<?> connectTimeout;
     private final List<IceCandidate> pendingRemoteIce = new ArrayList<>();
 
@@ -117,19 +127,19 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             activeGeneration = callGeneration;
             activeMediaType = requestedMediaType;
             cameraOn = requestedMediaType == CallMediaType.VIDEO;
+            frontFacingCamera = true;
+            cameraSwitchInProgress = false;
             listener = callListener;
             failedGeneration = -1L;
             connectedReported = false;
             remoteDescriptionSet = false;
+            focusMuted = false;
             pendingRemoteIce.clear();
-            lastIceState = PeerConnection.IceConnectionState.NEW;
             try {
                 PeerConnectionFactory factory = getFactory();
-                enterCommunicationMode();
-                PeerConnection.RTCConfiguration configuration = new PeerConnection.RTCConfiguration(
-                        toRtcIceServers(iceConfig));
-                configuration.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
-                peerConnection = factory.createPeerConnection(configuration, new PeerObserver(callGeneration));
+                enterCommunicationMode(callGeneration);
+                peerConnection = factory.createPeerConnection(
+                        peerConfiguration(iceConfig), new PeerObserver(callGeneration));
                 if (peerConnection == null) throw new IllegalStateException("Peer connection unavailable");
 
                 MediaConstraints audioConstraints = new MediaConstraints();
@@ -141,7 +151,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                         "googAutoGainControl", "true"));
                 localAudioSource = factory.createAudioSource(audioConstraints);
                 localAudioTrack = factory.createAudioTrack(AUDIO_TRACK_ID, localAudioSource);
-                localAudioTrack.setEnabled(!muted);
+                applyMicEnabled();
                 peerConnection.addTrack(localAudioTrack, Collections.singletonList(AUDIO_STREAM_ID));
                 if (activeMediaType == CallMediaType.VIDEO) {
                     setupLocalVideo(factory, callGeneration);
@@ -183,6 +193,8 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                         if (remoteDescription.type == SessionDescription.Type.OFFER) {
                             stopIncomingVideoForVoiceAnswer();
                             createDescription(callGeneration, false);
+                        } else if (remoteDescription.type == SessionDescription.Type.ANSWER) {
+                            stopCaptureIfPeerDeclinedVideo(callGeneration);
                         }
                     });
                 }
@@ -216,6 +228,44 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         }
     }
 
+    /**
+     * Caller side of an answer-as-voice call: the answer carries the video section
+     * as inactive, which leaves the negotiated transceiver direction INACTIVE. Without
+     * reacting to that the caller would keep the capturer and preview running for the
+     * whole call even though the peer never receives a single frame. Stop capturing
+     * and surface the camera-unavailable event so the session drops the camera state.
+     * Runs on mediaExecutor; inspection failures never fail the call.
+     */
+    private void stopCaptureIfPeerDeclinedVideo(long callGeneration) {
+        if (activeMediaType != CallMediaType.VIDEO || !cameraOn) return;
+        if (peerDeclinedVideo()) {
+            stopCapture();
+            markCameraUnavailable(callGeneration);
+        }
+    }
+
+    /**
+     * True when the applied remote description negotiated the video m-line
+     * INACTIVE — the peer answered voice-only and no frame will ever be
+     * received for the rest of this call. Inspection is best-effort: any
+     * failure fails open to the pre-fix behavior rather than risking the call.
+     */
+    private boolean peerDeclinedVideo() {
+        if (peerConnection == null) return false;
+        try {
+            for (RtpTransceiver transceiver : peerConnection.getTransceivers()) {
+                if (transceiver.getMediaType() != MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO) {
+                    continue;
+                }
+                return transceiver.getCurrentDirection()
+                        == RtpTransceiver.RtpTransceiverDirection.INACTIVE;
+            }
+        } catch (RuntimeException ignored) {
+            // Direction inspection is best-effort; keep the call regardless.
+        }
+        return false;
+    }
+
     @Override
     public void onRemoteIce(CallSignal.IceCandidate candidate) {
         if (candidate == null || candidate.getCandidate() == null) return;
@@ -239,7 +289,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         long callGeneration = generation.get();
         mediaExecutor.execute(() -> {
             if (isCurrent(callGeneration) && localAudioTrack != null) {
-                localAudioTrack.setEnabled(!muted);
+                applyMicEnabled();
             }
         });
     }
@@ -259,6 +309,16 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         long callGeneration = generation.get();
         mediaExecutor.execute(() -> {
             if (!isActive(callGeneration)) return;
+            if (enabled && (videoCapturer == null || peerDeclinedVideo())) {
+                // No capturer exists (no camera device, permission or HAL loss),
+                // or the peer answered voice-only and the video m-line is dead
+                // for the rest of this call: nothing can ever reach the peer —
+                // keep the engine honest instead of letting the session claim
+                // "camera on". markCameraUnavailable resets cameraOn and
+                // re-fires the event for the UI.
+                markCameraUnavailable(callGeneration);
+                return;
+            }
             if (localVideoTrack != null) localVideoTrack.setEnabled(enabled);
             if (videoCapturer == null) return;
             if (enabled) {
@@ -273,16 +333,51 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     public void switchCamera() {
         long callGeneration = generation.get();
         mediaExecutor.execute(() -> {
-            if (isActive(callGeneration) && videoCapturer instanceof CameraVideoCapturer) {
-                ((CameraVideoCapturer) videoCapturer).switchCamera(null);
+            if (!isActive(callGeneration) || !cameraOn || cameraSwitchInProgress
+                    || !(videoCapturer instanceof CameraVideoCapturer capturer)) {
+                return;
+            }
+            try {
+                String target = oppositeCameraName(cameraDevices, frontFacingCamera);
+                if (target == null) return;
+                cameraSwitchInProgress = true;
+                capturer.switchCamera(new CameraVideoCapturer.CameraSwitchHandler() {
+                    @Override public void onCameraSwitchDone(boolean isFrontCamera) {
+                        mediaExecutor.execute(() -> {
+                            if (!isActive(callGeneration)) return;
+                            cameraSwitchInProgress = false;
+                            frontFacingCamera = isFrontCamera;
+                            publishLocalVideoTrack(callGeneration);
+                        });
+                    }
+
+                    @Override public void onCameraSwitchError(String errorDescription) {
+                        mediaExecutor.execute(() -> {
+                            if (isActive(callGeneration)) cameraSwitchInProgress = false;
+                        });
+                    }
+                }, target);
+            } catch (RuntimeException switchFailure) {
+                cameraSwitchInProgress = false;
+                markCameraUnavailable(callGeneration);
             }
         });
     }
 
+    static String oppositeCameraName(CameraEnumerator devices, boolean fromFrontCamera) {
+        if (devices == null) return null;
+        for (String name : devices.getDeviceNames()) {
+            if (fromFrontCamera ? devices.isBackFacing(name) : devices.isFrontFacing(name)) return name;
+        }
+        return null;
+    }
+
     @Override
     public Object videoEglContext() {
-        EglBase base = eglBase;
-        return base == null ? null : base.getEglBaseContext();
+        synchronized (eglLock) {
+            EglBase base = eglBase;
+            return base == null ? null : base.getEglBaseContext();
+        }
     }
 
     @Override
@@ -294,8 +389,9 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             if (current == null) return;
             VideoTrack local = localVideoTrack;
             VideoTrack remote = remoteVideoTrack;
+            boolean frontFacing = frontFacingCamera;
             postToMain(callGeneration, current, () -> {
-                current.onLocalVideoTrack(local);
+                current.onLocalVideoTrack(local, frontFacing);
                 current.onRemoteVideoTrack(remote);
             });
         });
@@ -367,14 +463,18 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
 
     /** Runs on mediaExecutor. Camera absence never fails the call: remote video still renders. */
     private void setupLocalVideo(PeerConnectionFactory factory, long callGeneration) {
-        eglBase = EglBase.create();
+        EglBase codecEglBase = sharedVideoEglBase;
+        EglBase created = EglBase.create(codecEglBase == null ? null : codecEglBase.getEglBaseContext());
+        synchronized (eglLock) {
+            eglBase = created;
+        }
         videoCapturer = createCameraCapturer(callGeneration);
         if (videoCapturer == null) {
             peerConnection.addTransceiver(
                     MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
                     new RtpTransceiver.RtpTransceiverInit(
                             RtpTransceiver.RtpTransceiverDirection.RECV_ONLY));
-            markCameraUnavailable();
+            markCameraUnavailable(callGeneration);
             return;
         }
         surfaceTextureHelper = SurfaceTextureHelper.create(
@@ -386,10 +486,16 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         localVideoTrack.setEnabled(cameraOn);
         peerConnection.addTrack(localVideoTrack, Collections.singletonList(VIDEO_STREAM_ID));
         if (cameraOn) startCapture();
+        publishLocalVideoTrack(callGeneration);
+    }
+
+    /** Runs on mediaExecutor after a track is created or its camera changes. */
+    private void publishLocalVideoTrack(long callGeneration) {
         Listener current = listener;
         if (current != null) {
             VideoTrack track = localVideoTrack;
-            postToMain(callGeneration, current, () -> current.onLocalVideoTrack(track));
+            boolean frontFacing = frontFacingCamera;
+            postToMain(callGeneration, current, () -> current.onLocalVideoTrack(track, frontFacing));
         }
     }
 
@@ -407,14 +513,14 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                     @Override public void onCameraError(String errorDescription) {
                         mediaExecutor.execute(() -> {
                             if (!isActive(callGeneration)) return;
-                            markCameraUnavailable();
+                            markCameraUnavailable(callGeneration);
                         });
                     }
 
                     @Override public void onCameraDisconnected() {
                         mediaExecutor.execute(() -> {
                             if (!isActive(callGeneration)) return;
-                            markCameraUnavailable();
+                            markCameraUnavailable(callGeneration);
                         });
                     }
 
@@ -428,12 +534,20 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             for (String name : names) {
                 if (devices.isFrontFacing(name)) {
                     VideoCapturer capturer = devices.createCapturer(name, eventsHandler);
-                    if (capturer != null) return capturer;
+                    if (capturer != null) {
+                        cameraDevices = devices;
+                        return capturer;
+                    }
                 }
             }
             for (String name : names) {
+                boolean frontFacing = devices.isFrontFacing(name);
                 VideoCapturer capturer = devices.createCapturer(name, eventsHandler);
-                if (capturer != null) return capturer;
+                if (capturer != null) {
+                    cameraDevices = devices;
+                    frontFacingCamera = frontFacing;
+                    return capturer;
+                }
             }
         } catch (RuntimeException | LinkageError ignored) {
             // A broken camera HAL leaves the call voice-only.
@@ -444,20 +558,21 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     /** Runs on mediaExecutor. */
     private void startCapture() {
         if (videoCapturer == null) return;
+        long callGeneration = generation.get();
         try {
             videoCapturer.startCapture(
                     VIDEO_CAPTURE_WIDTH, VIDEO_CAPTURE_HEIGHT, VIDEO_CAPTURE_FPS);
         } catch (RuntimeException captureFailure) {
-            markCameraUnavailable();
+            markCameraUnavailable(callGeneration);
         }
     }
 
     /** Runs on mediaExecutor: turns the camera off and tells the session it is gone. */
-    private void markCameraUnavailable() {
+    private void markCameraUnavailable(long callGeneration) {
         cameraOn = false;
         if (localVideoTrack != null) localVideoTrack.setEnabled(false);
         Listener current = listener;
-        if (current != null) current.onCameraUnavailable();
+        if (current != null) postToMain(callGeneration, current, current::onCameraUnavailable);
     }
 
     /** Runs on mediaExecutor. */
@@ -482,13 +597,41 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                     .setUseHardwareAcousticEchoCanceler(true)
                     .setUseHardwareNoiseSuppressor(true)
                     .createAudioDeviceModule();
-            sharedAudioDeviceModule = audioDeviceModule;
-            sharedFactory = PeerConnectionFactory.builder()
-                    .setAudioDeviceModule(audioDeviceModule)
-                    .createPeerConnectionFactory();
-            if (sharedFactory == null) throw new IllegalStateException("WebRTC factory unavailable");
-            return sharedFactory;
+            EglBase codecEglBase = null;
+            try {
+                try {
+                    codecEglBase = EglBase.create();
+                } catch (RuntimeException unavailable) {
+                    // Keep audio and byte-buffer codecs available if shared EGL cannot initialize.
+                }
+                EglBase.Context codecContext = codecEglBase == null
+                        ? null : codecEglBase.getEglBaseContext();
+                PeerConnectionFactory factory = PeerConnectionFactory.builder()
+                        .setAudioDeviceModule(audioDeviceModule)
+                        .setVideoEncoderFactory(new DefaultVideoEncoderFactory(codecContext, false, false))
+                        // Decode to buffers so renderer and luma inspection do not hold codec textures.
+                        .setVideoDecoderFactory(new DefaultVideoDecoderFactory(null))
+                        .createPeerConnectionFactory();
+                if (factory == null) throw new IllegalStateException("WebRTC factory unavailable");
+                sharedVideoEglBase = codecEglBase;
+                sharedAudioDeviceModule = audioDeviceModule;
+                sharedFactory = factory;
+                return factory;
+            } finally {
+                if (sharedFactory == null) {
+                    audioDeviceModule.release();
+                    if (codecEglBase != null) codecEglBase.release();
+                }
+            }
         }
+    }
+
+    static PeerConnection.RTCConfiguration peerConfiguration(IceConfig iceConfig) {
+        PeerConnection.RTCConfiguration configuration = new PeerConnection.RTCConfiguration(toRtcIceServers(iceConfig));
+        configuration.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+        // Either peer may acquire a new network while the original offerer stays connected.
+        configuration.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
+        return configuration;
     }
 
     private static List<PeerConnection.IceServer> toRtcIceServers(IceConfig config) {
@@ -560,7 +703,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     }
 
     @SuppressWarnings("deprecation")
-    private void enterCommunicationMode() {
+    private void enterCommunicationMode(long callGeneration) {
         if (audioManager == null || audioModeCaptured) return;
         previousAudioMode = audioManager.getMode();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -570,21 +713,71 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         }
         audioModeCaptured = true;
         audioManager.setMode(AudioManager.MODE_IN_COMMUNICATION);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    .setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build())
-                    .setOnAudioFocusChangeListener(change -> { })
-                    .build();
-            audioFocusHeld = audioManager.requestAudioFocus(audioFocusRequest)
-                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
-        } else {
-            legacyAudioFocusListener = change -> { };
-            audioFocusHeld = audioManager.requestAudioFocus(legacyAudioFocusListener,
-                    AudioManager.STREAM_VOICE_CALL, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
-                    == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+        // A call lasts minutes, so the request is a plain GAIN — GAIN_TRANSIENT would
+        // let the system hand the audio back the moment another app plays a sound.
+        // Focus changes mute, duck, or restore audio without failing the call.
+        AudioManager.OnAudioFocusChangeListener focusListener =
+                change -> handleAudioFocusChange(callGeneration, change);
+        audioFocusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                .setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build())
+                .setOnAudioFocusChangeListener(focusListener)
+                .build();
+        audioFocusHeld = audioManager.requestAudioFocus(audioFocusRequest)
+                == AudioManager.AUDIOFOCUS_REQUEST_GRANTED;
+    }
+
+    /**
+     * Focus callbacks arrive off the media thread; apply them on {@code mediaExecutor}
+     * with a generation guard like every other engine state change. Delivered after
+     * the session ended, they are ignored rather than failing the engine.
+     */
+    private void handleAudioFocusChange(long callGeneration, int focusChange) {
+        try {
+            mediaExecutor.execute(() -> {
+                if (!isActive(callGeneration)) return;
+                applyAudioFocusAction(CallAudioFocusPolicy.onFocusChange(focusChange));
+            });
+        } catch (RuntimeException ignored) {
+            // Executor is shutting down with the application process.
+        }
+    }
+
+    /** Runs on mediaExecutor. */
+    private void applyAudioFocusAction(CallAudioFocusPolicy.FocusAction action) {
+        switch (action) {
+            case MUTE_MIC:
+                focusMuted = true;
+                applyMicEnabled();
+                break;
+            case RESTORE_AUDIO:
+                focusMuted = false;
+                applyMicEnabled();
+                setRemoteDuckVolume(1.0);
+                break;
+            case DUCK:
+                setRemoteDuckVolume(DUCKED_REMOTE_VOLUME);
+                break;
+            case NONE:
+                break;
+        }
+    }
+
+    /** Runs on mediaExecutor: the mic stays off while either the user or a focus loss muted it. */
+    private void applyMicEnabled() {
+        if (localAudioTrack != null) localAudioTrack.setEnabled(!muted && !focusMuted);
+    }
+
+    /** Runs on mediaExecutor: ducking only lowers the received audio, never the mic. */
+    private void setRemoteDuckVolume(double volume) {
+        AudioTrack remote = remoteAudioTrack;
+        if (remote == null) return;
+        try {
+            remote.setVolume(volume);
+        } catch (RuntimeException ignored) {
+            // Ducking is best effort; the call continues at the previous volume.
         }
     }
 
@@ -592,14 +785,17 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         if (audioManager == null) return;
         CallAudioRoutePolicy.Route route = CallAudioRoutePolicy.routeFor(speakerOn);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            int targetType = route == CallAudioRoutePolicy.Route.SPEAKER
-                    ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
-            for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
-                if (device.getType() == targetType) {
-                    audioManager.setCommunicationDevice(device);
-                    return;
+            if (route == CallAudioRoutePolicy.Route.SPEAKER) {
+                for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
+                    if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        audioManager.setCommunicationDevice(device);
+                        return;
+                    }
                 }
+            } else {
+                // Release explicit speaker override so Android routes to connected
+                // Bluetooth/USB/wired headsets automatically, falling back to earpiece.
+                audioManager.clearCommunicationDevice();
             }
         } else {
             setLegacySpeakerRoute(route == CallAudioRoutePolicy.Route.SPEAKER);
@@ -615,17 +811,24 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private void restoreAudioMode() {
         if (audioManager == null || !audioModeCaptured) return;
         try {
-            if (audioFocusHeld) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest != null) {
-                    audioManager.abandonAudioFocusRequest(audioFocusRequest);
-                } else {
-                    audioManager.abandonAudioFocus(legacyAudioFocusListener);
-                }
+            if (audioFocusHeld && audioFocusRequest != null) {
+                audioManager.abandonAudioFocusRequest(audioFocusRequest);
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (previousCommunicationDevice == null) audioManager.clearCommunicationDevice();
-                else audioManager.setCommunicationDevice(previousCommunicationDevice);
-                previousCommunicationDevice = null;
+                try {
+                    if (previousCommunicationDevice == null) {
+                        audioManager.clearCommunicationDevice();
+                    } else {
+                        audioManager.setCommunicationDevice(previousCommunicationDevice);
+                    }
+                } catch (RuntimeException ignored) {
+                    // Previous headset may have disconnected mid-call; still clear route and restore audio mode.
+                    try {
+                        audioManager.clearCommunicationDevice();
+                    } catch (RuntimeException ignoredClear) { }
+                } finally {
+                    previousCommunicationDevice = null;
+                }
             } else {
                 restoreLegacySpeakerRoute();
             }
@@ -635,7 +838,6 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         } finally {
             audioFocusHeld = false;
             audioFocusRequest = null;
-            legacyAudioFocusListener = null;
             audioModeCaptured = false;
         }
     }
@@ -646,8 +848,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     }
 
     private void releasePeerResources() {
-        if (disconnectTimeout != null) disconnectTimeout.cancel(false);
-        disconnectTimeout = null;
+        iceRecoveryWatchdog.cancel();
         if (connectTimeout != null) connectTimeout.cancel(false);
         connectTimeout = null;
         if (peerConnection != null) {
@@ -672,6 +873,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             localVideoTrack = null;
         }
         remoteVideoTrack = null;
+        remoteAudioTrack = null;
         if (videoCapturer != null) {
             try {
                 videoCapturer.stopCapture();
@@ -687,6 +889,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             }
             videoCapturer = null;
         }
+        cameraDevices = null;
         if (localVideoSource != null) {
             localVideoSource.dispose();
             localVideoSource = null;
@@ -695,9 +898,13 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             surfaceTextureHelper.dispose();
             surfaceTextureHelper = null;
         }
-        if (eglBase != null) {
-            eglBase.release();
+        EglBase oldEgl;
+        synchronized (eglLock) {
+            oldEgl = eglBase;
             eglBase = null;
+        }
+        if (oldEgl != null) {
+            oldEgl.release();
         }
         activeMediaType = CallMediaType.AUDIO;
         cameraOn = false;
@@ -765,24 +972,10 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             try {
                 mediaExecutor.execute(() -> {
                     if (!isActive(callGeneration)) return;
-                    lastIceState = state;
-                    if (disconnectTimeout != null) {
-                        disconnectTimeout.cancel(false);
-                        disconnectTimeout = null;
-                    }
-                    if (state == PeerConnection.IceConnectionState.CONNECTED
-                            || state == PeerConnection.IceConnectionState.COMPLETED) {
-                        reportConnected(callGeneration);
-                    } else if (state == PeerConnection.IceConnectionState.DISCONNECTED) {
-                        disconnectTimeout = mediaExecutor.schedule(() -> {
-                            if (isActive(callGeneration)
-                                    && lastIceState == PeerConnection.IceConnectionState.DISCONNECTED) {
-                                reportFailure(callGeneration);
-                            }
-                        }, 15L, TimeUnit.SECONDS);
-                    } else if (state == PeerConnection.IceConnectionState.FAILED) {
-                        reportFailure(callGeneration);
-                    }
+                    iceRecoveryWatchdog.onState(state, connectedReported,
+                            () -> reportConnected(callGeneration), () -> {
+                                if (isActive(callGeneration)) reportFailure(callGeneration);
+                            });
                 });
             } catch (RuntimeException ignored) {
                 // Executor is shutting down with the application process.
@@ -814,6 +1007,14 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             MediaStreamTrack track = transceiver.getReceiver().track();
             if (track instanceof AudioTrack) {
                 track.setEnabled(true);
+                try {
+                    mediaExecutor.execute(() -> {
+                        if (!isActive(callGeneration)) return;
+                        remoteAudioTrack = (AudioTrack) track;
+                    });
+                } catch (RuntimeException ignored) {
+                    // Executor is shutting down with the application process.
+                }
             } else if (track instanceof VideoTrack) {
                 track.setEnabled(true);
                 try {

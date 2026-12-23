@@ -24,6 +24,35 @@ import org.junit.Test;
 
 public final class AccountDataCleanerTest {
     @Test
+    public void hiltProviderConstructorDefersDatabaseResolutionUntilUsed() {
+        AppDatabase database = mock(AppDatabase.class);
+        OutboxDao outboxDao = mock(OutboxDao.class);
+        when(database.outboxDao()).thenReturn(outboxDao);
+        when(outboxDao.assignLegacyOwner("user-1")).thenReturn(Completable.complete());
+        AtomicInteger resolutions = new AtomicInteger();
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                () -> {
+                    resolutions.incrementAndGet();
+                    return database;
+                },
+                mock(OfflineOutboxScheduler.class),
+                new SessionOperationTracker(),
+                () -> null,
+                () -> null,
+                () -> null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+
+        assertEquals(0, resolutions.get());
+        cleaner.assignLegacyOutboxOwner("user-1").test().assertComplete();
+        assertEquals(1, resolutions.get());
+    }
+
+    @Test
     public void cleanupWaitsForWorkerCancellationThenPreservesMessageOutbox() {
         AppDatabase database = mock(AppDatabase.class);
         SessionOperationTracker tracker = new SessionOperationTracker();
@@ -176,5 +205,117 @@ public final class AccountDataCleanerTest {
 
         assertEquals(1, saves.get());
         assertTrue(tracker.isActive());
+    }
+
+    @Test
+    public void sessionBoundaryWipesContactsCacheAndMediaCacheCleaner() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        com.nexachat.core.media.MediaCacheCleaner mediaCleaner =
+                mock(com.nexachat.core.media.MediaCacheCleaner.class);
+        when(mediaCleaner.clearForSessionBoundary()).thenReturn(Completable.complete());
+        ContactsRepository contacts = mock(ContactsRepository.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                () -> mediaCleaner,
+                () -> contacts);
+
+        cleaner.clearForSessionBoundary().blockingAwait();
+
+        verify(contacts).clearCache();
+        verify(mediaCleaner).clearForSessionBoundary();
+        verify(attachments).clearWorkingCopies();
+        verify(watermarks).clear();
+        verify(e2ee).wipeCurrent();
+    }
+
+    @Test
+    public void sessionBoundaryClearsConversationRepositoryAndLiveLocation() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        android.content.Context context = mock(android.content.Context.class);
+        when(context.getApplicationContext()).thenReturn(context);
+        com.nexachat.feature.chat.live.LiveLocationSender sender =
+                mock(com.nexachat.feature.chat.live.LiveLocationSender.class);
+        com.nexachat.feature.chat.live.LiveLocationTracker tracker =
+                mock(com.nexachat.feature.chat.live.LiveLocationTracker.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                null,
+                null,
+                () -> conversations,
+                context,
+                () -> sender,
+                () -> tracker);
+        // Run the serialized transition on this thread so the static service stop
+        // can be observed with a thread-local static mock.
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                scheduler -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try (org.mockito.MockedStatic<com.nexachat.feature.chat.live.LiveLocationShareService> service =
+                org.mockito.Mockito.mockStatic(com.nexachat.feature.chat.live.LiveLocationShareService.class)) {
+            cleaner.clearForSessionBoundary().blockingAwait();
+
+            verify(conversations).clearForSessionBoundary();
+            service.verify(() -> com.nexachat.feature.chat.live.LiveLocationShareService.stop(context));
+            verify(sender).resetForSessionBoundary();
+            verify(tracker).clearAll();
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
+
+    @Test
+    public void accountDeletionBoundaryClearsConversationRepositorySidecarPath() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                null,
+                null,
+                () -> conversations,
+                null,
+                null,
+                null);
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                scheduler -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try {
+            cleaner.clearForLogout(Completable.complete(), true).blockingAwait();
+
+            verify(database).clearAllTables();
+            // Account deletion uses the same boundary hook that wipes the
+            // InboxLastSenderStore sidecar inside ConversationRepository.
+            verify(conversations).clearForSessionBoundary();
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
     }
 }

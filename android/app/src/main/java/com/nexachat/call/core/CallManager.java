@@ -34,9 +34,18 @@ import java.util.logging.Logger;
 public final class CallManager implements AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger("CallManager");
     private static final long RING_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(50);
-    private static final long PUSH_INVITE_GRACE_MS = TimeUnit.SECONDS.toMillis(15);
     private static final long PUSH_REPLAY_WINDOW_MS = TimeUnit.SECONDS.toMillis(60);
+    private static final long CONNECTING_SIGNALING_GRACE_MS = TimeUnit.SECONDS.toMillis(15);
+    private static final long ACTIVE_SIGNALING_GRACE_MS = TimeUnit.SECONDS.toMillis(30);
     private static final int MAX_TERMINAL_CALL_IDS = 256;
+    /**
+     * How long a terminal signal stays parked when the transport cannot take it. Past the
+     * window the signal is dropped: the caller-side ring timeout already ends the call
+     * server-side, so a late REJECT/CANCEL/END only replays a decision the server made.
+     */
+    private static final long TERMINAL_SIGNAL_DELIVERY_WINDOW_MS = TimeUnit.SECONDS.toMillis(10);
+    /** Bounded wait for the STOMP transport that a push-woken answer started. */
+    private static final long PUSH_ACCEPT_DELIVERY_WINDOW_MS = TimeUnit.SECONDS.toMillis(10);
 
     public interface CallListener {
         void onCallChanged(CallSession session);
@@ -45,7 +54,7 @@ public final class CallManager implements AutoCloseable {
 
     /** Receives engine video tracks on the main thread so the call UI can attach sinks. */
     public interface CallVideoListener {
-        void onLocalVideoTrack(@Nullable Object videoTrack);
+        void onLocalVideoTrack(@Nullable Object videoTrack, boolean frontFacing);
         void onRemoteVideoTrack(@Nullable Object videoTrack);
     }
 
@@ -79,6 +88,22 @@ public final class CallManager implements AutoCloseable {
     private final Map<String, Long> terminalCallIds = new LinkedHashMap<>();
     private final Handler mainHandler;
     private final CompositeDisposable pendingSubscriptions = new CompositeDisposable();
+    private final CallSignalingClient.Listener signalingListener = new CallSignalingClient.Listener() {
+        @Override
+        public void onEvent(CallEvent event) {
+            scheduler.execute(() -> handleEvent(event));
+        }
+
+        @Override
+        public void onDisconnected() {
+            scheduler.execute(CallManager.this::handleSignalingDisconnected);
+        }
+
+        @Override
+        public void onConnected() {
+            scheduler.execute(CallManager.this::handleSignalingConnected);
+        }
+    };
 
     private volatile CallSession currentSession = CallSession.idle();
     @Nullable private volatile PushAdmission pushAdmission;
@@ -88,8 +113,14 @@ public final class CallManager implements AutoCloseable {
     private CallVideoListener videoListener;
     private Cancellable ringTimeout;
     private Cancellable reconnectGraceTimer;
+    private Cancellable pendingAcceptTimeout;
+    @Nullable private String pendingAcceptCallId;
     private boolean mediaStarted;
     private boolean mediaStartPending;
+    private boolean mediaConnected;
+    private boolean mediaStartedAsCaller;
+    private CallState reconnectResumeState;
+    private boolean signalingStarted;
     private boolean closed;
 
     /** Creates a manager backed by the app's authenticated call transport and REST API. */
@@ -148,26 +179,24 @@ public final class CallManager implements AutoCloseable {
         this.ringTimeoutMs = Math.max(1L, ringTimeoutMs);
         this.publishToAndroid = publishToAndroid;
         this.mainHandler = publishToAndroid ? new Handler(Looper.getMainLooper()) : null;
+    }
 
+    /**
+     * Starts the signaling transport on demand. The application calls this when the
+     * process enters the foreground; call use also ensures it has started. Idempotent
+     * and serialized with call-state mutations on the scheduler.
+     */
+    public void startSignaling() {
+        scheduler.execute(this::ensureSignalingStarted);
+    }
+
+    private void ensureSignalingStarted() {
+        if (signalingStarted || closed) return;
+        signalingStarted = true;
         try {
-            signaling.start(new CallSignalingClient.Listener() {
-                @Override
-                public void onEvent(CallEvent event) {
-                    scheduler.execute(() -> handleEvent(event));
-                }
-
-                @Override
-                public void onDisconnected() {
-                    scheduler.execute(CallManager.this::handleSignalingDisconnected);
-                }
-
-                @Override
-                public void onConnected() {
-                    scheduler.execute(CallManager.this::handleSignalingConnected);
-                }
-            });
+            signaling.start(signalingListener);
         } catch (RuntimeException exception) {
-            scheduler.execute(() -> notifyError(new CallError(CallError.Code.NETWORK)));
+            notifyError(new CallError(CallError.Code.NETWORK));
         }
     }
 
@@ -185,6 +214,7 @@ public final class CallManager implements AutoCloseable {
         CallMediaType resolvedMediaType = CallMediaType.orAudio(mediaType);
         scheduler.execute(() -> {
             if (closed || isCallInProgress(currentSession.getState())) return;
+            ensureSignalingStarted();
             if (blank(conversationId) || blank(peerUserId)) {
                 notifyError(new CallError(CallError.Code.VALIDATION_FAILED));
                 return;
@@ -300,6 +330,7 @@ public final class CallManager implements AutoCloseable {
                 emitter.onComplete();
                 return;
             }
+            ensureSignalingStarted();
 
             CallState state = currentSession.getState();
             boolean sameCall = callId.equals(currentSession.getCallId());
@@ -360,12 +391,14 @@ public final class CallManager implements AutoCloseable {
             ringTimeout = scheduler.schedule(
                     () -> {
                         if (isCurrentPushSession()) {
-                            // The grace timer ends a callee-side ringing call; the shared
-                            // decision maps PENDING_INCOMING to REJECT, which the server accepts.
+                            // Ring until the server-issued absolute deadline. The
+                            // STOMP invite (when connected) or a CALL_ENDED push
+                            // can cancel earlier; a push-only closed app still
+                            // gets the full ring window like the caller does.
                             finishLocal(CallEndReason.MISSED, null);
                         }
                     },
-                    Math.min(PUSH_INVITE_GRACE_MS, ringExpiresAtMs - now));
+                    Math.max(1L, ringExpiresAtMs - now));
             emitter.onSuccess(currentSession);
         }));
     }
@@ -426,6 +459,53 @@ public final class CallManager implements AutoCloseable {
                 active.getMediaType());
     }
 
+    /**
+     * Applies a terminal call state delivered by the server's high-priority
+     * CALL_ENDED push, for a closed or push-only session whose STOMP
+     * signalling was not connected. {@code ACCEPTED} means another device of
+     * this account answered: it only clears a still-ringing local session and
+     * is ignored by the device that is already connecting/active.
+     */
+    public void onPushCallEnded(@Nullable String callId, @Nullable String reasonText) {
+        if (blank(callId) || blank(reasonText)) return;
+        scheduler.execute(() -> {
+            String reason = reasonText.trim().toUpperCase(java.util.Locale.ROOT);
+            CallEndReason endReason = null;
+            boolean acceptedElsewhere = "ACCEPTED".equals(reason);
+            if (!acceptedElsewhere) {
+                switch (reason) {
+                    case "MISSED" -> endReason = CallEndReason.MISSED;
+                    case "CANCELLED" -> endReason = CallEndReason.CANCELLED;
+                    case "REJECTED" -> endReason = CallEndReason.REJECTED;
+                    case "BUSY" -> endReason = CallEndReason.BUSY;
+                    case "FAILED" -> endReason = CallEndReason.FAILED;
+                    case "COMPLETED" -> endReason = CallEndReason.COMPLETED;
+                    default -> {
+                        return;
+                    }
+                }
+            }
+            // Remember the terminal id even if no local session exists yet, so
+            // a delayed CALL_INVITE push cannot start a dead call afterwards.
+            rememberTerminalCall(callId, clock.getAsLong());
+            if (!matches(callId)
+                    || currentSession.getDirection() != CallSession.Direction.INCOMING) {
+                return;
+            }
+            CallState state = currentSession.getState();
+            if (acceptedElsewhere) {
+                if (isRinging(state)) {
+                    finishFromServer(CallEndReason.COMPLETED, null);
+                }
+                return;
+            }
+            if (isRinging(state) || state == CallState.CONNECTING
+                    || state == CallState.ACTIVE || state == CallState.RECONNECTING_NETWORK) {
+                finishFromServer(endReason, null);
+            }
+        });
+    }
+
     /** Rechecks the active push session after a TokenRefresher epoch/admission signal. */
     public void onSessionStateChanged() {
         scheduler.execute(() -> {
@@ -448,19 +528,15 @@ public final class CallManager implements AutoCloseable {
 
     private void acceptInternal(String callId, boolean voiceOnly) {
         scheduler.execute(() -> {
-            if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
-                discardStalePushCall(pushAdmission);
-                return;
-            }
-            if (!matches(callId) || (currentSession.getState() != CallState.INCOMING_RINGING
-                    && currentSession.getState() != CallState.PENDING_INCOMING)) return;
+            if (!canResolveIncomingCall(callId)) return;
             if (voiceOnly && currentSession.getMediaType() == CallMediaType.VIDEO) {
                 currentSession = currentSession.withMedia(CallMediaType.AUDIO, false);
                 publishSession();
             }
             cancelRingTimeout();
             cancelReconnectGraceTimer();
-            if (!send(currentSession.getConversationId(), CallSignal.Type.ACCEPT, callId)) {
+            if (!send(currentSession.getConversationId(), CallSignal.Type.ACCEPT, callId)
+                    && !parkPushAccept(callId, currentSession.getConversationId())) {
                 finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
                 return;
             }
@@ -469,17 +545,60 @@ public final class CallManager implements AutoCloseable {
         });
     }
 
+    /**
+     * A push-woken answer may race the STOMP reconnect started by the push
+     * admission. Park ACCEPT on the existing connected-flush queue for a
+     * bounded window instead of failing the call on the first closed socket.
+     * STOMP-invited calls keep the fail-fast path.
+     */
+    private boolean parkPushAccept(String callId, String conversationId) {
+        if (!isCurrentPushSession()) return false;
+        pendingOutboundSignals.add(new QueuedOutboundSignal(
+                conversationId,
+                CallSignal.control(CallSignal.Type.ACCEPT, callId),
+                safeDeadline(clock.getAsLong(), PUSH_ACCEPT_DELIVERY_WINDOW_MS)));
+        pendingAcceptCallId = callId;
+        clearPendingAcceptTimeout();
+        pendingAcceptTimeout = scheduler.schedule(() -> {
+            pendingAcceptTimeout = null;
+            if (!callId.equals(pendingAcceptCallId)) return;
+            pendingAcceptCallId = null;
+            if (matches(callId) && currentSession.getState() == CallState.CONNECTING) {
+                finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
+            }
+        }, PUSH_ACCEPT_DELIVERY_WINDOW_MS);
+        return true;
+    }
+
+    private void clearPendingAcceptTimeout() {
+        if (pendingAcceptTimeout != null) {
+            pendingAcceptTimeout.cancel();
+            pendingAcceptTimeout = null;
+        }
+    }
+
+    private void clearPendingAccept() {
+        clearPendingAcceptTimeout();
+        pendingAcceptCallId = null;
+    }
+
     /** Declines the matching incoming call. */
     public void reject(String callId) {
         scheduler.execute(() -> {
-            if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
-                discardStalePushCall(pushAdmission);
-                return;
-            }
-            if (!matches(callId) || (currentSession.getState() != CallState.INCOMING_RINGING
-                    && currentSession.getState() != CallState.PENDING_INCOMING)) return;
+            if (!canResolveIncomingCall(callId)) return;
             finish(CallEndReason.REJECTED, CallSignal.Type.REJECT, null);
         });
+    }
+
+    /** A delayed action for a different call must not invalidate the current push admission. */
+    private boolean canResolveIncomingCall(String callId) {
+        if (!matches(callId)) return false;
+        if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
+            discardStalePushCall(pushAdmission);
+            return false;
+        }
+        return currentSession.getState() == CallState.INCOMING_RINGING
+                || currentSession.getState() == CallState.PENDING_INCOMING;
     }
 
     /** Cancels an outgoing call that is still ringing. */
@@ -492,23 +611,32 @@ public final class CallManager implements AutoCloseable {
 
     /** Ends the current call, using CANCEL/REJECT while ringing and END after acceptance. */
     public void hangUp() {
+        scheduler.execute(this::hangUpCurrent);
+    }
+
+    /** Ends only the identified call, including when the action waited in the scheduler queue. */
+    public void hangUp(String callId) {
         scheduler.execute(() -> {
-            CallState state = currentSession.getState();
-            if (!isCallInProgress(state)) return;
-            CallSignal.Type signalType =
-                    CallTerminalSignal.forLocalFailure(state, false).signalType();
-            CallEndReason reason;
-            if (state == CallState.OUTGOING_RINGING) {
-                reason = CallEndReason.CANCELLED;
-            } else if (state == CallState.INCOMING_RINGING || state == CallState.PENDING_INCOMING) {
-                reason = CallEndReason.REJECTED;
-            } else {
-                reason = state == CallState.ACTIVE
-                        ? CallEndReason.COMPLETED
-                        : CallEndReason.CANCELLED;
-            }
-            finish(reason, signalType, null);
+            if (matches(callId)) hangUpCurrent();
         });
+    }
+
+    private void hangUpCurrent() {
+        CallState state = currentSession.getState();
+        if (!isCallInProgress(state)) return;
+        CallSignal.Type signalType =
+                CallTerminalSignal.forLocalFailure(state, false).signalType();
+        CallEndReason reason;
+        if (state == CallState.OUTGOING_RINGING) {
+            reason = CallEndReason.CANCELLED;
+        } else if (state == CallState.INCOMING_RINGING || state == CallState.PENDING_INCOMING) {
+            reason = CallEndReason.REJECTED;
+        } else {
+            reason = state == CallState.ACTIVE
+                    ? CallEndReason.COMPLETED
+                    : CallEndReason.CANCELLED;
+        }
+        finish(reason, signalType, null);
     }
 
     /** Changes the local microphone mute state. */
@@ -591,6 +719,35 @@ public final class CallManager implements AutoCloseable {
         });
     }
 
+    /** Immediately aborts any live or pending call when an account logs out or loses session validity. */
+    public void onSessionBoundary() {
+        scheduler.execute(() -> {
+            if (closed) return;
+            cancelRingTimeout();
+            cancelReconnectGraceTimer();
+            clearPendingAccept();
+            pendingSubscriptions.clear();
+            pendingRemoteSignals.clear();
+            pendingOutboundSignals.clear();
+            terminalCallIds.clear();
+            pushAdmission = null;
+            ringDeadlineMs = 0L;
+            reconnectResumeState = null;
+            rejectNewPushUntilMs = 0L;
+            if (isCallInProgress(currentSession.getState())) {
+                rememberTerminalCall(currentSession.getCallId(), clock.getAsLong());
+                stopMedia();
+                transition(CallState.ENDED, CallEndReason.FAILED, currentSession.getAnsweredAtMs());
+            } else {
+                stopMedia();
+                if (currentSession.getState() != CallState.IDLE) {
+                    currentSession = CallSession.idle();
+                    publishSession();
+                }
+            }
+        });
+    }
+
     @Override
     public void close() {
         scheduler.execute(() -> {
@@ -642,6 +799,9 @@ public final class CallManager implements AutoCloseable {
                     cancelRingTimeout();
                     transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
                     beginMedia(currentSession.getCallId(), true);
+                } else if (isRinging(currentSession.getState())) {
+                    // Another device of this account answered; stop ringing here.
+                    finishFromServer(CallEndReason.COMPLETED, null);
                 }
                 break;
             case CALL_REJECTED:
@@ -832,8 +992,8 @@ public final class CallManager implements AutoCloseable {
     }
 
     private void handleCallError(CallEvent event) {
-        // The shared /user/queue/errors envelope currently carries no callId.
-        // Do not let a delayed error from an earlier SEND end a newer call.
+        // Errors without a callId never reach this client (dropped upstream);
+        // a delayed error from an earlier SEND must not end a newer call.
         if (!matches(event.getCallId())) return;
         CallError error = CallError.fromServerCode(event.getErrorCode());
         notifyError(error);
@@ -898,8 +1058,9 @@ public final class CallManager implements AutoCloseable {
             String callId,
             boolean isCaller,
             CallRepository.Result<IceConfig> result) {
-        if (!matches(callId) || currentSession.getState() != CallState.CONNECTING) return;
+        if (!matches(callId)) return;
         mediaStartPending = false;
+        if (currentSession.getState() != CallState.CONNECTING) return;
         if (result == null || !result.isSuccess() || result.getValue() == null) {
             CallError error = result == null || result.getError() == null
                     ? new CallError(CallError.Code.NETWORK)
@@ -953,10 +1114,10 @@ public final class CallManager implements AutoCloseable {
                 }
 
                 @Override
-                public void onLocalVideoTrack(Object videoTrack) {
+                public void onLocalVideoTrack(Object videoTrack, boolean frontFacing) {
                     postToMain(() -> {
                         CallVideoListener listener = videoListener;
-                        if (listener != null) listener.onLocalVideoTrack(videoTrack);
+                        if (listener != null) listener.onLocalVideoTrack(videoTrack, frontFacing);
                     });
                 }
 
@@ -969,6 +1130,7 @@ public final class CallManager implements AutoCloseable {
                 }
             });
             mediaStarted = true;
+            mediaStartedAsCaller = isCaller;
             mediaEngine.setMuted(currentSession.isMuted());
             mediaEngine.setSpeaker(currentSession.isSpeakerOn());
             mediaEngine.setCameraEnabled(currentSession.isCameraOn());
@@ -998,31 +1160,51 @@ public final class CallManager implements AutoCloseable {
                 && state != CallState.ACTIVE
                 && state != CallState.RECONNECTING_NETWORK) return;
         CallSignal signal = new CallSignal(type, callId, sdp, candidate);
-        if (state == CallState.RECONNECTING_NETWORK) {
-            pendingOutboundSignals.add(new QueuedOutboundSignal(currentSession.getConversationId(), signal));
-            return;
+        String conversationId = currentSession.getConversationId();
+        if (state != CallState.RECONNECTING_NETWORK) {
+            if (signaling.send(conversationId, signal)) return;
+            if (state != CallState.ACTIVE || type != CallSignal.Type.ICE) {
+                finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
+                return;
+            }
+            // A candidate can hit the closed socket before its disconnect callback is delivered.
+            handleSignalingDisconnected();
         }
-        if (!signaling.send(currentSession.getConversationId(), signal)) {
-            finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
-        }
+        pendingOutboundSignals.add(new QueuedOutboundSignal(conversationId, signal, Long.MAX_VALUE));
     }
 
     private void markConnected(String callId) {
-        if (!matches(callId) || currentSession.getState() != CallState.CONNECTING) return;
-        transition(CallState.ACTIVE, null, clock.getAsLong());
+        if (!matches(callId)) return;
+        CallState state = currentSession.getState();
+        if (state != CallState.CONNECTING && state != CallState.RECONNECTING_NETWORK) return;
+        mediaConnected = true;
+        if (state == CallState.CONNECTING) {
+            transition(CallState.ACTIVE, null, clock.getAsLong());
+        }
     }
 
     private void handleSignalingDisconnected() {
-        if (currentSession.getState() == CallState.ACTIVE) {
+        if (closed) return;
+        CallState droppedState = currentSession.getState();
+        if (droppedState == CallState.ACTIVE || droppedState == CallState.CONNECTING) {
+            // CONNECTING is mid-ICE-setup with its own engine timeout; a brief
+            // transport blip must not kill a call that would connect a second later.
+            reconnectResumeState = droppedState;
             transition(CallState.RECONNECTING_NETWORK, null, currentSession.getAnsweredAtMs());
             cancelReconnectGraceTimer();
+            // An established call can keep media alive through Android's validated-network
+            // handoff. Let signaling return within the established ICE recovery window.
+            long graceMs = droppedState == CallState.ACTIVE
+                    ? ACTIVE_SIGNALING_GRACE_MS : CONNECTING_SIGNALING_GRACE_MS;
             reconnectGraceTimer = scheduler.schedule(() -> {
                 if (currentSession.getState() == CallState.RECONNECTING_NETWORK) {
                     finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
                 }
-            }, 15_000L);
-        } else if (isCallInProgress(currentSession.getState())
-                && currentSession.getState() != CallState.RECONNECTING_NETWORK) {
+            }, graceMs);
+        } else if (currentSession.getState() == CallState.OUTGOING_RINGING) {
+            // An outgoing ring needs signaling to carry the INVITE/answer; a push-backed
+            // incoming ring keeps its server-issued deadline and terminal pushes even
+            // while STOMP reconnects, so a transient socket drop must not silence it.
             finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
         }
     }
@@ -1030,26 +1212,78 @@ public final class CallManager implements AutoCloseable {
     private void handleSignalingConnected() {
         if (currentSession.getState() == CallState.RECONNECTING_NETWORK) {
             cancelReconnectGraceTimer();
-            transition(CallState.ACTIVE, null, currentSession.getAnsweredAtMs());
-            if (mediaEngine != null) {
+            CallState resumeState = reconnectResumeState == CallState.CONNECTING
+                    ? CallState.CONNECTING : CallState.ACTIVE;
+            // Media is P2P and may have finished ICE setup during the blip; a
+            // remembered connect means the call is already live and resumes
+            // straight into ACTIVE — and its fresh ICE must not be restarted.
+            boolean mediaCameUpDuringBlip = mediaConnected && resumeState == CallState.CONNECTING;
+            if (mediaCameUpDuringBlip) {
+                transition(CallState.ACTIVE, null, clock.getAsLong());
+            } else {
+                transition(resumeState, null, currentSession.getAnsweredAtMs());
+            }
+            if (resumeState == CallState.ACTIVE && mediaEngine != null && mediaStartedAsCaller) {
                 mediaEngine.restartIce();
+            }
+            if (!mediaConnected && !mediaStarted && resumeState == CallState.CONNECTING) {
+                // The ICE-config load that was in flight when the transport dropped
+                // is discarded by finishMediaStart; re-drive it or the call sits in
+                // CONNECTING forever with no engine and no timeout.
+                beginMedia(currentSession.getCallId(),
+                        currentSession.getDirection() == CallSession.Direction.OUTGOING);
             }
             List<CallSignal> queuedRemote = new ArrayList<>(pendingRemoteSignals);
             pendingRemoteSignals.clear();
             for (CallSignal pending : queuedRemote) deliverRemoteSignal(pending);
-            List<QueuedOutboundSignal> queued = new ArrayList<>(pendingOutboundSignals);
-            pendingOutboundSignals.clear();
-            for (QueuedOutboundSignal item : queued) {
-                signaling.send(item.conversationId, item.signal);
+        }
+        // Also outside RECONNECTING_NETWORK: a cold-start decline parks its terminal
+        // signal before the transport is up and expects it on this callback.
+        flushPendingOutboundSignals();
+    }
+
+    /**
+     * Relays queued outbound signals once the transport is open again. Terminal
+     * signals parked by {@link #sendSafely} expire with their delivery window; roaming
+     * media frames ({@code Long.MAX_VALUE}) never do.
+     */
+    private void flushPendingOutboundSignals() {
+        if (pendingOutboundSignals.isEmpty()) return;
+        long now = clock.getAsLong();
+        List<QueuedOutboundSignal> queued = new ArrayList<>(pendingOutboundSignals);
+        pendingOutboundSignals.clear();
+        for (QueuedOutboundSignal item : queued) {
+            if (item.expiresAtMs <= now) {
+                LOGGER.warning("terminal-signal=" + item.signal.getType()
+                        + " delivery-window-closed callId=" + idPrefix(item.signal.getCallId()));
+                continue;
+            }
+            boolean delivered;
+            try {
+                delivered = signaling.send(item.conversationId, item.signal);
+            } catch (RuntimeException exception) {
+                delivered = false;
+            }
+            if (!delivered) {
+                pendingOutboundSignals.add(item);
+            } else if (item.signal.getType() == CallSignal.Type.ACCEPT
+                    && item.signal.getCallId() != null
+                    && item.signal.getCallId().equals(pendingAcceptCallId)) {
+                clearPendingAccept();
             }
         }
     }
 
     private boolean send(String conversationId, CallSignal.Type type, String callId) {
+        ensureSignalingStarted();
         return signaling.send(conversationId, CallSignal.control(type, callId));
     }
 
-    /** Best-effort terminal signal: a throwing transport must not hold the terminal state open. */
+    /** Best-effort terminal signal. A dropping transport must not lose the decision:
+     *  while it cannot send now, the control frame is parked for one short delivery
+     *  window ({@link #TERMINAL_SIGNAL_DELIVERY_WINDOW_MS}) and flushed once the
+     *  signaling transport reconnects. A throwing transport must not hold the
+     *  terminal state open either. */
     private boolean sendSafely(String conversationId, CallSignal.Type type, String callId) {
         boolean sent;
         try {
@@ -1057,11 +1291,16 @@ public final class CallManager implements AutoCloseable {
         } catch (RuntimeException exception) {
             sent = false;
         }
-        if (!sent) {
-            // Signal type and call-id prefix only; never peer ids, names or tokens.
-            LOGGER.warning("terminal-signal=" + type + " not-delivered callId=" + idPrefix(callId));
+        if (sent) {
+            return true;
         }
-        return sent;
+        pendingOutboundSignals.add(new QueuedOutboundSignal(
+                conversationId,
+                CallSignal.control(type, callId),
+                safeDeadline(clock.getAsLong(), TERMINAL_SIGNAL_DELIVERY_WINDOW_MS)));
+        // Signal type and call-id prefix only; never peer ids, names or tokens.
+        LOGGER.warning("terminal-signal=" + type + " parked-for-reconnect callId=" + idPrefix(callId));
+        return false;
     }
 
     private static String idPrefix(String callId) {
@@ -1100,21 +1339,35 @@ public final class CallManager implements AutoCloseable {
         }
         CallSession old = currentSession;
         rememberTerminalCall(old.getCallId(), clock.getAsLong());
-        boolean sent = signalType == null
-                || sendSafely(old.getConversationId(), signalType, old.getCallId());
+        // Drop this call's reconnect backlog before parking its terminal signal below,
+        // or the wipe would undo the park the very next line.
         cancelRingTimeout();
         cancelReconnectGraceTimer();
+        clearPendingAccept();
         mediaStartPending = false;
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();
+        boolean sent = signalType == null
+                || sendSafely(old.getConversationId(), signalType, old.getCallId());
         stopMedia();
         ringDeadlineMs = 0L;
         transition(CallState.ENDED, reason, old.getAnsweredAtMs());
         if (error != null) {
             notifyError(error);
-        } else if (!sent) {
+        } else if (!sent && shouldNotifyTerminalError(reason)) {
             notifyError(new CallError(CallError.Code.NETWORK));
         }
+    }
+
+    /**
+     * Terminal-error policy: an error object always reaches the UI. An undelivered
+     * terminal signal is raised as a network error only when the call failed on its
+     * own; a user-chosen COMPLETED/CANCELLED/REJECTED end and a benign MISSED/BUSY
+     * must not raise a fake network-error dialog — the server's own ring timeout
+     * covers the silently missed REJECT/CANCEL.
+     */
+    static boolean shouldNotifyTerminalError(CallEndReason reason) {
+        return reason == CallEndReason.FAILED;
     }
 
     private void transition(CallState state, CallEndReason reason, Long answeredAtMs) {
@@ -1189,6 +1442,9 @@ public final class CallManager implements AutoCloseable {
     private void stopMedia() {
         boolean wasStarted = mediaStarted;
         mediaStarted = false;
+        mediaConnected = false;
+        mediaStartedAsCaller = false;
+        reconnectResumeState = null;
         mediaStartPending = false;
         if (!wasStarted || mediaEngine == null) {
             return;
@@ -1217,6 +1473,7 @@ public final class CallManager implements AutoCloseable {
         if (!admission.callId.equals(currentSession.getCallId())) return;
         cancelRingTimeout();
         cancelReconnectGraceTimer();
+        clearPendingAccept();
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();
         stopMedia();
@@ -1364,13 +1621,17 @@ public final class CallManager implements AutoCloseable {
         }
     }
 
+    /** One outbound frame parked until the signaling transport can take it again. */
     private static final class QueuedOutboundSignal {
         final String conversationId;
         final CallSignal signal;
+        /** System time after which a parked terminal frame is dropped, not replayed. */
+        final long expiresAtMs;
 
-        QueuedOutboundSignal(String conversationId, CallSignal signal) {
+        QueuedOutboundSignal(String conversationId, CallSignal signal, long expiresAtMs) {
             this.conversationId = conversationId;
             this.signal = signal;
+            this.expiresAtMs = expiresAtMs;
         }
     }
 }

@@ -150,6 +150,26 @@ public final class CallFrameCodecTest {
                 CallSignal.Type.ACCEPT, "call-1", null, null, CallMediaType.VIDEO)));
     }
 
+    @Test
+    public void inviteIgnoresAdditiveCallerIdentityAndE2eeFields() {
+        CallEvent event = codec.decodeEvent(
+                "{\"eventType\":\"CALL_INVITE\",\"callId\":\"call-12\","
+                        + "\"conversationId\":\"conversation-1\",\"fromUserId\":\"peer-1\","
+                        + "\"serverTs\":\"2026-12-15T00:00:00Z\","
+                        + "\"e2eeEnabled\":true,"
+                        + "\"callerDisplayName\":\"Quyen Ngoc\","
+                        + "\"callerAvatarUrl\":\"https://cdn.example/q.png\","
+                        + "\"payload\":{\"type\":\"INVITE\",\"callId\":\"call-12\","
+                        + "\"sdp\":null,\"candidate\":null,\"mediaType\":\"VIDEO\","
+                        + "\"callerDisplayName\":\"ignored\"}}");
+        assertNotNull(event);
+        assertEquals(CallEvent.Type.CALL_INVITE, event.getType());
+        assertEquals("call-12", event.getCallId());
+        assertEquals("conversation-1", event.getConversationId());
+        assertEquals("peer-1", event.getFromUserId());
+        assertEquals(CallMediaType.VIDEO, event.getSignal().getMediaType());
+    }
+
     private static String repeat(char value, int count) {
         StringBuilder result = new StringBuilder(count);
         for (int index = 0; index < count; index++) result.append(value);

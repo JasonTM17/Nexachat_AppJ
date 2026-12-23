@@ -42,6 +42,7 @@ public final class CallManagerTest {
                 50L,
                 false,
                 peerNames);
+        manager.startSignaling();
         manager.attachMediaEngine(media);
         scheduler.runCurrent();
     }
@@ -50,6 +51,66 @@ public final class CallManagerTest {
     public void tearDown() {
         manager.close();
         scheduler.runCurrent();
+    }
+
+    @Test
+    public void constructorDefersSignalingUntilExplicitStartAndStartIsIdempotent() {
+        FakeSignaling freshSignaling = new FakeSignaling();
+        CallManager lazy = new CallManager(
+                freshSignaling,
+                () -> CallRepository.Result.success(new IceConfig(Collections.emptyList(), 60)),
+                scheduler,
+                Runnable::run,
+                () -> nowMs,
+                () -> "call-lazy",
+                50L,
+                false,
+                peerNames);
+        try {
+            assertEquals("constructor must not start signaling", 0, freshSignaling.startCount);
+            assertNull(freshSignaling.listener);
+
+            lazy.startSignaling();
+            assertEquals("start stays serialized on the call scheduler",
+                    0, freshSignaling.startCount);
+            scheduler.runCurrent();
+            assertEquals(1, freshSignaling.startCount);
+
+            lazy.startSignaling();
+            lazy.startSignaling();
+            scheduler.runCurrent();
+            assertEquals("repeated foreground/start calls must not restart signaling",
+                    1, freshSignaling.startCount);
+        } finally {
+            lazy.close();
+            scheduler.runCurrent();
+        }
+    }
+
+    @Test
+    public void callUseStartsSignalingWithoutPriorForegroundStart() {
+        FakeSignaling freshSignaling = new FakeSignaling();
+        CallManager lazy = new CallManager(
+                freshSignaling,
+                () -> CallRepository.Result.success(new IceConfig(Collections.emptyList(), 60)),
+                scheduler,
+                Runnable::run,
+                () -> nowMs,
+                () -> "call-lazy-use",
+                50L,
+                false,
+                peerNames);
+        try {
+            lazy.startOutgoing("conversation-1", "peer-1", "Peer");
+            scheduler.runCurrent();
+
+            assertEquals(1, freshSignaling.startCount);
+            assertEquals(CallState.OUTGOING_RINGING, lazy.currentSessionForTest().getState());
+            assertEquals(CallSignal.Type.INVITE, freshSignaling.lastSignal().getType());
+        } finally {
+            lazy.close();
+            scheduler.runCurrent();
+        }
     }
 
     @Test
@@ -77,6 +138,67 @@ public final class CallManagerTest {
         assertEquals(CallEndReason.COMPLETED, session().getEndReason());
         assertEquals(CallSignal.Type.END, signaling.lastSignal().getType());
         assertEquals(1, media.stopCount);
+    }
+
+    @Test
+    public void queuedHangupDoesNotAffectNewCallWithDifferentId() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        assertEquals("call-1", manager.currentSessionSnapshot().getCallId());
+
+        signaling.emit(event(CallEvent.Type.CALL_CANCELLED, "call-1", null));
+        signaling.emit(invite("new-call", "conversation-2", "peer-2"));
+        // A notification action for the old call arrives before the queued events run.
+        assertEquals("call-1", manager.currentSessionSnapshot().getCallId());
+        manager.hangUp("call-1");
+        scheduler.runCurrent();
+
+        assertEquals("new-call", session().getCallId());
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertEquals(CallSignal.Type.INVITE, signaling.lastSignal().getType());
+    }
+
+    @Test
+    public void matchingIdBoundHangupStillCancelsOutgoingCall() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        manager.hangUp("call-1");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.CANCELLED, session().getEndReason());
+        assertEquals(CallSignal.Type.CANCEL, signaling.lastSignal().getType());
+        assertEquals("call-1", signaling.lastSignal().getCallId());
+    }
+
+    @Test
+    public void incomingCallAnsweredOnAnotherDeviceStopsRingingWithoutEcho() {
+        signaling.emit(invite("call-in", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-in", null));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.COMPLETED, session().getEndReason());
+        assertTrue("server event must not echo a terminal signal", signaling.sent.isEmpty());
+    }
+
+    @Test
+    public void pushOnlyIncomingCallAnsweredOnAnotherDeviceClearsPendingRing() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-answered", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-push-answered", null));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.COMPLETED, session().getEndReason());
+        assertTrue("server event must not echo a terminal signal", signaling.sent.isEmpty());
     }
 
     @Test
@@ -265,6 +387,98 @@ public final class CallManagerTest {
         manager.onSessionStateChanged();
         scheduler.runCurrent();
         manager.accept("call-old-account");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.IDLE, session().getState());
+        assertEquals(0, media.startCount);
+        assertTrue(signaling.sent.isEmpty());
+    }
+
+    @Test
+    public void staleAcceptLeavesDifferentPendingPushCallAvailable() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.accept("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertTrue(manager.isIncomingPushAdmissionCurrent("current-call"));
+        assertTrue(signaling.sent.isEmpty());
+        assertEquals(0, media.startCount);
+
+        manager.accept("current-call");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallSignal.Type.ACCEPT, signaling.lastSignal().getType());
+        assertEquals("current-call", signaling.lastSignal().getCallId());
+    }
+
+    @Test
+    public void staleVoiceAcceptLeavesDifferentIncomingPushCallAvailable() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        signaling.emit(videoInvite("current-call", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+
+        manager.acceptAsVoice("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertEquals(CallMediaType.VIDEO, session().getMediaType());
+        assertTrue(signaling.sent.isEmpty());
+        assertEquals(0, media.startCount);
+
+        manager.acceptAsVoice("current-call");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallMediaType.AUDIO, session().getMediaType());
+        assertEquals(CallSignal.Type.ACCEPT, signaling.lastSignal().getType());
+    }
+
+    @Test
+    public void staleRejectDoesNotStopDifferentActivePushCall() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        manager.accept("current-call");
+        scheduler.runCurrent();
+        media.listener.onConnected();
+        scheduler.runCurrent();
+        assertEquals(CallState.ACTIVE, session().getState());
+
+        manager.reject("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.ACTIVE, session().getState());
+        assertEquals(0, media.stopCount);
+        assertEquals(0, countSignals(CallSignal.Type.REJECT));
+
+        manager.hangUp();
+        scheduler.runCurrent();
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallSignal.Type.END, signaling.lastSignal().getType());
+        assertEquals(1, media.stopCount);
+    }
+
+    @Test
+    public void matchingAcceptCannotUseInvalidatedPushAdmission() {
+        AtomicBoolean sessionCurrent = new AtomicBoolean(true);
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, sessionCurrent::get);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        sessionCurrent.set(false);
+        manager.accept("current-call");
         scheduler.runCurrent();
 
         assertEquals(CallState.IDLE, session().getState());
@@ -502,7 +716,7 @@ public final class CallManagerTest {
         scheduler.runCurrent();
 
         assertEquals(CallState.RECONNECTING_NETWORK, session().getState());
-        scheduler.advanceBy(15_000L);
+        scheduler.advanceBy(30_000L);
 
         assertEquals(CallState.ENDED, session().getState());
         assertEquals(CallEndReason.FAILED, session().getEndReason());
@@ -603,7 +817,7 @@ public final class CallManagerTest {
         long deadline = nowMs + 20L;
         manager.admitIncomingPush(
                 "call-media-fix", "conversation-1", "peer-1", "Peer",
-                nowMs, "user-me", 1L, deadline, CallMediaType.AUDIO, () -> true).test();
+                nowMs, "user-me", 1L, deadline, CallMediaType.AUDIO, () -> true).test().assertNoErrors();
         scheduler.runCurrent();
         assertEquals(CallMediaType.AUDIO, session().getMediaType());
 
@@ -646,7 +860,7 @@ public final class CallManagerTest {
         scheduler.runCurrent();
 
         manager.setCallVideoListener(new CallManager.CallVideoListener() {
-            @Override public void onLocalVideoTrack(Object track) { }
+            @Override public void onLocalVideoTrack(Object track, boolean frontFacing) { }
             @Override public void onRemoteVideoTrack(Object track) { }
         });
         scheduler.runCurrent();
@@ -661,7 +875,7 @@ public final class CallManagerTest {
         scheduler.runCurrent();
 
         manager.setCallVideoListener(new CallManager.CallVideoListener() {
-            @Override public void onLocalVideoTrack(Object track) { }
+            @Override public void onLocalVideoTrack(Object track, boolean frontFacing) { }
             @Override public void onRemoteVideoTrack(Object track) { }
         });
         scheduler.runCurrent();
@@ -702,6 +916,34 @@ public final class CallManagerTest {
         assertEquals(CallEndReason.FAILED, session().getEndReason());
         assertEquals(1, countSignals(CallSignal.Type.CANCEL));
         assertEquals(2, signaling.sent.size());
+    }
+
+    @Test
+    public void signalingDisconnectDuringIncomingRingKeepsRingingUntilItsDeadline() {
+        signaling.emit(invite("call-in", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+
+        signaling.disconnect();
+        scheduler.runCurrent();
+
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertNull(session().getEndReason());
+    }
+
+    @Test
+    public void signalingDisconnectDuringPushOnlyRingKeepsTheServerWindowOpen() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-ring", nowMs + 20L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        signaling.disconnect();
+        scheduler.runCurrent();
+
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertNull(session().getEndReason());
     }
 
     @Test
@@ -790,6 +1032,144 @@ public final class CallManagerTest {
     }
 
     @Test
+    public void pushWithoutStompInviteRingsUntilTheServerDeadline() {
+        long deadline = nowMs + 45_000L;
+        TestObserver<CallSession> admission = admitPush("call-full-ring", deadline, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        scheduler.advanceBy(20_000L);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertEquals(0, countSignals(CallSignal.Type.REJECT));
+
+        scheduler.advanceBy(25_000L);
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.MISSED, session().getEndReason());
+        assertEquals(1, countSignals(CallSignal.Type.REJECT));
+    }
+
+    @Test
+    public void pushCallEndedCancelledStopsPendingIncomingWithoutEchoingTerminal() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-cancelled", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        manager.onPushCallEnded("call-push-cancelled", "CANCELLED");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.CANCELLED, session().getEndReason());
+        assertEquals(0, signaling.sent.size());
+    }
+
+    @Test
+    public void pushCallEndedMissedMarksPendingIncomingMissedWithoutEcho() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-missed", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.onPushCallEnded("call-push-missed", "MISSED");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.MISSED, session().getEndReason());
+        assertEquals(0, signaling.sent.size());
+    }
+
+    @Test
+    public void pushCallEndedAcceptedClearsOtherDeviceRingAsCompleted() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-accepted", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.onPushCallEnded("call-push-accepted", "ACCEPTED");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.COMPLETED, session().getEndReason());
+        assertEquals(0, signaling.sent.size());
+    }
+
+    @Test
+    public void pushWokenAcceptParksAcceptUntilSignalingConnects() {
+        signaling.disconnect();
+        scheduler.runCurrent();
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-accept", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.accept("call-push-accept");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(0, deliveredSignals(CallSignal.Type.ACCEPT));
+
+        signaling.connect();
+        scheduler.runCurrent();
+
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(1, deliveredSignals(CallSignal.Type.ACCEPT));
+        assertEquals("call-push-accept", signaling.lastSignal().getCallId());
+    }
+
+    @Test
+    public void pushWokenAcceptFailsAfterBoundedConnectWindow() {
+        signaling.disconnect();
+        scheduler.runCurrent();
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-accept-timeout", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.accept("call-push-accept-timeout");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+
+        scheduler.advanceBy(10_000L);
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.FAILED, session().getEndReason());
+        assertEquals(0, deliveredSignals(CallSignal.Type.ACCEPT));
+    }
+
+    @Test
+    public void terminalPushBeforeLateInviteSuppressesDeadCallReplay() {
+        manager.onPushCallEnded("call-late", "CANCELLED");
+        scheduler.runCurrent();
+
+        TestObserver<CallSession> admission = admitPush(
+                "call-late", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+
+        admission.assertNoValues();
+        assertEquals(CallState.IDLE, session().getState());
+    }
+
+    private long deliveredSignals(CallSignal.Type type) {
+        return signaling.delivered.stream().filter(signal -> signal.getType() == type).count();
+    }
+
+    @Test
+    public void pushCallEndedForAnotherCallDoesNotAffectCurrentRing() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-current", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.onPushCallEnded("call-older", "CANCELLED");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertEquals("call-current", session().getCallId());
+    }
+
+    @Test
     public void hangUpWhilePendingIncomingSendsExactlyOneReject() {
         TestObserver<CallSession> admission = admitPush(
                 "call-pending-hangup", nowMs + 20_000L, () -> true);
@@ -872,8 +1252,73 @@ public final class CallManagerTest {
         assertEquals(0, countSignals(CallSignal.Type.END));
     }
 
+    @Test
+    public void declineWhileTransportIsDownIsDeliveredOnceSignalingReconnects() {
+        signaling.connected = false;
+        TestObserver<CallSession> admission = admitPush(
+                "call-cold", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        manager.reject("call-cold");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.REJECTED, session().getEndReason());
+        assertEquals(1, countSignals(CallSignal.Type.REJECT));
+        assertTrue(signaling.delivered.isEmpty());
+
+        signaling.connect();
+        scheduler.runCurrent();
+
+        assertEquals(1, countDelivered(CallSignal.Type.REJECT));
+        assertEquals("call-cold", signaling.delivered.get(0).getCallId());
+
+        signaling.connect();
+        scheduler.runCurrent();
+
+        assertEquals(1, countDelivered(CallSignal.Type.REJECT));
+    }
+
+    @Test
+    public void parkedTerminalSignalIsDroppedOnceItsDeliveryWindowCloses() {
+        signaling.connected = false;
+        TestObserver<CallSession> admission = admitPush(
+                "call-expired", nowMs + 30_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.reject("call-expired");
+        scheduler.runCurrent();
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.REJECTED, session().getEndReason());
+
+        nowMs += 10_001L;
+        signaling.connect();
+        scheduler.runCurrent();
+
+        assertTrue(signaling.delivered.isEmpty());
+    }
+
+    @Test
+    public void anUndeliveredTerminalSignalOnlyRaisesAnErrorForFailedCalls() {
+        // COMPLETED/CANCELLED/REJECTED are user-chosen ends: a missing signal is
+        // logged, never shown to the user as a network-error dialog.
+        assertFalse(CallManager.shouldNotifyTerminalError(CallEndReason.COMPLETED));
+        assertFalse(CallManager.shouldNotifyTerminalError(CallEndReason.CANCELLED));
+        assertFalse(CallManager.shouldNotifyTerminalError(CallEndReason.REJECTED));
+        assertFalse(CallManager.shouldNotifyTerminalError(CallEndReason.MISSED));
+        assertFalse(CallManager.shouldNotifyTerminalError(CallEndReason.BUSY));
+        assertTrue(CallManager.shouldNotifyTerminalError(CallEndReason.FAILED));
+    }
+
     private long countSignals(CallSignal.Type type) {
         return signaling.sent.stream().filter(signal -> signal.getType() == type).count();
+    }
+
+    private long countDelivered(CallSignal.Type type) {
+        return signaling.delivered.stream().filter(signal -> signal.getType() == type).count();
     }
 
     private void startOutgoing() {
@@ -941,6 +1386,27 @@ public final class CallManagerTest {
                 sessionCurrent);
         TestObserver<CallSession> observer = admission.test();
         return observer;
+    }
+
+    @Test
+    public void sessionBoundaryAbortsActiveCallStopsMediaAndClearsToIdleOnSecondBoundary() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-1", null));
+        scheduler.runCurrent();
+        media.listener.onConnected();
+        scheduler.runCurrent();
+        assertEquals(CallState.ACTIVE, session().getState());
+
+        manager.onSessionBoundary();
+        scheduler.runCurrent();
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.FAILED, session().getEndReason());
+        assertEquals(1, media.stopCount);
+
+        manager.onSessionBoundary();
+        scheduler.runCurrent();
+        assertEquals(CallState.IDLE, session().getState());
     }
 
     private CallSession session() {
@@ -1044,22 +1510,30 @@ public final class CallManagerTest {
 
     private static final class FakeSignaling implements CallSignalingClient {
         final List<CallSignal> sent = new ArrayList<>();
+        /** Unlike {@link #sent}, only frames the transport actually accepted. */
+        final List<CallSignal> delivered = new ArrayList<>();
         Listener listener;
+        int startCount;
+        int stopCount;
         boolean connected = true;
         boolean throwOnSend;
 
         @Override
         public void start(Listener listener) {
             this.listener = listener;
+            startCount++;
         }
 
         @Override
-        public void stop() { }
+        public void stop() {
+            stopCount++;
+        }
 
         @Override
         public boolean send(String conversationId, CallSignal signal) {
             if (throwOnSend) throw new RuntimeException("transport down");
             sent.add(signal);
+            if (connected) delivered.add(signal);
             return connected;
         }
 
@@ -1075,6 +1549,11 @@ public final class CallManagerTest {
         void disconnect() {
             connected = false;
             listener.onDisconnected();
+        }
+
+        void connect() {
+            connected = true;
+            listener.onConnected();
         }
 
         CallSignal lastSignal() {

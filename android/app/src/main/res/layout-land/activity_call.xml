@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/call_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_call_gradient"
-    android:fitsSystemWindows="true">
+    android:background="@drawable/bg_call_gradient">
 
     <!-- Full-screen remote video (voice calls keep it hidden) -->
     <org.webrtc.SurfaceViewRenderer
@@ -15,35 +16,40 @@
         android:visibility="gone" />
 
     <ScrollView
+        android:id="@+id/call_scroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:clipToPadding="false"
         android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="32dp"
-        android:paddingVertical="20dp">
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_sm"
+        android:paddingTop="@dimen/space_sm">
 
-        <!-- Left Column: Avatar, Name, Status, Timer -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:gravity="center"
             android:orientation="vertical">
 
             <FrameLayout
                 android:id="@+id/call_avatar_wrap"
-                android:layout_width="168dp"
-                android:layout_height="168dp">
+                android:layout_width="144dp"
+                android:layout_height="144dp">
 
                 <View
                     android:id="@+id/call_pulse_ring"
-                    android:layout_width="140dp"
-                    android:layout_height="140dp"
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
                     android:layout_gravity="center"
                     android:alpha="0.35"
                     android:background="@drawable/bg_call_pulse_ring"
@@ -51,16 +57,24 @@
 
                 <TextView
                     android:id="@+id/call_peer_initials"
-                    android:layout_width="96dp"
-                    android:layout_height="96dp"
+                    android:layout_width="88dp"
+                    android:layout_height="88dp"
                     android:layout_gravity="center"
                     android:background="@drawable/bg_call_avatar"
                     android:gravity="center"
                     android:importantForAccessibility="no"
+                    android:padding="6dp"
+                    android:textAppearance="?attr/textAppearanceHeadlineMedium"
                     android:textColor="@color/call_avatar_foreground"
-                    android:textSize="28sp"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="28sp"
+                    app:autoSizeMinTextSize="14sp"
+                    app:autoSizeTextType="uniform" />
             </FrameLayout>
+
+            <TextView
+                android:id="@+id/call_video_placeholder"
+                style="@style/Widget.NexaChat.CallVideoPlaceholder" />
 
             <TextView
                 android:id="@+id/call_peer_name"
@@ -69,8 +83,8 @@
                 android:layout_marginTop="12dp"
                 android:ellipsize="end"
                 android:gravity="center"
+                android:textAppearance="?attr/textAppearanceHeadlineSmall"
                 android:textColor="@color/call_text_primary"
-                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <TextView
@@ -80,235 +94,37 @@
                 android:layout_marginTop="4dp"
                 android:accessibilityLiveRegion="polite"
                 android:gravity="center"
-                android:textColor="@color/call_text_secondary"
-                android:textSize="14sp" />
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="@color/call_text_secondary" />
 
             <TextView
                 android:id="@+id/call_timer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:accessibilityLiveRegion="polite"
+                android:accessibilityLiveRegion="none"
+                android:fontFeatureSettings="tnum"
                 android:gravity="center"
+                android:textAppearance="?attr/textAppearanceHeadlineMedium"
                 android:textColor="@color/call_text_primary"
-                android:textSize="24sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
         </LinearLayout>
 
-        <!-- Right Column: controls row with the end call centered below -->
-        <LinearLayout
-            android:layout_width="0dp"
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+
+        <include
+            layout="@layout/view_call_controls"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="center"
-            android:orientation="vertical">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:orientation="horizontal">
-
-            <!-- Mute Column -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_md"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/call_mute"
-                    android:layout_width="@dimen/call_control_size"
-                    android:layout_height="@dimen/call_control_size"
-                    app:backgroundTint="@color/call_control_background"
-                    android:contentDescription="@string/call_mute"
-                    android:insetLeft="0dp"
-                    android:insetTop="0dp"
-                    android:insetRight="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:textColor="@android:color/transparent"
-                    android:textSize="0sp"
-                    app:icon="@drawable/ic_mic"
-                    app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconSize="28dp"
-                    app:iconTint="@color/call_icon_on_control" />
-
-                <TextView
-                    android:id="@+id/call_mute_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:text="@string/call_mute"
-                    android:textColor="@color/call_text_muted"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- Speaker Column -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_md"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/call_speaker"
-                    android:layout_width="@dimen/call_control_size"
-                    android:layout_height="@dimen/call_control_size"
-                    app:backgroundTint="@color/call_control_background"
-                    android:contentDescription="@string/call_speaker"
-                    android:insetLeft="0dp"
-                    android:insetTop="0dp"
-                    android:insetRight="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:textColor="@android:color/transparent"
-                    android:textSize="0sp"
-                    app:icon="@drawable/ic_volume_up"
-                    app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconSize="28dp"
-                    app:iconTint="@color/call_icon_on_control" />
-
-                <TextView
-                    android:id="@+id/call_speaker_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:text="@string/call_speaker"
-                    android:textColor="@color/call_text_muted"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <!-- Camera Column (video calls only) -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_md"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/call_camera"
-                    android:layout_width="@dimen/call_control_size"
-                    android:layout_height="@dimen/call_control_size"
-                    app:backgroundTint="@color/call_control_background"
-                    android:contentDescription="@string/call_camera_off"
-                    android:insetLeft="0dp"
-                    android:insetTop="0dp"
-                    android:insetRight="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:textColor="@android:color/transparent"
-                    android:textSize="0sp"
-                    android:visibility="gone"
-                    app:icon="@drawable/ic_videocam"
-                    app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconSize="28dp"
-                    app:iconTint="@color/call_icon_on_control" />
-
-                <TextView
-                    android:id="@+id/call_camera_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:text="@string/call_camera_off"
-                    android:textColor="@color/call_text_muted"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            <!-- Camera Switch Column (video calls only) -->
-            <LinearLayout
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_md"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:visibility="gone">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/call_camera_switch"
-                    android:layout_width="@dimen/call_control_size"
-                    android:layout_height="@dimen/call_control_size"
-                    app:backgroundTint="@color/call_control_background"
-                    android:contentDescription="@string/call_switch_camera"
-                    android:insetLeft="0dp"
-                    android:insetTop="0dp"
-                    android:insetRight="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:textColor="@android:color/transparent"
-                    android:textSize="0sp"
-                    android:visibility="gone"
-                    app:icon="@drawable/ic_switch_camera"
-                    app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconSize="28dp"
-                    app:iconTint="@color/call_icon_on_control" />
-                <TextView
-                    android:id="@+id/call_camera_switch_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:text="@string/call_switch_camera_short"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
-                    android:textColor="@color/call_text_muted"
-                    android:visibility="gone" />
-            </LinearLayout>
-
-            </LinearLayout>
-
-            <!-- End call sits centered under the controls row -->
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="20dp"
-                android:gravity="center"
-                android:orientation="vertical">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/call_hang_up"
-                    android:layout_width="@dimen/call_end_size"
-                    android:layout_height="@dimen/call_end_size"
-                    app:backgroundTint="@color/call_end_background"
-                    android:contentDescription="@string/call_hang_up"
-                    android:insetLeft="0dp"
-                    android:insetTop="0dp"
-                    android:insetRight="0dp"
-                    android:insetBottom="0dp"
-                    android:padding="0dp"
-                    android:textColor="@android:color/transparent"
-                    android:textSize="0sp"
-                    app:icon="@drawable/ic_call_end"
-                    app:iconGravity="textStart"
-                    app:iconPadding="0dp"
-                    app:iconSize="32dp"
-                    app:iconTint="@color/call_icon_on_control" />
-
-                <TextView
-                    android:id="@+id/call_hang_up_label"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:importantForAccessibility="no"
-                    android:text="@string/call_hang_up"
-                    android:textColor="@color/call_action_decline_text"
-                    android:textSize="12sp" />
-            </LinearLayout>
-        </LinearLayout>
+            android:layout_marginBottom="24dp" />
     </LinearLayout>
     </ScrollView>
+
+    <include layout="@layout/view_call_video_header" />
 
     <!-- Floating local camera preview (top-end, video calls only) -->
     <FrameLayout
@@ -319,8 +135,10 @@
         android:layout_marginTop="20dp"
         android:layout_marginEnd="24dp"
         android:background="@drawable/bg_call_local_preview"
+        tools:targetApi="s"
         android:clipToOutline="true"
         android:importantForAccessibility="no"
+        android:padding="@dimen/space_xxs"
         android:visibility="gone">
 
         <org.webrtc.SurfaceViewRenderer

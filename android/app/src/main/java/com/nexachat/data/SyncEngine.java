@@ -19,6 +19,7 @@ import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
+import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.SyncRequest;
@@ -30,6 +31,7 @@ import com.squareup.moshi.Types;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.IOException;
@@ -55,7 +57,8 @@ import javax.inject.Singleton;
  */
 @Singleton
 public final class SyncEngine {
-    private static final int MAX_WATERMARKS_PER_REQUEST = 100;
+    // Matches Render production cap (nexachat.sync.max-watermarks = 50).
+    private static final int MAX_WATERMARKS_PER_REQUEST = 50;
     private static final int DELTA_LIMIT_PER_CONVERSATION = 50;
     /** Upper bound on continuation requests per watermark batch; prevents a stuck server page. */
     static final int MAX_DRAIN_PAGES = 20;
@@ -74,6 +77,7 @@ public final class SyncEngine {
     @Nullable private final E2eeSession e2eeSession;
     private final JsonAdapter<List<AttachmentDto>> attachmentsAdapter;
     private final AtomicBoolean hasPendingContinuation = new AtomicBoolean();
+    private final CompositeDisposable postPersistSyncs = new CompositeDisposable();
     /**
      * Session epoch that already consumed the once-per-session post-persist
      * re-trigger (issue #270); {@link Long#MIN_VALUE} before the first arm.
@@ -95,11 +99,8 @@ public final class SyncEngine {
     private long flightEpoch = Long.MIN_VALUE;
     private final SyncPageStore pageStore;
     @VisibleForTesting Runnable onFlightJoined = () -> {};
-    /**
-     * Drain instrumentation seam (issue #266 phase 0): dormant unless the
-     * {@code SyncDrain} logcat gate is enabled; never changes drain behavior.
-     */
-    @VisibleForTesting final SyncDrainProbe drainProbe = new SyncDrainProbe();
+    /** Shared with the repositories for deferred prunes, even when timing logs are disabled. */
+    final SyncDrainProbe drainProbe = new SyncDrainProbe();
 
     /** Test seam without E2EE; production wiring uses the injected constructor. */
     public SyncEngine(
@@ -245,7 +246,7 @@ public final class SyncEngine {
                 return; // the session changed between the persist and this trigger
             }
             postPersistSyncsFired.incrementAndGet();
-            sync().onErrorComplete().subscribe(() -> { }, RxJavaPlugins::onError);
+            sync().onErrorComplete().subscribe(() -> { }, RxJavaPlugins::onError, postPersistSyncs);
         });
     }
 
@@ -294,6 +295,61 @@ public final class SyncEngine {
         pageStore.afterCommit = afterCommit;
     }
 
+    /**
+     * Fetches the message behind a push pointer when the local delta drain could not
+     * produce it, for example a brand-new conversation hydrated from the inbox whose
+     * watermark already points at the new sequence. Applies the returned page through
+     * the same lifecycle fence; retryable transport/server failures propagate so the
+     * durable notification worker retries instead of dropping the alert.
+     */
+    public Single<Boolean> hydrateMessageForNotification(
+            @NonNull String conversationId, long sequence) {
+        if (conversationId == null || conversationId.isBlank() || sequence <= 0L) {
+            return Single.just(false);
+        }
+        long expectedEpoch = tokenRefresher.sessionEpoch();
+        return ApiResult.safeApiCall(messageApi.getMessages(
+                        conversationId, null, Math.max(0L, sequence - 1L), 5))
+                .flatMap(result -> {
+                    if (result instanceof ApiResult.Success<?> success) {
+                        MessagePageDto page = (MessagePageDto) success.getBody();
+                        List<MessageDto> items = page == null ? List.of() : page.getItems();
+                        if (items == null || items.isEmpty()) return Single.just(false);
+                        // Inbox hydration already carries the server's unread count and
+                        // lastMessageSeq. Only messages newer than the cached watermark
+                        // are unread locally; otherwise applying history would double-count
+                        // or resurrect an already-read conversation.
+                        long cachedLastSeq = cachedLastSeq(conversationId);
+                        Completable apply = Completable.complete();
+                        for (MessageDto dto : items) {
+                            if (dto == null) continue;
+                            long dtoSeq = dto.getSeq() == null ? 0L : dto.getSeq();
+                            boolean countUnread = dtoSeq > cachedLastSeq;
+                            apply = apply.andThen(applyServerHistoryOrEvent(
+                                    dto, conversationId, countUnread, false, expectedEpoch));
+                        }
+                        return apply.andThen(Single.just(true));
+                    }
+                    if (result instanceof ApiResult.HttpError<?> http) {
+                        int status = http.getStatus();
+                        if (status == 408 || status == 425 || status == 429 || status >= 500) {
+                            return Single.error(new IOException("message hydration failed"));
+                        }
+                        return Single.just(false);
+                    }
+                    return Single.error(new IOException("message hydration network failure"));
+                });
+    }
+
+    private long cachedLastSeq(@NonNull String conversationId) {
+        try {
+            ConversationEntity row = conversationDao.byIdSync(conversationId);
+            return row == null ? 0L : row.getLastMessageSeq();
+        } catch (RuntimeException unavailable) {
+            return 0L;
+        }
+    }
+
     /** Lifecycle events share the same revision comparison, Room transaction and P01 write fence. */
     Completable applyServerMessage(MessageDto dto, String conversation) {
         return applyServerMessage(dto, conversation, false);
@@ -303,9 +359,18 @@ public final class SyncEngine {
         return applyServerHistoryOrEvent(dto, conversation, countUnread, false);
     }
 
+    Completable applyServerMessage(MessageDto dto, String conversation, long expectedEpoch) {
+        return applyServerHistoryOrEvent(dto, conversation, false, false, expectedEpoch);
+    }
+
     Completable applyServerHistoryOrEvent(MessageDto dto, String conversation, boolean countUnread,
             boolean historyReactions) {
-        long epoch = tokenRefresher.sessionEpoch();
+        return applyServerHistoryOrEvent(dto, conversation, countUnread, historyReactions,
+                tokenRefresher.sessionEpoch());
+    }
+
+    private Completable applyServerHistoryOrEvent(MessageDto dto, String conversation,
+            boolean countUnread, boolean historyReactions, long epoch) {
         return loadCursorState(epoch).flatMapCompletable(cursor -> Completable.fromAction(() -> {
             if (cursor.userId != null && appDatabase.syncCursorDao() != null) {
                 pageStore.lifecycle(cursor.userId, epoch, dto, conversation, countUnread, historyReactions);
@@ -422,7 +487,7 @@ public final class SyncEngine {
         SyncRequest request = new SyncRequest(
                 watermarks, DELTA_LIMIT_PER_CONVERSATION, since);
         return fetchDeltaResponse(request).flatMapCompletable(response -> {
-            applyDeltaBundle(response, watermarks, ownerUserId, expectedEpoch);
+            applyDeltaBundle(response, ownerUserId, expectedEpoch);
             if (response.getServerTime() == null) {
                 missingServerTime.set(true);
             } else {
@@ -569,29 +634,6 @@ public final class SyncEngine {
     }
 
     /**
-     * A successful delta response lists every conversation the caller can still
-     * access. An omitted watermark therefore means the conversation was deleted
-     * or the caller lost membership, so its local cache is removed atomically
-     * with the pages already applied.
-     */
-    private static List<String> missingConversations(
-            List<SyncRequest.Watermark> requested, SyncResponse response) {
-        java.util.Set<String> returned = new java.util.HashSet<>();
-        for (SyncResponse.ConversationDeltaDto delta : response.getDeltas()) {
-            if (delta.getConversationId() != null) {
-                returned.add(delta.getConversationId());
-            }
-        }
-        List<String> missing = new ArrayList<>();
-        for (SyncRequest.Watermark watermark : requested) {
-            if (!returned.contains(watermark.getConversationId())) {
-                missing.add(watermark.getConversationId());
-            }
-        }
-        return missing;
-    }
-
-    /**
      * Splits watermarks into requests the server evaluates whole: it reads at
      * most {@link #MAX_WATERMARKS_PER_REQUEST} watermarks per call and ignores
      * the rest, so larger sets must be asked in chunks.
@@ -693,14 +735,12 @@ public final class SyncEngine {
 
     private void applyDeltaBundle(
             SyncResponse response,
-            List<SyncRequest.Watermark> requested,
             @Nullable String ownerUserId,
             long expectedEpoch) {
-        if (response == null) {
-            return;
-        }
-        List<String> missing = missingConversations(requested, response);
-        if (response.getDeltas().isEmpty() && missing.isEmpty()) {
+        if (response == null || response.getDeltas().isEmpty()) {
+            if (!tokenRefresher.runIfSessionCurrent(expectedEpoch, () -> { })) {
+                throw new CancellationException("Sync session changed before Room transaction");
+            }
             return;
         }
 
@@ -789,11 +829,15 @@ public final class SyncEngine {
                             }
                         }
 
-                        // 2. Ingest edited messages
+                        // 2. Ingest edited messages. An edit cannot resurrect a
+                        // tombstone and must respect the same row-replacement
+                        // rules as the live STOMP path (MessageStateApplier).
                         if (!delta.getEditedMessages().isEmpty()) {
                             for (MessageDto dto : delta.getEditedMessages()) {
                                 MessageEntity entity = toEntity(dto, conversationId);
                                 if (entity != null) {
+                                    MessageEntity existing = messageDao.byIdInTransaction(entity.getId());
+                                    if (!MessageStateApplier.accepts(existing, entity)) continue;
                                     messageDao.updateInTransaction(entity);
                                     conversationDao.updateLastMessageContentInTransaction(
                                             conversationId, entity.getSeq(),
@@ -807,14 +851,13 @@ public final class SyncEngine {
                             for (String deletedId : delta.getDeletedMessageIds()) {
                                 MessageEntity existing = messageDao.byIdInTransaction(deletedId);
                                 if (existing != null && existing.getDeletedAtEpochMs() == null) {
-                                    MessageEntity tombstone = new MessageEntity(
-                                            existing.getId(), existing.getConversationId(), existing.getSeq(),
-                                            existing.getSenderId(), existing.getSenderDisplayName(), existing.getType(),
-                                            "", existing.getClientMessageId(), existing.getReplyToId(),
-                                            existing.getReplyToSenderName(), existing.getReplyToSnippet(),
-                                            existing.getCreatedAt(), null, existing.getEditedAtEpochMs(),
-                                            System.currentTimeMillis()
-                                    );
+                                    // asDeleted + withSyncVersion (the MessageStateApplier.delete
+                                    // pattern) keeps the stored changeVersion/generation; the
+                                    // constructor form zeroed them, letting any later versioned
+                                    // apply replace the tombstone.
+                                    MessageEntity tombstone = existing.asDeleted(System.currentTimeMillis())
+                                            .withSyncVersion(existing.getChangeVersion(),
+                                                    existing.getGeneration());
                                     messageDao.updateInTransaction(tombstone);
                                     reactionDao.deleteForMessageInTransaction(deletedId);
                                     messageDao.clearReplySnippetsInTransaction(deletedId);
@@ -864,9 +907,12 @@ public final class SyncEngine {
                         // 6. Peer receipt watermarks advance ONLY from the peer's own read/delivered
                         //    frames; a delta bundle says nothing about what the peer has read.
                     }
-                    for (String conversationId : missing) {
-                        LocalConversationCleaner.deleteInTransaction(appDatabase, conversationId, myUserId);
-                    }
+                    // A conversation omitted from this bundle is NOT authoritatively
+                    // removed: the omission contract is unwritable from a single
+                    // response (issue #288), and wiping on it destroyed live
+                    // conversations (verify-285-final). Authoritative removal keeps
+                    // its dedicated paths: self-leave, STOMP self-removal frames,
+                    // and the inbox reconcile prune.
                 }));
         if (!applied) {
             throw new CancellationException("Sync session changed before Room transaction");

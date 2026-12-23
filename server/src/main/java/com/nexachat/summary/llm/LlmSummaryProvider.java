@@ -1,6 +1,7 @@
 package com.nexachat.summary.llm;
 
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.ProviderResult;
 import com.nexachat.summary.SummaryFallbackReason;
 import com.nexachat.summary.SummaryLanguage;
@@ -11,14 +12,17 @@ import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryComplexityAssessor;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryMessage;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 @Component
 public final class LlmSummaryProvider implements SummaryProvider {
@@ -29,10 +33,13 @@ public final class LlmSummaryProvider implements SummaryProvider {
     private final LlmClient client;
     private final PromptBuilder promptBuilder;
     private final LlmOutputValidator outputValidator;
-    private final CircuitBreaker circuitBreaker;
+    private final CircuitBreaker cloudCircuitBreaker;
+    private final CircuitBreaker localCircuitBreaker;
     private final SummaryConsentRepository consentRepository;
     private final SummaryComplexityAssessor complexityAssessor;
     private final ConversationAiOptOuts aiOptOuts;
+    private final LlmBulkhead sharedBulkhead;
+    private final AiTokenBudgetTracker tokenBudget;
 
     public LlmSummaryProvider(
             LlmProperties properties,
@@ -66,117 +73,252 @@ public final class LlmSummaryProvider implements SummaryProvider {
             CircuitBreaker circuitBreaker,
             SummaryConsentRepository consentRepository,
             SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts,
+            ObjectProvider<LlmBulkhead> sharedBulkheadProvider,
+            ObjectProvider<AiTokenBudgetTracker> tokenBudgetProvider) {
+        this(properties, client, promptBuilder, outputValidator, circuitBreaker,
+                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts,
+                sharedBulkheadProvider != null ? sharedBulkheadProvider.getIfAvailable() : null,
+                tokenBudgetProvider != null ? tokenBudgetProvider.getIfAvailable() : null);
+    }
+
+    public LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
             ConversationAiOptOuts aiOptOuts) {
+        this(properties, client, promptBuilder, outputValidator, circuitBreaker,
+                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts,
+                null, null);
+    }
+
+    LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker cloudCircuitBreaker,
+            CircuitBreaker localCircuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts) {
+        this(properties, client, promptBuilder, outputValidator, cloudCircuitBreaker, localCircuitBreaker,
+                consentRepository, complexityAssessor, aiOptOuts, null, null);
+    }
+
+    LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker cloudCircuitBreaker,
+            CircuitBreaker localCircuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts,
+            LlmBulkhead sharedBulkhead,
+            AiTokenBudgetTracker tokenBudget) {
         this.properties = properties;
         this.client = client;
         this.promptBuilder = promptBuilder;
         this.outputValidator = outputValidator;
-        this.circuitBreaker = circuitBreaker;
+        this.cloudCircuitBreaker = cloudCircuitBreaker;
+        this.localCircuitBreaker = localCircuitBreaker;
         this.consentRepository = consentRepository;
         this.complexityAssessor = complexityAssessor;
         this.aiOptOuts = aiOptOuts;
+        this.sharedBulkhead = sharedBulkhead;
+        this.tokenBudget = tokenBudget;
     }
 
     @Override
     public ProviderResult summarize(SummaryWindow window, SummaryLanguage language) {
+        return summarize(window, language, () -> {});
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources) {
+        return summarize(window, language, requireCurrentSources, aiOptOuts.optedOutUserIds(window.conversationId()));
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
+            Set<UUID> excludedSenders) {
+        return summarize(window, language, requireCurrentSources, excludedSenders, false);
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
+            Set<UUID> excludedSenders, boolean refresh) {
         if (!properties.isUsable() && !properties.isLocalUsable()) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
-        if (!isConsentedCaller()) {
+        UUID callerId = currentUserId();
+        if (callerId == null || !consentRepository.isConsented(callerId)) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
         }
-        SummaryWindow externalWindow = externalWindow(window);
+        SummaryWindow externalWindow = externalWindow(window, excludedSenders);
         if (externalWindow.messages().isEmpty()) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
         }
+        if (tokenBudget != null) {
+            tokenBudget.checkBudget(callerId);
+        }
 
-        boolean isComplex = complexityAssessor.isComplex(window, false);
+        boolean isComplex = complexityAssessor.isComplex(window, refresh);
         LlmClient.TargetConfig primary;
         LlmClient.TargetConfig secondary;
+        CircuitBreaker primaryBreaker;
+        CircuitBreaker secondaryBreaker;
+        boolean primaryIsCloud;
 
         if (isComplex) {
-            // Complex window ("quá khó"): prioritize the primary cloud model, fall back to Local Server Model
+            // Complex or explicitly refreshed window: prioritize the primary cloud model, fall back to Local Server Model
             if (properties.isUsable()) {
                 primary = client.cloudTarget();
+                primaryBreaker = cloudCircuitBreaker;
+                primaryIsCloud = true;
                 secondary = properties.isLocalUsable() ? client.localTarget() : null;
+                secondaryBreaker = secondary != null ? localCircuitBreaker : null;
             } else {
                 primary = client.localTarget();
+                primaryBreaker = localCircuitBreaker;
+                primaryIsCloud = false;
                 secondary = null;
+                secondaryBreaker = null;
             }
         } else {
             // Routine window: prioritize Local Server Model, escalate to the primary cloud model
             if (properties.isLocalUsable()) {
                 primary = client.localTarget();
+                primaryBreaker = localCircuitBreaker;
+                primaryIsCloud = false;
                 secondary = properties.isUsable() ? client.cloudTarget() : null;
+                secondaryBreaker = secondary != null ? cloudCircuitBreaker : null;
             } else {
                 primary = client.cloudTarget();
+                primaryBreaker = cloudCircuitBreaker;
+                primaryIsCloud = true;
                 secondary = null;
+                secondaryBreaker = null;
             }
         }
 
-        LlmClient.TargetConfig fallback = client.fallbackTarget();
+        LlmClient.TargetConfig fallback = primaryIsCloud ? client.fallbackTarget() : null;
         if (primary == null) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
 
-        boolean breakerAllows = circuitBreaker.allowRequest();
-        if (!breakerAllows && fallback == null && secondary == null) {
+        boolean primaryBreakerAllows = primaryBreaker.allowRequest();
+        boolean secondaryAllowed = secondary != null && secondaryBreaker != null && secondaryBreaker.allowRequest();
+        if (!primaryBreakerAllows && fallback == null && !secondaryAllowed) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
         }
 
         boolean primaryAttempted = false;
-        boolean breakerRecorded = false;
-        try {
-            // Re-check at the moment the external prompt is built: consent and
-            // opt-out changes committed after request start must win the race.
+        boolean primaryRecorded = false;
+        CircuitBreaker activeSecondaryBreaker = null;
+        boolean secondaryRecorded = false;
+        try (LlmBulkhead.Permit sharedPermit = sharedBulkhead != null
+                ? sharedBulkhead.acquireOrThrow()
+                : () -> {}) {
             if (!isConsentedCaller()) {
                 throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
             }
             Prompt prompt = promptBuilder.build(externalWindow, language, properties.getMaxInputChars());
-            LlmClient.LlmCallResult completion;
+            // The same serialized prompt can be sent to multiple targets. Check
+            // the rights of its actual authors before each attempt.
+            BooleanSupplier outboundAllowed = () -> {
+                requireCurrentSources.run();
+                return maySend(window.conversationId(), prompt);
+            };
             LlmClient.TargetConfig usedTarget;
+            ProviderResult result;
             boolean primaryFailed = false;
             try {
-                primaryAttempted = breakerAllows;
-                completion = client.completeWithFallback(prompt, breakerAllows ? primary : null, fallback);
+                if (!primaryBreakerAllows && fallback == null) {
+                    throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
+                }
+                primaryAttempted = primaryBreakerAllows;
+                LlmClient.LlmCallResult completion = client.completeWithFallback(
+                        prompt, primaryBreakerAllows ? primary : null, fallback, outboundAllowed);
+                recordTokenUsage(callerId, completion);
                 usedTarget = completion.fallbackUsed() ? fallback : primary;
-                primaryFailed = breakerAllows && completion.fallbackUsed();
+                primaryFailed = primaryBreakerAllows && completion.fallbackUsed();
+                try {
+                    result = outputValidator.validate(completion.content(), prompt, usedTarget.model().trim());
+                } catch (SummaryProviderException validationError) {
+                    if (authorizationDenied(validationError) || completion.fallbackUsed() || fallback == null) {
+                        throw validationError;
+                    }
+                    // Primary returned HTTP 200 with invalid schema/language; try fallback once before degrading.
+                    primaryFailed = primaryBreakerAllows;
+                    LlmClient.LlmCallResult fallbackCompletion =
+                            client.completeWithTargetResult(prompt, fallback, outboundAllowed);
+                    recordTokenUsage(callerId, fallbackCompletion);
+                    usedTarget = fallback;
+                    result = outputValidator.validate(
+                            fallbackCompletion.content(), prompt, usedTarget.model().trim());
+                }
             } catch (SummaryProviderException ex) {
-                primaryFailed = breakerAllows;
-                if (secondary == null) {
+                if (authorizationDenied(ex) || !secondaryAllowed) {
                     throw ex;
                 }
-                completion = client.completeWithTargetResult(prompt, secondary);
+                primaryFailed = primaryBreakerAllows;
+                activeSecondaryBreaker = secondaryBreaker;
+                result = executeTargetAndValidate(callerId, prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
+            } catch (ApiException ex) {
+                throw ex;
             } catch (RuntimeException ex) {
-                primaryFailed = breakerAllows;
-                if (secondary == null) {
+                if (!secondaryAllowed) {
                     throw ex;
                 }
-                completion = client.completeWithTargetResult(prompt, secondary);
+                primaryFailed = primaryBreakerAllows;
+                activeSecondaryBreaker = secondaryBreaker;
+                result = executeTargetAndValidate(callerId, prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
             }
 
-            ProviderResult result = outputValidator.validate(completion.content(), prompt, usedTarget.model().trim());
             if (usedTarget == primary) {
-                circuitBreaker.recordSuccess();
-                breakerRecorded = true;
-            } else if (primaryFailed) {
-                circuitBreaker.recordFailure();
-                breakerRecorded = true;
+                primaryBreaker.recordSuccess();
+                primaryRecorded = true;
+            } else {
+                if (primaryFailed) {
+                    primaryBreaker.recordFailure();
+                    primaryRecorded = true;
+                }
+                if (usedTarget == secondary && activeSecondaryBreaker != null) {
+                    activeSecondaryBreaker.recordSuccess();
+                    secondaryRecorded = true;
+                }
             }
             String provider = usedTarget == fallback
                     ? "fallback"
                     : (usedTarget == primary ? "primary" : null);
             return new ProviderResult(result.content(), result.language(), result.model(), provider);
         } catch (SummaryProviderException exception) {
-            if (primaryAttempted && !breakerRecorded) {
-                circuitBreaker.recordFailure();
+            if (!authorizationDenied(exception)) {
+                if (activeSecondaryBreaker != null && !secondaryRecorded) {
+                    activeSecondaryBreaker.recordFailure();
+                }
+                if (primaryAttempted && !primaryRecorded) {
+                    primaryBreaker.recordFailure();
+                }
             }
             throw exception;
+        } catch (ApiException exception) {
+            throw exception;
         } catch (RuntimeException exception) {
-            if (primaryAttempted && !breakerRecorded) {
-                circuitBreaker.recordFailure();
+            if (activeSecondaryBreaker != null && !secondaryRecorded) {
+                activeSecondaryBreaker.recordFailure();
+            }
+            if (primaryAttempted && !primaryRecorded) {
+                primaryBreaker.recordFailure();
             }
             throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
         }
@@ -187,13 +329,39 @@ public final class LlmSummaryProvider implements SummaryProvider {
         return PROVIDER_ID;
     }
 
-    /**
-     * Removes messages authored by members who opted out in this conversation.
-     * The provider re-reads the persisted rows so a change committed after the
-     * caller loaded the window still applies to the external prompt.
-     */
-    private SummaryWindow externalWindow(SummaryWindow window) {
-        Set<UUID> optedOut = aiOptOuts.optedOutUserIds(window.conversationId());
+    private ProviderResult executeTargetAndValidate(
+            UUID callerId,
+            Prompt prompt,
+            LlmClient.TargetConfig target,
+            BooleanSupplier outboundAllowed) {
+        LlmClient.LlmCallResult completion = client.completeWithTargetResult(prompt, target, outboundAllowed);
+        recordTokenUsage(callerId, completion);
+        return outputValidator.validate(completion.content(), prompt, target.model().trim());
+    }
+
+    private void recordTokenUsage(UUID callerId, LlmClient.LlmCallResult completion) {
+        if (tokenBudget != null) {
+            tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
+        }
+    }
+
+    private boolean maySend(UUID conversationId, Prompt prompt) {
+        if (!isConsentedCaller()) {
+            return false;
+        }
+        if (!Collections.disjoint(prompt.senderIdsByLabel().values(), aiOptOuts.optedOutUserIds(conversationId))) {
+            throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
+        }
+        return true;
+    }
+
+    private static boolean authorizationDenied(SummaryProviderException exception) {
+        return exception.fallbackReason() == SummaryFallbackReason.NO_CONSENT
+                || exception.fallbackReason() == SummaryFallbackReason.NO_EXTERNAL_CONTEXT;
+    }
+
+    /** Filter using the same exclusions that identify the cache entry. */
+    private static SummaryWindow externalWindow(SummaryWindow window, Set<UUID> optedOut) {
         if (optedOut.isEmpty()) {
             return window;
         }
@@ -204,12 +372,17 @@ public final class LlmSummaryProvider implements SummaryProvider {
         return new SummaryWindow(window.conversationId(), 0, 0, kept);
     }
 
-    private boolean isConsentedCaller() {
+    private UUID currentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof JwtPrincipal principal)) {
-            return false;
+            return null;
         }
-        return consentRepository.isConsented(principal.userId());
+        return principal.userId();
+    }
+
+    private boolean isConsentedCaller() {
+        UUID callerId = currentUserId();
+        return callerId != null && consentRepository.isConsented(callerId);
     }
 }

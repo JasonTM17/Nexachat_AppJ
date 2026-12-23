@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
@@ -12,6 +13,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from xml.etree import ElementTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -222,6 +224,56 @@ class ResultClassificationTest(unittest.TestCase):
             self.assertTrue((root / "auth-login" / "attempt-1" / "screen.png").is_file())
             self.assertEqual(results[0]["retry_count"], 1)
 
+    def test_capture_failure_cannot_override_product_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = self._context(Path(directory))
+            def failed(row, ctx):
+                ctx["cleanup_errors"] = ["HTTP 409 (RECALL_WINDOW_EXPIRED)"]
+                raise journeys.ProductFailure("product assertion")
+            with mock.patch.object(journeys, "_capture_row_artifacts",
+                                   side_effect=OSError("unavailable")):
+                result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                                               context, failed, max_attempts=1)[0]
+            self.assertEqual(result["status"], "FAIL_PRODUCT")
+            self.assertEqual(result["attempts"][0]["cleanup_status"], "FAILED")
+            self.assertEqual(result["reason"], "product assertion")
+
+    def test_cleanup_failure_does_not_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def failed_cleanup(row, ctx):
+                ctx["cleanup_errors"] = ["HTTP 409"]
+                return {"result": "ok"}
+            result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                self._context(Path(directory)), failed_cleanup, max_attempts=1)[0]
+            self.assertEqual(result["status"], "FAIL_HARNESS_OR_ENVIRONMENT")
+            self.assertEqual(result["attempts"][0]["primary_status"], "PASS")
+
+    def test_successful_retry_clears_stale_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def runner(row, ctx):
+                if ctx["attempt"] == 1:
+                    raise journeys.HarnessError("first attempt")
+                return {"result": "ok"}
+            result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                self._context(Path(directory)), runner)[0]
+            self.assertEqual(result["status"], "PASS")
+            self.assertIsNone(result["reason"])
+            self.assertEqual(result["attempts"][0]["reason"], "first attempt")
+
+    def test_pre_cleanup_evidence_is_recorded_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ctx = self._context(Path(directory))
+            ctx["row_dir"] = Path(directory)
+            ctx["client"] = mock.Mock(records=[{"method": "GET", "status": 200}])
+            ctx["capture_record_start"] = 0
+            journeys._capture_pre_cleanup_failure(ctx, journeys.ProductFailure("missing marker"))
+            ctx["client"].records.append({"method": "DELETE", "status": 204})
+            path = Path(directory) / "pre-cleanup"
+            self.assertEqual(json.loads((path / "rest-transcript.json").read_text()),
+                             [{"method": "GET", "status": 200}])
+            self.assertEqual(json.loads((path / "failure.json").read_text())["status"], "FAIL_PRODUCT")
+            self.assertEqual(ctx["pre_cleanup_evidence"]["directory"], "pre-cleanup")
+
     def test_one_rerun_then_final_result_stands(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "evidence"
@@ -293,6 +345,54 @@ class RedactionTest(unittest.TestCase):
 
         def request(self, method, path, **kwargs):
             return RedactionTest.Response()
+
+    def test_safe_error_type_preserved_without_leaking_other_codes(self):
+        body = {"error": {"code": "RECALL_WINDOW_EXPIRED"}}
+        self.assertEqual(journeys._safe_api_error_type(body), "RECALL_WINDOW_EXPIRED")
+        self.assertEqual(journeys.redact(body)["error"]["code"], "[REDACTED]")
+        self.assertEqual(journeys.redact({"api_error_type": journeys._safe_api_error_type(body)})["api_error_type"], "RECALL_WINDOW_EXPIRED")
+        self.assertIsNone(journeys._safe_api_error_type({"error": {"code": "123456"}}))
+
+    def test_nested_untrusted_api_error_type_is_not_an_escape_hatch(self):
+        self.assertIsNone(journeys.redact({"api_error_type": "unlisted synthetic marker"})["api_error_type"])
+        self.assertEqual(journeys.redact({"api_error_type": "NOT_MEMBER"})["api_error_type"], "NOT_MEMBER")
+        response = Response(409, {}, b'{"error":{"code":"RECALL_WINDOW_EXPIRED"}}')
+        self.assertEqual(journeys._failure_http_detail(response), "HTTP 409 (RECALL_WINDOW_EXPIRED)")
+        unknown = Response(409, {}, b'{"error":{"code":"synthetic-secret"}}')
+        self.assertEqual(journeys._failure_http_detail(unknown), "HTTP 409")
+
+    def test_expect_status_uses_same_error_type_allowlist_as_transcript(self):
+        fixtures = [
+            ({"error": {"code": "RECALL_WINDOW_EXPIRED"}}, " (RECALL_WINDOW_EXPIRED)"),
+            ({"error": {"code": "UNLISTED_TEST_MARKER"}}, ""),
+            ({"error": {"code": "123456"}}, ""),
+            ({"error": "malformed"}, ""),
+            ([], ""),
+            (None, ""),
+        ]
+        for index, (body, suffix) in enumerate(fixtures):
+            with self.subTest(fixture_index=index):
+                response = Response(409, {}, json.dumps(body).encode())
+                with self.assertRaises(journeys.ProductFailure) as caught:
+                    journeys._expect_status(response, {204}, "fixture request")
+                # Compare without exposing unknown values in assertion output.
+                expected = "fixture request returned HTTP 409" + suffix
+                self.assertTrue(str(caught.exception) == expected,
+                                "unexpected unallowlisted or malformed error-code suffix")
+
+    def test_expect_status_does_not_parse_success_response(self):
+        response = mock.Mock(status=204)
+        journeys._expect_status(response, {204}, "fixture request")
+        response.json.assert_not_called()
+
+    def test_reminder_clock_uses_explicit_db_fixture_bindings(self):
+        with mock.patch.dict(os.environ, {
+            "NEXACHAT_E2E_DB_CONTAINER": "nexachat-audit-fixture-db-1",
+            "NEXACHAT_E2E_REMINDER_DB": "nexachat_test",
+        }):
+            clock = journeys._reminder_clock({})
+            self.assertEqual(clock.container, "nexachat-audit-fixture-db-1")
+            self.assertEqual(clock.db_name, "nexachat_test")
 
     def test_authorization_and_sensitive_fields_are_redacted(self):
         client = journeys.RecordingClient(self.Client())
@@ -1007,6 +1107,44 @@ class WiringDecisionTest(unittest.TestCase):
             for command in flat))
         self.assertTrue(any("DECLINE_INCOMING_CALL" in command for command in flat))
 
+    @staticmethod
+    def _notification_records():
+        return (
+            "NotificationRecord(0x1: pkg=com.nexachat.debug Notification(channel=messages_v2 "
+            "vis=PRIVATE publicVersion=Notification(channel=messages_v2 vis=PRIVATE)))\n"
+            "  android.template=String (android.app.Notification$MessagingStyle)\n"
+            "  android.text=String (example-body)\n"
+            "  publicNotification=\n  android.text=String (You have a new message)\n"
+            "NotificationRecord(0x2: pkg=com.nexachat.debug Notification(channel=reminders vis=PRIVATE))\n"
+            "  android.text=String (A reminder is due)\n"
+        )
+
+    def test_notification_privacy_separates_private_conversation_from_public_copy(self):
+        dump = self._notification_records()
+        self.assertTrue(journeys._generic_public_notifications(dump, ("example-body", "example-title")))
+        for invalid in (
+                dump.replace("vis=PRIVATE", "vis=PUBLIC", 1),
+                dump.replace("publicNotification=", "other="),
+                dump.replace("You have a new message", "example-body"),
+                dump.replace("publicNotification=", "publicNotification=\n  tickerText=example-body"),
+                dump.replace("A reminder is due", "A reminder is due)\n  tickerText=example-title"),
+                dump.replace("pkg=com.nexachat.debug", "pkg=other.app", 1)):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._generic_public_notifications(invalid, ("example-body", "example-title"))
+
+    def test_vietnamese_titles_alone_do_not_prove_generic_public_body(self):
+        dump = self._notification_records().replace(
+            "android.text=String (You have a new message)",
+            "android.title=String (Tin nhắn mới)\n  android.text=String (Bạn có tin nhắn mới)").replace(
+            "android.text=String (A reminder is due)",
+            "android.title=String (Nhắc nhở)\n  android.text=String (Đến giờ nhắc)")
+        self.assertTrue(journeys._generic_public_notifications(dump, ()))
+        for marker in ("Bạn có tin nhắn mới", "Đến giờ nhắc", "publicNotification="):
+            with self.subTest(marker=marker):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._generic_public_notifications(dump.replace(marker, "other" + marker), ())
+
     def test_message_executor_uses_inject_push_for_both_kinds(self):
         row = journeys.ROW_BY_ID["injected-notifications"]
         adb_calls = []
@@ -1022,10 +1160,7 @@ class WiringDecisionTest(unittest.TestCase):
                         for call in adb_calls for arg in call)
                     if cleared:
                         return ""
-                    return (
-                        "NotificationRecord key=0|com.nexachat.debug|7|null|1000\n"
-                        "You have a new message\nA reminder is due\n"
-                    )
+                    return WiringDecisionTest._notification_records()
                 return ""
 
         class Api:
@@ -1088,7 +1223,7 @@ class WiringDecisionTest(unittest.TestCase):
                 "ui_timeout": 1,
             })
         self.assertEqual(result["label"], "INJECTED")
-        self.assertFalse(result["payload_body_in_shade"])
+        self.assertFalse(result["payload_body_in_public_copy"])
         kinds = [argv[argv.index(kind)] for argv in injected for kind in ("message", "reminder") if kind in argv]
         self.assertEqual(kinds, ["message", "reminder"])
         self.assertTrue(all(argv[1] == "emulator-5554" for argv in injected))
@@ -1507,6 +1642,10 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
     PHONE_A = "+84991110002"
     PHONE_B = "+84991110003"
 
+    def test_generated_fixture_phone_uses_valid_mobile_prefix(self):
+        with mock.patch.object(journeys.uuid, "uuid4", return_value=uuid.UUID(int=2_000_000)):
+            self.assertEqual(journeys._new_disposable_phone(), "+84993000000")
+
     class Response:
         def __init__(self, status, body=None):
             self.status = status
@@ -1519,6 +1658,8 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
         def __init__(self):
             self.users = {}
             self.sessions = {}
+            self.refresh_owners = {}
+            self.rotated_refreshes = set()
             self.clock = 0
             self.conversations = {}
             self.deleted_users = []
@@ -1531,6 +1672,7 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
             refresh = f"rt-{phone}-{self.clock}"
             self.sessions[access] = {"phone": phone, "iat": self.clock,
                                      "uid": user["id"]}
+            self.refresh_owners[refresh] = phone
             user["refresh_alive"].add(refresh)
             return {"accessToken": access, "refreshToken": refresh,
                     "user": {"id": user["id"], "phone": phone}}
@@ -1568,12 +1710,18 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
                 return AuthSessionLifecycleExecutorTest.Response(200, self._issue(body["phone"]))
             if path == "/api/v1/auth/refresh":
                 refresh = body.get("refreshToken")
-                owner = next((u for u in self.users.values()
-                              if refresh in u["refresh_alive"]), None)
-                if owner is None:
+                phone = self.refresh_owners.get(refresh)
+                owner = self.users.get(phone)
+                if owner is None or owner["deleted"]:
                     return AuthSessionLifecycleExecutorTest.Response(401, {})
+                if refresh not in owner["refresh_alive"]:
+                    if refresh in self.rotated_refreshes:
+                        owner["refresh_alive"].clear()
+                        owner["access_floor"] = self.clock
+                    return AuthSessionLifecycleExecutorTest.Response(
+                        401, {"error": {"code": "TOKEN_REUSED"}})
                 owner["refresh_alive"].discard(refresh)
-                phone = self._phone_of(self.users, owner)
+                self.rotated_refreshes.add(refresh)
                 return AuthSessionLifecycleExecutorTest.Response(200, self._issue(phone))
             if path in ("/api/v1/auth/logout", "/api/v1/auth/logout-all"):
                 user = self._user_for_token(token)
@@ -1792,7 +1940,7 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
         self.assertEqual(readers[1].subscriptions, ["/topic/conversations.conv-direct-1"])
         self.assertTrue(readers[0].closed and readers[1].closed)
         # Disposable accounts were deleted through DELETE /users/me.
-        self.assertEqual(len(self.client.deleted_users), 3)
+        self.assertEqual(len(self.client.deleted_users), 4)
         # Driven STOMP evidence landed in the shared transcript list.
         self.assertTrue(any(e.get("eventType") == "MESSAGE_CREATED"
                             for e in context["stomp_events"]))
@@ -1854,9 +2002,8 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
             "logout", "logout-all", "password-change",
             "paused-frame-a-to-b-isolation",
         })
-        # Exactly one backoff sleep of the hinted second, then the retried
-        # POST answered 200 and the journey kept going.
-        self.assertEqual(sleeps, [1])
+        # The hint is whole seconds. Allow up to the next second once.
+        self.assertEqual(sleeps, [2])
         self.assertGreaterEqual(client.login_posts, 2)
 
     def test_login_fails_after_a_second_429_without_masking(self):
@@ -1878,7 +2025,7 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
                 journeys.run_auth_session_lifecycle(self.row, context)
         # The second 429 surfaces as a row failure; the backoff retried once.
         self.assertIn("auth login returned HTTP 429", str(caught.exception))
-        self.assertEqual(sleeps, [1])
+        self.assertEqual(sleeps, [2])
 
     def test_login_backoff_requires_a_usable_retry_hint(self):
         cases = (
@@ -1909,6 +2056,73 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
                 # Without a bounded numeric hint the 429 is returned untouched.
                 self.assertEqual(response.status, 429)
                 self.assertEqual(sleeps, [])
+
+    def test_actor_session_backs_off_once_on_a_rate_limited_fixture_login(self):
+        phone = "+84991110009"
+        posts = []
+
+        class Recorder:
+            def post(self, path, token=None, body=None, headers=None):
+                posts.append((path, body))
+                if len(posts) == 1:
+                    return AuthSessionLifecycleExecutorTest.Response(
+                        429, {"error": {"details": {"retryAfterSeconds": 2}}})
+                return AuthSessionLifecycleExecutorTest.Response(
+                    200, {"accessToken": "at-actor",
+                          "user": {"id": "uid-actor", "phone": phone}})
+
+        stored = []
+
+        class Api:
+            PASSWORD = "password123"
+
+            @staticmethod
+            def _cached_session(recorder, phone_):
+                return None
+
+            @staticmethod
+            def _store_session(phone_, session, user_id):
+                stored.append((phone_, session, user_id))
+
+        sleeps = []
+        with mock.patch.object(journeys.time, "sleep",
+                               lambda seconds: sleeps.append(seconds)):
+            data = journeys._actor_session(Api, Recorder(), phone)
+        self.assertEqual(data["accessToken"], "at-actor")
+        self.assertEqual(posts, [("/api/v1/auth/login",
+                                  {"phone": phone, "password": "password123"})] * 2)
+        self.assertEqual(len(sleeps), 1)
+        self.assertEqual(stored, [(phone, "at-actor", "uid-actor")])
+
+    def test_actor_session_surfaces_a_second_rate_limited_fixture_login(self):
+        posts = []
+
+        class Recorder:
+            def post(self, path, token=None, body=None, headers=None):
+                posts.append(path)
+                return AuthSessionLifecycleExecutorTest.Response(
+                    429, {"error": {"details": {"retryAfterSeconds": 2}}})
+
+        class Api:
+            PASSWORD = "password123"
+
+            @staticmethod
+            def _cached_session(recorder, phone_):
+                return None
+
+            @staticmethod
+            def _store_session(phone_, session, user_id):
+                raise AssertionError("a rejected login must not be stored")
+
+        sleeps = []
+        with mock.patch.object(journeys.time, "sleep",
+                               lambda seconds: sleeps.append(seconds)):
+            with self.assertRaises(journeys.EnvironmentFailure) as caught:
+                journeys._actor_session(Api, Recorder(), "+84991110009")
+        self.assertIn("HTTP 429", str(caught.exception))
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(len(sleeps), 1)
+
     def test_rest_only_stack_reports_the_stomp_hold_as_unproven(self):
         """Plan 2.3(b): without a WS hold tunnel the row still passes its
         REST-provable core and names the paused-frame hold as unproven."""
@@ -1933,9 +2147,8 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
         self.assertIn("unproven: paused-frame-a-to-b-isolation",
                       result["coverage"])
         self.assertIn("the REST session lifecycle is proven", result["coverage"])
-        # The disposable accounts (rest + the two pause accounts registered
-        # before the tunnel attempt) were still cleaned up.
-        self.assertEqual(len(self.client.deleted_users), 3)
+        # Both REST fixtures and the two pause accounts were cleaned up.
+        self.assertEqual(len(self.client.deleted_users), 4)
 
     def test_rotated_away_refresh_token_reuse_fails_the_row(self):
         class ReusingRefresh(self.FakeAuthClient):
@@ -1988,6 +2201,23 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
         self.assertIn("logout-all concurrent session refresh token rejection "
                       "returned HTTP 200", str(caught.exception))
         self.assertEqual(len(context["client"].deleted_users), 1)
+
+    def test_reusing_explicit_logout_token_must_not_kill_survivor(self):
+        class LogoutReuseKillsAll(self.FakeAuthClient):
+            def post(self, path, token=None, body=None, headers=None):
+                if path == "/api/v1/auth/refresh":
+                    refresh = body.get("refreshToken")
+                    if refresh in self.refresh_owners and refresh not in self.rotated_refreshes:
+                        user = self.users[self.refresh_owners[refresh]]
+                        if refresh not in user["refresh_alive"]:
+                            user["refresh_alive"].clear()
+                return super().post(path, token=token, body=body, headers=headers)
+        context = self._context()
+        context["client"] = LogoutReuseKillsAll()
+        with self.assertRaises(journeys.ProductFailure) as caught:
+            journeys.run_auth_session_lifecycle(self.row, context)
+        self.assertIn("concurrent refresh after logged-out token reuse returned HTTP 401",
+                      str(caught.exception))
 
     def test_single_logout_killing_every_session_fails_the_row(self):
         class LogoutKillsAll(self.FakeAuthClient):
@@ -2189,25 +2419,23 @@ class SeedFixtureHealTest(unittest.TestCase):
                          ["user-binh", "user-chi", "user-dung"])
         self.assertTrue(any("re-created" in heal for heal in heals))
 
-    def test_unresolvable_seed_peers_still_yield_a_binh_group(self):
+    def test_unresolvable_seed_peers_refuse_invalid_group_without_post(self):
         client = self.Client(self._healthy_names(), [])  # search answers empty
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
                 "user": {"id": "user-binh"}}
-        group_id, _heals = journeys._ensure_forward_target_group(
-            self.Api(), client, an, binh)
-        create = next(call for call in client.calls
-                      if call[0] == "POST" and call[1] == "/api/v1/conversations/group")
-        self.assertEqual(create[2]["memberIds"], ["user-binh"])
-        self.assertEqual(group_id, "conv-team-new")
+        with self.assertRaisesRegex(journeys.EnvironmentFailure, "two distinct eligible"):
+            journeys._ensure_forward_target_group(self.Api(), client, an, binh)
+        self.assertFalse(any(call[:2] == ("POST", "/api/v1/conversations/group")
+                             for call in client.calls))
 
     def test_failed_group_recreate_is_environment_failure(self):
-        client = self.Client(self._healthy_names(), [])
+        client = self.Client(self._healthy_names(), [], search_ids={self.PHONE_CHI: "user-chi"})
         client.group_create_status = 500
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
                 "user": {"id": "user-binh"}}
-        with self.assertRaisesRegex(journeys.EnvironmentFailure, "re-seeding"):
+        with self.assertRaisesRegex(journeys.EnvironmentFailure, "HTTP 500"):
             journeys._ensure_forward_target_group(self.Api(), client, an, binh)
 
     def test_archived_forward_target_is_restored_to_the_default_inbox(self):
@@ -2240,7 +2468,8 @@ class SeedFixtureHealTest(unittest.TestCase):
     def test_member_add_refused_falls_back_to_a_fresh_group(self):
         group = dict(self.GROUP)
         group["members"] = [{"userId": "user-an"}]
-        client = self.Client(self._healthy_names(), [group])
+        client = self.Client(self._healthy_names(), [group],
+                             search_ids={self.PHONE_CHI: "user-chi"})
         client.member_add_status = 403  # An is no longer the group admin
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
@@ -2248,6 +2477,9 @@ class SeedFixtureHealTest(unittest.TestCase):
         group_id, heals = journeys._ensure_forward_target_group(
             self.Api(), client, an, binh)
         self.assertEqual(group_id, "conv-team-new")
+        create = next(call for call in client.calls
+                      if call[:2] == ("POST", "/api/v1/conversations/group"))
+        self.assertEqual(create[2]["memberIds"], ["user-binh", "user-chi"])
         self.assertTrue(any("re-created" in heal for heal in heals))
 
     def test_recreated_direct_conversation_is_reported_as_a_heal(self):
@@ -2289,6 +2521,20 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         def center(self):
             left, top, right, bottom = self.box
             return (left + right) // 2, (top + bottom) // 2
+
+    def test_sent_bubble_uses_contextual_actions_without_tapping_message_text(self):
+        for title in ("Message actions", "Thao tác với tin nhắn"):
+            with self.subTest(language=title):
+                ui = mock.Mock()
+                bubble = self.Node(text=title, rid="messageBody")
+                entry = self.Node(text=title)
+                sheet = self.Node(text=title, rid="messageActionsTitle", clickable=False)
+                states = [[bubble], [entry], [entry], [sheet]]
+                with mock.patch.object(journeys, "_ui_nodes", side_effect=states), mock.patch.object(
+                    journeys.time, "sleep"
+                ):
+                    self.assertTrue(journeys._await_action_sheet({"device": ui}))
+                ui.tap_node.assert_called_once_with(entry)
 
     class Store:
         """Server truth: conversation -> message list; STOMP event queue."""
@@ -2389,8 +2635,10 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                     nodes.append(N(text=f"{entry['emoji']} {entry['count']}",
                                    desc=f"{entry['emoji']}, {entry['count']}, {suffix}"))
                 if msg["senderId"] == "user-an":
-                    nodes.append(N(desc="Read" if msg["seq"] <= self.read_upto else "Sent",
-                                   rid="deliveryIcon"))
+                    seen = msg["seq"] <= self.read_upto
+                    state = "Seen" if seen else "Sent"
+                    nodes.append(N(desc=f"{msg['content']}, 12:00, {state}"))
+                    nodes.append(N(desc=state, rid="seenAvatar1" if seen else "deliveryIcon"))
             if self.banner:
                 kind, _target, quoted = self.banner
                 prefix = "An" if kind == "reply" else "Edit"
@@ -2570,8 +2818,16 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             self.world = world
             self.direct_id = direct_id
             self.group_id = group_id
+            self.show_seen = {"tok-an": True, "tok-binh": True}
+            self.group_members = ["user-an", "user-binh", "user-chi"]
+            self.group_create_member_ids = None
 
         def get(self, path, token=None, params=None, headers=None):
+            if path == "/api/v1/users/me/settings":
+                return ChatInteractionsExecutorTest.Response(200, {"showSeen": self.show_seen[token]})
+            if path == "/api/v1/users/search":
+                peer = {"+84900000003": "user-chi"}.get((params or {}).get("phone"))
+                return ChatInteractionsExecutorTest.Response(200, [{"id": peer}] if peer else [])
             if path == "/api/v1/conversations":
                 # 'NexaChat Team' sits beyond page 1 of An's stale-heavy inbox;
                 # a paged fetch must never see it — the executor reads unpaged.
@@ -2579,8 +2835,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                 if not self.world.hide_group:
                     items.append({"id": self.group_id, "type": "GROUP",
                                   "title": "NexaChat Team",
-                                  "members": [{"userId": "user-an"},
-                                              {"userId": "user-binh"}]})
+                                  "members": [{"userId": uid}
+                                              for uid in self.group_members]})
                 if (params or {}).get("limit"):
                     items = items[:1]
                 return ChatInteractionsExecutorTest.Response(200, items)
@@ -2590,18 +2846,35 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                     200, {"items": [dict(m) for m in self.store.messages.get(cid, [])]})
             return ChatInteractionsExecutorTest.Response(404)
 
+        def patch(self, path, token=None, body=None, headers=None):
+            if path == "/api/v1/users/me/settings":
+                self.show_seen[token] = body["showSeen"]
+                return ChatInteractionsExecutorTest.Response(200, {"showSeen": self.show_seen[token]})
+            return ChatInteractionsExecutorTest.Response(404)
+
         def post(self, path, token=None, body=None, headers=None):
             if path == "/api/v1/conversations/group":
                 # The executor's re-seed path: the consumed forward target is
                 # re-created, so it reappears in every inbox view.
+                peer_ids = list(dict.fromkeys(
+                    uid for uid in (body or {}).get("memberIds", [])
+                    if uid in {"user-binh", "user-chi"}
+                ))
+                if len(peer_ids) < 2:
+                    return ChatInteractionsExecutorTest.Response(400, {"code": "VALIDATION_FAILED"})
+                self.group_create_member_ids = list(body["memberIds"])
+                self.group_members = ["user-an", *peer_ids]
                 self.world.hide_group = False
                 return ChatInteractionsExecutorTest.Response(201, {"id": self.group_id})
             if path.endswith("/read"):
-                self.world.read_upto = int((body or {}).get("upToSeq") or 0)
-                self.store.events.append((f"/topic/conversations.{self.direct_id}", {
-                    "eventType": "MESSAGE_READ",
-                    "payload": {"userId": "user-binh", "upToSeq": self.world.read_upto},
-                }))
+                up_to = int((body or {}).get("upToSeq") or 0)
+                if self.show_seen["tok-binh"]:
+                    if self.show_seen["tok-an"]:
+                        self.world.read_upto = up_to
+                    self.store.events.append((f"/topic/conversations.{self.direct_id}", {
+                        "eventType": "MESSAGE_READ",
+                        "payload": {"userId": "user-binh", "upToSeq": up_to},
+                    }))
                 return ChatInteractionsExecutorTest.Response(204)
             return ChatInteractionsExecutorTest.Response(404)
 
@@ -2641,8 +2914,17 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         reader = self.Reader(store)
         return store, world, client, reader, direct_id, group_id
 
+    def test_receipt_requires_the_target_bubble_and_a_read_state(self):
+        for label in ("Seen", "Read", "Đã xem"):
+            node = self.Node(desc=f"sj-id-current, 13:45, {label}")
+            self.assertTrue(journeys._bubble_is_read(node, "sj-id-current"))
+        for desc in ("sj-id-other, 13:45, Seen", "sj-id-current, 13:45, Delivered",
+                     "sj-id-current, 13:45, Sent", "Seen", "sj-id-current-extra, 13:45, Read"):
+            self.assertFalse(journeys._bubble_is_read(self.Node(desc=desc), "sj-id-current"))
+
     def test_executor_drives_react_reply_edit_recall_forward_and_receipt(self):
         store, world, client, reader, direct_id, group_id = self._world_fixture()
+        client.show_seen.update({"tok-an": False, "tok-binh": False})
         row = journeys.ROW_BY_ID["chat-interactions"]
 
         class Api:
@@ -2690,6 +2972,7 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         self.assertEqual(len(group_msgs), 1)
         self.assertTrue(group_msgs[0]["deletedAt"])  # swept, not left live
         self.assertTrue(world.read_upto > 0)
+        self.assertEqual(client.show_seen, {"tok-an": False, "tok-binh": False})
         seen = {env["eventType"] for env in context["stomp_events"]}
         self.assertTrue({"MESSAGE_CREATED", "REACTION_UPDATED", "MESSAGE_UPDATED",
                          "MESSAGE_DELETED", "MESSAGE_READ"} <= seen)
@@ -2792,6 +3075,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         self.assertEqual(len(group_msgs), 1)
         self.assertTrue(group_msgs[0]["deletedAt"])
         self.assertFalse(world.hide_group)
+        self.assertEqual(client.group_create_member_ids, ["user-binh", "user-chi"])
+        self.assertEqual(client.group_members, ["user-an", "user-binh", "user-chi"])
         self.assertTrue(context["seed_heals"])
 
 
@@ -2874,7 +3159,9 @@ class SummaryAskExecutorTest(unittest.TestCase):
             self.ask_draft = ""
             self.ask_answered = False
             self.ask_errors = False   # failure variant: send surfaces NOT_FOUND text
+            self.ask_answer_override = None
             self.fact_visible = False
+            self.returned_to_latest = False
 
         def tree(self):
             N = SummaryAskExecutorTest.Node
@@ -2884,9 +3171,9 @@ class SummaryAskExecutorTest(unittest.TestCase):
             # Only the tail of the list is "rendered"; the seeded fact (index 0)
             # stays off-screen until a citation jump lands on it.
             live = self.store.live()
-            visible = live[-5:]
+            visible = live[:5] if self.fact_visible else live[-5:]
             if self.fact_visible:
-                visible = live[:1] + [m for m in visible if m not in live[:1]]
+                nodes.append(N(desc="Scroll to bottom", rid="scrollDownFab"))
             for msg in visible:
                 text = "This message was deleted" if msg["deletedAt"] else msg["content"]
                 nodes.append(N(text=text, rid="messageBody"))
@@ -2898,10 +3185,10 @@ class SummaryAskExecutorTest(unittest.TestCase):
             if self.summary_open:
                 nodes.append(N(rid="summarySheetRoot", box=(0, 60, 320, 640)))
                 nodes.append(N(text="Conversation summary", rid="summaryTitle"))
-                for scope in ("Unread", "Last N", "Today"):
+                for scope in ("Unread", "Recent messages", "Today"):
                     nodes.append(N(text=scope, rid="summaryScopeChip"))
                 if self.summary_scope == "LAST_N":
-                    nodes.append(N(text="Last 50 · Local", rid="summaryResultHeader"))
+                    nodes.append(N(text="50 recent messages · Local", rid="summaryResultHeader"))
                     nodes.append(N(text="Key points from the conversation",
                                    rid="summaryBulletText"))
                     nodes.append(N(text="↗ Binh · 9:00 AM", rid="citationChip"))
@@ -2920,12 +3207,13 @@ class SummaryAskExecutorTest(unittest.TestCase):
                                    rid="askStatusMessage"))
                 elif self.ask_answered:
                     fact = self.store.fact()
-                    nodes.append(N(text=fact["content"], rid="askAnswer"))
+                    answer = self.ask_answer_override or fact["content"]
+                    nodes.append(N(text=answer, rid="askAnswer"))
                     nodes.append(N(text="Sources", rid="askCitationsLabel"))
                     nodes.append(N(text=fact["content"],
                                    desc="Open message: " + fact["content"],
                                    rid="citationButton"))
-                    nodes.append(N(text="From a message", rid="askModeBadge"))
+                    nodes.append(N(text="Quoted from chat", rid="askModeBadge"))
             return nodes
 
     class Device:
@@ -2953,10 +3241,15 @@ class SummaryAskExecutorTest(unittest.TestCase):
                     w.ask_open = True
                 return
             if w.summary_open:
-                if node.text == "Last N":
+                if node.text == "Recent messages":
                     w.summary_scope = "LAST_N"
                 elif rid.endswith("/citationChip"):
-                    w.summary_open = False  # real jump lands on an unread row
+                    w.summary_open = False
+                    w.fact_visible = True
+                return
+            if rid.endswith("/scrollDownFab"):
+                w.fact_visible = False
+                w.returned_to_latest = True
                 return
             if w.ask_open:
                 if rid.endswith("/askQuestion"):
@@ -3066,6 +3359,7 @@ class SummaryAskExecutorTest(unittest.TestCase):
             if path.endswith("/summary"):
                 return R(200, {
                     "summaryId": "sum-1", "conversationId": self.direct_id,
+                    "scope": (body or {}).get("scope"), "limit": (body or {}).get("limit"),
                     "generatedBy": "LOCAL", "cached": False, "contextOmitted": False,
                     "messageCount": len(self.store.live()), "keyPoints": ["point"],
                     "decisions": [], "actionItems": [], "questions": [],
@@ -3127,6 +3421,20 @@ class SummaryAskExecutorTest(unittest.TestCase):
         }
         return store, world, client, context, session
 
+    def test_runner_labels_match_android_in_both_locales(self):
+        res = journeys.ROOT / "android" / "app" / "src" / "main" / "res"
+        for index, locale in enumerate(("values", "values-vi")):
+            with self.subTest(locale=locale):
+                summary = ElementTree.parse(res / locale / "strings_summary.xml")
+                ask = ElementTree.parse(res / locale / "strings.xml")
+                self.assertEqual(journeys._SUMMARY_SCOPE_LAST_N[index],
+                                 summary.findtext("./string[@name='summary_scope_last_n']"))
+                count = summary.findtext("./plurals[@name='summary_scope_last_n_format']/item[@quantity='other']")
+                self.assertEqual(journeys._SUMMARY_RECENT_HEADER[index],
+                                 count.replace("%1$d", str(journeys._SUMMARY_RECENT_LIMIT)))
+                self.assertEqual(journeys._ASK_MODE_BADGE[index],
+                                 ask.findtext("./string[@name='ask_from_message']"))
+
     def test_executor_drives_summary_ask_citation_jump_and_opt_out(self):
         store, world, client, context, session = self._fixture()
         with mock.patch.object(journeys, "_assert_device_account_an"), \
@@ -3134,10 +3442,13 @@ class SummaryAskExecutorTest(unittest.TestCase):
             result = journeys.run_summary_ask(journeys.ROW_BY_ID["summary-ask"], context)
 
         self.assertIn("LOCAL", result["summary"])
+        self.assertEqual((result["summary_rest"]["scope"], result["summary_rest"]["limit"]), ("LAST_N", 50))
         self.assertIn("EXTRACTIVE", result["ask_answer"])
         self.assertEqual(result["ask_rest_verify"],
                          "CACHE replay cites the seeded message id and seq")
         self.assertIn("cited messageBody", result["citation_jump"])
+        self.assertFalse(result["fact_visible_before_jump"])
+        self.assertTrue(world.returned_to_latest)
         # The whole flow ran: consent was enabled, the fact+fillers were seeded,
         # the opt-out round-trip asked three times (verify/omitted/restored).
         self.assertTrue(world.fact_visible)       # ask citation jump rendered the fact
@@ -3162,6 +3473,21 @@ class SummaryAskExecutorTest(unittest.TestCase):
         self.assertFalse(store.consent)
         self.assertFalse(store.binh_opt_out)
         self.assertFalse(world.ask_open)
+
+    def test_wrong_ui_answer_keeps_evidence_without_making_another_ask(self):
+        store, world, _, context, session = self._fixture()
+        world.ask_answer_override = "An unrelated answer"
+        with mock.patch.object(journeys, "_assert_device_account_an"), \
+                mock.patch.object(journeys, "_actor_session", side_effect=session):
+            with self.assertRaisesRegex(journeys.ProductFailure, "did not quote the seeded fact"):
+                journeys.run_summary_ask(journeys.ROW_BY_ID["summary-ask"], context)
+        self.assertEqual(store.asks, 0)
+        evidence = context["row_dir"]
+        self.assertTrue((evidence / "summary-ask-answer-failed.png").is_file())
+        probe = json.loads((evidence / "ask-failure-probe.json").read_text(encoding="utf-8"))
+        self.assertEqual(probe["rendered_answer"], world.ask_answer_override)
+        self.assertEqual(probe["question_field_before_send"], [probe["question"]])
+        self.assertTrue(probe["rendered_sources"])
 
 
 class ArchivePreferencesExecutorTest(unittest.TestCase):
@@ -3369,10 +3695,11 @@ class ArchivePreferencesExecutorTest(unittest.TestCase):
                     "Conversation settings", "Assign labels", "Shared media",
                     "Starred messages", "Block Binh", "Report")
             if self.mute_dialog:
-                nodes += self._dialog(
-                    "android.widget.CheckedTextView",
-                    "For 1 hour", "For 4 hours", "Until 8:00 AM",
-                    "Until turned back on")
+                nodes.append(N(rid="alertTitle", text="Mute notifications"))
+                rows = (["Unmute notifications"] if flags["muted"]
+                        else ["For 1 hour", "For 4 hours", "Until 8:00 AM",
+                              "Until turned back on"])
+                nodes += self._dialog("android.widget.CheckedTextView", *rows)
             if self.inbox_dialog:
                 rows = ["Unpin conversation" if flags["pinned"] else "Pin conversation"]
                 rows += (["Unmute notifications"] if flags["muted"]
@@ -3405,10 +3732,8 @@ class ArchivePreferencesExecutorTest(unittest.TestCase):
             s = w.store
             w.menu_open = False
             text = node.text.strip()
-            if text == "Mute notifications":
+            if text in ("Mute notifications", "Unmute notifications"):
                 w.mute_dialog = True
-            elif text == "Unmute notifications":
-                s.flags["an"].update(muted=False, mutedUntil=None)
             elif text == "Pin conversation":
                 s.flags["an"].update(pinned=True, pinnedAt="2026-01-01T00:00:00Z")
             elif text == "Unpin conversation":
@@ -3465,7 +3790,9 @@ class ArchivePreferencesExecutorTest(unittest.TestCase):
                 return
             if w.mute_dialog:
                 w.mute_dialog = False
-                if text == "Until turned back on":
+                if text == "Unmute notifications":
+                    s.flags["an"].update(muted=False, mutedUntil=None)
+                elif text == "Until turned back on":
                     s.flags["an"].update(muted=True, mutedUntil=None)
                 else:
                     s.flags["an"].update(muted=True, mutedUntil="2026-01-01T01:00:00Z")
@@ -3865,7 +4192,166 @@ class ArchivePreferencesExecutorTest(unittest.TestCase):
         self.assertEqual(store.flags["an"]["labels"], set())
 
 
+class InboxRowVisibilityTest(unittest.TestCase):
+    """Unit coverage for the partially-clipped inbox-row oracle.
+
+    On the 320x640 emulator the inbox header consumes most of the viewport,
+    so a restored conversation row can sit in the ui tree with its bottom
+    edge clipped by the conversationList bounds. The visible-fraction lookup
+    must accept that row (it is readable and tappable) while still rejecting
+    a row that is effectively off-screen — the wait may not degrade into an
+    unconditional pass.
+    """
+
+    class Node:
+        def __init__(self, text="", desc="", rid="", box=None, cls=""):
+            self.text = text
+            self.desc = desc
+            self.attrs = {"resource-id": ("com.nexachat.debug:id/" + rid) if rid else "",
+                          "class": cls}
+            self.box = box
+
+    class Device:
+        def __init__(self, nodes):
+            self._nodes = nodes
+            self.swipes = []
+
+        def nodes(self):
+            return list(self._nodes)
+
+        def swipe(self, *args, **kwargs):
+            self.swipes.append(args)
+
+    class Patch:
+        @staticmethod
+        def ui_nodes(device, timeout=8):
+            return device.nodes()
+
+    def _context(self, nodes):
+        return {
+            "device": self.Device(nodes),
+            "helpers": (None, None, self.Patch),
+            "ui_timeout": 0.5,
+        }
+
+    def _inbox(self, *row_boxes):
+        N = self.Node
+        nodes = [
+            # The active-now strip also labels a card 'Binh' above the list;
+            # it must never satisfy the row lookup.
+            N(text="Binh", desc="Binh, Active now", box=(100, 196, 184, 283)),
+            N(rid="conversationList", box=(0, 347, 320, 620)),
+        ]
+        for box in row_boxes:
+            nodes.append(N(text="Binh", desc="Binh, Online", box=box))
+        return nodes
+
+    def test_half_visible_row_counts_as_present(self):
+        # Bottom edge clipped below the list viewport: 30px of a 50px row is
+        # still on screen, so the row is readable/tappable.
+        context = self._context(self._inbox((76, 590, 263, 640)))
+        self.assertIsNone(journeys._inbox_conversation_row(context, "Binh"))
+        self.assertIsNotNone(
+            journeys._inbox_conversation_row_visible(context, "Binh"))
+        journeys._wait_binh_row(context, True, "row should be found")
+
+    def test_top_clipped_row_counts_as_present(self):
+        # Row scrolled up under the header: its a11y bounds can start above
+        # the container top while most of the row remains visible.
+        context = self._context(self._inbox((76, 330, 263, 390)))
+        self.assertIsNone(journeys._inbox_conversation_row(context, "Binh"))
+        self.assertIsNotNone(
+            journeys._inbox_conversation_row_visible(context, "Binh"))
+
+    def test_missing_recycler_id_falls_back_to_the_class_container(self):
+        # The a11y sweep at 320x640/200% text saw dumps where the RecyclerView
+        # carried no resource-id while its rows were fully rendered. The class
+        # fallback must find the row and still reject the presence-strip card.
+        N = self.Node
+        nodes = [
+            N(text="Binh", desc="Binh, Active now", box=(100, 196, 184, 283)),
+            N(cls="androidx.recyclerview.widget.RecyclerView", box=(0, 380, 320, 640)),
+            N(text="Binh", desc="Binh, Offline", box=(76, 460, 263, 484)),
+        ]
+        context = self._context(nodes)
+        self.assertIsNotNone(journeys._inbox_conversation_row(context, "Binh"))
+        self.assertIsNotNone(
+            journeys._inbox_conversation_row_visible(context, "Binh"))
+
+    def test_inbox_sweep_outtravels_the_appbar_snap_edge(self):
+        # The collapsing inbox header consumes the start of an up-fling until
+        # it snaps collapsed — a short in-container swipe snaps the bar back
+        # and the list never pages down (labels-lifecycle: 'NexaChat Team'
+        # stayed below the fold for the whole 60s wait). With wrapped chips
+        # the bar can be taller than the whole list viewport, so the sweep
+        # must keep travelling well above the container edge.
+        context = self._context(self._inbox())
+        with mock.patch.object(journeys.time, "sleep"):
+            self.assertFalse(journeys._inbox_row_found_scrolled(context, "Binh"))
+        container_top, container_bottom = 347, 620
+        ups = [s for s in context["device"].swipes if s[3] < s[1]]
+        self.assertTrue(ups, "the sweep must swipe up inside the list")
+        for x1, y1, x2, y2, *_ in ups:
+            self.assertLess(
+                y2, container_top,
+                "inbox sweeps must end above the container so the fling "
+                "collapses the whole app bar and still scrolls the list")
+
+    def test_scroll_list_to_top_outtravels_the_appbar_snap_edge(self):
+        # The down-fling has the symmetric problem: it expands the app bar
+        # before it scrolls the list back to the top, so it must keep
+        # travelling past the container edge.
+        context = self._context(self._inbox())
+        with mock.patch.object(journeys.time, "sleep"):
+            journeys._scroll_list_to_top(context, "conversationList")
+        container_bottom = 620
+        downs = [s for s in context["device"].swipes if s[3] > s[1]]
+        self.assertTrue(downs, "scroll-to-top must swipe down")
+        for x1, y1, x2, y2, *_ in downs:
+            self.assertGreater(
+                y2, container_bottom - 1,
+                "scroll-to-top sweeps must end below the container so the "
+                "fling expands the app bar and still returns the list to top")
+
+    def test_sliver_row_is_rejected(self):
+        # Only 6px of the row is inside the list — not enough to read or
+        # tap — so the bounded sweep must still report it missing.
+        context = self._context(self._inbox((76, 614, 263, 650)))
+        with mock.patch.object(journeys.time, "sleep"):
+            self.assertFalse(journeys._inbox_row_found_scrolled(context, "Binh"))
+            with self.assertRaises(journeys.ProductFailure):
+                journeys._wait_binh_row(
+                    context, True, "sliver row must not satisfy the wait",
+                    timeout=0.2)
+
+    def test_presence_strip_card_is_not_a_row(self):
+        context = self._context(self._inbox())
+        self.assertIsNone(journeys._inbox_conversation_row_visible(context, "Binh"))
+
+    def test_absence_wait_rejects_partially_visible_row(self):
+        context = self._context(self._inbox((76, 590, 263, 640)))
+        with mock.patch.object(journeys.time, "sleep"):
+            with self.assertRaises(journeys.ProductFailure):
+                journeys._wait_binh_row(
+                    context, False, "a clipped row is still present",
+                    timeout=0.2)
+
+    def test_absence_wait_passes_when_row_is_gone(self):
+        context = self._context(self._inbox())
+        journeys._wait_binh_row(context, False, "unreachable", timeout=0.2)
+
+
 class GroupsContactsExecutorTest(unittest.TestCase):
+    def test_invite_queue_scroll_uses_the_effective_display_size(self):
+        device = mock.Mock()
+        device.shell.return_value = "Physical size: 320x640\nOverride size: 400x900"
+        context = {"device": device}
+        approve = mock.Mock(box=(24, 700, 170, 752))
+
+        self.assertTrue(journeys._on_screen(approve, journeys._screen_size(context)))
+        journeys._scroll_screen_down(context)
+        device.swipe.assert_called_once_with(200, 648, 200, 270, 350)
+
     """Offline fake device+REST world for run_groups_contacts.
 
     The world mirrors the surfaces probed on emulator-5554: the contacts list
@@ -4001,6 +4487,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
             self.revoke_dialog = False
             self.add_sheet = False
             self.hide_added_members = False  # failure variant
+            self.added_member_once = False
 
         def go(self, screen):
             self.history.append(self.screen)
@@ -4026,7 +4513,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
             nodes = []
             if self.screen == "inbox":
                 nodes.append(N(rid="inboxUserAvatar"))
-                nodes.append(N(rid="inboxContactsButton"))
+                nodes.append(N(rid="contactsFragment"))
                 nodes.append(N(rid="conversationList", box=(0, 300, 320, 620)))
                 if "user-an" in s.members:
                     nodes.append(N(text=s.title, box=(76, 360, 300, 390)))
@@ -4048,7 +4535,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                     nodes.append(N(text=contact["displayName"], rid="name",
                                    box=(60, top, 300, top + 50)))
                 nodes.append(N(text="Create group", rid="createButton",
-                               enabled=bool(self.name_input.strip()) and bool(self.picked)))
+                               enabled=bool(self.name_input.strip()) and len(self.picked) >= 2))
             elif self.screen == "chat":
                 nodes.append(N(text=s.title))
                 nodes.append(N(rid="chatToolbar", box=(0, 0, 320, 56)))
@@ -4058,7 +4545,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                 nodes.append(N(rid="memberList", box=(0, 200, 320, 620)))
                 top = 210
                 for uid, member in s.members.items():
-                    if self.hide_added_members and uid == "user-chi":
+                    if self.hide_added_members and self.added_member_once and uid == "user-chi":
                         continue
                     nodes.append(N(text=member["displayName"], rid="memberName",
                                    box=(60, top, 200, top + 40)))
@@ -4066,7 +4553,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                         nodes.append(N(text="Admin", rid="memberRole",
                                        box=(210, top, 300, top + 40)))
                     else:
-                        nodes.append(N(desc=f"Remove {member['displayName']} from this group?",
+                        nodes.append(N(desc=f"Remove {member['displayName']} from the group",
                                        rid="removeMember",
                                        box=(270, top, 318, top + 40)))
                     top += 60
@@ -4200,6 +4687,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                         w.sheet_selected.add(name)
                     w.add_sheet = True
                 elif rid.endswith("addMemberConfirm"):
+                    w.added_member_once = True
                     for name in w.sheet_selected:
                         s.add_member(name)
                     w.sheet_selected = set()
@@ -4209,7 +4697,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                     w.add_sheet = True  # tapped elsewhere: sheet stays
                 return
             if w.screen == "inbox":
-                if rid.endswith("inboxContactsButton"):
+                if rid.endswith("contactsFragment"):
                     w.go("contacts")
                 elif text == w.store.title and node.box and node.box[1] >= 300:
                     w.go("chat")
@@ -4227,7 +4715,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                         w.picked.discard(name)
                     else:
                         w.picked.add(name)
-                elif rid.endswith("createButton") and w.picked and w.name_input.strip():
+                elif rid.endswith("createButton") and len(w.picked) >= 2 and w.name_input.strip():
                     s.create_group(w.name_input.strip(), set(w.picked))
                     w.go("chat")
                 return
@@ -4243,7 +4731,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                     w.add_sheet = True
                 elif rid.endswith("removeMember"):
                     w.remove_dialog = node.desc.replace("Remove ", "").replace(
-                        " from this group?", "")
+                        " from the group", "")
                 elif rid.endswith("inviteLinkButton"):
                     w.share_url = None  # fresh load: plaintext token is not re-served
                     w.go("invite-manage")
@@ -5124,6 +5612,16 @@ class LabelsLifecycleExecutorTest(unittest.TestCase):
 
 
 class PollsRemindersExecutorTest(unittest.TestCase):
+    def test_reminder_clock_targets_the_device_fixture_container(self):
+        with mock.patch.dict(journeys.os.environ, {
+            "NEXACHAT_E2E_REMINDER_DB": "nexachat_quality_test",
+            "NEXACHAT_E2E_DB_CONTAINER": "nexachat-quality-test-db",
+        }):
+            clock = journeys._reminder_clock({})
+
+        self.assertEqual(clock.db_name, "nexachat_quality_test")
+        self.assertEqual(clock.container, "nexachat-quality-test-db")
+
     """Offline fake device+REST world for run_polls_reminders.
 
     The world mirrors the surfaces probed on emulator-5554: the chat overflow
@@ -5142,8 +5640,9 @@ class PollsRemindersExecutorTest(unittest.TestCase):
     USERS = {
         "user-an": ("An", "+84900000001", "tok-an"),
         "user-binh": ("Binh", "+84900000002", "tok-binh"),
+        "user-chi": ("Chi", "+84900000003", "tok-chi"),
     }
-    PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh"}
+    PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh", "+84900000003": "user-chi"}
     REPEAT_TO_WIRE = {"No repeat": "NONE", "Daily": "DAILY",
                       "Weekly": "WEEKLY", "Monthly": "MONTHLY"}
     MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -5383,12 +5882,13 @@ class PollsRemindersExecutorTest(unittest.TestCase):
 
         def _reminders_tree(self):
             N = PollsRemindersExecutorTest.Node
-            nodes = [N(rid="reminderAdd")]
             rows = self.store.active_reminders()
             if not rows:
-                nodes.append(N(text="No reminders yet", rid="reminderEmpty"))
-                return nodes
-            nodes.append(N(rid="reminderList", box=(0, 300, 320, 620)))
+                return [
+                    N(text="No reminders yet", rid="reminderEmpty"),
+                    N(text="New reminder", rid="emptyAction"),
+                ]
+            nodes = [N(rid="reminderAdd"), N(rid="reminderList", box=(0, 300, 320, 620))]
             top = 310
             for row in rows:
                 nodes.append(N(text=row["title"], rid="reminderTitle",
@@ -5403,12 +5903,13 @@ class PollsRemindersExecutorTest(unittest.TestCase):
 
         def _polls_tree(self):
             N = PollsRemindersExecutorTest.Node
-            nodes = [N(rid="pollAdd")]
             poll = self.store.poll
             if poll is None:
-                nodes.append(N(text="No polls yet", rid="pollEmpty"))
-                return nodes
-            nodes.append(N(rid="pollList", box=(0, 300, 320, 620)))
+                return [
+                    N(text="No polls yet", rid="pollEmpty"),
+                    N(text="New poll", rid="emptyAction"),
+                ]
+            nodes = [N(rid="pollAdd"), N(rid="pollList", box=(0, 300, 320, 620))]
             nodes.append(N(text=poll["question"], rid="pollQuestion",
                            box=(60, 310, 260, 340)))
             nodes.append(N(rid="pollOptions", box=(0, 340, 320, 470)))
@@ -5625,7 +6126,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
                     w.tab = "polls"
                 elif desc == "Reminders":
                     w.tab = "reminders"
-                elif rid.endswith("pollAdd"):
+                elif rid.endswith("pollAdd") or (
+                        rid.endswith("emptyAction") and w.tab == "polls"):
                     w.poll_sheet = True
                     w.poll_q = ""
                     w.poll_opts = ["", ""]
@@ -5635,7 +6137,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
                     s.vote_labels("user-an", sorted(w.poll_selected))
                 elif rid.endswith("pollManage"):
                     w.poll_menu = True
-                elif rid.endswith("reminderAdd"):
+                elif rid.endswith("reminderAdd") or (
+                        rid.endswith("emptyAction") and w.tab == "reminders"):
                     w.open_editor(None)
                 elif rid.endswith("reminderMenu"):
                     active = s.active_reminders()
@@ -5789,6 +6292,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
             s = self.store
             caller = self._caller(token)
             if path == "/api/v1/conversations/group":
+                if len(set((body or {}).get("memberIds") or []) - {caller}) < 2:
+                    return R(400)
                 s.create_group(str((body or {}).get("title") or ""),
                                list((body or {}).get("memberIds") or []))
                 return R(201, {"id": s.cid})
@@ -5845,6 +6350,7 @@ class PollsRemindersExecutorTest(unittest.TestCase):
         class Api:
             USER_A = {"phone": "+84900000001"}
             USER_C = {"phone": "+84900000002"}
+            USER_B = {"phone": "+84900000003"}
             PASSWORD = "password123"
 
         def session(api, recorder, phone):
@@ -5865,6 +6371,26 @@ class PollsRemindersExecutorTest(unittest.TestCase):
             "reminder_clock": self.Clock(store),
         }
         return store, world, client, context, session
+
+    def test_empty_create_selector_requires_visible_text_for_the_selected_tab(self):
+        wrong_tab = self.Node(text="New reminder", rid="emptyAction")
+        old_icon = self.Node(desc="New poll", rid="pollAdd")
+        unlabeled = self.Node(desc="New poll", rid="emptyAction")
+        clipped = self.Node(text="New poll", rid="emptyAction", box=(0, 0, 0, 0))
+        disabled = self.Node(text="New poll", rid="emptyAction")
+        disabled.attrs["enabled"] = "false"
+        localized_action = self.Node(text="Bình chọn mới", rid="emptyAction")
+        rejected = [wrong_tab, old_icon, unlabeled, clipped, disabled]
+        context = {"ui_timeout": 0.01}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[*rejected, localized_action]):
+            self.assertIs(
+                journeys._wait_board_empty_action(context, ("New poll", "Bình chọn mới"), "create missing"),
+                localized_action,
+            )
+        with mock.patch.object(journeys, "_ui_nodes", return_value=rejected), \
+                mock.patch.object(journeys, "_deadline_dump"), \
+                self.assertRaisesRegex(journeys.ProductFailure, "create missing"):
+            journeys._wait_board_empty_action(context, ("New poll", "Bình chọn mới"), "create missing")
 
     def test_executor_drives_poll_votes_close_and_reminder_lifecycle(self):
         store, world, client, context, session = self._fixture()
@@ -5986,9 +6512,10 @@ class OfflineSyncExecutorTest(unittest.TestCase):
         "user-an": ("An", "+84900000001", "tok-an"),
         "user-binh": ("Binh", "+84900000002", "tok-binh"),
         "user-chi": ("Chi", "+84900000003", "tok-chi"),
+        "user-dung": ("Dung", "+84900000004", "tok-dung"),
     }
     PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh",
-                    "+84900000003": "user-chi"}
+                    "+84900000003": "user-chi", "+84900000004": "user-dung"}
 
     class Node:
         def __init__(self, text="", desc="", rid="", box=(0, 0, 320, 48),
@@ -6517,6 +7044,8 @@ class OfflineSyncExecutorTest(unittest.TestCase):
             if caller is None:
                 return R(401)
             if path == "/api/v1/conversations/group":
+                if len(set((body or {}).get("memberIds") or []) - {caller}) < 2:
+                    return R(400)
                 group = s.create_group(caller, (body or {}).get("title"),
                                        (body or {}).get("memberIds"))
                 return R(201, group)
@@ -6992,6 +7521,7 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
         class FakeApi:
             USER_A = {"phone": "+84900000001", "name": "An"}
             USER_C = {"phone": "+84900000002", "name": "Binh"}
+            USER_B = {"phone": "+84900000003", "name": "Chi"}
 
             def direct_conversation(self, recorder, token, phone):
                 return None, {"id": "conv-1"}
@@ -7014,12 +7544,14 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
         patches = [
             mock.patch.object(journeys, "_prepare_seeded_an"),
             mock.patch.object(journeys, "_actor_session",
-                              return_value={"accessToken": "t", "user": {"id": "an-id"}}),
+                              side_effect=lambda api, recorder, phone: {"accessToken": "t", "user": {"id": phone}}),
             mock.patch.object(journeys, "_offline_rest_once",
                               return_value=mock.Mock(**{"json.return_value": {"id": "grp-1"}})),
             mock.patch.object(journeys, "_offline_send_rest"),
             mock.patch.object(journeys, "_wait_ui_node", return_value=None),
             mock.patch.object(journeys, "_inbox_conversation_row", return_value=object()),
+            mock.patch.object(journeys, "_inbox_conversation_row_visible",
+                              return_value=object()),
             mock.patch.object(journeys, "_open_chat_menu"),
             mock.patch.object(journeys, "_open_assign_dialog"),
             mock.patch.object(journeys, "_tap_dialog_button"),
@@ -7111,7 +7643,7 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
         # Display settings were restored exactly once with the snapshot.
         self.assertEqual(restores, [{
             "font_scale": "1.0", "system_locales": "en-US",
-            "night_mode": "Night mode: no",
+            "night_mode": "Night mode: no", "device_locale": "",
         }])
         # TalkBack and reduced-motion state were restored too (a null services
         # snapshot clears the list, an unreadable flag falls back to disabled).
@@ -7135,7 +7667,7 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
             self._run(context)
         self.assertEqual(restores, [{
             "font_scale": "1.0", "system_locales": "en-US",
-            "night_mode": "Night mode: no",
+            "night_mode": "Night mode: no", "device_locale": "",
         }])
 
     def test_sweep_blocks_when_density_is_unreadable(self):
@@ -7594,6 +8126,317 @@ class MediaUploadSliceExecutorTest(unittest.TestCase):
         # stays BLOCKED_CAPABILITY until the residual gaps are closed.
         self.assertTrue(row.capability_gap)
         self.assertIn("BLOCKED_CAPABILITY:", journeys.render_list((row,)))
+
+
+class ForwardSheetScrollTest(unittest.TestCase):
+    """The forward picker is a scrollable sheet; the target row may be off-screen."""
+
+    class FakeNode:
+        def __init__(self, desc="", rid="", box=None):
+            self.text = ""
+            self.desc = desc
+            self.box = box or (0, 0, 320, 60)
+            self.attrs = {"resource-id": f"com.nexachat.debug:id/{rid}" if rid else ""}
+
+    class FakeDevice:
+        def __init__(self, pages):
+            self._pages = list(pages)
+            self.swipes = []
+
+        def nodes(self):
+            if len(self._pages) > 1:
+                return self._pages.pop(0)
+            return self._pages[0]
+
+        def swipe(self, *args):
+            self.swipes.append(args)
+
+    class FakePatch:
+        @staticmethod
+        def ui_nodes(device, timeout=8):
+            return device.nodes()
+
+        @staticmethod
+        def node_by_id(nodes, suffix):
+            return next((node for node in nodes
+                         if node.attrs.get("resource-id", "").endswith("/" + suffix)),
+                        None)
+
+    def _context(self, device):
+        return {"device": device, "helpers": (None, None, self.FakePatch())}
+
+    def _list_node(self):
+        return self.FakeNode(rid="forwardList", box=(0, 100, 320, 600))
+
+    def test_target_found_after_scrolling(self):
+        target = self.FakeNode(desc="NexaChat Team")
+        device = self.FakeDevice([
+            [self._list_node()],
+            [self._list_node()],
+            [self._list_node(), target],
+        ])
+        with mock.patch("time.sleep"):
+            found = journeys._wait_forward_target(self._context(device), "NexaChat Team")
+        self.assertIs(found, target)
+        self.assertTrue(device.swipes)  # scrolled at least once
+
+    def test_missing_target_fails_after_scroll_attempts(self):
+        device = self.FakeDevice([[self._list_node()]])
+        with mock.patch("time.sleep"):
+            with self.assertRaises(journeys.ProductFailure):
+                journeys._wait_forward_target(self._context(device), "NexaChat Team")
+        self.assertEqual(len(device.swipes), 8)
+
+
+class DeadlineDumpTest(unittest.TestCase):
+    """A bounded wait that expires drops forensic artifacts into row_dir."""
+
+    class FakeNode:
+        def __init__(self, text="", desc="", rid="", package="com.nexachat.debug"):
+            self.text = text
+            self.desc = desc
+            self.box = (0, 0, 320, 60)
+            self.clickable = False
+            self.attrs = {
+                "resource-id": f"{package}:id/{rid}" if rid else "",
+                "package": package,
+            }
+
+        def describe(self):
+            return f"node[{self.attrs['resource-id']}] text={self.text!r}"
+
+    class FakeDevice:
+        def __init__(self, nodes):
+            self._nodes = nodes
+            self.screenshots = []
+            self.swipes = []
+
+        def nodes(self):
+            return self._nodes
+
+        def swipe(self, *args, **kwargs):
+            self.swipes.append((args, kwargs))
+
+        def tap_node(self, node):
+            pass
+
+        def key(self, *args):
+            pass
+
+        def screenshot(self, path):
+            self.screenshots.append(path)
+            Path(path).write_bytes(b"png")
+
+    class FakePatch:
+        @staticmethod
+        def ui_nodes(device, timeout=8):
+            return device.nodes()
+
+    class FakeAdb:
+        def __init__(self):
+            self.calls = []
+
+        def command(self, *args, timeout=60, check=True):
+            self.calls.append(args)
+            return "logcat-slice-line"
+
+    def _context(self, row_dir, device, adb=None):
+        context = {
+            "device": device,
+            "helpers": (None, None, self.FakePatch()),
+            "row_dir": row_dir,
+            "ui_timeout": 0.01,
+        }
+        if adb is not None:
+            context["adb"] = adb
+        return context
+
+    def test_timeout_writes_tree_screenshot_and_logcat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.FakeDevice([self.FakeNode(text="inbox")])
+            adb = self.FakeAdb()
+            context = self._context(Path(tmp), device, adb)
+            with mock.patch("time.sleep"):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._wait_ui_node(
+                        context, lambda node: False, "the probe never matched")
+            dumps = list(Path(tmp).glob("deadline-*"))
+            self.assertTrue(any(p.suffix == ".png" for p in dumps))
+            tree = next(p for p in dumps if p.name.endswith("-ui-tree.txt"))
+            self.assertIn("inbox", tree.read_text(encoding="utf-8"))
+            logcat = next(p for p in dumps if p.name.endswith("-logcat.txt"))
+            self.assertIn("logcat-slice-line",
+                          logcat.read_text(encoding="utf-8"))
+            self.assertEqual(adb.calls[0][:2], ("logcat", "-d"))
+
+    def test_timeout_without_adb_still_dumps_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.FakeDevice([self.FakeNode(text="inbox")])
+            context = self._context(Path(tmp), device)
+            with mock.patch("time.sleep"):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._wait_ui_node(
+                        context, lambda node: False, "probe")
+            dumps = list(Path(tmp).glob("deadline-*"))
+            self.assertTrue(any(p.name.endswith("-ui-tree.txt")
+                                for p in dumps))
+            self.assertFalse(any(p.name.endswith("-logcat.txt")
+                                 for p in dumps))
+
+    def test_conv_body_timeout_also_dumps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            device = self.FakeDevice([self.FakeNode(text="inbox")])
+            adb = self.FakeAdb()
+            context = self._context(Path(tmp), device, adb)
+            with mock.patch("time.sleep"):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._offline_wait_conv_body(
+                        context, "Binh", lambda node: False,
+                        "the tail edit was not rendered", timeout=0.01)
+            self.assertTrue(list(Path(tmp).glob("deadline-*")))
+
+    def test_conv_body_scroll_pingpongs_direction(self):
+        """Three swipes toward older rows, then three back toward newest."""
+        with tempfile.TemporaryDirectory() as tmp:
+            msglist = self.FakeNode(rid="messageList")
+            msglist.box = (0, 142, 320, 568)
+            device = self.FakeDevice([msglist])
+            context = self._context(Path(tmp), device, self.FakeAdb())
+            clock = [0.0]
+
+            def monotonic():
+                clock[0] += 3.0
+                return clock[0]
+
+            with mock.patch("time.sleep"), \
+                    mock.patch("time.monotonic", side_effect=monotonic):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._offline_wait_conv_body(
+                        context, "Binh", lambda node: False,
+                        "target", timeout=90)
+            self.assertGreaterEqual(len(device.swipes), 4)
+            directions = [1 if args[3] > args[1] else -1
+                          for args, _ in device.swipes]
+            self.assertEqual(directions[:3], [1, 1, 1])   # toward older first
+            self.assertEqual(directions[3:6], [-1, -1, -1])  # then newest
+
+
+class FillLoginFieldFocusPollTest(unittest.TestCase):
+    """fill_login_field must wait for focused="true", not just the node."""
+
+    class FakeNode:
+        def __init__(self, suffix: str, focused: bool = False, text: str = ""):
+            self.attrs = {
+                "resource-id": "com.nexachat.debug:id/" + suffix,
+                "focused": "true" if focused else "false",
+                "text": text,
+            }
+            self.desc = ""
+            self.clickable = True
+            self.box = (0, 0, 100, 40)
+
+        @property
+        def text(self):
+            return self.attrs["text"]
+
+    class FakeUi:
+        """Device stand-in: nth dump onward reports the field as focused."""
+
+        def __init__(self, focus_after: int | None, text: str = ""):
+            self.dumps = 0
+            self.focus_after = focus_after
+            self.text = text
+            self.tapped = []
+            self.typed = []
+            self.moved_end = 0
+            self.deleted = []
+
+        def nodes(self):
+            self.dumps += 1
+            focused = (self.focus_after is not None
+                       and self.dumps >= self.focus_after)
+            return [FillLoginFieldFocusPollTest.FakeNode(
+                "phoneInput", focused=focused, text=self.text)]
+
+        def tap_node(self, node):
+            self.tapped.append(node)
+
+        def move_end(self):
+            self.moved_end += 1
+
+        def delete_chars(self, count):
+            self.deleted.append(count)
+
+        def type_text(self, value):
+            self.typed.append(value)
+
+    def test_focus_arriving_late_still_types(self):
+        ui = self.FakeUi(focus_after=3)
+        with mock.patch("time.sleep"):
+            patch_window.fill_login_field(ui, "phoneInput", "+8499")
+        self.assertEqual(ui.dumps, 3)
+        self.assertEqual(len(ui.tapped), 1)
+        self.assertEqual(ui.typed, ["+8499"])
+
+    def test_focus_never_arriving_fails_instead_of_typing(self):
+        ui = self.FakeUi(focus_after=None)
+        clock = [1000.0]
+        with mock.patch("time.monotonic", side_effect=lambda: clock[0]), \
+                mock.patch("time.sleep", side_effect=lambda s: clock.__setitem__(0, clock[0] + s)):
+            with self.assertRaisesRegex(
+                    patch_window.E2EFailure, "did not receive input focus"):
+                patch_window.fill_login_field(ui, "phoneInput", "+8499")
+        self.assertGreater(ui.dumps, 1)
+        self.assertEqual(ui.typed, [])
+
+    def test_prefilled_text_is_cleared_before_typing(self):
+        ui = self.FakeUi(focus_after=1, text="+84000")
+        with mock.patch("time.sleep"):
+            patch_window.fill_login_field(ui, "phoneInput", "+8499")
+        self.assertEqual(ui.moved_end, 1)
+        self.assertEqual(ui.deleted, [len("+84000")])
+        self.assertEqual(ui.typed, ["+8499"])
+
+
+
+class RecoveryIdentityAndFocusTest(unittest.TestCase):
+    def test_summary_preserves_exact_hashes_without_leaking_otp(self):
+        head = "26405797037dda1533e5adba2bee037181c8def5"
+        digest = "f" * 30 + "654321" + "a" * 28
+        summary = {"git_head": head, "stable_journeys_sha256": digest,
+                   "apk_sha256": digest, "rows": [{"reason": "OTP 123456", "password": "secret"}]}
+        with tempfile.TemporaryDirectory() as d:
+            recorder = mock.Mock(records=[])
+            journeys._finish_run(summary, Path(d), recorder)
+            result = json.loads((Path(d) / "run-summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["git_head"], head)
+        self.assertEqual(result["stable_journeys_sha256"], digest)
+        self.assertEqual(result["apk_sha256"], digest)
+        self.assertNotIn("123456", result["rows"][0]["reason"])
+        self.assertEqual(result["rows"][0]["password"], "[REDACTED]")
+
+    def test_focus_retry_is_bounded_and_records_failure(self):
+        patch = mock.Mock()
+        patch.fill_login_field.side_effect = RuntimeError("login field phoneInput did not receive input focus")
+        context = {"helpers": [None, None, patch], "device": mock.Mock()}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[]), \
+             mock.patch.object(journeys, "_dismiss_occluder"), \
+             mock.patch.object(journeys, "_deadline_dump") as dump, \
+             mock.patch.object(journeys.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "did not receive input focus"):
+                journeys._auth_fill_with_focus_retry(context, "phoneInput", "0340000000")
+        self.assertEqual(patch.fill_login_field.call_count, 2)
+        dump.assert_called_once_with(context, "auth-focus-phoneInput")
+
+    def test_focus_retry_can_recover(self):
+        patch = mock.Mock()
+        patch.fill_login_field.side_effect = [RuntimeError("login field phoneInput is not visible"), None]
+        context = {"helpers": [None, None, patch], "device": mock.Mock()}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[]), \
+             mock.patch.object(journeys, "_dismiss_occluder"), \
+             mock.patch.object(journeys.time, "sleep"):
+            journeys._auth_fill_with_focus_retry(context, "phoneInput", "0340000000")
+        self.assertEqual(patch.fill_login_field.call_count, 2)
 
 
 if __name__ == "__main__":

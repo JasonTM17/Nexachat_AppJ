@@ -5,8 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.TestAccessTokens;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.MediaType;
@@ -160,6 +160,23 @@ abstract class SecurityITBase {
         return false;
     }
 
+    /** Issues a single-use step-up token for a registered staff account (password "secret123"). */
+    protected String adminStepUp(Registered actor, String purpose) throws Exception {
+        var result = postJson("/api/v1/admin/step-up",
+                Map.of("purpose", purpose, "password", "secret123"), actor.accessToken())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
+    }
+
+    /** Adds the {@code X-Admin-Step-Up} header to a MockMvc request. */
+    protected static RequestPostProcessor withStepUp(String token) {
+        return request -> {
+            request.addHeader("X-Admin-Step-Up", token);
+            return request;
+        };
+    }
+
     protected ResultActions postJson(String path, Object body) throws Exception {
         return postJson(path, body, null);
     }
@@ -205,6 +222,16 @@ abstract class SecurityITBase {
                 .content(objectMapper.writeValueAsString(body)));
     }
 
+    protected ResultActions patchWithAuthAndStepUp(String path, Object body, String accessToken,
+                                                   String stepUpToken) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .patch(path)
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Admin-Step-Up", stepUpToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
+    }
+
     /** Registers a fresh account and returns its tokens. */
     protected Registered register(String phone) throws Exception {
         return register(phone, "secret123");
@@ -221,6 +248,32 @@ abstract class SecurityITBase {
                 UUID.fromString(body.get("user").get("id").asText()),
                 body.get("accessToken").asText(),
                 body.get("refreshToken").asText());
+    }
+
+    /**
+     * Registers a fresh account and then seeds {@code role = 'ADMIN'} directly,
+     * the same state the startup sweep leaves for pre-existing operator-seeded
+     * accounts. Unverified phone self-registration no longer promotes (B-H2),
+     * so security tests that need an admin must not rely on register-time
+     * promotion of {@link #ADMIN_PHONE}.
+     */
+    protected Registered registerAdmin(String phone) throws Exception {
+        Registered registered;
+        if (ADMIN_PHONE.equals(phone)) {
+            // Operator-seeded admin: create the account under a staging number,
+            // then move it to the configured operator phone and grant the role.
+            // Direct registration of ADMIN_PHONE is refused by AuthService.
+            String stagingPhone = com.nexachat.testutil.ItPhoneRanges.nextPhone(SecurityITBase.class);
+            registered = register(stagingPhone);
+        } else {
+            registered = register(phone);
+        }
+        int updated = jdbcTemplate.update(
+                "UPDATE users SET phone = ?, role = 'ADMIN' WHERE id = ?", phone, registered.userId());
+        if (updated != 1) {
+            throw new IllegalStateException("Could not seed the admin role for the test account");
+        }
+        return registered;
     }
 
     /** Authenticates an existing account and returns the new session tokens. */

@@ -40,7 +40,7 @@ class AdminOverviewServiceTimezoneTest {
             seed(jdbc);
 
             AdminOverviewService service = new AdminOverviewService(
-                    jdbc, null, null, null, new AdminProperties(null, null, null),
+                    jdbc, null, null, null, new AdminProperties(null, null, null, null),
                     "nexachat-it-nonexistent-uploads-root");
             AdminOverviewService.Overview overview = service.overview(7);
 

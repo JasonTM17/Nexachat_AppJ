@@ -8,9 +8,6 @@ import java.time.format.DateTimeParseException;
 /** Turns the server's ISO-8601 instants into the epoch millis the list renders. */
 public final class FeedTimeRules {
 
-    /** Instants this young (or slightly ahead, on clock skew) read as "just now". */
-    static final long JUST_NOW_WINDOW_MS = 60_000L;
-
     private FeedTimeRules() { }
 
     /** Epoch millis of an ISO-8601 instant, or 0 when the value is missing or malformed. */
@@ -31,6 +28,6 @@ public final class FeedTimeRules {
      * relative label kicks in.
      */
     public static boolean isJustNow(long epochMs, long nowMs) {
-        return epochMs > 0L && nowMs - epochMs < JUST_NOW_WINDOW_MS;
+        return com.nexachat.core.ui.components.RelativeTimeText.isJustNow(epochMs, nowMs);
     }
 }

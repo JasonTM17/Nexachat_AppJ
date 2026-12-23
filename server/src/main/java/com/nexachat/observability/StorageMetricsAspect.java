@@ -10,6 +10,8 @@ import org.springframework.stereotype.Component;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -36,6 +38,7 @@ public class StorageMetricsAspect {
     static final String DELETE = "DELETE";
     static final String LOCAL = "local";
     static final String S3 = "s3";
+    static final String AZURE = "azure";
 
     private final ObservabilityMetrics metrics;
     private final String provider;
@@ -43,21 +46,28 @@ public class StorageMetricsAspect {
     public StorageMetricsAspect(ObservabilityMetrics metrics,
                                 @Value("${nexachat.storage.provider:local}") String provider) {
         this.metrics = metrics;
-        this.provider = S3.equalsIgnoreCase(provider) ? S3 : LOCAL;
+        if (S3.equalsIgnoreCase(provider)) {
+            this.provider = S3;
+        } else if (AZURE.equalsIgnoreCase(provider)) {
+            this.provider = AZURE;
+        } else {
+            this.provider = LOCAL;
+        }
     }
 
-    @Around("execution(* com.nexachat.attachment.StorageService+.store(..))")
+    @Around("execution(* com.nexachat.attachment.StorageService+.store(..)) || "
+            + "execution(* com.nexachat.attachment.StorageService+.storeStillImage(..))")
     public Object recordStore(ProceedingJoinPoint joinPoint) throws Throwable {
         long start = System.nanoTime();
-        long bytes = byteArrayLength(joinPoint.getArgs(), 3);
+        Object[] args = joinPoint.getArgs();
         try {
             Object result = joinPoint.proceed();
             long storedBytes = result instanceof StorageService.StoredFile stored
-                    ? stored.sizeBytes() : bytes;
+                    ? stored.sizeBytes() : uploadLength(args);
             metrics.recordStorageOperation(STORE, provider, elapsedMillis(start), storedBytes, true);
             return result;
         } catch (Throwable failure) {
-            metrics.recordStorageOperation(STORE, provider, elapsedMillis(start), bytes, false);
+            metrics.recordStorageOperation(STORE, provider, elapsedMillis(start), uploadLength(args), false);
             throw failure;
         }
     }
@@ -105,9 +115,16 @@ public class StorageMetricsAspect {
         return result;
     }
 
-    private static long byteArrayLength(Object[] args, int index) {
-        if (args != null && index < args.length && args[index] instanceof byte[] bytes) {
+    private static long uploadLength(Object[] args) {
+        if (args != null && args.length > 3 && args[3] instanceof byte[] bytes) {
             return bytes.length;
+        }
+        if (args != null && args.length == 2 && args[1] instanceof Path path) {
+            try {
+                return Files.size(path);
+            } catch (IOException | SecurityException ignored) {
+                // Failure telemetry must not replace the original storage error.
+            }
         }
         return 0;
     }

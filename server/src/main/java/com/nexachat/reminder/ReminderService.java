@@ -8,12 +8,14 @@ import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.RequestIdempotency;
 import com.nexachat.message.RequestIdempotencyRepository;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import com.nexachat.reminder.dto.CreateReminderRequest;
 import com.nexachat.reminder.dto.ReminderResponse;
 import com.nexachat.reminder.dto.UpdateReminderRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -65,6 +67,7 @@ public class ReminderService {
     private final RequestIdempotencyRepository idempotencyRepository;
     private final ApplicationEventPublisher eventPublisher;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
 
     public ReminderService(ConversationRepository conversationRepository,
                            ConversationMemberRepository memberRepository,
@@ -72,12 +75,25 @@ public class ReminderService {
                            RequestIdempotencyRepository idempotencyRepository,
                            ApplicationEventPublisher eventPublisher,
                            UserRepository userRepository) {
+        this(conversationRepository, memberRepository, reminderRepository, idempotencyRepository,
+                eventPublisher, userRepository, null);
+    }
+
+    @Autowired
+    public ReminderService(ConversationRepository conversationRepository,
+                           ConversationMemberRepository memberRepository,
+                           ConversationReminderRepository reminderRepository,
+                           RequestIdempotencyRepository idempotencyRepository,
+                           ApplicationEventPublisher eventPublisher,
+                           UserRepository userRepository,
+                           UserBlockRepository blockRepository) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.reminderRepository = reminderRepository;
         this.idempotencyRepository = idempotencyRepository;
         this.eventPublisher = eventPublisher;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
     }
 
     /**
@@ -117,6 +133,11 @@ public class ReminderService {
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         ConversationMember member = requireMember(conversationId, userId);
+        enforceDirectBlockPolicy(conversation, userId);
+        if (conversation.isE2eeEnabled()) {
+            throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
+                    "Reminders cannot be created in end-to-end encrypted conversations");
+        }
 
         String title = normalizeTitle(request == null ? null : request.title());
         ReminderRepeat repeat = parseRepeatOrDefault(request == null ? null : request.repeat());
@@ -193,8 +214,16 @@ public class ReminderService {
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         ConversationMember member = requireMember(conversationId, userId);
+        // Same refusal as create: a conversation that was turned on after the
+        // reminder was stored must not keep storing plaintext edits. Listing
+        // and deleting existing rows stay available.
+        if (conversation.isE2eeEnabled()) {
+            throw ApiException.of(ApiErrorCode.E2EE_REQUIRED,
+                    "Reminders cannot be changed in end-to-end encrypted conversations");
+        }
         ConversationReminder reminder = requireActiveReminder(conversationId, reminderId);
         requireEditRole(conversation, member, reminder, userId);
+        enforceDirectBlockPolicy(conversation, userId);
 
         boolean titleProvided = request != null && request.title() != null;
         boolean remindAtProvided = request != null && request.remindAt() != null;
@@ -235,6 +264,7 @@ public class ReminderService {
         ConversationMember member = requireMember(conversationId, userId);
         ConversationReminder reminder = requireActiveReminder(conversationId, reminderId);
         requireEditRole(conversation, member, reminder, userId);
+        enforceDirectBlockPolicy(conversation, userId);
         reminderRepository.delete(reminder);
         eventPublisher.publishEvent(new ReminderScheduleChangedEvent(reminderId));
         log.info("Reminder {} deleted in conversation {}", reminderId, conversationId);
@@ -272,6 +302,24 @@ public class ReminderService {
                 .filter(reminder -> reminder.getConversation().getId().equals(conversationId))
                 .filter(reminder -> reminder.getFiredAt() == null)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Reminder not found"));
+    }
+
+    private void enforceDirectBlockPolicy(Conversation conversation, UUID userId) {
+        if (blockRepository == null || conversation.getType() != Conversation.Type.DIRECT) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversation.getId(), userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot change reminders in this conversation");
+        }
     }
 
     /** Creator, or a GROUP admin; a DIRECT non-creator has no admin path. */

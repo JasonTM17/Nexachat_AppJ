@@ -8,6 +8,7 @@ public final class ScheduledLockIds {
     public static final long RETENTION_SWEEP = 2_530_030L;
     public static final long DISAPPEARING_SWEEP = 2_530_040L;
     public static final long STREAK_REMINDER = 2_530_050L;
+    public static final long ADMIN_AUDIT_EXPORT = 2_530_060L;
 
     private ScheduledLockIds() {
     }

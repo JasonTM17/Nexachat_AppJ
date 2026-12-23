@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:layout_marginBottom="@dimen/space_sm"
     android:clickable="true"
     android:focusable="true"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
+    app:cardBackgroundColor="?attr/colorSurface"
     app:cardCornerRadius="@dimen/corner_xl"
     app:cardElevation="0dp"
-    app:strokeWidth="0dp">
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -25,37 +27,95 @@
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
-            <com.nexachat.core.ui.components.AvatarView
-                android:id="@+id/postAvatar"
-                android:layout_width="@dimen/avatar_sm"
-                android:layout_height="@dimen/avatar_sm"
-                android:importantForAccessibility="no" />
-
             <LinearLayout
+                android:id="@+id/postAuthorHeader"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_sm"
                 android:layout_weight="1"
-                android:orientation="vertical">
+                android:background="?attr/selectableItemBackground"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center_vertical"
+                android:minHeight="@dimen/min_touch_target"
+                android:orientation="horizontal">
 
-                <TextView
-                    android:id="@+id/postAuthor"
+                <com.nexachat.core.ui.components.AvatarView
+                    android:id="@+id/postAvatar"
+                    android:layout_width="@dimen/avatar_sm"
+                    android:layout_height="@dimen/avatar_sm"
+                    android:importantForAccessibility="no" />
+
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textColor="?attr/colorOnSurface" />
+                    android:layout_marginStart="@dimen/space_sm"
+                    android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/postTime"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?attr/colorOnSurfaceVariant" />
+                    <TextView
+                        android:id="@+id/postAuthor"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textColor="?attr/colorOnSurface" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/postTime"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant" />
+
+                        <TextView
+                            android:id="@+id/postEdited"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="@dimen/space_xs"
+                            android:text="@string/feed_edited_parens"
+                            android:textAppearance="?attr/textAppearanceBodySmall"
+                            android:textColor="?attr/colorOnSurfaceVariant"
+                            android:visibility="gone" />
+                    </LinearLayout>
+
+                    <TextView
+                        android:id="@+id/postAudience"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_xxs"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="?attr/colorPrimary"
+                        android:textStyle="bold"
+                        android:visibility="gone"
+                        tools:text="Friends" />
+                </LinearLayout>
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/postQuickEdit"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/action_edit"
+                android:src="@drawable/ic_edit"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/postQuickDelete"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/feed_delete_post"
+                android:src="@drawable/ic_delete"
+                android:visibility="gone"
+                app:tint="?attr/colorOnSurfaceVariant" />
 
             <ImageButton
                 android:id="@+id/postMenu"
@@ -75,47 +135,216 @@
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurface" />
 
-        <ImageView
-            android:id="@+id/postImage"
+        <FrameLayout
+            android:id="@+id/postImageFrame"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/feed_image_height"
+            android:layout_marginTop="@dimen/space_sm"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/postImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_message_image"
+                android:contentDescription="@string/feed_post_image_cd"
+                android:scaleType="centerCrop" />
+
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/postImagePager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/postImageCountBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_margin="@dimen/space_sm"
+                android:background="@drawable/bg_message_image_meta"
+                android:paddingHorizontal="@dimen/space_sm"
+                android:paddingVertical="3dp"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="@color/nexa_on_media_meta"
+                android:visibility="gone" />
+
+            <ImageView
+                android:id="@+id/postImageHeart"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_heart_filled"
+                app:tint="@color/nexa_on_media_meta" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/postVideoContainer"
             android:layout_width="match_parent"
             android:layout_height="@dimen/feed_image_height"
             android:layout_marginTop="@dimen/space_sm"
             android:background="@drawable/bg_message_image"
-            android:contentDescription="@string/feed_post_image_cd"
-            android:scaleType="centerCrop"
-            android:visibility="gone" />
+            android:visibility="gone">
 
-        <LinearLayout
-            android:id="@+id/postReactions"
+            <androidx.media3.ui.PlayerView
+                android:id="@+id/postVideoPlayer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/nexa_media_video_placeholder"
+                app:resize_mode="fit"
+                app:surface_type="texture_view"
+                app:use_controller="false" />
+
+            <ProgressBar
+                android:id="@+id/postVideoBuffering"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:contentDescription="@string/loading_status"
+                android:visibility="gone" />
+
+            <ImageButton
+                android:id="@+id/postVideoPlayPause"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:layout_gravity="center"
+                android:background="@drawable/bg_media_play_button"
+                android:contentDescription="@string/cd_play_video"
+                android:src="@drawable/ic_play_arrow"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <ImageButton
+                android:id="@+id/postVideoMute"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:layout_gravity="bottom|start"
+                android:layout_margin="@dimen/space_xs"
+                android:background="@drawable/bg_media_play_button"
+                android:contentDescription="@string/feed_video_mute"
+                android:src="@drawable/ic_volume_up"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <ImageView
+                android:id="@+id/postVideoHeart"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_heart_filled"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <LinearLayout
+                android:id="@+id/postVideoError"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/nexa_media_viewer_scrim"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="@dimen/space_md"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:text="@string/feed_video_play_error"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="@color/nexa_on_media_meta" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/postVideoRetry"
+                    style="@style/Widget.NexaChat.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_retry" />
+            </LinearLayout>
+        </FrameLayout>
+
+        <HorizontalScrollView
+            android:id="@+id/postReactionStrip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:scrollbars="none"
+            android:visibility="gone">
 
-        <LinearLayout
+            <LinearLayout
+                android:id="@+id/postReactions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/space_sm"
+            android:alpha="0.45"
+            android:background="?attr/colorOutlineVariant" />
+
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xs"
-            android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:layout_marginTop="@dimen/space_xs">
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/postReact"
+                android:id="@+id/postLike"
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="@string/feed_react_cd"
+                android:minWidth="@dimen/min_touch_target"
                 android:minHeight="@dimen/min_touch_target"
-                android:text="@string/feed_react_cd" />
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                android:text="@string/reaction_like"
+                app:icon="@drawable/ic_thumb_up_outline"
+                app:iconPadding="@dimen/space_xs"
+                app:iconSize="18dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/postComments"
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="@dimen/space_xs"
-                android:minHeight="@dimen/min_touch_target" />
-        </LinearLayout>
+                android:minHeight="@dimen/min_touch_target"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                app:icon="@drawable/ic_chat_bubble_outline"
+                app:iconPadding="@dimen/space_xs"
+                app:iconSize="18dp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/postShare"
+                style="@style/Widget.NexaChat.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/min_touch_target"
+                android:paddingStart="@dimen/space_xs"
+                android:paddingEnd="@dimen/space_xs"
+                android:text="@string/action_send"
+                android:contentDescription="@string/feed_share_to_chat"
+                app:icon="@drawable/ic_send"
+                app:iconPadding="@dimen/space_xs"
+                app:iconSize="18dp" />
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:importantForAccessibility="no"
+                app:constraint_referenced_ids="postLike,postComments,postShare"
+                app:flow_horizontalGap="@dimen/space_xs"
+                app:flow_horizontalStyle="spread"
+                app:flow_wrapMode="chain"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

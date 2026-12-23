@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import FeedPage from '../../src/pages/FeedPage';
 import { I18nProvider } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
 import {
   ApiException,
   feedReportsPath,
@@ -51,14 +53,17 @@ const page = (items: FeedReport[]): Page<FeedReport> => ({
 
 const renderPage = () =>
   render(
-    <I18nProvider>
-      <FeedPage />
-    </I18nProvider>,
+    <MemoryRouter>
+      <I18nProvider>
+        <FeedPage />
+      </I18nProvider>
+    </MemoryRouter>,
   );
 
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('feed api helpers', () => {
@@ -80,21 +85,109 @@ describe('feed api helpers', () => {
 describe('FeedPage', () => {
   it('lists reports for the OPEN status with author name and no contact data', async () => {
     apiMock.mockResolvedValue(page([report()]));
-    renderPage();
+    const { container } = renderPage();
     expect(await screen.findByText('Mai')).toBeInTheDocument();
-    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25');
-    // The reason shows in its column and repeats in the mobile-only meta
-    // block (CSS keeps one visible per viewport).
-    expect(screen.getAllByText('SPAM')).toHaveLength(2);
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL');
+    expect(container.querySelector('.table-wrap.feed-table')).not.toBeNull();
+    expect(container.querySelector('tbody td.col-time')).not.toBeNull();
+    // Reason renders once without duplicate mobile-only meta block (WD-11).
+    expect(screen.getAllByText('SPAM')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument();
+  });
+
+  it('keeps the assignee-load error outside the select label and retries loading assignees', async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    let failAssignees = true;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/feed/assignees') {
+        return failAssignees
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve([{ userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' }]);
+      }
+      if (path.startsWith('/api/v1/admin/feed/reports?')) return Promise.resolve(page([report()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <FeedPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.closest('label')).toBeNull();
+    expect(screen.getByLabelText('Assignee')).toBeInTheDocument();
+
+    failAssignees = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/assignees');
   });
 
   it('falls back to the author id when there is no display name', async () => {
     apiMock.mockResolvedValue(page([report({ authorName: null })]));
     renderPage();
     expect(await screen.findByText('u-author')).toBeInTheDocument();
+  });
+
+  it('links author and reporter to the user page and exposes a copyable target id', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    apiMock.mockResolvedValue(page([report()]));
+    renderPage();
+
+    const author = await screen.findByRole('link', { name: 'Mai' });
+    expect(author).toHaveAttribute('href', '/users?userId=u-author');
+    const reporter = screen.getByRole('link', { name: 'Quân' });
+    expect(reporter).toHaveAttribute('href', '/users?userId=u-reporter');
+    expect(screen.getByText('p1')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Copy p1' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('p1'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Target ID copied');
+  });
+
+  it('removes the copy fallback field and restores focus even when execCommand throws', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    const execCommand = vi.fn(() => { throw new Error('copy blocked'); });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand });
+    apiMock.mockResolvedValue(page([report()]));
+    renderPage();
+
+    const button = await screen.findByRole('button', { name: 'Copy p1' });
+    button.focus();
+    await user.click(button);
+
+    expect(execCommand).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(button).toHaveFocus();
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not copy the target ID');
+  });
+
+  it('uses the reporter id when there is no reporter display name and renders an unlinked author without id', async () => {
+    apiMock.mockResolvedValue(
+      page([report({ reporterName: null, authorId: null, authorName: 'Guest' })]),
+    );
+    renderPage();
+
+    const reporter = await screen.findByRole('link', { name: 'u-reporter' });
+    expect(reporter).toHaveAttribute('href', '/users?userId=u-reporter');
+    expect(screen.getByText('Guest')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Guest' })).toBeNull();
   });
 
   it('falls back to the target body when the snapshot is missing', async () => {
@@ -108,14 +201,14 @@ describe('FeedPage', () => {
   it('shows the empty state', async () => {
     apiMock.mockResolvedValue(page([]));
     renderPage();
-    expect(await screen.findByText('Nothing here')).toBeInTheDocument();
+    expect(await screen.findByText('No open reports')).toBeInTheDocument();
   });
 
   it('shows an error block and retries', async () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     apiMock.mockResolvedValueOnce(page([report()]));
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Mai')).toBeInTheDocument();
@@ -178,11 +271,13 @@ describe('FeedPage', () => {
     );
   });
 
-  it('unhides a hidden target without a dialog', async () => {
+  it('confirms before unhiding a hidden target', async () => {
     const user = userEvent.setup();
     apiMock.mockResolvedValue(page([report({ targetHidden: true })]));
     renderPage();
     await user.click(await screen.findByRole('button', { name: 'Unhide' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Unhide' });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/posts/p1/unhide', {
         method: 'POST',
@@ -214,7 +309,7 @@ describe('FeedPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r1/resolve', {
         method: 'POST',
-        body: { status: 'REVIEWED' },
+        body: { status: 'REVIEWED', expectedStatus: 'OPEN' },
       }),
     );
 
@@ -227,8 +322,45 @@ describe('FeedPage', () => {
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r1/resolve', {
         method: 'POST',
-        body: { status: 'DISMISSED' },
+        body: { status: 'DISMISSED', expectedStatus: 'OPEN' },
       }),
+    );
+  });
+
+  it('allows an optional audit reason when resolving a post or comment', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([report({ targetType: 'COMMENT', targetId: 'c1', id: 'r-comment' })]));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Dismiss' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Dismiss' });
+    const reason = within(dialog).getByLabelText('Reason');
+    expect(reason).not.toBeRequired();
+    await user.type(reason, 'duplicate of another report');
+    apiMock.mockResolvedValueOnce(undefined);
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports/r-comment/resolve', {
+        method: 'POST',
+        body: { status: 'DISMISSED', reason: 'duplicate of another report', expectedStatus: 'OPEN' },
+      }),
+    );
+  });
+
+  it('still requires a reason when resolving a note report', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(
+      page([report({ id: 'r-note', targetType: 'NOTE', targetId: 'n1', status: 'OPEN' })]),
+    );
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Mark reviewed' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).toBeRequired();
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/feed/reports/r-note/resolve',
+      expect.anything(),
     );
   });
 
@@ -254,7 +386,7 @@ describe('FeedPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Mark reviewed' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The item is no longer available. Refresh and try again.');
   });
 
   it('clamps the pager back when hiding the last report of a page', async () => {
@@ -301,7 +433,7 @@ describe('FeedPage', () => {
     // the emptied page=1 response clamps the pager to page 0 and refetches
     await waitFor(() => {
       const page0Calls = apiMock.mock.calls.filter(
-        ([p]) => p === '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25',
+        ([p]) => p === '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL',
       );
       expect(page0Calls.length).toBe(2);
     });
@@ -319,12 +451,13 @@ describe('FeedPage', () => {
     await user.click(screen.getByRole('button', { name: 'Mark reviewed' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
 
-    // The banner's own retry reloads the list: once that succeeds the banner
-    // must not linger over data that is no longer failing.
-    apiMock.mockResolvedValueOnce(page([report()]));
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    // The next successful list load means the banner no longer describes the
+    // view on screen, so it must not linger over fresh data.
+    apiMock.mockResolvedValue(page([report({ status: 'DISMISSED', authorName: 'Lan' })]));
+    await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
+    expect(await screen.findByText('Lan')).toBeInTheDocument();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
@@ -339,7 +472,7 @@ describe('FeedPage', () => {
     await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/feed/reports?status=DISMISSED&page=0&size=25',
+        '/api/v1/admin/feed/reports?status=DISMISSED&page=0&size=25&content=ALL',
       ),
     );
   });
@@ -467,13 +600,13 @@ describe('FeedPage', () => {
     // the pager on an empty "Nothing here" screen.
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25',
+        '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL',
       ),
     );
     expect(await screen.findByText('Mai')).toBeInTheDocument();
   });
 
-  it('renders a single error surface even when the list and an action fail', async () => {
+  it('keeps the queue visible with an inline banner when an action fails', async () => {
     const user = userEvent.setup();
     apiMock.mockResolvedValueOnce(page([report()]));
     renderPage();
@@ -483,12 +616,75 @@ describe('FeedPage', () => {
     await user.click(screen.getByRole('button', { name: 'Mark reviewed' }));
     const reviewDialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
     await user.click(within(reviewDialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findAllByRole('alert')).toHaveLength(1);
 
-    // the retry reload fails too — the two failures collapse into one block
+    // the action failure gets a banner, not a full-screen block
+    expect(await screen.findAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText('Mai')).toBeInTheDocument();
+
+    // A failed refetch for a NEW filter must not leave the previous filter's
+    // rows actionable under the new dropdown; it shows the full error block.
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
-    expect(screen.queryByText('Mai')).toBeNull();
+    await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
+    await waitFor(() => expect(screen.queryByText('Mai')).toBeNull());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+  });
+
+  it('keeps loaded rows with a stale marker when a same-view poll fails', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce(page([report()]));
+    renderPage();
+    await screen.findByText('Mai');
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Mai')).toBeInTheDocument();
+    expect(screen.getByText('Refresh failed \u2014 showing older data')).toBeInTheDocument();
+  });
+
+  it('renders ReportVideoPreview only when targetHasVideo is true and targetDeleted is false', async () => {
+    apiMock.mockResolvedValueOnce(
+      page([
+        report({ id: 'r-vid', targetBody: 'clip', messageSnapshot: 'clip', targetHasVideo: true }),
+        report({
+          id: 'r-del',
+          targetBody: 'deleted clip',
+          messageSnapshot: 'deleted clip',
+          targetHasVideo: true,
+          targetDeleted: true,
+        }),
+        report({ id: 'r-txt', targetBody: 'plain text', messageSnapshot: 'plain text', targetHasVideo: false }),
+      ]),
+    );
+    renderPage();
+    await screen.findByText('clip');
+
+    const videoRow = screen.getByText('clip').closest('tr') as HTMLElement;
+    const deletedRow = screen.getByText('deleted clip').closest('tr') as HTMLElement;
+    const textRow = screen.getByText('plain text').closest('tr') as HTMLElement;
+
+    expect(within(videoRow).getByRole('button', { name: 'Load reported video' })).toBeInTheDocument();
+    expect(within(deletedRow).queryByRole('button', { name: 'Load reported video' })).toBeNull();
+    expect(within(textRow).queryByRole('button', { name: 'Load reported video' })).toBeNull();
+  });
+
+  it('renders status and metadata once without mobile duplicate blocks (WD-11)', async () => {
+    apiMock.mockResolvedValue(page([report()]));
+    const { container } = renderPage();
+    const row = (await screen.findByText('Mai')).closest('tr') as HTMLElement;
+
+    expect(container.querySelector('.feed-mobile-state')).toBeNull();
+    expect(container.querySelector('.feed-mobile-meta')).toBeNull();
+    expect(within(row).getAllByText('Mai')).toHaveLength(1);
+    expect(within(row).getAllByText('SPAM')).toHaveLength(1);
+    expect(within(row).getAllByText('Visible')).toHaveLength(1);
+  });
+
+  it('renders the server SEXUAL report reason with localized labels', async () => {
+    apiMock.mockResolvedValue(page([report({ reason: 'SEXUAL' })]));
+    renderPage();
+    expect(await screen.findByText('Sexual content')).toBeInTheDocument();
+    expect(screen.queryByText('SEXUAL')).toBeNull();
   });
 });

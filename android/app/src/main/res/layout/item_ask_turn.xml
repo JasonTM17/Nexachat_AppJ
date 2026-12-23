@@ -8,10 +8,16 @@
 
     <TextView
         android:id="@+id/askTurnQuestion"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurface" />
+        android:layout_gravity="end"
+        android:layout_marginStart="@dimen/space_lg"
+        android:background="@drawable/bg_message_bubble_outgoing"
+        android:backgroundTint="?attr/colorPrimary"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/bubble_content_inset"
+        android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:textColor="?attr/colorOnPrimary" />
 
     <TextView
         android:id="@+id/askTurnStatus"
@@ -50,14 +56,142 @@
                 android:visibility="gone" />
 
             <TextView
+                android:id="@+id/askAnswerSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/askAnswer"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textAppearance="?attr/textAppearanceBodyLarge"
                 android:textColor="?attr/colorOnSurface"
                 android:textIsSelectable="true" />
+
+            <LinearLayout
+                android:id="@+id/askAnswerBlocks"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/askTurnNotice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
+            <LinearLayout
+                android:id="@+id/askAnswerActions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/askAnswerPrimaryActions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/askCopyButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_copy_answer"
+                        android:tooltipText="@string/ask_copy_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_content_copy"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                    <ImageButton
+                        android:id="@+id/askShareButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_share_answer"
+                        android:tooltipText="@string/ask_share_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_share"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+
+                    <ImageButton
+                        android:id="@+id/askRegenerateButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_regenerate_answer"
+                        android:tooltipText="@string/ask_regenerate_answer"
+                        android:padding="12dp"
+                        android:src="@drawable/ic_refresh"
+                        app:tint="?attr/colorOnSurfaceVariant" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/askAnswerFeedbackActions"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="end|center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/askFeedbackUp"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_feedback_helpful"
+                        android:tooltipText="@string/ask_feedback_helpful"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_thumb_up_outline" />
+
+                    <ImageButton
+                        android:id="@+id/askFeedbackDown"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:background="?attr/selectableItemBackground"
+                        android:contentDescription="@string/ask_feedback_not_helpful"
+                        android:tooltipText="@string/ask_feedback_not_helpful"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_thumb_down_outline" />
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
+
+    <TextView
+        android:id="@+id/askTurnClarification"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/askTurnSuggestionsLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginBottom="@dimen/space_xs"
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/askTurnSuggestions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/askCitationsLabel"

@@ -4,13 +4,16 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.databinding.FragmentInviteJoinBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -32,16 +35,19 @@ public final class InviteJoinFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(InviteJoinViewModel.class);
-        binding.toolbar.setNavigationOnClickListener(
-                ignored -> NavHostFragment.findNavController(this).navigateUp());
+        binding.toolbar.setNavigationOnClickListener(ignored -> navigateBackOrInbox());
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(),
+                new OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        navigateBackOrInbox();
+                    }
+                });
         binding.joinButton.setOnClickListener(ignored -> viewModel.join());
         binding.checkStatusButton.setOnClickListener(ignored -> viewModel.refreshStatus());
         binding.retryButton.setOnClickListener(ignored -> viewModel.refresh());
-        binding.signInButton.setOnClickListener(ignored -> {
-            Bundle args = new Bundle();
-            args.putString("returnInviteToken", viewModel.inviteTokenForSignIn());
-            NavHostFragment.findNavController(this).navigate(R.id.action_global_login, args);
-        });
+        binding.signInButton.setOnClickListener(ignored -> openLoginForInvite());
         binding.openChatButton.setOnClickListener(ignored -> openChat());
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
 
@@ -53,13 +59,29 @@ public final class InviteJoinFragment extends Fragment {
         viewModel.open(rawUrl);
     }
 
+    private void navigateBackOrInbox() {
+        if (!isAdded() || isStateSaved()) return;
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        if (nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.inviteJoinFragment) {
+            return;
+        }
+        if (!nav.navigateUp()) {
+            SafeNavigation.navigateIfAt(this, R.id.inviteJoinFragment, R.id.inboxFragment, null,
+                    com.nexachat.feature.auth.AuthNav.signedInOptions());
+        }
+    }
+
     private void render(@NonNull InviteJoinUiState state) {
         if (binding == null) return;
         InvitePreviewResponse preview = state.getPreview();
         boolean hasPreview = preview != null;
-        binding.groupAvatar.setVisibility(hasPreview ? View.VISIBLE : View.GONE);
-        binding.groupTitle.setVisibility(hasPreview ? View.VISIBLE : View.GONE);
-        binding.memberCount.setVisibility(hasPreview ? View.VISIBLE : View.GONE);
+        binding.previewCard.setVisibility(hasPreview ? View.VISIBLE : View.GONE);
         binding.approvalNote.setVisibility(
                 hasPreview && preview.requiresApproval ? View.VISIBLE : View.GONE);
         if (hasPreview) {
@@ -89,6 +111,7 @@ public final class InviteJoinFragment extends Fragment {
                 || status == InviteJoinUiState.Status.JOINED
                 || status == InviteJoinUiState.Status.APPROVED;
         binding.openChatButton.setVisibility(canOpenChat ? View.VISIBLE : View.GONE);
+        binding.openChatButton.setEnabled(!state.isBusy());
 
         int statusResource = switch (status) {
             case ALREADY_MEMBER -> R.string.invite_status_already_member;
@@ -119,11 +142,32 @@ public final class InviteJoinFragment extends Fragment {
                 ? View.VISIBLE : View.GONE);
     }
 
-    /** Failures read as errors; plain status copy keeps the muted variant color. */
+    /** Sign-in guidance and regular status messages use the neutral status color. */
     static int statusTextColorAttr(@Nullable InviteFailure failure) {
-        return failure != null
-                ? com.google.android.material.R.attr.colorError
+        return failure != null && failure != InviteFailure.SIGN_IN_REQUIRED
+                ? androidx.appcompat.R.attr.colorError
                 : com.google.android.material.R.attr.colorOnSurfaceVariant;
+    }
+
+    private void openLoginForInvite() {
+        if (!isAdded() || isStateSaved()) return;
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        if (nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.inviteJoinFragment) {
+            return;
+        }
+        Bundle args = new Bundle();
+        args.putString("returnInviteToken", viewModel.inviteTokenForSignIn());
+        try {
+            nav.navigate(R.id.action_global_login, args);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            return;
+        }
     }
 
     private void openChat() {
@@ -132,7 +176,7 @@ public final class InviteJoinFragment extends Fragment {
         if (conversationId == null) return;
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+        SafeNavigation.navigateIfAt(this, R.id.inviteJoinFragment, R.id.chatFragment, args);
     }
 
     @Override

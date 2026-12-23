@@ -19,7 +19,7 @@ public class RateLimitMetricsAspect {
     private static final Set<String> ALLOWED_RULES = Set.of(
             "login", "register", "refresh",
             "login|phone", "register|phone",
-            "message-send", "message-write", "message-search",
+            "message-send", "message-ack", "message-write", "message-search",
             "user-search", "contact-add",
             "stomp:messages", "stomp:typing", "stomp:acks",
             "call:invite", "call:media");

@@ -53,6 +53,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         void reply(@NonNull ChatMessage message);
         void edit(@NonNull ChatMessage message);
         void delete(@NonNull ChatMessage message, @NonNull RecallWindowRules.DeleteAction action);
+        void discardRejectedAttachment(@NonNull ChatMessage message);
         void react(@NonNull ChatMessage message, @NonNull String emoji);
         void pin(@NonNull ChatMessage message);
         void star(@NonNull ChatMessage message);
@@ -60,6 +61,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         void forward(@NonNull ChatMessage message);
         void translate(@NonNull ChatMessage message);
         void showOriginal(@NonNull ChatMessage message);
+        default void trackDialog(@NonNull androidx.appcompat.app.AlertDialog dialog) {}
     }
 
     private enum MessageActionKind {
@@ -147,6 +149,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             dismissAllowingStateLoss();
             return;
         }
+        applySheetInsets(view);
         bindSheet(args, message, callbacks);
     }
 
@@ -179,7 +182,9 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     () -> copy(context, SharedContent.copyText(message.getContent())),
                     MessageActionKind.COPY));
         }
-        if (sent && message.getContent() != null && !message.getContent().isBlank()
+        boolean hasPayload = (message.getContent() != null && !message.getContent().isBlank())
+                || (message.getAttachments() != null && !message.getAttachments().isEmpty());
+        if (sent && hasPayload
                 && !message.isEncrypted()
                 && ForwardFilter.canForward(message.getType(), message.isDeleted())) {
             entries.add(new MessageActionEntry(getString(R.string.action_forward),
@@ -217,7 +222,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     getString(starred ? R.string.action_unstar_desc : R.string.action_star_desc),
                     () -> callbacks.star(message), MessageActionKind.STAR));
         }
-        if (sent) {
+        if (ChatBubbleRules.shouldOfferReport(message)) {
             entries.add(new MessageActionEntry(getString(R.string.action_report),
                     getString(R.string.action_report_desc),
                     () -> callbacks.report(message), MessageActionKind.REPORT));
@@ -228,7 +233,11 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     getString(R.string.action_edit_desc),
                     () -> callbacks.edit(message), MessageActionKind.EDIT));
         }
-        if (deleteAction != RecallWindowRules.DeleteAction.NONE) {
+        if (ChatBubbleRules.canDiscardRejectedAttachment(message)) {
+            entries.add(new MessageActionEntry(getString(R.string.action_discard_unsent_attachment),
+                    getString(R.string.action_discard_unsent_attachment_desc),
+                    () -> confirmDiscardRejectedAttachment(message, callbacks), MessageActionKind.DELETE));
+        } else if (deleteAction != RecallWindowRules.DeleteAction.NONE) {
             int actionLabel;
             int actionCaption;
             switch (deleteAction) {
@@ -308,7 +317,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         switch (kind) {
             case REPLY -> {
                 iconRes = R.drawable.ic_reply;
-                iconAttr = com.google.android.material.R.attr.colorPrimary;
+                iconAttr = androidx.appcompat.R.attr.colorPrimary;
             }
             case COPY -> {
                 iconRes = R.drawable.ic_content_copy;
@@ -327,9 +336,9 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             case DELETE -> {
                 iconRes = R.drawable.ic_delete;
                 tileBg = R.drawable.bg_settings_tile_error;
-                iconAttr = com.google.android.material.R.attr.colorError;
-                labelAttr = com.google.android.material.R.attr.colorError;
-                captionAttr = com.google.android.material.R.attr.colorError;
+                iconAttr = androidx.appcompat.R.attr.colorError;
+                labelAttr = androidx.appcompat.R.attr.colorError;
+                captionAttr = androidx.appcompat.R.attr.colorError;
             }
             default -> throw new IllegalStateException("Unknown message action");
         }
@@ -391,7 +400,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
             }
             default -> throw new IllegalArgumentException("A delete action is required");
         }
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(title)
                 .setMessage(body)
                 .setNegativeButton(R.string.action_cancel, null)
@@ -399,8 +408,22 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                 // dismissing when the user confirms, so getParentFragment()
                 // is null by the time the dialog button fires.
                 .setPositiveButton(R.string.action_delete,
-                        (dialog, which) -> callbacks.delete(message, action))
-                .show());
+                        (ignored, which) -> callbacks.delete(message, action))
+                .show();
+        FormDialogs.markDestructive(dialog);
+        callbacks.trackDialog(dialog);
+    }
+
+    private void confirmDiscardRejectedAttachment(ChatMessage message, Actions callbacks) {
+        androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.action_discard_unsent_attachment)
+                .setMessage(R.string.dialog_discard_unsent_attachment_body)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_remove,
+                        (ignored, which) -> callbacks.discardRejectedAttachment(message))
+                .show();
+        FormDialogs.markDestructive(dialog);
+        callbacks.trackDialog(dialog);
     }
 
     private static void copy(@NonNull Context context, @NonNull String text) {

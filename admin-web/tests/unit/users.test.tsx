@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import UsersPage from '../../src/pages/UsersPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -73,21 +74,32 @@ const stubRoutes = ({
       return Promise.reject(new ApiException(500, 'X', 'boom'));
     }
     if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
     if (path === '/api/v1/admin/users/deleted?limit=50') {
       return Promise.resolve(deleted);
     }
     if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(list);
+    if (/^\/api\/v1\/admin\/users\/[^/]+\/notices\?/.test(path)) {
+      return Promise.resolve({ items: [], page: 0, size: 10, total: 0, hasMore: false });
+    }
     if (path.startsWith('/api/v1/admin/users/')) return Promise.resolve(userDetail);
     return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
   });
 
-const renderPage = ({ withSession = true } = {}) => {
+const renderPage = ({
+  withSession = true,
+  initialEntry = '/users',
+}: { withSession?: boolean; initialEntry?: string } = {}) => {
   if (withSession) sessionStorage.setItem('admin.accessToken', 'tok');
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <UsersPage />
-      </SessionProvider>
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <SessionProvider>
+          <UsersPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 };
@@ -122,7 +134,7 @@ describe('UsersPage', () => {
   it('shows the empty state', async () => {
     stubRoutes({ list: page([]) });
     renderPage();
-    expect(await screen.findByText('Nothing here')).toBeInTheDocument();
+    expect(await screen.findByText('No users found')).toBeInTheDocument();
   });
 
   it('shows an action error inside the open drawer and refetches the detail', async () => {
@@ -143,7 +155,7 @@ describe('UsersPage', () => {
 
     // The failure renders inside the drawer (the page-top alert sits behind
     // the scrim); the confirm dialog closed but the drawer stayed open.
-    expect(await within(drawer).findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     // The detail is refetched after the failed action instead of going stale.
     await waitFor(() => expect(detailCalls()).toBeGreaterThan(1));
@@ -182,7 +194,7 @@ describe('UsersPage', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
-  it('revokes sessions without requiring a reason', async () => {
+  it('allows an optional reason when revoking sessions', async () => {
     const userEvt = userEvent.setup();
     stubRoutes();
     renderPage();
@@ -191,12 +203,14 @@ describe('UsersPage', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Mai' });
     await userEvt.click(within(drawer).getByRole('button', { name: 'Revoke sessions' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Revoke sessions' });
-    expect(within(dialog).queryByLabelText(/Reason/)).toBeNull();
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).not.toBeRequired();
+    await userEvt.type(reason, 'shared device');
     await userEvt.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith(
         '/api/v1/admin/users/u1/revoke-sessions',
-        expect.objectContaining({ method: 'POST' }),
+        expect.objectContaining({ method: 'POST', body: { reason: 'shared device' } }),
       ),
     );
   });
@@ -215,6 +229,9 @@ describe('UsersPage', () => {
     let resolveDetail: (d: UserDetail) => void = () => {};
     apiMock.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
       if (path === '/api/v1/admin/users/deleted?limit=50') return Promise.resolve([]);
       if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
       if (path === '/api/v1/admin/users/u1') {
@@ -268,7 +285,7 @@ describe('UsersPage', () => {
 
     const row = (await screen.findByText('Mai')).closest('tr') as HTMLElement;
     await userEvt.click(row);
-    expect(await within(row).findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await within(row).findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     // the drawer never opens and no banner duplicates the row-level error
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
@@ -279,6 +296,9 @@ describe('UsersPage', () => {
     const resolvers = new Map<string, (d: UserDetail) => void>();
     apiMock.mockImplementation((path: string) => {
       if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/e2ee/users/') && path.endsWith('/devices')) {
+      return Promise.resolve([]);
+    }
       if (path === '/api/v1/admin/users/deleted?limit=50') return Promise.resolve([]);
       if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
       const match = /^\/api\/v1\/admin\/users\/([^/]+)$/.exec(path);
@@ -327,5 +347,109 @@ describe('UsersPage', () => {
     row.focus();
     await userEvt.keyboard('[Space]');
     expect(await screen.findByRole('dialog', { name: 'Mai' })).toBeInTheDocument();
+  });
+
+  it('renders deleted user status chip as low tone and omits mutation buttons in the drawer', async () => {
+    const userEvt = userEvent.setup();
+    const deletedUser = user({
+      id: 'u-del',
+      displayName: 'Deleted User',
+      deletedAt: '2026-11-12T00:00:00Z',
+    });
+    stubRoutes({
+      list: page([deletedUser]),
+      userDetail: detail(deletedUser),
+    });
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Deleted User'));
+    const drawer = await screen.findByRole('dialog', { name: 'Deleted User' });
+    const deletedChip = within(drawer).getByText('Deleted');
+    expect(deletedChip).toHaveClass('chip low');
+    expect(deletedChip).not.toHaveClass('success');
+    expect(within(drawer).queryByRole('button', { name: 'Suspend' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Revoke sessions' })).toBeNull();
+    expect(within(drawer).queryByLabelText('Change role')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Warn user' })).toBeNull();
+    // Soft-deleted accounts remain investigable through the read-only activity history.
+    expect(within(drawer).getByRole('heading', { name: 'User history' })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('heading', { name: 'Login history' })).toBeNull();
+  });
+
+  it('hides moderation buttons when viewing own user account', async () => {
+    const userEvt = userEvent.setup();
+    const selfUser = user({
+      id: me.userId,
+      displayName: 'Root',
+      role: 'ADMIN',
+    });
+    stubRoutes({
+      list: page([selfUser]),
+      userDetail: detail(selfUser),
+    });
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Root'));
+    const drawer = await screen.findByRole('dialog', { name: 'Root' });
+    expect(within(drawer).queryByRole('button', { name: 'Suspend' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Revoke sessions' })).toBeNull();
+    expect(within(drawer).queryByLabelText('Change role')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Warn user' })).toBeNull();
+  });
+
+  it('resets to page=0 atomically when filter changes from page > 0 without fetching page=1 (WD-20)', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes({
+      list: { items: [user()], page: 0, size: 25, total: 50, hasMore: true },
+    });
+    renderPage();
+
+    await screen.findByText('Mai');
+    await userEvt.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users?page=1&size=25'),
+    );
+
+    await userEvt.type(screen.getByLabelText('Search'), 'mai');
+    await waitFor(
+      () =>
+        expect(apiMock).toHaveBeenLastCalledWith(
+          '/api/v1/admin/users?search=mai&page=0&size=25',
+        ),
+      { timeout: 2000 },
+    );
+
+    const calledPaths = apiMock.mock.calls.map((c) => c[0]);
+    expect(calledPaths).not.toContain('/api/v1/admin/users?search=mai&page=1&size=25');
+  });
+
+  it('shows the user history monitor in the ADMIN drawer without fetching until started', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes();
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    expect(within(drawer).getByRole('heading', { name: 'User history' })).toBeInTheDocument();
+    expect(within(drawer).getByLabelText('Activity review purpose')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Start' })).toBeDisabled();
+    expect(apiMock.mock.calls.some(([path]) => String(path).includes('/activity'))).toBe(false);
+  });
+
+  it('hides the user history monitor from moderators', async () => {
+    const userEvt = userEvent.setup();
+    const moderator = { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' };
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(moderator);
+      if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
+      if (path === '/api/v1/admin/users/u1') return Promise.resolve(detail());
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Mai'));
+    const drawer = await screen.findByRole('dialog', { name: 'Mai' });
+    expect(within(drawer).queryByRole('heading', { name: 'User history' })).toBeNull();
+    expect(within(drawer).queryByLabelText('Activity review purpose')).toBeNull();
   });
 });

@@ -5,13 +5,20 @@ import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
+import javax.inject.Provider;
 
 /** Resolves an incoming caller from the locally cached direct-conversation row. */
 public final class RoomCallPeerNameResolver implements CallPeerNameResolver {
     private final Context appContext;
-    private final ConversationDao conversationDao;
+    private final Provider<ConversationDao> conversationDao;
 
     public RoomCallPeerNameResolver(Context context, ConversationDao conversationDao) {
+        this(context, () -> conversationDao);
+    }
+
+    /** Keeps Room out of Application injection until an incoming call actually needs a name. */
+    public RoomCallPeerNameResolver(
+            Context context, Provider<ConversationDao> conversationDao) {
         this.appContext = context.getApplicationContext();
         this.conversationDao = conversationDao;
     }
@@ -46,7 +53,7 @@ public final class RoomCallPeerNameResolver implements CallPeerNameResolver {
     private ConversationEntity loadConversation(String conversationId) {
         if (!hasText(conversationId)) return null;
         try {
-            return conversationDao.byId(conversationId).blockingGet();
+            return conversationDao.get().byId(conversationId).blockingGet();
         } catch (RuntimeException exception) {
             if (exception.getCause() instanceof InterruptedException) {
                 Thread.currentThread().interrupt();

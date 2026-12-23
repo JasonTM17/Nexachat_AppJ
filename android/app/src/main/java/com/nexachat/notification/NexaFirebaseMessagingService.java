@@ -9,7 +9,7 @@ import dagger.hilt.EntryPoint;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
 import dagger.hilt.components.SingletonComponent;
-import io.reactivex.rxjava3.disposables.Disposable;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Firebase Cloud Messaging service handling incoming lightweight push notifications.
@@ -20,6 +20,7 @@ public class NexaFirebaseMessagingService extends FirebaseMessagingService {
 
     private static final String WAKE_LOCK_TAG = "nexachat:fcm_wake_lock";
     private static final long WAKE_LOCK_TIMEOUT_MS = 15_000L;
+    private static final long PROCESSING_TIMEOUT_MS = 12_000L;
 
     @EntryPoint
     @InstallIn(SingletonComponent.class)
@@ -31,40 +32,52 @@ public class NexaFirebaseMessagingService extends FirebaseMessagingService {
     @Override
     public void onMessageReceived(@NonNull RemoteMessage remoteMessage) {
         super.onMessageReceived(remoteMessage);
+        withWakeLock(() -> {
+            FcmMessageProcessor processor = resolveProcessor(this);
+            if (processor != null && remoteMessage.getData() != null) {
+                processor.processDataPayloadCompletable(remoteMessage.getData())
+                        .timeout(PROCESSING_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        .onErrorComplete()
+                        .blockingAwait();
+            }
+        });
+    }
 
+    @Override
+    public void onNewToken(@NonNull String token) {
+        super.onNewToken(token);
+        withWakeLock(() -> {
+            try {
+                DeviceTokenRegistrationManager manager = resolveRegistrationManager(this);
+                if (manager != null) {
+                    manager.onNewToken(token)
+                            .doOnError(error -> DeviceTokenDiagnostics.warnError(error.getClass()))
+                            .timeout(PROCESSING_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                            .onErrorComplete()
+                            .blockingAwait();
+                } else {
+                    DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.TOKEN_CALLBACK_FAILED);
+                }
+            } catch (RuntimeException failed) {
+                // A token callback must not crash if the app graph is not ready.
+                DeviceTokenDiagnostics.warnError(failed.getClass());
+            }
+        });
+    }
+
+    private void withWakeLock(@NonNull Runnable work) {
         PowerManager powerManager = (PowerManager) getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wakeLock = null;
         if (powerManager != null) {
             wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG);
             wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
         }
-
         try {
-            FcmMessageProcessor processor = resolveProcessor(this);
-            if (processor != null && remoteMessage.getData() != null) {
-                processor.processDataPayload(remoteMessage.getData());
-            }
+            work.run();
         } finally {
             if (wakeLock != null && wakeLock.isHeld()) {
                 wakeLock.release();
             }
-        }
-    }
-
-    @Override
-    public void onNewToken(@NonNull String token) {
-        super.onNewToken(token);
-        try {
-            DeviceTokenRegistrationManager manager = resolveRegistrationManager(this);
-            if (manager != null) {
-                Disposable disposable = manager.onNewToken(token).subscribe(() -> { },
-                        error -> DeviceTokenDiagnostics.warnError(error.getClass()));
-            } else {
-                DeviceTokenDiagnostics.warn(DeviceTokenDiagnostics.TOKEN_CALLBACK_FAILED);
-            }
-        } catch (RuntimeException failed) {
-            // A token callback must not crash if the app graph is not ready.
-            DeviceTokenDiagnostics.warnError(failed.getClass());
         }
     }
 

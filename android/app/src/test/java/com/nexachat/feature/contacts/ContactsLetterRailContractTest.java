@@ -64,6 +64,19 @@ public final class ContactsLetterRailContractTest {
     }
 
     @Test
+    public void letterRailCellsMeetMinimumTouchHeight() throws Exception {
+        NodeList dimens = parse("values/dimens_nexachat.xml").getElementsByTagName("dimen");
+        for (int i = 0; i < dimens.getLength(); i++) {
+            Element dimen = (Element) dimens.item(i);
+            if ("letter_rail_cell_min_height".equals(dimen.getAttribute("name"))) {
+                assertEquals("48dp", dimen.getTextContent().trim());
+                return;
+            }
+        }
+        throw new AssertionError("letter_rail_cell_min_height dimen missing");
+    }
+
+    @Test
     public void fragment_bindsRailToTheAdapterRows() throws Exception {
         String source = source("java/com/nexachat/feature/contacts/ContactsFragment.java");
         assertTrue("the rail listener must resolve letters to adapter positions",

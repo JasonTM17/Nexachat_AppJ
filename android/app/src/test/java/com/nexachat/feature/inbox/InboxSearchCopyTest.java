@@ -12,9 +12,13 @@ import org.w3c.dom.NodeList;
 public final class InboxSearchCopyTest {
 
     @Test
-    public void inboxSearchHintSaysFindPeopleInBothLocales() throws Exception {
-        assertEquals("Find people", stringValue("values/strings.xml", "inbox_search_hint"));
-        assertEquals("Tìm người", stringValue("values-vi/strings.xml", "inbox_search_hint"));
+    public void inboxSearchHintNamesEveryScopeInBothLocales() throws Exception {
+        assertEquals("Search people or messages", stringValue("values/strings.xml", "inbox_search_hint"));
+        assertEquals("Tìm người hoặc tin nhắn", stringValue("values-vi/strings.xml", "inbox_search_hint"));
+        assertEquals("Search in a chat", stringValue("values/strings_inbox_actions.xml", "inbox_search_messages_in"));
+        assertEquals("Tìm tin nhắn trong chat", stringValue("values-vi/strings_inbox_actions.xml", "inbox_search_messages_in"));
+        assertEquals("Comment", stringValue("values/strings_feed.xml", "feed_comment_count_zero"));
+        assertEquals("Bình luận", stringValue("values-vi/strings_feed.xml", "feed_comment_count_zero"));
     }
 
     @Test
@@ -33,6 +37,27 @@ public final class InboxSearchCopyTest {
             }
         }
         throw new AssertionError("inboxSearchPill missing in fragment_inbox.xml");
+    }
+
+    @Test
+    public void messageSearchPickerAndLoadingIndicatorDoNotOverlapResults() throws Exception {
+        var factory = DocumentBuilderFactory.newInstance();
+        var search = factory.newDocumentBuilder().parse(locateLayout("fragment_user_search.xml"));
+        Element action = withId(search, "messageSearchButton");
+        assertEquals("@dimen/min_touch_target", action.getAttribute("android:minHeight"));
+        assertEquals(action.getParentNode(), withId(search, "emptyState").getParentNode().getParentNode());
+        var inbox = factory.newDocumentBuilder().parse(locateLayout("fragment_inbox.xml"));
+        assertEquals(withId(inbox, "inboxListViewport").getParentNode(),
+                withId(inbox, "inboxSyncProgress").getParentNode());
+    }
+
+    private static Element withId(Document doc, String id) {
+        NodeList views = doc.getElementsByTagName("*");
+        for (int i = 0; i < views.getLength(); ++i) {
+            var el = (Element) views.item(i);
+            if (("@+id/" + id).equals(el.getAttribute("android:id"))) return el;
+        }
+        throw new AssertionError("Missing " + id);
     }
 
     private static String stringValue(String relative, String name) throws Exception {

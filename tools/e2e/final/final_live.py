@@ -101,7 +101,7 @@ class Results:
             f"{len(passed)} passed, {len(failed)} failed, {len(not_run)} not run",
             flush=True,
         )
-        return 1 if failed else 0
+        return 1 if (failed or not passed) else 0
 
 
 def assert_container(name: str) -> None:
@@ -726,7 +726,8 @@ def metric_value(client: Client, token: str, name: str, job: str) -> int | None:
         params={"tag": f"job:{job}"},
     )
     if response.status == 404:
-        return 0
+        # Unknown metric is not proof of zero deletions; callers must reject None.
+        return None
     if response.status != 200:
         return None
     for measurement in (response.json() or {}).get("measurements") or []:
@@ -827,7 +828,7 @@ def run_observe(client: Client, db: Database, expect: str) -> int:
             and rows["aged_poll_question"] != "[retained]"
         )
         deleted = {job: metric_value(client, token, "nexachat.retention.rows.deleted", job) for job in RETENTION_JOBS}
-        no_deletes = all(value == 0 for value in deleted.values())
+        no_deletes = all(value is not None and value == 0 for value in deleted.values())
         ok = protected and unchanged and metrics_ok and no_deletes
     else:
         removed = (

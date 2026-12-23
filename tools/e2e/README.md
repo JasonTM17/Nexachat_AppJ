@@ -8,7 +8,7 @@ demo/CI smoke tools, not part of the app build.
 
 | Kind | Entry points | Requires running backend |
 | --- | --- | --- |
-| **Live API/STOMP evidence** | `smoke_api.py` (and `smoke-api.sh` / `smoke-api.ps1`), `stomp_e2e.py`, `p0/p0_live.py`, `new_features/features_live.py`, `final/final_live.py`, `final/final_extended.py`, `summary/summary_e2e.py`, `calls/call_e2e.py`, `calls/call_media_e2e.py` | Yes (or explicit `--allow-skip` / `NOT_RUN` where documented) |
+| **Live API/STOMP evidence** | `smoke_api.py` (and `smoke-api.sh`), `stomp_e2e.py`, `p0/p0_live.py`, `new_features/features_live.py`, `final/final_live.py`, `final/final_extended.py`, `summary/summary_e2e.py`, `calls/call_e2e.py`, `calls/call_media_e2e.py` | Yes (or explicit `--allow-skip` / `NOT_RUN` where documented) |
 | **Live journey suites** | `journeys/run_journeys.py` (sequential runner for `journeys/*_e2e.py`; see `journeys/README.md`) | Yes (admin phones + local AI fallbacks; `NOT_RUN` for missing scripts/preconditions) |
 
 ## Prerequisites
@@ -19,7 +19,12 @@ demo/CI smoke tools, not part of the app build.
   - `stomp_e2e.py`: `websocket-client` (`pip install websocket-client`).
 - `jq` is **not** installed on the reference machine, so the smoke script is a
   Python-stdlib implementation of the same checks (the brief's sanctioned
-  fallback); `smoke-api.sh` / `smoke-api.ps1` are thin wrappers.
+  fallback); `smoke-api.sh` is a thin wrapper.
+- Device suites (`device/social_emulator_e2e.py`) must not share the host with a
+  Gradle build or a second emulator run: on the reference machine that contention
+  produced a `com.android.systemui` ANR dialog which then surfaced as a misleading
+  `id/phoneInput did not appear` product failure. Build the APK first, then run the
+  devices one at a time, and dismiss any system dialog before starting.
 
 Accounts: `smoke_api.py` uses the seed users **An** (`+84900000001`) and **Chi**
 (`+84900000003`) plus **Binh** (`+84900000002`) as the non-member; all use
@@ -36,10 +41,19 @@ login. Tokens are never printed.
 ## Run
 
 ```bash
-bash tools/e2e/smoke-api.sh              # or: pwsh tools/e2e/smoke-api.ps1
+bash tools/e2e/smoke-api.sh              # or: python tools/e2e/smoke_api.py
 python tools/e2e/stomp_e2e.py            # ~30 s: events, presence, rate limit
 python tools/e2e/perf_e2e.py             # ~2 min: 550-message corpus + latency
 python tools/e2e/summary/summary_e2e.py    # AI summary API (fixture +849000003xx)
+```
+
+The admin journey reports `admin_builtin_rule_disable_restore` separately because
+the scenario temporarily changes a server-wide alert rule. It runs only when
+you explicitly confirm a disposable loopback backend.
+
+```bash
+python tools/e2e/journeys/admin_streak_e2e.py --base-url http://127.0.0.1:8094 \
+    --only admin_builtin_rule_disable_restore --disposable-fixture
 ```
 
 ### Call media E2E (real WebRTC)
@@ -131,7 +145,7 @@ cap; author recall inside the window and `409 RECALL_WINDOW_EXPIRED` after it.
 
 The recall-after check waits `E2E_RECALL_WAIT_SECONDS` (default 70) and expects
 the server window to be shorter than that wait. A live run that proves the
-minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Muted-conversation
+minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Use that shortened window only for the features expiry test; run other journeys with the normal PT24H window on the isolated stack. For reminder and offline DB operations, use a newly provisioned, explicitly attested disposable DB (see the fixture identity section below). Muted-conversation
 push suppression has no HTTP hook: set `E2E_APP_CONTAINER` to the app container
 (the suite counts `MockFcmGateway: Recorded data push of type NEW_MESSAGE`
 lines; the server does not log the device label) or `E2E_PUSH_LOG_FILE` for
@@ -283,6 +297,49 @@ python tools/e2e/reminder_clock.py occurrence <reminder-id>
 - `occurrence`: derives the 32-hex occurrence identifier carried by push payloads (`SHA-256(reminderId + '|' + remindAt.toEpochMilli())[:16].hex()`) matching `FcmReminderPushSender.occurrenceKey`.
 - Safety: refuses any database whose name does not contain `nexachat`, refuses non-local targets, and validates all IDs as UUIDs.
 
+## E2E account manifest and opt-in cleanup (GH#322)
+
+Every account a harness registers through `e2e_common.ensure_user` or the
+stable-journeys disposable-register path is upserted into a JSON manifest at
+`%TEMP%/nexachat-e2e-accounts.json` (`/tmp` on POSIX; written mode 0600 where
+the platform allows it). An entry carries `{phone, password, userId,
+displayName, source, base_url, addedAt}` — the credentials needed to log in
+for deletion later, never an access or refresh token. Harnesses that rotate
+the password mid-run (password-reset, password-change journeys) call
+`e2e_accounts.rotate_password` so the manifest keeps the final credential.
+The demo seed accounts, the `stomp_e2e.py` pair (`+84900000101/102`) and the
+`+849000005xx`/`+849000003xx` fixture ranges are a hard refuse-list: they are
+never recorded and never sent a DELETE even if an entry names them.
+
+`e2e_accounts.py cleanup` replays the manifest for one backend: for each
+entry it logs in fresh (never a cached token), then issues
+`DELETE /api/v1/users/me {password}` — the same self-tombstone the product's
+account-deletion flow performs. Logins are paced (≥1 s apart) under the
+10-requests/5-min login bucket, honouring one `retryAfterSeconds` wait.
+Per-account verdicts: `TOMBSTONED` (deleted, entry pruned), `ALREADY_GONE`
+(404, entry pruned — re-runs converge to an empty manifest), `SKIPPED`
+(refuse-list or 401 password drift, entry kept), `FAILED` (transport or
+other HTTP error, entry kept). Cleanup is opt-in and best-effort: it never
+changes a journey or campaign verdict, and its counts land under
+`summary.account_cleanup` when driven by the harness flag
+(`stable_journeys.py --cleanup`, also `NEXACHAT_E2E_CLEANUP=1`).
+
+```bash
+python tools/e2e/e2e_accounts.py list                    # masked credentials
+python tools/e2e/e2e_accounts.py cleanup --base-url http://localhost:8080 --dry-run
+python tools/e2e/e2e_accounts.py cleanup --base-url http://localhost:8080
+python -m unittest tools/e2e/test_e2e_accounts.py        # offline
+```
+
+Tombstone semantics and limits: `DELETE /users/me` marks the account
+(`deletedAt` set → the phone returns 404 on login and the row is free to
+register again), rotates the password, and removes the contact identity —
+but messages the account sent remain visible to peers and groups it created
+keep their other members. Only manifest-recorded accounts are swept: throwaway
+accounts created before this manifest existed, or by flows that bypass the
+record hooks, still linger; run cleanup against a disposable local database
+as before.
+
 ## Stable journeys
 
 `device/stable_journeys.py` coordinates the phase 08 matrix using the existing
@@ -329,7 +386,7 @@ next checkout):
 | `media` | driver landed (#257) | media fixture push driver + upload byte-hash oracle merged; board pass not yet recorded |
 | `auth-session-lifecycle` | `BLOCKED_CAPABILITY` | REST token lifecycle and the barrier-tunnel paused-frame A→B isolation run; the register-UI scenario needs the mail sink applied to the shared server and the password-change dialog has no wired UI driver. Its executor still runs: it proves the REST session ops on disposable accounts (register/login, invalid credentials, refresh rotation with the rotated-away token rejected, logout, logout-all killing a concurrent session, password change with the old password rejected) and returns partial coverage naming the exact undriven scenarios instead of a silent pass |
 | `calls-signaling` | `BLOCKED_CAPABILITY` | needs a maintained call UI driver; `call_e2e.py` proves signaling only |
-| `room-13-14-upgrade` | `BLOCKED_CAPABILITY` | needs the RC build; `AppDatabase` is version 21 now, so the verified v1.1.0/v1.1.1 fixtures are not a 13→14 migration pair |
+| `room-13-14-upgrade` | `BLOCKED_CAPABILITY` | needs the RC build; `AppDatabase` is version 24 now, so the verified v1.1.0/v1.1.1 fixtures are not a 13→14 migration pair |
 | `v111-rc-upgrade` | `BLOCKED_CAPABILITY` | needs the v1.2 RC build (`com.nexachat.debug` cannot replace the release package in place) |
 
 `--list` prints the static disposition per row — `Runnable with existing
@@ -381,6 +438,31 @@ status and retry are recorded. The matrix and offline coordinator tests are in
 - `perf_e2e.py` **leaves** its `e2e-bulk-<timestamp>` rows in place (≈550 deleted
   or edited rows would exceed the 30 writes/min/user budget to clean up); run it
   against a demo database you can reseed.
+
+## Disposable database identity (required for direct SQL E2E oracles)
+
+A local/loopback hostname is not a fixture attestation. When provisioning a
+**new disposable** Compose fixture, generate a fresh UUID (for example with
+`python -c "import uuid; print(uuid.uuid4())"`). Add the following labels only
+to its DB service in an isolated Compose override before creation:
+
+```yaml
+services:
+  db:
+    labels:
+      io.nexachat.e2e.fixture: "${NEXACHAT_E2E_FIXTURE_ID:?set a fresh fixture UUID}"
+      io.nexachat.e2e.db: "${NEXACHAT_E2E_DB_NAME:?set the fixture database name}"
+```
+
+Export the same `NEXACHAT_E2E_FIXTURE_ID`, exact
+`NEXACHAT_E2E_DB_CONTAINER` returned by that fixture's Compose project, and
+`NEXACHAT_E2E_DB_NAME`. If specified, `NEXACHAT_E2E_REMINDER_DB` must equal
+that database. Never relabel an existing production or shared database.
+The reminder clock and offline server DB oracle inspect only non-secret
+metadata on a local Docker socket, match both labels and the running state,
+and pin the full immutable container ID before running psql. Missing or
+mismatched bindings fail before SQL. No Docker context over TCP/SSH is accepted.
+Injected fake runners in unit tests do not connect to Docker.
 
 ## Release APK fixtures
 

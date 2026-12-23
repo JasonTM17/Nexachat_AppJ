@@ -26,8 +26,24 @@ public final class TranslateBatchResponse {
     }
 
     private List<Item> results;
+    @Nullable private Boolean partial;
+
+    public TranslateBatchResponse() {}
+
+    public TranslateBatchResponse(@Nullable List<Item> results) {
+        this.results = results;
+    }
 
     @Nullable public List<Item> getResults() {
         return results;
+    }
+
+    /** True when some requested messages could not be translated in this batch. */
+    public boolean isPartial() {
+        return partial != null && partial;
+    }
+
+    @Nullable public Boolean getPartial() {
+        return partial;
     }
 }

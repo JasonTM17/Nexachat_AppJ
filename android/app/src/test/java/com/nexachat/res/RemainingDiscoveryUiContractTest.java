@@ -78,7 +78,7 @@ public final class RemainingDiscoveryUiContractTest {
         assertContains(contacts,
                 "addResultText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE)");
         assertContains(contacts,
-                "MaterialColors.getColor(addErrorText, com.google.android.material.R.attr.colorError)");
+                "MaterialColors.getColor(addErrorText, androidx.appcompat.R.attr.colorError)");
     }
 
     @Test
@@ -113,7 +113,8 @@ public final class RemainingDiscoveryUiContractTest {
         assertTrue(adminStart >= 0 && adminEnd > adminStart);
         assertTrue(adminAvatarClick > adminStart && adminAvatarClick < adminEnd);
         assertTrue(avatarName >= 0 && adminAvatarDescription > avatarName);
-        assertFalse(members.contains("itemView.setOnClickListener("));
+        assertContains(members,
+                "itemView.setOnClickListener(v -> listener.onMemberClick(member.getUserId()))");
         assertContains(members, "removeMemberContentDescriptionRes()");
     }
 

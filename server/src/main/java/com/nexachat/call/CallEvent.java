@@ -9,7 +9,10 @@ public record CallEvent(
         UUID conversationId,
         UUID fromUserId,
         Instant serverTs,
-        Payload payload) {
+        Payload payload,
+        Boolean e2eeEnabled,
+        String callerDisplayName,
+        String callerAvatarUrl) {
 
     public record Payload(
             String type,

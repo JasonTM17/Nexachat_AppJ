@@ -35,10 +35,10 @@ branch, not from `main`.
 | App name | NexaChat | `android/app/src/main/res/values/strings.xml:3`, `android/app/src/main/res/values-vi/strings.xml:3` | Supported by code (main) |
 | Release application ID | `com.nexachat` | `android/app/build.gradle:155` | Supported by code (main) |
 | Debug / localSmoke IDs | `com.nexachat.debug`, `com.nexachat.localsmoke` | `android/app/build.gradle:205`, `:216` | Supported by code (main) |
-| minSdk / targetSdk / compileSdk | 26 / 36 / 36 | `android/app/build.gradle:152-157` | Supported by code (main) |
+| minSdk / targetSdk / compileSdk | 26 / 36 / 37 | `android/app/build.gradle` | Supported by code (main) |
 | Default version name / code | `1.0.0` / `1`, overridden by release properties | `android/app/build.gradle:158-159` | Supported by code (main) |
 | Locales | English (default) and Vietnamese | `android/app/src/main/res/values/`, `android/app/src/main/res/values-vi/`; `core/common/AppLocaleManager.java:19-24` | Supported by code (main) |
-| ABI filters | `arm64-v8a`, `x86_64` | `android/app/build.gradle:170` | Supported by code (main) |
+| ABI filters | Release `arm64-v8a` only; debug/localSmoke `arm64-v8a`, `x86_64` | `android/app/build.gradle` defaultConfig/buildTypes `ndk.abiFilters` | Supported by code (main) |
 | Ads / in-app purchases | No ad, billing, or purchase SDK in the dependency catalog | `android/gradle/libs.versions.toml:31-108`, `android/app/build.gradle:332-400` | Supported by code (main; owner still declares "No ads") |
 | Analytics / crash SDK | No analytics or crash SDK is declared or called by app code. Firebase dependencies include `firebase-messaging` (for push notifications) and `firebase-auth` / `firebase-database` (isolated to the optional ephemeral presence and typing transport, disabled by default via buildConfigField `FIREBASE_REALTIME_ENABLED`); no analytics (`firebase-analytics`), crash reporting (`firebase-crashlytics`), or performance SDK is declared. Firebase SDK-internal telemetry is not visible in this repository. | `android/gradle/libs.versions.toml:108`, `android/app/build.gradle:398-405`; imports are Firebase core, FCM (`notification/NexaFirebaseMessagingService.java:6-7`), GMS `Tasks` (`notification/FirebaseTokenSource.java:4`), and ephemeral transport (`core/realtime/ephemeral/FirebaseEphemeralStateSource.java:8-17`; `call/ui/FirebaseCallStatusDisplayAdapter.java:4`); no analytics or crash SDK | Supported by code (main) |
 | Backend required | Yes; the app is a client for a NexaChat REST/STOMP server | `core/common/AppConfig.java:8-19`, `core/network/NetworkModule.java:73-78` | Supported by code (main) |
@@ -63,7 +63,7 @@ retention job or an explicit delete action removes it.
 | Phone discovery | The user types a phone number or display-name prefix. An exact phone lookup returns the matching profile with the phone. A display-name prefix search returns profiles but omits the `phone` field unless the caller already has that user as a contact. | `data/ContactsRepository.java:120-127`; `user/UserController.java:51-56`; `user/UserService.java:76-107`; `user/dto/UserResponse.java:12-23` | Supported by code (main) |
 | Contacts | A user can add another user by phone; the server stores the contact edge and the owner's private alias | `db/migration/V1__init.sql:41-48`; `contact/ContactService.java` | Supported by code (main) |
 | Messages | Text, message type, client message id, reply target, mentions, edit/delete state, timestamps | `db/migration/V1__init.sql:88-101`; `db/migration/V17__message_mentions.sql`; `message/MessageService.java:406-449` | Supported by code (main) |
-| Attachments | File bytes and metadata: original name, MIME, size, width/height, duration, BlurHash; stored on the file volume | `db/migration/V1__init.sql:108-120`; `attachment/AttachmentService.java`; `application.yml:99-100` | Supported by code (main) |
+| Attachments | File bytes and metadata: original name, MIME, size, width/height, duration, BlurHash; stored through the configured storage provider (local volume, S3-compatible bucket, or Azure Blob Storage; production new uploads use Azure Blob) | `db/migration/V1__init.sql:108-120`; `attachment/AttachmentService.java`; `application.yml:99-100`, `:310-323` | Supported by code (main) |
 | Read / delivered watermarks | Read and delivered sequence watermarks | `db/migration/V7__p0_receipts_sync_fcm.sql`; `docs/architecture/websocket-protocol.md` | Supported by code (main) |
 | Reactions, pins | Emoji reactions, reaction events, pinned message ids | `db/migration/V3__interactions.sql`, `V10__reaction_events_idempotency_device_tokens.sql` | Supported by code (main) |
 | Groups and invites | Group title, members, roles, invite-token hashes, join requests, bans | `db/migration/V20__group_invite_links.sql`; `docs/architecture/api-contract.md:714-720` | Supported by code (main) |
@@ -78,8 +78,8 @@ retention job or an explicit delete action removes it.
 The app does **not** read the device address book: the manifest has no
 `READ_CONTACTS`, and no `ContactsContract` usage exists. Discovery uses a typed
 phone number or display-name prefix (`data/ContactsRepository.java:120-127`).
-The manifest also has no location, camera, storage, phone-state, SMS, or calendar
-permission (`android/app/src/main/AndroidManifest.xml:6-16`).
+Android requests location from the chat share sheet and camera for video calls.
+[Android manifest](../../android/app/src/main/AndroidManifest.xml)
 
 Recovery email and Google identity data are owner-only. `MyProfileResponse`
 returns `email`/`emailVerified` only on `GET /users/me`; `UserResponse`, which
@@ -116,7 +116,7 @@ purpose applies.
 | App activity → Other user-generated content | Reactions, pins, labels, polls and votes, reminders, group invites, call history | Optional | App functionality | Supported by code (main) |
 | App activity → App interactions | No analytics or interaction-event SDK; the app does not record taps/screens for analytics | — | — | Not supported |
 | App activity → In-app search history | Search queries are sent as request parameters; no search-history table or local search history exists, so no history is stored | Optional when used | App functionality (transient) | Not supported |
-| Location | No location permission or location API. Chat images are normally compressed with location metadata removed; a non-privacy compression failure falls back to the original, and avatar images and video attachments are stored as selected without that scrubber (see owner decisions). | — | — | Not supported |
+| Location | The optional share-location action can send device coordinates as an ordinary chat message after the sender confirms. See the [location message format](../architecture/api-contract.md#shared-location-and-contact-tokens) and the separate embedded-media metadata item under owner decisions. | Optional | App functionality | Supported by code (main) |
 | Financial info | No payment, billing, or financial feature | — | — | Not supported |
 | Health and fitness | No health API or permission | — | — | Not supported |
 | Calendar | No calendar permission or event access; reminders are in-app only | — | — | Not supported |
@@ -139,7 +139,7 @@ paths; the owner must confirm the shipped configuration and the processor terms.
 | Transactional email provider (SMTP relay or Resend) | The verified recovery email address, the 6-digit code, and a bilingual message that states the purpose and the 10-minute validity. No marketing mail exists. | Only when the operator configures `NEXACHAT_MAIL_PROVIDER=smtp` or `resend` and a user requests a code; the default empty provider disables mail and makes authenticated email endpoints answer `503 MAIL_UNAVAILABLE`, while public requests still return `202` without sending | `mail/MailConfiguration.java`; `mail/ResendMailSender.java:30-48`; `mail/SmtpMailSender.java`; `recovery/OtpMailContent.java`; `recovery/OtpMailDispatcher.java` | Supported by code (main); provider name depends on configuration |
 | Google Firebase Realtime Database and Firebase Auth (opt-in ephemeral bridge) | When enabled: (1) Auth: NexaChat user UUID as Firebase UID (`auth.uid`) and a server-minted `bridgeId` claim. (2) Server-projected state: `/control/enabled`, `/control/presencePrivacyVersion` (v2); `/accounts/{uid}/{active,showPresence}`; session lease (`/sessions/{uid}/{bridgeId}/until`, <=120s); membership lease (`/members/{cid}/{uid}`, <=120s, <=30 conversations); 1:1 direct presence readers (`/presenceReaders/{subjectUid}/{viewerUid}`); reserved `/blocked`; passive call status (`/calls/{callId}` with `cid`, `callerId`, `calleeId`, `state`, `updatedAt`, `expiresAt`; client writes denied; no WebRTC SDP/ICE or audio). (3) Client-written ephemeral state: `/presence/{uid}/{bridgeId}` (`online` boolean, `updatedAt`, `leaseUntil`; `lastSeen` is strictly 0 under Presence Privacy v2; real `lastSeen` remains on server); `/typing/{cid}/{uid}` (`updatedAt`, `expiresAt` with max 5s TTL, 1 write/3s throttle). Excluded: no phone, email, password, display name, message text, attachment bytes, media, contacts, call audio, or NexaChat auth tokens. Retention: ephemeral only (5s–120s); cleared on disconnect/logout/revocation; purged on account deletion. Play classification: Collected by the app via its service provider for App Functionality (or Shared if service-provider DPA is not executed). | Only when `FIREBASE_REALTIME_ENABLED=true` and `FIREBASE_DATABASE_URL` is set on the server, AND `firebaseRealtimeEnabled=true` is enabled in Android; call status projection additionally requires `FIREBASE_CALL_STATUS_ENABLED=true` and `firebaseCallStatusEnabled=true`. Both server and Android flags are OFF by default; STOMP over WebSocket remains the default and authoritative transport | `android/app/build.gradle:78-85`, `:184-185`, `:398-402`; `android/app/src/main/java/com/nexachat/core/realtime/ephemeral/FirebaseEphemeralStateSource.java:154-207`, `:323-352`, `:397-410`, `:819-826`; `android/app/src/main/java/com/nexachat/core/realtime/ephemeral/EphemeralStateRouter.java:42-55`, `:74-76`; `android/app/src/main/java/com/nexachat/call/ui/FirebaseCallStatusDisplayAdapter.java:28-74`; `server/src/main/java/com/nexachat/firebase/auth/FirebaseRealtimeAuthService.java:54-102`; `server/src/main/java/com/nexachat/firebase/client/FirebaseRtdbRestClient.java:55-58`, `:289-297`; `server/src/main/java/com/nexachat/firebase/call/FirebaseCallStatusProjectionService.java:58-115`; `server/src/main/java/com/nexachat/firebase/projection/FirebaseAuthorizationProjectionService.java:110-129`; `server/src/main/java/com/nexachat/firebase/projection/FirebaseAuthorizationLeaseSweepJob.java:45-69`; `server/src/main/java/com/nexachat/firebase/auth/FirebaseSessionRevocationListener.java:35-57`; `server/src/main/resources/application.yml:279-285`; `tools/firebase-rules/database.rules.json:1-67`; `docs/architecture/firebase-realtime.md:8-195` | Supported by code (main), disabled by default; owner decision to enable |
 | External summary LLM | Redacted eligible message text and the summary request; sender names become `U1..Un`, message ids and phone/email/URL tokens are removed | Only when an operator configures a summary key, the provider is enabled, and the requesting user has `aiSummaryConsent=true`. Text from other participants in the window is included unless they opted out in that conversation; their own `aiSummaryConsent` flag is not checked. Primary is Gemini-compatible; optional fallback is DeepSeek-compatible; a local server model can be configured instead. | `application.yml:162-190`; `docs/architecture/ai-summary.md:91-96`; `docs/quality/known-limitations.md:33`; `docs/architecture/rag.md:77-112` | Needs owner decision; default config makes no external call |
-| External embedding provider | Redacted question and candidate message text for embedding | The ask path uses an external provider only when the requesting user consents. The background backfill uses the deployment's primary provider (external when configured) and filters only per-conversation opt-outs, not each author's `aiSummaryConsent`; enabling it therefore sends non-opted-out message text without per-author consent. The default `lexical` provider stays on the server. | `application.yml:190-224`; `docs/architecture/rag.md:44-52`, `:77-98`, `:127-133`; `rag/RagEmbeddingService.java:63-75`, `:101-124`, `:140-149`, `:199-201`; `rag/RagEmbeddingProviders.java:48-51` | Needs owner decision; default config is offline |
+| External embedding provider | Redacted question and candidate message text for embedding | The ask path uses an external provider only when the requesting user consents. The background backfill deliberately uses the offline `lexical` provider even when an external provider is configured, so scheduled indexing does not send message text off the server. The default `lexical` provider also stays on the server. | `application.yml:190-224`; `docs/architecture/rag.md:44-52`, `:77-98`, `:127-133`; `rag/RagEmbeddingService.java:63-75`, `:101-124`, `:140-149`, `:199-201`; `rag/RagEmbeddingProviders.java:48-51` | Needs owner decision; default config is offline |
 | Google public STUN | Source IP and ICE candidates during call setup; no message or account content | During a call when the default ICE configuration is used; there is no TURN server. This is a network dependency, not an app data-sharing feature. | `docs/architecture/calls.md:115-116`, `:165` | Supported by code (main) |
 | Ad, analytics, crash, or social SDKs | None | — | `android/gradle/libs.versions.toml:31-108`; `android/app/build.gradle:332-400` | Not supported |
 
@@ -153,15 +153,14 @@ never included in those responses. The phone-field behavior is app functionality
 not a third-party share, but the privacy policy must describe it, and the owner
 should confirm the contact exception is intended.
 
-The embedding backfill is one AI path where another participant's consent is
-not checked. The ask path resolves its provider from the requesting user's
-persisted consent (`rag/RagEmbeddingService.java:199-201`); the scheduled
-backfill calls `providers.primary()` and excludes only messages whose author
-opted out of AI in that conversation (`rag/RagEmbeddingService.java:101-124`,
-`:140-149`). If the operator enables an external embedding provider, message
-text from every non-opted-out author is sent to that provider even if that author
-never set `aiSummaryConsent=true`. This needs a privacy-policy disclosure and a
-legal basis, or the operator should keep the default `lexical` provider.
+The embedding backfill is not an external-consent gap. The ask path resolves
+its provider from the requesting user's persisted consent
+(`rag/RagEmbeddingService.java:199-201`), while the scheduled backfill uses the
+offline `lexical` provider even when an external provider is configured
+(`rag/RagEmbeddingService.java:101-124`, `:140-149`). External message embedding
+therefore happens only on consent-gated ask requests. The operator still needs a
+privacy-policy disclosure and legal basis for that provider because other
+participants' non-opted-out text can appear in the redacted candidate set.
 
 ### Firebase Realtime Database and Auth: Data Safety details
 
@@ -320,10 +319,10 @@ When the feature flags are explicitly turned on, the following data reaches Fire
   Room database, including the outbox and offline outbox, clears the OkHttp/Glide/media
   caches, clears the pending device-unregister residue, and then clears the session
   tokens before returning to Login (`data/AuthRepository.java`; `core/media/MediaCacheCleaner.java`).
-- Ordinary logout (and logout-all) still does **not** clear the media caches in
-  `cacheDir`; downloaded attachments, thumbnails and HTTP cache entries can
-  outlive logout until Android evicts the cache or the user clears app data.
-  This is a product/privacy decision, not an implemented wipe.
+- Ordinary logout and logout-all remove decrypted attachment working copies and
+  attempt to revoke their FileProvider read grants. Encrypted attachment downloads and
+  thumbnails remain cached until Android evicts them or the user clears app data.
+  A viewer that already opened or copied a file can retain the data it received.
 - Uninstalling the app or clearing app data is the complete local wipe for a user
   who does not delete the account. Account deletion also wipes the app's local
   data as described above.
@@ -342,14 +341,14 @@ Account deletion is an explicit user action, not a retention job.
 | Recovery email | Stored in `users.email` after verification until the user changes/removes it or deletes the account. Cleared by the deletion tombstone. | `user/User.java:218-229`; `recovery/EmailOtpService.java:100-106` |
 | Email OTP records | The code is valid for 10 minutes, dies after 5 wrong attempts, and a new code invalidates older unconsumed codes of the same purpose. Account deletion deletes the user's `email_otps` rows; there is still no retention job for consumed or expired rows left on other accounts. | `recovery/EmailOtpService.java:22-23`, `:108-132`; `recovery/EmailOtpRepository.java`; `user/AccountDeletionJdbcSupport.java:77` |
 | Linked Google identity | Stored until the user unlinks Google. Unlink deletes the row immediately; account deletion deletes Google identity and link-nonce rows in the same transaction. | `auth/google/GoogleSignInService.java:186-220`; `user/AccountDeletionJdbcSupport.java:63-76`; `db/migration/V28__google_signin.sql` |
-| Message tombstones | Row remains; optional job after 30 days clears content, mention flags and embeddings. Attachments remain unless the attachment job runs. | `application.yml:143-145`; `docs/quality/known-limitations.md:18`, `:51` |
+| Message tombstones | Row remains; recall removes stored embeddings immediately, and the optional job after 30 days clears tombstone content, mention flags and any legacy embedding rows. Attachments remain unless the attachment job runs. | `application.yml:143-145`; `docs/quality/known-limitations.md:18`, `:51`; `rag/MessageRecallAskCacheListener.java` |
 | Attachments | Optional job: unbound uploads after 24 h, attachments of soft-deleted messages after 30 days | `application.yml:139-142`; `docs/operations/operations.md:800-802` |
 | Refresh tokens | Hash rows remain until the optional 30-day cleanup runs | `application.yml:124-126`; `db/migration/V1__init.sql:25-34` |
 | Device tokens | Optional cleanup after 180 stale days | `application.yml:127-129`; `docs/operations/operations.md:792-793` |
 | Fired one-shot reminders / ended calls | Optional cleanup after 30 / 365 days | `application.yml:130-138`; `docs/operations/operations.md:794-799` |
 | Polls | Optional job redacts aged payloads and removes options/votes after 365 days; the poll tombstone remains | `application.yml:133-135`; `docs/operations/operations.md:796-797` |
 | Summaries and RAG caches | 24 h TTL by default; expired rows are only purged when the optional summaries/rag-cache job is enabled. Account deletion deletes the summary and ask caches of every conversation the user belonged to (the caches are conversation-scoped, not requester-scoped). | `db/migration/V6__conversation_summaries.sql`; `V9__conversation_rag.sql`; `application.yml:148-159`; `user/AccountDeletionJdbcSupport.java:25-45` |
-| Derived copies of message text | Recall or edit deletes cached summaries whose sequence window contains the changed message, and recall purges the RAG ask cache for the conversation; the ask cache also refuses a replay when a cited message is gone or its author opted out. Expired rows remain until the optional summaries/rag-cache job runs. | `message/MessageService.java:406-449`; `summary/MessageSummaryCacheInvalidationListener.java:10-33`; `summary/SummaryCacheRepository.java:103-121`; `rag/MessageRecallAskCacheListener.java:12-22`; `docs/architecture/rag.md:108-113`; `db/migration/V6__conversation_summaries.sql`, `V9__conversation_rag.sql`; `application.yml:148-159` |
+| Derived copies of message text | Recall or edit deletes cached summaries whose sequence window contains the changed message. Recall purges the RAG ask cache for the conversation and deletes the recalled message's stored embedding rows for every model; edit also deletes that message's stored vectors so they are rebuilt from current text. The ask cache also refuses a replay when a cited message is gone or its author opted out. Expired rows remain until the optional summaries/rag-cache job runs. | `message/MessageService.java:406-449`; `summary/MessageSummaryCacheInvalidationListener.java:10-33`; `summary/SummaryCacheRepository.java:103-121`; `rag/MessageRecallAskCacheListener.java`; `rag/MessageEditRagInvalidationListener.java`; `docs/architecture/rag.md:108-113`; `db/migration/V6__conversation_summaries.sql`, `V9__conversation_rag.sql`; `application.yml:148-159` |
 | Firebase ephemeral state (leases, presence, typing, call status) | Disabled by default. When enabled, strictly ephemeral: typing TTL <= 5s; session/membership leases <= 120s; active call status lease <= 120s (renewed every 60s); presence cleared on disconnect via `onDisconnect()`. Swept by periodic lease job (`FirebaseAuthorizationLeaseSweepJob`), cleared on session revocation / logout (`FirebaseSessionRevocationListener`), and completely purged on account deletion (`FirebaseAuthorizationProjectionService`). | `docs/architecture/firebase-realtime.md:27-39`, `:118-122`; `server/src/main/java/com/nexachat/firebase/projection/FirebaseAuthorizationLeaseSweepJob.java:45-69`; `server/src/main/java/com/nexachat/firebase/auth/FirebaseSessionRevocationListener.java:35-57`; `server/src/main/java/com/nexachat/firebase/projection/FirebaseAuthorizationProjectionService.java:110-129` |
 | Server backups | `demo/backup.sh` creates SQL dumps on demand; no backup retention period is defined in the repository | `docs/operations/operations.md:650-674` |
 
@@ -433,7 +432,7 @@ Deletion actions that do **not** exist:
 | Google identity verification | The server fetches Google's rotating public keys over HTTPS and verifies the ID token signature, issuer, audience and expiry; no client secret is stored in the app. | `auth/google/GoogleIdTokenVerifier.java`; `application.yml:69` |
 | Firebase bridge and ephemeral transport | HTTPS Realtime Database REST calls and Firebase Admin SDK calls from server; TLS (HTTPS and WSS) from Android client to Firebase Auth and Realtime Database; service-account key stays server-side. | `server/src/main/java/com/nexachat/firebase/client/FirebaseRtdbRestClient.java`; `android/app/src/main/java/com/nexachat/core/realtime/ephemeral/FirebaseEphemeralStateSource.java:172-196`; `docs/architecture/firebase-realtime.md:42-45` |
 | At rest on device | Room and SharedPreferences are not encrypted; session and FCM tokens are Keystore-encrypted | `core/database/DatabaseModule.java:24-38`; `core/storage/TokenStore.java:23-31` |
-| At rest on server | PostgreSQL and the attachment volume are not encrypted by the app; recovery email, OTP hashes and Google identity rows are plain database columns protected by database access controls. No end-to-end encryption. | `docs/quality/known-limitations.md:58`; `db/migration/V1__init.sql`; `db/migration/V27__account_recovery_email_otp.sql`; `db/migration/V28__google_signin.sql` |
+| At rest on server | PostgreSQL and the active object store (Azure Blob Storage in production) are not encrypted by the app; recovery email, OTP hashes and Google identity rows are plain database columns protected by database access controls. No end-to-end encryption. | `docs/quality/known-limitations.md:58`; `db/migration/V1__init.sql`; `db/migration/V27__account_recovery_email_otp.sql`; `db/migration/V28__google_signin.sql` |
 
 The release policy proves the app cannot silently use cleartext. It does not
 prove that a particular production deployment has a valid TLS certificate or
@@ -441,33 +440,50 @@ that the server is reachable; that remains an operator check.
 
 ## Manifest permissions and user-facing reasons
 
-All permissions are declared in `android/app/src/main/AndroidManifest.xml:6-16`.
-There is no `READ_CONTACTS`, location, camera, storage, phone-state, SMS, or
-calendar permission. Google sign-in uses the Credential Manager API and adds no
-runtime permission.
+Generated 2026-12-21 from the merged `directRelease` and `playRelease` manifests
+(`android/app/build/intermediates/merged_manifest/*/AndroidManifest.xml`,
+manifest-merger blame reports) and cross-checked with `aapt dump permissions`
+on the shipped `v1.2.95` release APK. Both flavors declare the same permissions
+except `REQUEST_INSTALL_PACKAGES`, which is direct-only; neither declares
+`FOREGROUND_SERVICE_PHONE_CALL`. `android/app/src/main/AndroidManifest.xml` line
+numbers below refer to the current `main` source. Google sign-in uses the
+Credential Manager API.
 
-| Permission | Type | Why the app requests it | Where used | Status |
-|---|---|---|---|---|
-| `INTERNET` | Normal | Connect to the NexaChat REST/STOMP server and to Google Credential Manager | `android/app/src/main/AndroidManifest.xml:6`; all network features | Supported by code (main) |
-| `ACCESS_NETWORK_STATE` | Normal | Detect connectivity loss for the offline banner and outbox retry | `android/app/src/main/AndroidManifest.xml:5-7`; outbox sync | Supported by code (main) |
-| `RECORD_AUDIO` | Dangerous (runtime) | Record voice messages and provide microphone audio during a call | `feature/chat/ChatFragment.java:471-473`; `call/ui/CallActivity.java:415-437`; `call/ui/IncomingCallActivity.java:297-320`; rationale `android/app/src/main/res/values/strings_call.xml:25` | Supported by code (main) |
-| `FOREGROUND_SERVICE` | Normal | Keep an active call's foreground service alive | `call/service/CallForegroundService`; `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
-| `FOREGROUND_SERVICE_MICROPHONE` | Normal | Declare microphone use by the ongoing call service | `android/app/src/main/AndroidManifest.xml:76-80` (`foregroundServiceType="microphone|phoneCall"`) | Supported by code (main) |
-| `FOREGROUND_SERVICE_PHONE_CALL` | Normal | Declare the call foreground-service type | `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
-| `POST_NOTIFICATIONS` | Runtime (Android 13+) | Show incoming-call and missed-call notifications | `call/ui/CallActivity.java:443-458`; `call/ui/IncomingCallActivity.java:326-341`; `call/service/CallNotifications.java`; rationale `android/app/src/main/res/values/strings_call.xml:28` | Supported by code (main) |
-| `USE_FULL_SCREEN_INTENT` | Normal / special access | Show the incoming-call screen over the lock screen | `call/service/CallNotifications.java:85`; `android/app/src/main/AndroidManifest.xml:13` | Supported by code (main); Play declaration needed |
-| `MODIFY_AUDIO_SETTINGS` | Normal | Route call audio to earpiece/speaker and request audio focus | `call/media/WebRtcMediaEngine.java:362-377`; `feature/chat/voice/AndroidVoiceAudioFocus.java` | Supported by code (main) |
-| `VIBRATE` | Normal | Vibrate for an incoming call | `call/media/CallRingtonePlayer.java:15`, `:46-53` | Supported by code (main) |
-| `WAKE_LOCK` | Normal | Keep the CPU awake briefly while handling an FCM push and while a call uses the proximity lock | `notification/NexaFirebaseMessagingService.java:20-38`; `call/ui/CallActivity.java:551` | Supported by code (main) |
+| Permission | Distribution | Type | Why the app requests it | Where used / source | Status |
+|---|---|---|---|---|---|
+| `INTERNET` | Direct + Play | Normal | Connect to the NexaChat REST/STOMP server and to Google Credential Manager | `android/app/src/main/AndroidManifest.xml:6`; all network features | Supported by code (main) |
+| `ACCESS_NETWORK_STATE` | Direct + Play | Normal | Detect connectivity loss for the offline banner and outbox retry | `android/app/src/main/AndroidManifest.xml:7`; outbox sync | Supported by code (main) |
+| `RECORD_AUDIO` | Direct + Play | Dangerous (runtime) | Record voice messages and provide microphone audio during direct and group calls | `android/app/src/main/AndroidManifest.xml:8`; `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java`, `feature/chat/ChatFragment.java`, group-call screen; rationales `android/app/src/main/res/values/strings_call.xml:28`, `values/strings.xml:465` | Supported by code (main) |
+| `CAMERA` | Direct + Play | Dangerous (runtime) | Capture video in video calls and group video calls (optional; voice fallback when unavailable) | `android/app/src/main/AndroidManifest.xml:9`; `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java`, `call/service/CallForegroundService.java`, `feature/groupcall/GroupCallForegroundService.java`; rationale `values/strings_call.xml:68` | Supported by code (main) |
+| `FOREGROUND_SERVICE` | Direct + Play | Normal | Keep active call, group-call, live-location and push-sync foreground services alive | `android/app/src/main/AndroidManifest.xml:10`; service declarations `:149-153`, `:165-169`, `:171-174`, `:184-189` | Supported by code (main) |
+| `FOREGROUND_SERVICE_DATA_SYNC` | Direct + Play | Normal | Let expedited WorkManager push-sync workers run as a data-sync foreground service on API 29+ | `android/app/src/main/AndroidManifest.xml:11`; `notification/MessageNotificationWorker.java:107-112`; service declaration `:184-189` | Supported by code (main) |
+| `FOREGROUND_SERVICE_MICROPHONE` | Direct + Play | Normal | Declare microphone use by the ongoing direct-call and group-call foreground services | `android/app/src/main/AndroidManifest.xml:12`; `call/service/CallForegroundService.java:177,194-200`; `feature/groupcall/GroupCallForegroundService.java:91-92,181-195` | Supported by code (main) |
+| `FOREGROUND_SERVICE_CAMERA` | Direct + Play | Normal | Declare camera use when a video call or group video call grants camera access | `android/app/src/main/AndroidManifest.xml:13`; `call/service/CallForegroundService.java:177`; `feature/groupcall/GroupCallForegroundService.java:91-92` | Supported by code (main) |
+| `FOREGROUND_SERVICE_LOCATION` | Direct + Play | Normal | Keep live-location sharing publishing fixes while the app is backgrounded | `android/app/src/main/AndroidManifest.xml:15`; `feature/chat/live/LiveLocationShareService.java:166-170`; service declaration `:171-174` | Supported by code (main) |
+| `POST_NOTIFICATIONS` | Direct + Play | Runtime (Android 13+) | Show incoming-call, missed-call, message and ongoing group-call notifications | `android/app/src/main/AndroidManifest.xml:16`; `call/ui/CallActivity.java:1024-1040`, `call/ui/IncomingCallActivity.java`, `call/service/CallNotifications.java`, `feature/groupcall/GroupCallNotifications.java`; rationale `values/strings_call.xml:31` | Supported by code (main) |
+| `POST_PROMOTED_NOTIFICATIONS` | Direct + Play | Normal | Request Android 16+ Live Updates promotion of the ongoing group-call notification (short "Call"/"Gọi" critical text) | `android/app/src/main/AndroidManifest.xml:18`; `feature/groupcall/GroupCallNotifications.java:45-46,67-72` | Supported by code (main); added in v1.2.95 |
+| `USE_FULL_SCREEN_INTENT` | Direct + Play | Normal / special access | Show the incoming-call screen over the lock screen | `android/app/src/main/AndroidManifest.xml:19`; `call/service/CallNotifications.java:128` | Supported by code (main); Play declaration needed |
+| `MODIFY_AUDIO_SETTINGS` | Direct + Play | Normal | Route call audio to earpiece/speaker and request audio focus | `android/app/src/main/AndroidManifest.xml:20`; `call/media/WebRtcMediaEngine.java:715-729,807`; `feature/chat/voice/AndroidVoiceAudioFocus.java` | Supported by code (main) |
+| `VIBRATE` | Direct + Play | Normal | Vibrate for an incoming call | `android/app/src/main/AndroidManifest.xml:21`; `call/media/CallRingtonePlayer.java:46-53` | Supported by code (main) |
+| `WAKE_LOCK` | Direct + Play | Normal | Keep the CPU awake briefly while handling an FCM push and while a call uses the proximity wake lock | `android/app/src/main/AndroidManifest.xml:22`; `notification/NexaFirebaseMessagingService.java:69-72`; `call/ui/CallActivity.java:1155-1161` | Supported by code (main) |
+| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | Direct + Play | Dangerous (runtime) | Get the current position when the user shares it in chat or starts live-location sharing | `android/app/src/main/AndroidManifest.xml:25-26`; `feature/chat/ChatFragment.java`, `feature/chat/ChatLocationController.java`, `feature/chat/live/LiveLocationShareService.java`; rationale `values/strings.xml:287` | Supported by code (main) |
+| `REQUEST_INSTALL_PACKAGES` | Direct only | Normal (special app access: install unknown apps) | Direct self-update downloads the release APK and hands it to the system package installer; Play builds omit it | `android/app/src/direct/AndroidManifest.xml:4`; `feature/update/ApkDownloader.java:149-156`; `feature/update/AppUpdateDialogHost.java:128,321-328`; absent from `playRelease` merged manifest; gated by `checkPlayFlavorOmitsInstallPackages` | Supported by code (direct flavor only; not in Play build) |
+| `USE_BIOMETRIC` | Direct + Play | Normal | Merged from transitive `androidx.biometric:biometric:1.1.0` (Credential Manager/biometric stack); no direct `BiometricPrompt` call in app code | Manifest-merger blame (`androidx.biometric:biometric:1.1.0`); present in v1.2.95 APK | Merged library permission |
+| `USE_FINGERPRINT` | Direct + Play | Normal (deprecated) | Merged from the same `androidx.biometric:biometric:1.1.0` manifest; no direct app usage | Manifest-merger blame (`androidx.biometric:biometric:1.1.0`); present in v1.2.95 APK | Merged library permission |
+| `com.google.android.c2dm.permission.RECEIVE` | Direct + Play | Normal | Receive Firebase Cloud Messaging pushes | Manifest-merger blame (`com.google.firebase:firebase-messaging:26.0.3`); `notification/NexaFirebaseMessagingService.java`; present in v1.2.95 APK | Merged library permission |
+| `com.google.android.providers.gsf.permission.READ_GSERVICES` | Direct + Play | Normal | Merged from transitive `com.google.android.recaptcha:recaptcha:18.6.1` (Google Play services auth/credentials stack); no direct app usage | Manifest-merger blame (`com.google.android.recaptcha:recaptcha:18.6.1`); present in v1.2.95 APK | Merged library permission |
+| `RECEIVE_BOOT_COMPLETED` | Direct + Play | Normal | Let WorkManager reschedule queued jobs (outbox sync, notification workers) after device reboot | Manifest-merger blame (`androidx.work:work-runtime:2.12.0`); present in v1.2.95 APK | Merged library permission |
+| `com.nexachat.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Direct + Play | Signature (app-defined) | Internal permission added by AndroidX Core to protect non-exported dynamically registered broadcast receivers | Manifest-merger blame (`androidx.core:core:1.18.0`); declared and used in both release merged manifests; present in v1.2.95 APK | Library-generated app permission |
 
 The microphone permission has explicit in-app strings:
 `voice_permission_required` for voice messages
-(`android/app/src/main/res/values/strings.xml:282` and the Vietnamese
+(`android/app/src/main/res/values/strings.xml:465` and the Vietnamese
 counterpart) and `call_mic_rationale` for calls
-(`android/app/src/main/res/values/strings_call.xml:25`). The call screens also
+(`android/app/src/main/res/values/strings_call.xml:28`). The call screens also
 show `call_notifications_rationale` before requesting notification permission
-(`android/app/src/main/res/values/strings_call.xml:28`). The app does not
-request permission for contacts, location, camera, or external storage.
+(`android/app/src/main/res/values/strings_call.xml:31`). Camera and location use
+the `call_camera_rationale` (`values/strings_call.xml:68`) and
+`location_permission_rationale` (`values/strings.xml:287`) strings.
 
 ## Listing and policy items the repository cannot answer
 
@@ -506,8 +522,11 @@ These are owner decisions; do not infer them from code:
    per-conversation opt-out), so enabling an external embedding provider is a
    separate legal/privacy decision.
 9. **Full-screen intent / foreground-service declarations** — the app declares
-   `USE_FULL_SCREEN_INTENT` and phone-call/microphone foreground-service types;
-   the owner must confirm the Play Console declarations and policy eligibility.
+   `USE_FULL_SCREEN_INTENT`, the microphone, camera, location, and data-sync
+   foreground-service types, and `POST_PROMOTED_NOTIFICATIONS` for Android 16+
+   promoted ongoing group-call notifications; it does not declare
+   `FOREGROUND_SERVICE_PHONE_CALL`. The owner must confirm the Play Console
+   declarations and policy eligibility.
 10. **Manual contact list** — decide whether a user-typed contact edge counts as
     "Contacts" on the form or as ordinary app content.
 11. **Embedded media metadata** — chat images are normally scrubbed of location
@@ -515,12 +534,12 @@ These are owner decisions; do not infer them from code:
     (`data/AttachmentRepository.java:132-135`), and the avatar path and video
     attachments store the selected file without a scrubber. Decide whether to
     scrub them or disclose the residual risk.
-12. **Post-logout media cache** — ordinary logout still does not evict
-    downloaded attachments and image caches; account deletion does. Decide
-    whether ordinary logout must also wipe them.
+12. **Post-logout media cache** — logout clears decrypted attachment working
+    copies. Encrypted attachment downloads and image caches can still outlive
+    logout. Account deletion clears both caches.
 13. **App Links / Play signing** — the release App Links fingerprint must match
     the Play App Signing certificate; this is tracked in
-    `docs/quality/known-limitations.md:53` and is outside the Data safety form.
+    `docs/quality/known-limitations.md:76` and is outside the Data safety form.
 14. **Display-name search** — the API now omits the `phone` field from
     display-name prefix results unless the caller already has that user as a
     contact (`user/UserService.java:96-107`). Confirm the contact exception is
@@ -569,7 +588,7 @@ These are owner decisions; do not infer them from code:
 - Source inspected: Android manifest, backup/network XML, Gradle catalog,
   privacy configuration test, Room entities and database module, DataStore and
   Keystore storage, attachment/media caches, auth/logout/deletion flow, Google
-  Credential Manager client, server Flyway migrations V1–V44, controllers,
+  Credential Manager client, server Flyway migration resources, controllers,
   account-deletion and email-OTP services, the mail adapters, Firebase bridge
   and RTDB projection code (`server/src/main/java/com/nexachat/firebase/`),
   Android ephemeral transport (`core/realtime/ephemeral/` and

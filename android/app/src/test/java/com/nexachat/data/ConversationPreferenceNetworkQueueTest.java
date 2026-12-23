@@ -87,6 +87,72 @@ public final class ConversationPreferenceNetworkQueueTest {
     }
 
     /**
+     * A queue whose executor blocks inside {@code fromCallable}, so the
+     * subscription's onSubscribe has already propagated when a test disposes
+     * mid-flight (the production {@code callVoid} executor has the same shape).
+     */
+    private ConversationPreferenceNetworkQueue blockingQueue() {
+        return new ConversationPreferenceNetworkQueue(
+                call -> Single.fromCallable(() -> {
+                    concurrent.incrementAndGet();
+                    try {
+                        Response<Void> response = call.execute();
+                        return response.isSuccessful()
+                                ? new Result.Success<Void>(null)
+                                : Result.failure(
+                                        new com.nexachat.core.common.ApiError.Network("fail"));
+                    } finally {
+                        concurrent.decrementAndGet();
+                    }
+                }),
+                outcomeHandler(),
+                lanes);
+    }
+
+    private ConversationPreferenceNetworkQueue.OutcomeHandler outcomeHandler() {
+        return new ConversationPreferenceNetworkQueue.OutcomeHandler() {
+            @Override
+            public Single<Result<Void>> onArchiveNetworkComplete(
+                    String conversationId,
+                    long version,
+                    boolean attemptedArchived,
+                    Result<Void> result) {
+                return resolveLane(
+                        conversationId,
+                        ConversationPreferenceLanes.Kind.ARCHIVE,
+                        version,
+                        result);
+            }
+
+            @Override
+            public Single<Result<Void>> onMuteNetworkComplete(
+                    String conversationId,
+                    long version,
+                    ConversationPreferenceNetworkQueue.MuteState attempted,
+                    Result<Void> result) {
+                return resolveLane(
+                        conversationId,
+                        ConversationPreferenceLanes.Kind.MUTE,
+                        version,
+                        result);
+            }
+
+            @Override
+            public Single<Result<Void>> onPinNetworkComplete(
+                    String conversationId,
+                    long version,
+                    ConversationPreferenceNetworkQueue.PinState attempted,
+                    Result<Void> result) {
+                return resolveLane(
+                        conversationId,
+                        ConversationPreferenceLanes.Kind.PIN,
+                        version,
+                        result);
+            }
+        };
+    }
+
+    /**
      * Mirrors {@code ConversationRepository.resolveOrderedPreferenceResult}
      * minus the Room rollback: a stale completion settles to a synthetic
      * success; a fresh completion passes its real result through.
@@ -120,10 +186,10 @@ public final class ConversationPreferenceNetworkQueueTest {
         held.awaitExecuteReached();
         ConversationPreferenceLanes.Ticket undo =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", undo, false, calls).blockingGet();
+        queue.submitArchive("c-1", undo, false, calls).ignoreElement().blockingAwait();
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", again, true, calls).blockingGet();
+        queue.submitArchive("c-1", again, true, calls).ignoreElement().blockingAwait();
 
         held.completeSuccess();
         flight.join(5_000);
@@ -264,10 +330,10 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket superseded =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", superseded, false, calls).blockingGet();
+        queue.submitArchive("c-1", superseded, false, calls).ignoreElement().blockingAwait();
         ConversationPreferenceLanes.Ticket latest =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", latest, true, calls).blockingGet();
+        queue.submitArchive("c-1", latest, true, calls).ignoreElement().blockingAwait();
 
         held.completeSuccess();
         flight.join(5_000);
@@ -295,7 +361,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
-        queue.submitArchive("c-1", again, true, calls).blockingGet();
+        queue.submitArchive("c-1", again, true, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -332,7 +398,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.MUTE);
-        queue.submitMute("c-1", again, mutedForever, calls).blockingGet();
+        queue.submitMute("c-1", again, mutedForever, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -370,7 +436,7 @@ public final class ConversationPreferenceNetworkQueueTest {
 
         ConversationPreferenceLanes.Ticket again =
                 lanes.begin("c-1", ConversationPreferenceLanes.Kind.PIN);
-        queue.submitPin("c-1", again, pinned, calls).blockingGet();
+        queue.submitPin("c-1", again, pinned, calls).ignoreElement().blockingAwait();
 
         heldFail.completeSuccess();
         flight.join(5_000);
@@ -383,6 +449,182 @@ public final class ConversationPreferenceNetworkQueueTest {
         assertEquals(
                 new ConversationPreferenceNetworkQueue.PinState(false, null),
                 queue.confirmedPin("c-1"));
+    }
+
+    @Test
+    public void disposingAMidFlightArchiveSettlesTheTicketAndUnblocksTheLane() throws Exception {
+        HoldArchiveCall held = new HoldArchiveCall(new ArrayList<>());
+        AtomicInteger flights = new AtomicInteger();
+        Function<Boolean, Call<Void>> calls = archived -> {
+            archiveRequests.add(archived);
+            return flights.incrementAndGet() == 1 ? held : new ImmediateVoidCall(archived);
+        };
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        ConversationPreferenceNetworkQueue disposeQueue = blockingQueue();
+        disposeQueue.seedArchiveIfUnknown("c-1", false);
+        io.reactivex.rxjava3.disposables.Disposable flight = disposeQueue.submitArchive("c-1", first, true, calls)
+                .subscribeOn(io.reactivex.rxjava3.schedulers.Schedulers.io())
+                .subscribe(ignored -> { }, ignored -> { });
+        held.awaitExecuteReached();
+
+        flight.dispose();
+
+        // The disposed flight never reached its terminal handler, so its ticket
+        // is settled exactly once and the lane no longer reports a busy network.
+        assertFalse(lanes.preserveLocalOverServer(
+                "c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        disposeQueue.submitArchive("c-1", second, true, calls).ignoreElement().blockingAwait();
+
+        assertEquals(List.of(true, true), archiveRequests);
+        assertTrue(disposeQueue.confirmedArchived("c-1"));
+        assertFalse(lanes.preserveLocalOverServer(
+                "c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        held.completeSuccess();
+    }
+
+    @Test
+    public void disposingAMidFlightMuteSettlesTheTicketAndUnblocksTheLane() throws Exception {
+        HoldArchiveCall held = new HoldArchiveCall(new ArrayList<>());
+        AtomicInteger flights = new AtomicInteger();
+        ConversationPreferenceNetworkQueue.MuteState muted =
+                new ConversationPreferenceNetworkQueue.MuteState(true, null);
+        Function<ConversationPreferenceNetworkQueue.MuteState, Call<Void>> calls = state ->
+                flights.incrementAndGet() == 1 ? held : new ImmediateVoidCall(false);
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.MUTE);
+        ConversationPreferenceNetworkQueue disposeQueue = blockingQueue();
+        disposeQueue.seedMuteIfUnknown("c-1", false, null);
+        io.reactivex.rxjava3.disposables.Disposable flight = disposeQueue.submitMute("c-1", first, muted, calls)
+                .subscribeOn(io.reactivex.rxjava3.schedulers.Schedulers.io())
+                .subscribe(ignored -> { }, ignored -> { });
+        held.awaitExecuteReached();
+
+        flight.dispose();
+
+        assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.MUTE));
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.MUTE);
+        disposeQueue.submitMute("c-1", second, muted, calls).ignoreElement().blockingAwait();
+        assertEquals(muted, disposeQueue.confirmedMute("c-1"));
+        held.completeSuccess();
+    }
+
+    @Test
+    public void disposingAMidFlightPinSettlesTheTicketAndUnblocksTheLane() throws Exception {
+        HoldArchiveCall held = new HoldArchiveCall(new ArrayList<>());
+        AtomicInteger flights = new AtomicInteger();
+        ConversationPreferenceNetworkQueue.PinState pinned =
+                new ConversationPreferenceNetworkQueue.PinState(true, 7L);
+        Function<ConversationPreferenceNetworkQueue.PinState, Call<Void>> calls = state ->
+                flights.incrementAndGet() == 1 ? held : new ImmediateVoidCall(false);
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.PIN);
+        ConversationPreferenceNetworkQueue disposeQueue = blockingQueue();
+        disposeQueue.seedPinIfUnknown("c-1", false, null);
+        io.reactivex.rxjava3.disposables.Disposable flight = disposeQueue.submitPin("c-1", first, pinned, calls)
+                .subscribeOn(io.reactivex.rxjava3.schedulers.Schedulers.io())
+                .subscribe(ignored -> { }, ignored -> { });
+        held.awaitExecuteReached();
+
+        flight.dispose();
+
+        assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.PIN));
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.PIN);
+        disposeQueue.submitPin("c-1", second, pinned, calls).ignoreElement().blockingAwait();
+        assertEquals(pinned, disposeQueue.confirmedPin("c-1"));
+        held.completeSuccess();
+    }
+
+    @Test
+    public void resetForSessionBoundaryDropsEveryLaneOfThePreviousAccount() {
+        queue.seedArchiveIfUnknown("c-1", true);
+        queue.seedMuteIfUnknown("c-1", true, 99L);
+        queue.seedPinIfUnknown("c-1", true, 5L);
+        lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+
+        queue.resetForSessionBoundary();
+
+        assertFalse(queue.confirmedArchived("c-1"));
+        assertEquals(new ConversationPreferenceNetworkQueue.MuteState(false, null),
+                queue.confirmedMute("c-1"));
+        assertEquals(new ConversationPreferenceNetworkQueue.PinState(false, null),
+                queue.confirmedPin("c-1"));
+    }
+
+    @Test
+    public void flightErrorSettlesTicketAndUnblocksLane() {
+        AtomicInteger calls = new AtomicInteger();
+        ConversationPreferenceNetworkQueue errorQueue = new ConversationPreferenceNetworkQueue(
+                call -> {
+                    if (calls.incrementAndGet() == 1) {
+                        return Single.error(new RuntimeException("unexpected boom"));
+                    }
+                    return Single.just(new Result.Success<>(null));
+                },
+                new ConversationPreferenceNetworkQueue.OutcomeHandler() {
+                    @Override
+                    public Single<Result<Void>> onArchiveNetworkComplete(
+                            String conversationId, long version, boolean attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, version, result);
+                    }
+
+                    @Override
+                    public Single<Result<Void>> onMuteNetworkComplete(
+                            String conversationId, long version,
+                            ConversationPreferenceNetworkQueue.MuteState attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.MUTE, version, result);
+                    }
+
+                    @Override
+                    public Single<Result<Void>> onPinNetworkComplete(
+                            String conversationId, long version,
+                            ConversationPreferenceNetworkQueue.PinState attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.PIN, version, result);
+                    }
+                },
+                lanes);
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-err", ConversationPreferenceLanes.Kind.ARCHIVE);
+        try {
+            errorQueue.submitArchive("c-err", first, true, ImmediateVoidCall::new).blockingGet();
+        } catch (RuntimeException expected) {
+            // expected
+        }
+        assertFalse(lanes.preserveLocalOverServer("c-err", ConversationPreferenceLanes.Kind.ARCHIVE));
+
+        // Subsequent request on the SAME queue must not be wedged behind networkBusy=true.
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-err", ConversationPreferenceLanes.Kind.ARCHIVE);
+        errorQueue.submitArchive("c-err", second, true, ImmediateVoidCall::new).ignoreElement().blockingAwait();
+        assertEquals(2, calls.get());
+        assertTrue(errorQueue.confirmedArchived("c-err"));
+    }
+
+    @Test
+    public void staleFlightCompletingAfterSessionResetDoesNotMutateNewSessionState() {
+        io.reactivex.rxjava3.subjects.SingleSubject<Result<Void>> oldFlight =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        ConversationPreferenceNetworkQueue genQueue = new ConversationPreferenceNetworkQueue(
+                call -> oldFlight,
+                outcomeHandler(),
+                lanes);
+        genQueue.seedArchiveIfUnknown("c-reset", false);
+        ConversationPreferenceLanes.Ticket oldTicket =
+                lanes.begin("c-reset", ConversationPreferenceLanes.Kind.ARCHIVE);
+        var observer = genQueue.submitArchive("c-reset", oldTicket, true, ImmediateVoidCall::new)
+                .test();
+
+        genQueue.resetForSessionBoundary();
+        genQueue.seedArchiveIfUnknown("c-reset", false);
+        oldFlight.onSuccess(new Result.Success<>(null));
+
+        observer.assertComplete();
+        assertFalse(genQueue.confirmedArchived("c-reset"));
     }
 
     private static final class ImmediateVoidCall implements Call<Void> {

@@ -4,8 +4,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /**
  * Monotonic request ordering for caller-scoped conversation preferences. Each
@@ -30,7 +32,7 @@ public final class ConversationPreferenceLanes {
 
     private static final class Lane {
         long version;
-        int inFlight;
+        final Set<Long> activeVersions = new HashSet<>();
     }
 
     private final Map<String, EnumMap<Kind, Lane>> lanes = new HashMap<>();
@@ -44,7 +46,7 @@ public final class ConversationPreferenceLanes {
                 lanes.computeIfAbsent(conversationId, id -> new EnumMap<>(Kind.class));
         Lane lane = conversation.computeIfAbsent(kind, ignored -> new Lane());
         lane.version++;
-        lane.inFlight++;
+        lane.activeVersions.add(lane.version);
         return new Ticket(lane.version);
     }
 
@@ -55,14 +57,14 @@ public final class ConversationPreferenceLanes {
         return lane == null || version < lane.version;
     }
 
-    /** Marks one in-flight request complete without touching state when stale. */
+    /** Marks one in-flight request complete idempotently without double-decrementing. */
     public synchronized void finish(
             @NonNull String conversationId, @NonNull Kind kind, long version) {
         Lane lane = lane(conversationId, kind);
         if (lane == null || version > lane.version) {
             return;
         }
-        lane.inFlight = Math.max(0, lane.inFlight - 1);
+        lane.activeVersions.remove(version);
     }
 
     /**
@@ -72,7 +74,7 @@ public final class ConversationPreferenceLanes {
     public synchronized boolean preserveLocalOverServer(
             @NonNull String conversationId, @NonNull Kind kind) {
         Lane lane = lane(conversationId, kind);
-        return lane != null && lane.inFlight > 0;
+        return lane != null && !lane.activeVersions.isEmpty();
     }
 
   @Nullable

@@ -16,6 +16,9 @@ import java.util.UUID;
  * of the activity order and {@code pinnedAt} is {@code null} exactly when the
  * row is not pinned.
  *
+ * <p>{@code wallpaperKey}/{@code wallpaperDim} are the caller's own per-chat
+ * wallpaper (V57): {@code null} key means the default theme.
+ *
  * <p>{@code joinedAt} is the caller's admission time: the {@code lastMessage*}
  * pointers are conversation-wide, so the read model compares the resolved
  * message's {@code createdAt} against it and withholds a preview the caller
@@ -37,8 +40,21 @@ public record InboxConversationRow(
         Instant pinnedAt,
         boolean e2eeEnabled,
         Instant joinedAt,
-        Integer disappearingSeconds
+        Integer disappearingSeconds,
+        String wallpaperKey,
+        int wallpaperDim
 ) {
+
+    /** Pre-wallpaper shape used by legacy tests: default theme, no scrim. */
+    public InboxConversationRow(UUID id, Conversation.Type type, String title, String avatarUrl,
+                                UUID lastMessageId, Long lastMessageSeq, Instant createdAt,
+                                long lastReadSeq, boolean muted, Instant mutedUntil,
+                                boolean archived, boolean pinned, Instant pinnedAt,
+                                boolean e2eeEnabled, Instant joinedAt, Integer disappearingSeconds) {
+        this(id, type, title, avatarUrl, lastMessageId, lastMessageSeq, createdAt, lastReadSeq,
+                muted, mutedUntil, archived, pinned, pinnedAt, e2eeEnabled, joinedAt,
+                disappearingSeconds, null, 0);
+    }
 
     /** Pre-E2EE shape: non-encrypted conversation, member admitted before any message. */
     public InboxConversationRow(UUID id, Conversation.Type type, String title, String avatarUrl,

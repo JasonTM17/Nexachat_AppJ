@@ -30,36 +30,22 @@
             android:paddingHorizontal="@dimen/space_md"
             android:paddingTop="@dimen/space_sm">
 
-            <LinearLayout
+            <ImageView
+                android:layout_width="@dimen/icon_size_sm"
+                android:layout_height="@dimen/icon_size_sm"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_auto_awesome"
+                app:tint="?attr/colorPrimary" />
+
+            <TextView
+                android:id="@+id/summaryTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_xs"
                 android:layout_weight="1"
-                android:orientation="vertical">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:layout_width="@dimen/icon_size_sm"
-                        android:layout_height="@dimen/icon_size_sm"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_auto_awesome"
-                        app:tint="?attr/colorPrimary" />
-
-                    <TextView
-                        android:id="@+id/summaryTitle"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="@dimen/space_xs"
-                        android:text="@string/summary_title"
-                        android:textAppearance="?attr/textAppearanceTitleLarge"
-                        android:textStyle="bold" />
-                </LinearLayout>
-
-            </LinearLayout>
+                android:text="@string/summary_title"
+                android:textAppearance="?attr/textAppearanceTitleLarge"
+                android:textStyle="bold" />
 
             <ImageButton
                 android:id="@+id/summaryClose"
@@ -79,7 +65,6 @@
             android:paddingTop="@dimen/space_sm"
             android:paddingBottom="@dimen/space_xs"
             app:chipSpacingHorizontal="@dimen/space_xs"
-            app:selectionRequired="true"
             app:singleSelection="true">
 
             <com.google.android.material.chip.Chip
@@ -87,7 +72,6 @@
                 style="@style/Widget.NexaChat.Chip.Filter"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true"
                 android:text="@string/summary_badge_local"
                 app:checkedIconVisible="false" />
 
@@ -98,6 +82,18 @@
                 android:layout_height="wrap_content"
                 android:text="@string/summary_badge_ai"
                 app:checkedIconVisible="false" />
+
+            <com.google.android.material.chip.Chip
+                android:id="@+id/summaryLanguage"
+                style="@style/Widget.NexaChat.Chip.Filter"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checkable="false"
+                android:contentDescription="@string/summary_language_title"
+                android:text="@string/summary_language_auto"
+                app:chipIcon="@drawable/ic_language"
+                app:chipIconTint="?attr/colorPrimary"
+                app:chipIconVisible="true" />
         </com.google.android.material.chip.ChipGroup>
 
         <LinearLayout
@@ -137,6 +133,7 @@
                     style="?attr/materialButtonOutlinedStyle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/space_sm"
                     android:minHeight="@dimen/min_touch_target"
                     android:text="@string/dialog_ai_consent_dismiss" />
 
@@ -149,28 +146,21 @@
             </LinearLayout>
         </LinearLayout>
 
-        <HorizontalScrollView
+        <com.google.android.material.chip.ChipGroup
+            android:id="@+id/summaryScopeChips"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_xs"
             android:paddingHorizontal="@dimen/space_md"
-            android:paddingTop="@dimen/space_sm"
             android:paddingBottom="@dimen/space_xs"
-            android:scrollbars="none">
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/summaryScopeChips"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                app:chipSpacingHorizontal="@dimen/space_xs"
-                app:selectionRequired="true"
-                app:singleSelection="true" />
-        </HorizontalScrollView>
+            app:chipSpacingHorizontal="@dimen/space_xs"
+            app:selectionRequired="true"
+            app:singleSelection="true" />
 
         <HorizontalScrollView
             android:id="@+id/summaryLimitRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:clipToPadding="false"
             android:paddingHorizontal="@dimen/space_md"
             android:paddingBottom="@dimen/space_sm"
             android:scrollbars="none"
@@ -196,6 +186,7 @@
             android:id="@+id/summaryResultHeader"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
             android:paddingHorizontal="@dimen/space_md"
             android:paddingBottom="@dimen/space_xs"
             android:textAppearance="?attr/textAppearanceLabelMedium"
@@ -221,15 +212,13 @@
             android:paddingVertical="@dimen/space_sm"
             android:visibility="gone" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="@dimen/space_sm"
-            android:background="?attr/colorSurfaceContainerHighest" />
-
     </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorSurfaceContainerHighest" />
 
     <LinearLayout
             android:id="@+id/summaryActions"

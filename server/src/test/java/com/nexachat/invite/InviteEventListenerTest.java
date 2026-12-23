@@ -83,7 +83,7 @@ class InviteEventListenerTest {
     @Test
     void onMembersAdded_clearsBanForReinvitedUsers() {
         MemberResponse member = new MemberResponse(
-                kickedUserId, "Kicked", "+84901111111", null,
+                kickedUserId, "Kicked", null,
                 ConversationMember.Role.MEMBER, Instant.now());
         ConversationUpdatePayload payload = new ConversationUpdatePayload(
                 conversationId, "Group", null, "MEMBERS_ADDED", List.of(member), false);

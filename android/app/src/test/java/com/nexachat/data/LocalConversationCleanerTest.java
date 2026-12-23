@@ -6,6 +6,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.database.ComposerDraftDao;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.MessageDao;
 import com.nexachat.core.database.MessageTranslationDao;
@@ -30,6 +31,8 @@ public final class LocalConversationCleanerTest {
 
     private final AppDatabase appDatabase = org.mockito.Mockito.mock(AppDatabase.class);
     private final SyncCursorDao syncCursorDao = org.mockito.Mockito.mock(SyncCursorDao.class);
+    private final ComposerDraftDao composerDraftDao =
+            org.mockito.Mockito.mock(ComposerDraftDao.class);
     private final PinDao pinDao = org.mockito.Mockito.mock(PinDao.class);
     private final OutboxDao outboxDao = org.mockito.Mockito.mock(OutboxDao.class);
     private final ReactionDao reactionDao = org.mockito.Mockito.mock(ReactionDao.class);
@@ -47,6 +50,7 @@ public final class LocalConversationCleanerTest {
             return null;
         }).when(appDatabase).runInTransaction(any(Runnable.class));
         when(appDatabase.syncCursorDao()).thenReturn(syncCursorDao);
+        when(appDatabase.composerDraftDao()).thenReturn(composerDraftDao);
         when(appDatabase.pinDao()).thenReturn(pinDao);
         when(appDatabase.outboxDao()).thenReturn(outboxDao);
         when(appDatabase.reactionDao()).thenReturn(reactionDao);
@@ -65,6 +69,7 @@ public final class LocalConversationCleanerTest {
         when(messageDao.deleteForConversation(any())).thenReturn(forbidden);
         when(messageTranslationDao.deleteForConversation(any())).thenReturn(forbidden);
         when(conversationDao.deleteById(any())).thenReturn(forbidden);
+        when(composerDraftDao.delete(any())).thenReturn(forbidden);
     }
 
     @Test
@@ -83,6 +88,7 @@ public final class LocalConversationCleanerTest {
 
         org.junit.Assert.assertTrue(ranInsideTransaction.get());
         verify(syncCursorDao).delete("owner-1", "conv-1");
+        verify(composerDraftDao).deleteInTransaction("conv-1");
         verify(pinDao).deleteForConversationInTransaction("conv-1");
         verify(outboxDao).deleteForConversationInTransaction("conv-1", "owner-1");
         verify(reactionDao).deleteForConversationInTransaction("conv-1");

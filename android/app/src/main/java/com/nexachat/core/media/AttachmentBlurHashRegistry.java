@@ -41,4 +41,8 @@ public final class AttachmentBlurHashRegistry {
         return HASHES.size();
     }
 
+    public static void clear() {
+        HASHES.clear();
+    }
+
 }

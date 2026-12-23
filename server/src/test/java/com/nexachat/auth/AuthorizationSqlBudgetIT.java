@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.transaction.annotation.Transactional;
@@ -143,7 +143,7 @@ class AuthorizationSqlBudgetIT {
         mockMvc.perform(get("/api/v1/users/me").header("Authorization", bearer(owner.token())))
                 .andExpect(status().isOk());
 
-        measure("GET /api/v1/conversations (inbox, 3 conversations)", 16,
+        measure("GET /api/v1/conversations (inbox, 3 conversations)", 5,
                 () -> mockMvc.perform(get("/api/v1/conversations")
                                 .header("Authorization", bearer(owner.token())))
                         .andExpect(status().isOk()).andReturn());
@@ -186,8 +186,9 @@ class AuthorizationSqlBudgetIT {
     }
 
     private UUID createGroup(TestUser owner, TestUser member) throws Exception {
+        TestUser spectator = createUser("Minimum-roster fixture");
         MvcResult result = postJson("/api/v1/conversations/group", owner,
-                        Map.of("title", "SQL budget group", "memberIds", List.of(member.userId().toString())))
+                        Map.of("title", "SQL budget group", "memberIds", List.of(member.userId().toString(), spectator.userId().toString())))
                 .andExpect(status().isCreated()).andReturn();
         return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("id").asText());

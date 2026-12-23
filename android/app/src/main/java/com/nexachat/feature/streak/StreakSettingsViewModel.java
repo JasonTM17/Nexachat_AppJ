@@ -19,9 +19,13 @@ import javax.inject.Inject;
 @HiltViewModel
 public final class StreakSettingsViewModel extends ViewModel {
 
+    enum ReminderState { LOADING, READY, FETCH_FAILED, SAVING }
+
+    private final MutableLiveData<ReminderState> reminderState = new MutableLiveData<>();
     private final SettingsRepository settings;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<Boolean> reminders = new MutableLiveData<>(false);
+    private final MutableLiveData<Boolean> socialNotifications = new MutableLiveData<>(false);
     private final MutableLiveData<Boolean> updateFailed = new MutableLiveData<>();
 
     @Inject
@@ -30,10 +34,17 @@ public final class StreakSettingsViewModel extends ViewModel {
         disposables.add(settings.getStreakReminders()
                 .subscribeOn(Schedulers.io())
                 .subscribe(reminders::postValue, error -> { }));
+        disposables.add(settings.getSocialNotifications()
+                .subscribeOn(Schedulers.io())
+                .subscribe(socialNotifications::postValue, error -> { }));
     }
 
     public LiveData<Boolean> getReminders() {
         return reminders;
+    }
+
+    public LiveData<Boolean> getSocialNotifications() {
+        return socialNotifications;
     }
 
     /** True once after a change could not be saved; consume with {@link #onUpdateFailureShown()}. */
@@ -41,8 +52,29 @@ public final class StreakSettingsViewModel extends ViewModel {
         return updateFailed;
     }
 
+    LiveData<ReminderState> getReminderState() {
+        return reminderState;
+    }
+
     public void setReminders(boolean enabled) {
+        reminderState.setValue(ReminderState.SAVING);
         disposables.add(settings.setStreakReminders(enabled)
+                .subscribeOn(Schedulers.io())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Failure<?>) {
+                                updateFailed.postValue(true);
+                            }
+                            reminderState.postValue(ReminderState.READY);
+                        },
+                        error -> {
+                            updateFailed.postValue(true);
+                            reminderState.postValue(ReminderState.READY);
+                        }));
+    }
+
+    public void setSocialNotifications(boolean enabled) {
+        disposables.add(settings.setSocialNotifications(enabled)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> {
@@ -55,9 +87,12 @@ public final class StreakSettingsViewModel extends ViewModel {
 
     /** Re-reads the server value, for example when the profile opens. */
     public void refresh() {
+        reminderState.setValue(ReminderState.LOADING);
         disposables.add(settings.refreshSettings()
                 .subscribeOn(Schedulers.io())
-                .subscribe(result -> { }, error -> { }));
+                .subscribe(result -> reminderState.postValue(result instanceof Result.Success<?>
+                                ? ReminderState.READY : ReminderState.FETCH_FAILED),
+                        error -> reminderState.postValue(ReminderState.FETCH_FAILED)));
     }
 
     public void onUpdateFailureShown() {
@@ -67,6 +102,5 @@ public final class StreakSettingsViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 }

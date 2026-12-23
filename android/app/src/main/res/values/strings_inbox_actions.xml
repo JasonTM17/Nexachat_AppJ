@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_pick_conversation">Choose a conversation</string>
+    <string name="inbox_search_messages_in">Search in a chat</string>
+    <string name="inbox_search_help">Search by name, group or phone. To find a message, enter at least two characters and choose a chat.</string>
+    <string name="inbox_block_options">Block or unblock</string>
+    <string name="inbox_unblock_dialog">Unblock %1$s?</string>
+</resources>

@@ -106,7 +106,7 @@ public interface ConversationReminderRepository extends JpaRepository<Conversati
     /** Snapshot read guarded by the lease token (a re-claimed row is skipped). */
     @Query("""
             SELECT new com.nexachat.reminder.ReminderDelivery(
-                       r.id, r.conversation.id, r.title, r.remindAt, r.anchorAt,
+                       r.id, r.conversation.id, r.createdBy.id, r.title, r.remindAt, r.anchorAt,
                        r.repeatRule, r.claimToken)
             FROM ConversationReminder r
             WHERE r.id = :id AND r.claimToken = :claimToken AND r.firedAt IS NULL

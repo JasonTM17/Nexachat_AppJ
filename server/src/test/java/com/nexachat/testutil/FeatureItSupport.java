@@ -8,8 +8,8 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpHeaders;
@@ -88,6 +88,11 @@ public abstract class FeatureItSupport {
     @Autowired
     private RateLimitService rateLimitService;
 
+    /** Shared valid bcrypt hash for {@code secret123} so admin step-up works in feed/social tests. */
+    private static final String TEST_PASSWORD = "secret123";
+    private static final String TEST_PASSWORD_HASH =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(TEST_PASSWORD);
+
     @BeforeEach
     void resetSharedState() {
         for (int attempt = 1; ; attempt++) {
@@ -97,6 +102,23 @@ public abstract class FeatureItSupport {
                         statement.execute("SET lock_timeout = 5000");
                         try {
                             statement.execute("TRUNCATE users CASCADE");
+                            // Audit rows survive the user truncate by design
+                            // (no FK); tests count them per-case, so the log
+                            // itself must start empty for deterministic counts.
+                            statement.execute("TRUNCATE admin_audit_log");
+                            // The runtime Social switches ship disabled; every
+                            // test starts from that deterministic baseline and
+                            // opts in explicitly through enableSocialFeatures().
+                            statement.execute("""
+                                    UPDATE social_settings SET web_enabled = false,
+                                        video_uploads_enabled = false, short_videos_visible = true, revision = 1,
+                                        draft_title_vi = NULL, draft_body_vi = NULL,
+                                        draft_title_en = NULL, draft_body_en = NULL,
+                                        published_title_vi = NULL, published_body_vi = NULL,
+                                        published_title_en = NULL, published_body_en = NULL,
+                                        published_at = NULL
+                                    WHERE id = 1
+                                    """);
                         } finally {
                             statement.execute("SET lock_timeout = 0");
                         }
@@ -127,8 +149,43 @@ public abstract class FeatureItSupport {
 
     protected Actor newUser(String name) {
         User user = userRepository.saveAndFlush(
-                User.create(ItPhoneRanges.nextPhone(getClass()), "x".repeat(60), name));
+                User.create(ItPhoneRanges.nextPhone(getClass()), TEST_PASSWORD_HASH, name));
         return new Actor(user.getId(), jwtService.generateAccessToken(user), name);
+    }
+
+    /** Issues a single-use step-up token for an admin actor created by {@link #newUser}. */
+    protected String adminStepUp(Actor actor, String purpose) throws Exception {
+        MvcResult result = postAs(actor, "/api/v1/admin/step-up",
+                Map.of("purpose", purpose, "password", TEST_PASSWORD))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result).path("token").asText();
+    }
+
+    protected ResultActions postAsWithStepUp(Actor actor, String path, Object body, String purpose)
+            throws Exception {
+        MockHttpServletRequestBuilder request = post(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", adminStepUp(actor, purpose));
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
+        }
+        return mockMvc.perform(request);
+    }
+
+    protected ResultActions patchAsWithStepUp(Actor actor, String path, Object body, String purpose)
+            throws Exception {
+        return mockMvc.perform(patch(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", adminStepUp(actor, purpose))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
+    }
+
+    /** Opts the test into the runtime-enabled Social surface (both switches on). */
+    protected void enableSocialFeatures() {
+        jdbcTemplate.update(
+                "UPDATE social_settings SET web_enabled = true, video_uploads_enabled = true WHERE id = 1");
     }
 
     /** Re-issues the user's token after a role change (the filter reads the role fresh anyway). */
@@ -151,6 +208,9 @@ public abstract class FeatureItSupport {
 
     protected UUID createGroup(Actor owner, String title, Actor... members) throws Exception {
         List<String> ids = java.util.Arrays.stream(members).map(m -> m.id().toString()).toList();
+        if (ids.size() == 1) {
+            ids = List.of(ids.get(0), newUser("Minimum-roster fixture").id().toString());
+        }
         MvcResult result = mockMvc.perform(post("/api/v1/conversations/group")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -195,6 +255,13 @@ public abstract class FeatureItSupport {
 
     protected ResultActions putAs(Actor actor, String path) throws Exception {
         return mockMvc.perform(put(path).header(HttpHeaders.AUTHORIZATION, bearer(actor)));
+    }
+
+    protected ResultActions putAs(Actor actor, String path, Object body) throws Exception {
+        return mockMvc.perform(put(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(actor))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     protected ResultActions patchAs(Actor actor, String path, Object body) throws Exception {

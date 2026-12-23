@@ -24,6 +24,18 @@ public final class ChatComposerLayoutContractTest {
         throw new AssertionError("Missing " + id + " in " + file);
     }
 
+    @Test public void incomingRowsReserveSenderSpaceAndWrapReactionsBeforeTheEdge() throws Exception {
+        for (String type : new String[]{"text", "audio", "file", "image", "video"}) {
+            String file = "layout/item_message_" + type + "_incoming.xml";
+            assertEquals("@id/senderAvatar", view(file, "bubbleContainer")
+                    .getAttributeNS(APP, "layout_constraintStart_toEndOf"));
+            assertEquals("noHideDescendants", view(file, "senderAvatar")
+                    .getAttributeNS(ANDROID, "importantForAccessibility"));
+            assertEquals("true", view(file, "reactionsRow")
+                    .getAttributeNS(APP, "layout_constrainedWidth"));
+        }
+    }
+
     @Test public void composerAllowsNewlinesAndGrowsWithinSixLines() throws Exception {
         Element input = view("layout/include_chat_composer_bar.xml", "messageInput");
         assertTrue(input.getAttributeNS(ANDROID, "inputType").contains("textMultiLine"));
@@ -43,10 +55,49 @@ public final class ChatComposerLayoutContractTest {
         }
     }
 
+    @Test public void warningLivesInTheSharedComposerInBothOrientations() throws Exception {
+        Element warning = view("layout/include_chat_composer_bar.xml", "safetyWarning");
+        assertEquals("polite", warning.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+        assertEquals("gone", warning.getAttributeNS(ANDROID, "visibility"));
+        for (String dir : new String[]{"layout", "layout-land"}) {
+            assertEquals("@layout/include_chat_composer_bar",
+                    view(dir + "/fragment_chat.xml", "composerBar").getAttribute("layout"));
+        }
+    }
+
     @Test public void forwardPickerHasBoundedListAndSelectionGate() throws Exception {
         Element list = view("layout/dialog_forward.xml", "forwardList");
         assertEquals("0dp", list.getAttributeNS(ANDROID, "layout_height"));
         assertEquals("1", list.getAttributeNS(ANDROID, "layout_weight"));
         assertEquals("false", view("layout/dialog_forward.xml", "forwardSend").getAttributeNS(ANDROID, "enabled"));
+    }
+
+    @Test public void shareToChatListFlexesInsideCappedSheetWithoutImeDoubleLift() throws Exception {
+        Element list = view("layout/sheet_share_to_chat.xml", "shareChatList");
+        assertEquals("0dp", list.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("1", list.getAttributeNS(ANDROID, "layout_weight"));
+        String sheet = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/feed/ShareToChatBottomSheet.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding(view)"));
+        assertFalse(sheet.contains("applySheetInsets("));
+        assertTrue(sheet.contains("heightPixels * 0.8f"));
+    }
+
+    @Test public void scheduleDraftHasNamedLongPressAndOverflowEntry() throws Exception {
+        String composer = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(composer.contains("TooltipCompat.setTooltipText"));
+        assertTrue(composer.contains("ACTION_LONG_CLICK"));
+        assertTrue(composer.contains("R.string.scheduled_editor_title"));
+        assertTrue(composer.contains("void scheduleDraft()"));
+        assertTrue(composer.contains(
+                "if (binding == null || viewModel == null || viewModel.isEditing())"));
+        String chat = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(chat.contains("case SCHEDULE_DRAFT -> composer.scheduleDraft();"));
+        assertTrue(chat.contains("viewModel != null && viewModel.isEditing()"));
     }
 }

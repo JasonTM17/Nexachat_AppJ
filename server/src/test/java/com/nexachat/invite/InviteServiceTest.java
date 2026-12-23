@@ -60,6 +60,8 @@ class InviteServiceTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private com.nexachat.user.UserBlockRepository blockRepository;
+    @Mock
     private GroupService groupService;
     @Mock
     private InviteRateLimiter rateLimiter;
@@ -96,7 +98,7 @@ class InviteServiceTest {
         inviteService = new InviteService(
                 linkRepository, joinRequestRepository, banRepository,
                 conversationRepository, memberRepository, userRepository,
-                org.mockito.Mockito.mock(com.nexachat.user.UserBlockRepository.class),
+                blockRepository,
                 groupService, tokenGenerator, rateLimiter, entityManager, 5);
 
         lenient().when(joinRequestRepository.findByIdForUpdate(any()))
@@ -166,11 +168,26 @@ class InviteServiceTest {
     void createLink_onDirectConversation_failsNotAGroup() {
         UUID directId = directConversation.getId();
         when(conversationRepository.findById(directId)).thenReturn(Optional.of(directConversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(directId, adminId))
+                .thenReturn(Optional.of(memberRow(directConversation, adminUser, ConversationMember.Role.ADMIN)));
 
         ApiException ex = catchThrowableOfType(
                 () -> inviteService.createOrRotateInviteLink(adminId, directId, null),
                 ApiException.class);
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_A_GROUP);
+    }
+
+    @Test
+    void createLink_onDirectConversation_nonMemberGetsNotMemberWithoutTypeOracle() {
+        UUID directId = directConversation.getId();
+        when(conversationRepository.findById(directId)).thenReturn(Optional.of(directConversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(directId, memberId))
+                .thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(
+                () -> inviteService.createOrRotateInviteLink(memberId, directId, null),
+                ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
     }
 
     @Test
@@ -340,6 +357,21 @@ class InviteServiceTest {
         assertThat(preview.requiresApproval()).isTrue();
         assertThat(preview.isMember()).isFalse();
         verify(rateLimiter).checkResolve(strangerId, "127.0.0.1");
+    }
+
+    @Test
+    void resolvePreview_blockedCreator_throwsUniformNotFound() {
+        String rawToken = "blocked_preview_token";
+        String hash = tokenGenerator.hashToken(rawToken);
+        GroupInviteLink link = new GroupInviteLink(
+                groupConversation, adminUser, hash, true, null, null);
+        when(linkRepository.findByTokenHash(hash)).thenReturn(Optional.of(link));
+        when(blockRepository.existsBetweenEitherDirection(strangerId, adminId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(
+                () -> inviteService.resolvePreview(strangerId, rawToken, "127.0.0.1"),
+                ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
     }
 
     @Test
@@ -860,5 +892,113 @@ class InviteServiceTest {
         order.verify(linkRepository).findByIdForUpdate(linkId);
         order.verify(linkRepository).tryConsumeUse(linkId);
         order.verify(groupService).addMemberFromInvite(strangerId, conversationId, adminId);
+    }
+
+    // =========================================================================
+    // B-04: pending approvals survive rotation / revocation / expiry / maxUses
+    // =========================================================================
+
+    @Test
+    void approveJoinRequest_afterLinkRevoked_stillApprovesAndCountsAgainstMaxUses() {
+        UUID reqId = UUID.randomUUID();
+        GroupInviteLink link = new GroupInviteLink(
+                groupConversation, adminUser, "hash", true, null, 10);
+        UUID linkId = UUID.randomUUID();
+        ReflectionTestUtils.setField(link, "id", linkId);
+        link.revoke(adminUser, Instant.now());
+        GroupJoinRequest request = pendingApprovalFixture(link, reqId);
+        when(linkRepository.findInactiveLinkForReview(conversationId, reqId)).thenReturn(Optional.of(linkId));
+        when(linkRepository.findByIdForUpdate(linkId)).thenReturn(Optional.of(link));
+
+        JoinRequestResponse response = inviteService.approveJoinRequest(adminId, conversationId, reqId);
+
+        assertThat(response.status()).isEqualTo("APPROVED");
+        // The approval is counted on the dead link, so maxUses still bounds how many
+        // pending requests from that link can be admitted.
+        assertThat(link.getUseCount()).isEqualTo(1);
+        verify(linkRepository, never()).tryConsumeUse(any());
+        verify(groupService).addMemberFromInvite(strangerId, conversationId, adminId);
+    }
+
+    @Test
+    void approveJoinRequest_afterLinkExpired_stillApprovesAndCountsAgainstMaxUses() {
+        UUID reqId = UUID.randomUUID();
+        GroupInviteLink link = new GroupInviteLink(
+                groupConversation, adminUser, "hash", true,
+                Instant.now().minus(Duration.ofMinutes(1)), 10);
+        UUID linkId = UUID.randomUUID();
+        ReflectionTestUtils.setField(link, "id", linkId);
+        pendingApprovalFixture(link, reqId);
+        when(linkRepository.findInactiveLinkForReview(conversationId, reqId)).thenReturn(Optional.of(linkId));
+        when(linkRepository.findByIdForUpdate(linkId)).thenReturn(Optional.of(link));
+
+        JoinRequestResponse response = inviteService.approveJoinRequest(adminId, conversationId, reqId);
+
+        assertThat(response.status()).isEqualTo("APPROVED");
+        assertThat(link.getUseCount()).isEqualTo(1);
+        verify(linkRepository, never()).tryConsumeUse(any());
+        verify(groupService).addMemberFromInvite(strangerId, conversationId, adminId);
+    }
+
+    @Test
+    void approveJoinRequest_exhaustedLinkUsesTheNewActiveLink() {
+        UUID reqId = UUID.randomUUID();
+        GroupInviteLink oldLink = new GroupInviteLink(
+                groupConversation, adminUser, "old-hash", true, null, 1);
+        UUID oldLinkId = UUID.randomUUID();
+        ReflectionTestUtils.setField(oldLink, "id", oldLinkId);
+        oldLink.incrementUseCount(); // maxUses=1 is already spent
+        GroupInviteLink newLink = new GroupInviteLink(
+                groupConversation, adminUser, "new-hash", true, null, 3);
+        UUID newLinkId = UUID.randomUUID();
+        ReflectionTestUtils.setField(newLink, "id", newLinkId);
+        pendingApprovalFixture(oldLink, reqId);
+        when(linkRepository.findByIdForUpdate(oldLinkId)).thenReturn(Optional.of(oldLink));
+        when(linkRepository.findByConversation_IdAndRevokedAtIsNull(conversationId))
+                .thenReturn(Optional.of(newLink));
+        when(linkRepository.findByIdForUpdate(newLinkId)).thenReturn(Optional.of(newLink));
+        when(linkRepository.tryConsumeUse(newLinkId)).thenReturn(1);
+
+        JoinRequestResponse response = inviteService.approveJoinRequest(adminId, conversationId, reqId);
+
+        assertThat(response.status()).isEqualTo("APPROVED");
+        verify(linkRepository).tryConsumeUse(newLinkId);
+        verify(linkRepository, never()).tryConsumeUse(oldLinkId);
+        verify(groupService).addMemberFromInvite(strangerId, conversationId, adminId);
+    }
+
+    @Test
+    void approveJoinRequest_exhaustedLinkWithoutReplacement_returnsClearErrorAndLeavesPending() {
+        UUID reqId = UUID.randomUUID();
+        GroupInviteLink link = new GroupInviteLink(
+                groupConversation, adminUser, "hash", true, null, 1);
+        UUID linkId = UUID.randomUUID();
+        ReflectionTestUtils.setField(link, "id", linkId);
+        link.incrementUseCount();
+        GroupJoinRequest request = pendingApprovalFixture(link, reqId);
+        when(linkRepository.findByIdForUpdate(linkId)).thenReturn(Optional.of(link));
+        when(linkRepository.findByConversation_IdAndRevokedAtIsNull(conversationId))
+                .thenReturn(Optional.of(link));
+
+        ApiException ex = catchThrowableOfType(
+                ApiException.class, () -> inviteService.approveJoinRequest(adminId, conversationId, reqId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
+        assertThat(ex.getMessage()).contains("new invite link");
+        assertThat(request.getStatus()).isEqualTo(GroupJoinRequest.Status.PENDING);
+        verify(linkRepository, never()).tryConsumeUse(any());
+        verify(groupService, never()).addMemberFromInvite(any(), any(), any());
+    }
+
+    private GroupJoinRequest pendingApprovalFixture(GroupInviteLink link, UUID reqId) {
+        GroupJoinRequest request = new GroupJoinRequest(groupConversation, link, strangerUser);
+        ReflectionTestUtils.setField(request, "id", reqId);
+        when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(groupConversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, adminId))
+                .thenReturn(Optional.of(memberRow(groupConversation, adminUser, ConversationMember.Role.ADMIN)));
+        when(joinRequestRepository.findById(reqId)).thenReturn(Optional.of(request));
+        when(memberRepository.countByConversation_Id(conversationId)).thenReturn(2L);
+        lenient().when(joinRequestRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        return request;
     }
 }

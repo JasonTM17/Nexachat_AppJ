@@ -1,0 +1,94 @@
+# Scheduled readiness canary for the primary production API on Azure.
+# The former Supabase pg_cron keep-warm job targeted the legacy Render Free
+# backup instance and is retired: Azure is always warm and Render is backup
+# only, so this workflow now issues the scheduled public readiness probe
+# (Cloudflare/domain, DB, Flyway, disk space) and pages through an ops-alert
+# issue without blocking other work.
+name: prod-keep-warm
+
+on:
+  schedule:
+    # Render Free idles out after ~15 min without traffic.
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    # Scheduled runs stay on the default branch (main). Manual runs are only
+    # accepted from main so a dispatch cannot execute branch scripts with the
+    # issue-write token or Supabase secrets.
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' &&
+       github.ref == 'refs/heads/main' &&
+       github.ref_type == 'branch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Check out main's keep-warm tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Never run the checker from the dispatched ref.
+          ref: main
+          persist-credentials: false
+      - name: Ping readiness
+        id: readiness
+        run: |
+          # Preserve transport exit status independently of the HTTP status.
+          # Do not append a second 000 or hide a non-200 response via curl -f.
+          rc=0
+          metrics=$(curl -sS -o /dev/null --max-time 20 \
+            -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
+            https://api.nexachat.io.vn/actuator/health/readiness) || rc=$?
+          read -r code dns connect tls ttfb total <<< "$metrics"
+          code=${code:-000}
+          outcome=healthy
+          if [ "$rc" -ne 0 ]; then
+            outcome=transport_error
+          elif [ "$code" != 200 ]; then
+            outcome=http_error
+          fi
+          diagnostic="outcome=$outcome curl_exit=$rc http=$code dns_s=${dns:-unknown} connect_s=${connect:-unknown} tls_s=${tls:-unknown} ttfb_s=${ttfb:-unknown} total_s=${total:-unknown}"
+          # GITHUB_OUTPUT is line-oriented: fold CR/LF into spaces so a
+          # multiline value can never inject extra output keys.
+          diagnostic="$(printf '%s' "$diagnostic" | tr '\r\n' '  ')"
+          printf '%s\n' "$diagnostic"
+          printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
+          test "$outcome" = healthy
+      - name: Alert on cold prod
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          READINESS_DIAGNOSTIC: ${{ steps.readiness.outputs.diagnostic }}
+        run: |
+          set -euo pipefail
+          # Dedup: don't open a new issue every 10 min while prod stays down.
+          # Only issues carrying the ops-alert label count: an external user on
+          # this public repository cannot label an issue, so a decoy title cannot
+          # suppress the paging alert.
+          gh label create ops-alert --color "B60205" --description "Automated production alert" >/dev/null 2>&1 || true
+          open=$(gh issue list --state open --label ops-alert --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create \
+              --title "prod liveness failing (keep-warm)" \
+              --label ops-alert \
+              --body "Keep-warm readiness probe failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Readiness: ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Provider logs are required to establish root cause."
+          fi
+      - name: Close alert on recovery
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          open_number=$(gh issue list --state open --label ops-alert --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q '.[0].number // empty')
+          if [ -n "$open_number" ]; then
+            gh issue close "$open_number" \
+              --comment "Prod liveness recovered (HTTP 200) in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."
+          fi

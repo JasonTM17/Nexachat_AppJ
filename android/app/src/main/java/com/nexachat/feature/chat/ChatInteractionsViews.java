@@ -1,5 +1,7 @@
 package com.nexachat.feature.chat;
 
+import android.text.TextUtils;
+import android.text.method.ScrollingMovementMethod;
 import android.view.View;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -12,7 +14,18 @@ public final class ChatInteractionsViews {
 
     public static void bindReplyBanner(@NonNull View root, @NonNull String text, @NonNull Runnable cancel) {
         TextView preview = root.findViewById(R.id.replyPreview);
-        preview.setText(text);
+        // The composer must stay usable above the keyboard, including while
+        // editing a long message. Scroll the full text instead of cutting it off.
+        if (preview.getMovementMethod() == null) {
+            preview.setMovementMethod(ScrollingMovementMethod.getInstance());
+        }
+        var font = preview.getPaint().getFontMetricsInt();
+        preview.setMaxHeight(2 * preview.getLineHeight()
+                + (font.ascent - font.top) + (font.bottom - font.descent));
+        if (!TextUtils.equals(preview.getText(), text)) {
+            preview.setText(text);
+            preview.scrollTo(0, 0);
+        }
         root.findViewById(R.id.cancelReplyEdit).setContentDescription(root.getContext().getString(R.string.cd_cancel_reply));
         root.findViewById(R.id.cancelReplyEdit).setOnClickListener(v -> cancel.run());
         root.setVisibility(View.VISIBLE);
@@ -25,7 +38,13 @@ public final class ChatInteractionsViews {
             int position,
             int total,
             @NonNull Runnable jump) {
-        ((TextView) root.findViewById(R.id.pinnedText)).setText(text);
+        TextView preview = root.findViewById(R.id.pinnedText);
+        if (!TextUtils.equals(preview.getText(), text)) {
+            preview.setText(text);
+            root.findViewById(R.id.pinnedViewport).scrollTo(0, 0);
+        }
+        // A drag scrolls the preview. A tap still activates the single accessible banner.
+        preview.setOnClickListener(v -> root.performClick());
         TextView count = root.findViewById(R.id.pinnedCount);
         View refresh = root.findViewById(R.id.pinnedRefreshIcon);
         String spoken;

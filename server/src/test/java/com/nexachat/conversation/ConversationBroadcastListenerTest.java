@@ -51,7 +51,7 @@ class ConversationBroadcastListenerTest {
     private ConversationUpdatedEvent event(List<UUID> extraAudience) {
         ConversationUpdatePayload payload = new ConversationUpdatePayload(
                 conversationId, "Team", null, "MEMBER_REMOVED", List.of(
-                        new MemberResponse(memberA, "A", "+84901", null,
+                        new MemberResponse(memberA, "A", null,
                                 ConversationMember.Role.ADMIN, Instant.now())), false);
         return new ConversationUpdatedEvent(conversationId, payload, extraAudience);
     }

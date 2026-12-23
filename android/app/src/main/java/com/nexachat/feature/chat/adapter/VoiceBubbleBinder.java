@@ -81,15 +81,16 @@ public final class VoiceBubbleBinder {
 
         ImageButton playButton = playerRoot.findViewById(R.id.voicePlayButton);
         WaveformView waveform = playerRoot.findViewById(R.id.voiceWaveform);
+        TextView speedButton = playerRoot.findViewById(R.id.voiceSpeedButton);
         TextView duration = playerRoot.findViewById(R.id.voiceDuration);
-        if (playButton == null || waveform == null || duration == null) {
+        if (playButton == null || waveform == null || speedButton == null || duration == null) {
             playerRoot.setVisibility(View.GONE);
             return false;
         }
 
         playerRoot.setVisibility(View.VISIBLE);
         Binding binding = new Binding(row, lifecycleOwner.getLifecycle(), controller, attachment,
-                message.getMine(), playButton, waveform, duration);
+                message.getMine(), playButton, waveform, speedButton, duration);
         row.setTag(R.id.voice_binder_binding, binding);
         row.addOnAttachStateChangeListener(binding);
         lifecycleOwner.getLifecycle().addObserver(binding);
@@ -98,7 +99,10 @@ public final class VoiceBubbleBinder {
             binding.startObserving();
         }
         playButton.setOnClickListener(view -> controller.toggle(attachment));
+        speedButton.setOnClickListener(view ->
+                renderSpeed(speedButton, controller.cyclePlaybackSpeed()));
         waveform.setOnSeekListener(fraction -> controller.seek(attachment, fraction));
+        renderSpeed(speedButton, controller.playbackSpeed());
         return true;
     }
 
@@ -137,6 +141,14 @@ public final class VoiceBubbleBinder {
         NumberFormat format = NumberFormat.getIntegerInstance(Locale.getDefault());
         format.setGroupingUsed(false);
         return format.format(minutes) + ":" + String.format(Locale.getDefault(), "%02d", seconds);
+    }
+
+    static void renderSpeed(@NonNull TextView speedButton, float speed) {
+        String label = speed < 1.25f ? "1x" : speed < 1.75f ? "1.5x" : "2x";
+        speedButton.setText(label);
+        // XML contentDescription would otherwise mask the visible speed text from TalkBack.
+        speedButton.setContentDescription(
+                speedButton.getContext().getString(R.string.voice_playback_speed) + " " + label);
     }
 
     static long durationMsOf(@Nullable AttachmentDto attachment) {
@@ -209,6 +221,7 @@ public final class VoiceBubbleBinder {
         private final boolean mine;
         private final ImageButton playButton;
         private final WaveformView waveform;
+        private final TextView speedButton;
         private final TextView duration;
         private final VoicePlaybackController.StateListener stateListener;
         private boolean observing;
@@ -222,6 +235,7 @@ public final class VoiceBubbleBinder {
                 boolean mine,
                 ImageButton playButton,
                 WaveformView waveform,
+                TextView speedButton,
                 TextView duration) {
             this.row = row;
             this.lifecycle = lifecycle;
@@ -230,6 +244,7 @@ public final class VoiceBubbleBinder {
             this.mine = mine;
             this.playButton = playButton;
             this.waveform = waveform;
+            this.speedButton = speedButton;
             this.duration = duration;
             this.stateListener = ignored -> render(this.controller.snapshotFor(this.attachment));
         }
@@ -261,7 +276,7 @@ public final class VoiceBubbleBinder {
             int contentColor = mine
                     ? ContextCompat.getColor(waveform.getContext(), R.color.chat_bubble_outgoing_text)
                     : MaterialColors.getColor(waveform,
-                            com.google.android.material.R.attr.colorPrimary,
+                            androidx.appcompat.R.attr.colorPrimary,
                             ContextCompat.getColor(waveform.getContext(), R.color.brand_indigo));
             int unplayedBase = mine
                     ? contentColor
@@ -275,7 +290,7 @@ public final class VoiceBubbleBinder {
                 // ERROR used to render exactly like idle; give the failure a
                 // visible error-coloured label instead of a silent play icon.
                 int errorColor = MaterialColors.getColor(waveform,
-                        com.google.android.material.R.attr.colorError,
+                        androidx.appcompat.R.attr.colorError,
                         ContextCompat.getColor(waveform.getContext(), R.color.colorError));
                 duration.setTextColor(errorColor);
                 playButton.setImageTintList(ColorStateList.valueOf(errorColor));
@@ -283,6 +298,8 @@ public final class VoiceBubbleBinder {
                 duration.setTextColor(mine ? contentColor : unplayedBase);
                 playButton.setImageTintList(ColorStateList.valueOf(contentColor));
             }
+            renderSpeed(speedButton, controller.playbackSpeed());
+            speedButton.setTextColor(mine ? contentColor : unplayedBase);
             byte[] bars = state.getWaveform();
             waveform.setBars(bars);
             waveform.setProgress(total <= 0L ? 0f : (float) position / total);
@@ -333,6 +350,7 @@ public final class VoiceBubbleBinder {
             row.removeOnAttachStateChangeListener(this);
             lifecycle.removeObserver(this);
             playButton.setOnClickListener(null);
+            speedButton.setOnClickListener(null);
             waveform.setOnSeekListener(null);
         }
 

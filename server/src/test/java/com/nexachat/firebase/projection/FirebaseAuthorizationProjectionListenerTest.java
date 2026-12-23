@@ -4,6 +4,7 @@ import com.nexachat.conversation.ConversationMembershipChangedEvent;
 import com.nexachat.firebase.client.FirebaseProviderException;
 import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserAccountCreatedEvent;
+import com.nexachat.user.UserBlockChangedEvent;
 import com.nexachat.user.UserPresenceVisibilityChangedEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -70,6 +71,43 @@ class FirebaseAuthorizationProjectionListenerTest {
                 new UserPresenceVisibilityChangedEvent(USER_ID, false)))
                 .isInstanceOf(FirebaseProviderException.class)
                 .hasMessage("Firebase authorization deny update could not be queued");
+        org.assertj.core.api.Assertions.assertThat(retries.pendingCount()).isEqualTo(1);
+    }
+
+    @Test
+    void blockEdgeChangeProjectsTheBlockedMirror() {
+        FirebaseAuthorizationProjectionService projections = mock(FirebaseAuthorizationProjectionService.class);
+        FirebaseProjectionRetryQueue retries = new FirebaseProjectionRetryQueue(
+                Clock.systemUTC(), new FirebaseProjectionMetrics(new SimpleMeterRegistry()));
+        FirebaseAuthorizationProjectionListener listener =
+                new FirebaseAuthorizationProjectionListener(projections, retries);
+
+        listener.onUserBlockChanged(new UserBlockChangedEvent(USER_ID, CONVERSATION_ID, true));
+        listener.onUserBlockChanged(new UserBlockChangedEvent(USER_ID, CONVERSATION_ID, false));
+
+        var order = inOrder(projections);
+        order.verify(projections, org.mockito.Mockito.times(2)).syncBlockEdge(USER_ID, CONVERSATION_ID);
+    }
+
+    @Test
+    void failedBlockProjectionIsQueuedAndFailsClosed() {
+        FirebaseAuthorizationProjectionService projections = mock(FirebaseAuthorizationProjectionService.class);
+        FirebaseProjectionRetryQueue retries = new FirebaseProjectionRetryQueue(
+                Clock.systemUTC(), new FirebaseProjectionMetrics(new SimpleMeterRegistry()));
+        FirebaseAuthorizationProjectionListener listener =
+                new FirebaseAuthorizationProjectionListener(projections, retries);
+        doThrow(new IllegalStateException("provider failure")).when(projections)
+                .syncBlockEdge(USER_ID, CONVERSATION_ID);
+
+        // A block denial must land: the failure is queued for retry and re-thrown.
+        assertThatThrownBy(() -> listener.onUserBlockChanged(
+                new UserBlockChangedEvent(USER_ID, CONVERSATION_ID, true)))
+                .isInstanceOf(FirebaseProviderException.class);
+        org.assertj.core.api.Assertions.assertThat(retries.pendingCount()).isEqualTo(1);
+
+        // An unblock denial is best-effort: the same retry key is already
+        // pending (deduped), but it is not re-thrown.
+        listener.onUserBlockChanged(new UserBlockChangedEvent(USER_ID, CONVERSATION_ID, false));
         org.assertj.core.api.Assertions.assertThat(retries.pendingCount()).isEqualTo(1);
     }
 

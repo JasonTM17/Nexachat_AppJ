@@ -1,0 +1,1641 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#733f68">
+  <!-- Both forms are required: Chrome reads mobile-web-app-capable, iOS Safari only the apple- one. -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NexaChat">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <meta name="nexachat-google-web-client-id" content="">
+  <title>NexaChat Social | Bảng tin, Ghi chú và Video ngắn</title>
+  <meta name="description" content="Đọc bảng tin, chia sẻ ghi chú 24 giờ, xem video ngắn và đăng ký tài khoản thống nhất với NexaChat Android.">
+  <link rel="canonical" href="https://nexachat.io.vn/social/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="vi_VN">
+  <meta property="og:url" content="https://nexachat.io.vn/social/">
+  <meta property="og:title" content="NexaChat Social">
+  <meta property="og:description" content="Bảng tin công khai và tài khoản thống nhất cho NexaChat.">
+  <meta property="og:image" content="https://nexachat.io.vn/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="NexaChat Social">
+  <meta name="twitter:description" content="Public feed and unified account experience for NexaChat.">
+  <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
+  <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
+  <script src="/assets/app-color.js"></script>
+  <script src="/social/social-boot.js"></script>
+  <link rel="stylesheet" href="/social/social.css">
+  <link rel="stylesheet" href="/social/styles/feed.css">
+  <link rel="stylesheet" href="/social/styles/activity-banner.css">
+  <link rel="stylesheet" href="/social/styles/dialogs.css">
+  <link rel="stylesheet" href="/social/styles/navigation.css">
+  <link rel="stylesheet" href="/social/styles/compact.css">
+  <link rel="stylesheet" href="/social/styles/media.css">
+  <link rel="stylesheet" href="/social/styles/conversation.css">
+  <link rel="stylesheet" href="/social/home.css">
+  <link rel="stylesheet" href="/assets/app-color.css">
+  <!-- Chat and Shorts feature stylesheets are injected on demand by social-app.js. -->
+  <link rel="modulepreload" href="/social/appearance.js">
+  <link rel="modulepreload" href="/social/preferences.js">
+  <link rel="modulepreload" href="/social/personal-background.js">
+  <link rel="modulepreload" href="/social/home.js">
+  <link rel="modulepreload" href="/social/feed/activity.js">
+  <link rel="modulepreload" href="/social/feed/activity-banner.js">
+  <link rel="modulepreload" href="/social/feed/comments.js">
+  <link rel="modulepreload" href="/social/feed/composer.js">
+  <link rel="modulepreload" href="/social/feed/media.js">
+  <link rel="modulepreload" href="/social/feed/media-cache.js">
+  <link rel="modulepreload" href="/social/feed/reactions.js">
+  <link rel="modulepreload" href="/social/relative-time.js">
+  <link rel="modulepreload" href="/social/social-client.js">
+  <link rel="modulepreload" href="/social/social-media.js">
+  <link rel="modulepreload" href="/social/short-video-meta.js">
+  <link rel="modulepreload" href="/social/prefetch-policy.js">
+  <link rel="modulepreload" href="/social/media-data-policy.js">
+  <link rel="modulepreload" href="/social/social-image-compress.js">
+  <link rel="modulepreload" href="/social/social-update.js">
+  <link rel="modulepreload" href="/social/social-wallpaper.js">
+  <link rel="modulepreload" href="/social/social-auth.js">
+  <link rel="modulepreload" href="/social/reaction-tray.js">
+  <link rel="modulepreload" href="/social/chat/domain/emojis.js">
+  <script type="module" src="/social/social-app.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" aria-hidden="true" class="wallpaper-symbol">
+    <symbol id="icon-wallpaper" viewBox="0 0 24 24">
+      <path d="M6 3.5h12a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3v-11a3 3 0 0 1 3-3ZM3 16l4-4 4 4 5-6 5 5M10 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"/>
+    </symbol>
+  </svg>
+  <div class="personal-wallpaper" id="personal-wallpaper" aria-hidden="true" hidden><img alt="" hidden></div>
+  <a class="skip-link" href="#main" data-i18n="skip">Bỏ qua đến nội dung</a>
+
+  <header class="social-header">
+    <div class="header-inner">
+      <a class="brand" id="home-link" href="/">
+        <span class="brand__plate" aria-hidden="true">
+          <svg class="brand__mark" viewBox="0 0 108 108" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
+        </span>
+        <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
+      </a>
+
+      <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính" data-i18n-aria-label="navMainLabel" hidden>
+        <button class="header-nav-tab" id="nav-tab-chat" type="button" aria-pressed="false">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M21 11.5a9 8.5 0 1 0-16 5.3L4 21l4.4-1.7q1.7.7 3.6.7a9 8.5 0 0 0 9-8.5ZM8 10h8m-8 4h5"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navMessages">Tin nhắn</span>
+          <span class="nav-unread-badge" id="chat-unread-badge" hidden>0</span>
+        </button>
+        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M3 10 12 3l9 7v9q0 2-2 2h-4v-7H9v7H5q-2 0-2-2Z"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navFeed">Bảng tin</span>
+        </button>
+        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4Zm3 5v8l6-4Z"/>
+          </svg>
+          <span class="header-nav-label nav-wide" data-i18n="navShorts">Video ngắn</span>
+          <span class="header-nav-label mobile-shortcut" data-i18n="navClips">Clip</span>
+        </button>
+        <button class="header-nav-tab mobile-shortcut" id="nav-tab-friends" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M13 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM2 20v-2q0-4 7-4t7 4v2M17 5a4 4 0 0 1 0 7m1 3q4 .6 4 5"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navFriends">Bạn bè</span>
+        </button>
+        <button class="header-nav-tab mobile-shortcut" id="nav-tab-profile" type="button" aria-haspopup="dialog" aria-controls="account-dialog">
+          <span id="nav-profile-avatar" aria-hidden="true"></span>
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2q0-4 8-4t8 4v2"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navProfile">Hồ sơ</span>
+        </button>
+      </nav>
+
+      <nav class="header-actions" aria-label="Cài đặt" data-i18n-aria-label="headerActionsLabel">
+        <details class="activity-disclosure" id="activity-disclosure" hidden>
+          <summary class="activity-trigger" id="activity-trigger" aria-label="Thông báo">
+            <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M12 22a2.2 2.2 0 0 0 2.15-1.75h-4.3A2.2 2.2 0 0 0 12 22zm6.5-6v-5a6.5 6.5 0 0 0-5-6.32V4a1.5 1.5 0 0 0-3 0v.68A6.5 6.5 0 0 0 5.5 11v5l-1.7 1.7a.5.5 0 0 0 .35.85h15.7a.5.5 0 0 0 .35-.85L18.5 16z"/>
+            </svg>
+            <span class="activity-unread-badge" id="activity-unread-badge" hidden>0</span>
+          </summary>
+          <div class="activity-panel" id="activity-panel" role="region" aria-labelledby="activity-heading">
+            <div class="activity-panel-head">
+              <p class="activity-panel-title" id="activity-heading" data-i18n="activityTitle">Thông báo</p>
+              <button class="inline-text-link activity-mark-read-btn" id="activity-mark-read" type="button" data-i18n="activityMarkAllRead" hidden>Đánh dấu đã đọc</button>
+            </div>
+            <button class="button button-secondary" id="activity-find-friends" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog" data-i18n="friendSuggestions">Gợi ý kết bạn trên NexaChat</button>
+            <p class="status-message info" id="activity-status" role="status"></p>
+            <div class="activity-list" id="activity-list"></div>
+          </div>
+        </details>
+        <details class="settings-disclosure" id="settings-disclosure">
+          <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt">
+            <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.4 1.04.71 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.62-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>
+            </svg>
+            <span class="settings-trigger-label" data-i18n="basicSettings">Cài đặt</span>
+          </summary>
+          <div class="settings-panel" id="settings-panel" role="group" aria-labelledby="settings-heading">
+            <p class="settings-panel-title" id="settings-heading" data-i18n="basicSettingsTitle">Cài đặt</p>
+            <button class="button button-secondary" id="prefs-open" type="button" aria-haspopup="dialog" aria-controls="prefs-dialog" hidden>
+              <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5Z"/><path d="m8 12 3 3 5-6"/></svg>
+              <span id="prefs-label">Quyền riêng tư và thông báo</span>
+            </button>
+            <div class="settings-row">
+              <span class="settings-row-label" data-i18n="settingsLanguage">Ngôn ngữ</span>
+              <div class="lang-switch-group">
+                <button class="lang-button" id="lang-vi-button" type="button" lang="vi" aria-pressed="true">VI</button>
+                <button class="lang-button" id="lang-en-button" type="button" lang="en" aria-pressed="false">EN</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label" data-i18n="settingsTheme">Giao diện</span>
+              <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Chuyển giao diện sáng hoặc tối">
+                <svg class="theme-icon" id="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M21 14.6A8.4 8.4 0 0 1 9.4 3 6.8 6.8 0 1 0 21 14.6z"/>
+                </svg>
+                <svg class="theme-icon" id="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                  <circle cx="12" cy="12" r="4" fill="currentColor"/>
+                  <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
+                  </g>
+                </svg>
+                <span class="theme-toggle-text" id="theme-toggle-label" data-i18n="themeLight">Sáng</span>
+              </button>
+            </div>
+            <fieldset class="app-colors" id="app-colors">
+              <legend class="settings-row-label" data-i18n="appColor">Màu chủ đạo</legend>
+              <div class="app-color-grid">
+                <label class="app-color" data-swatch="plum">
+                  <input type="radio" name="app-color" value="plum" checked>
+                  <span data-i18n="appColorPlum">Mận</span>
+                </label>
+                <label class="app-color" data-swatch="indigo">
+                  <input type="radio" name="app-color" value="indigo">
+                  <span data-i18n="appColorIndigo">Chàm</span>
+                </label>
+                <label class="app-color" data-swatch="blue">
+                  <input type="radio" name="app-color" value="blue">
+                  <span data-i18n="appColorBlue">Xanh dương</span>
+                </label>
+                <label class="app-color" data-swatch="teal">
+                  <input type="radio" name="app-color" value="teal">
+                  <span data-i18n="appColorTeal">Xanh ngọc</span>
+                </label>
+                <label class="app-color" data-swatch="green">
+                  <input type="radio" name="app-color" value="green">
+                  <span data-i18n="appColorGreen">Xanh lá</span>
+                </label>
+                <label class="app-color" data-swatch="amber">
+                  <input type="radio" name="app-color" value="amber">
+                  <span data-i18n="appColorAmber">Cam</span>
+                </label>
+                <label class="app-color" data-swatch="rose">
+                  <input type="radio" name="app-color" value="rose">
+                  <span data-i18n="appColorRose">Hồng</span>
+                </label>
+                <label class="app-color" data-swatch="slate">
+                  <input type="radio" name="app-color" value="slate">
+                  <span data-i18n="appColorSlate">Xám xanh</span>
+                </label>
+              </div>
+            </fieldset>
+            <button class="button button-secondary appearance-link" id="background-open" type="button" aria-haspopup="dialog" aria-controls="look-dialog" hidden>
+              <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+              <span data-look="background">Hình nền Social</span>
+            </button>
+            <button class="button button-secondary" id="companion-manage-btn" type="button" aria-haspopup="dialog" aria-controls="account-dialog" data-account-i18n="companionManageBtn" hidden>Quản lý liên kết</button>
+            <a class="button button-secondary" id="settings-delete-account" href="/delete-account.html#lang-vi" rel="noopener" data-account-i18n="deleteAccountLink">Xóa tài khoản</a>
+          </div>
+        </details>
+      </nav>
+      <div class="header-session" id="session-panel" hidden>
+        <button class="header-user-pill" id="session-user-pill" type="button" aria-haspopup="dialog">
+          <span class="header-user-avatar" id="session-avatar"></span>
+          <span class="header-user-name" id="session-user"></span>
+          <svg class="header-user-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M7 10l5 5 5-5z"/>
+          </svg>
+        </button>
+        <button class="icon-text-button header-signout" id="logout-button" type="button" aria-label="Đăng xuất">
+          <svg class="header-signout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H5v16h9v-2h2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9z"/>
+          </svg>
+          <span class="header-signout-label" data-i18n="signout">Đăng xuất</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="social-layout" tabindex="-1">
+    <section class="card update-banner" id="update-banner" role="status" aria-live="polite" aria-labelledby="update-banner-title" hidden>
+      <div class="update-banner-copy">
+        <h2 id="update-banner-title">Đã có phiên bản NexaChat mới</h2>
+        <p class="update-banner-body" id="update-banner-body"></p>
+      </div>
+      <div class="update-banner-actions">
+        <a class="button button-primary" id="update-banner-action" href="https://nexachat.io.vn/download.html#lang-vi" target="_blank" rel="noopener">Cập nhật trên trang web chính thức</a>
+        <button class="button button-secondary" id="update-banner-later" type="button">Để sau</button>
+      </div>
+    </section>
+
+    <section class="card announcement-card" id="announcement-card" aria-labelledby="announcement-title" hidden>
+      <h2 id="announcement-title"></h2>
+      <p id="announcement-body" class="announcement-body"></p>
+    </section>
+
+    <div class="welcome" id="welcome">
+      <section class="welcome-showcase" aria-labelledby="social-title">
+        <h1 class="sr-only" id="social-title" data-i18n="title">NexaChat Social</h1>
+
+        <div class="welcome-preview-frame">
+          <div class="welcome-preview-chrome" aria-hidden="true">
+            <span class="welcome-preview-dots"><i></i><i></i><i></i></span>
+            <span class="welcome-preview-url">nexachat.io.vn/social</span>
+            <span class="welcome-preview-spacer"></span>
+          </div>
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-light.webp" srcset="/assets/social-preview-vi-light-640.webp 640w, /assets/social-preview-vi-light-960.webp 960w, /assets/social-preview-vi-light.webp 1600w" sizes="(max-width: 720px) 90vw, (max-width: 1080px) 55vw, 768px" width="1600" height="1080" fetchpriority="high" decoding="async" alt="Bảng tin NexaChat Social với trình soạn bài, bài viết, ghi chú 24 giờ và Video ngắn">
+        </div>
+      </section>
+
+      <div class="welcome-auth-column">
+        <p class="card welcome-status" id="social-loading" role="status" data-i18n="loading">Đang tải…</p>
+        <section class="card unavailable-card" id="unavailable-panel" aria-labelledby="unavailable-title" hidden>
+          <h2 id="unavailable-title" data-i18n="unavailableTitle">Bảng tin tạm thời không khả dụng</h2>
+          <p class="status-message" id="unavailable-body" role="status"></p>
+        </section>
+
+        <section class="card auth-card" id="signed-out-panel" aria-label="Tài khoản NexaChat" data-auth-aria-label="accountAccess" hidden>
+          <div class="auth-tabs" id="auth-tablist" role="tablist" aria-label="Đăng nhập và đăng ký" data-auth-aria-label="authTabs">
+            <button class="auth-tab" id="auth-tab-login" type="button" role="tab" aria-selected="true" aria-controls="auth-panel-login" tabindex="0" data-auth-i18n="tabLogin">Đăng nhập</button>
+            <button class="auth-tab" id="auth-tab-register" type="button" role="tab" aria-selected="false" aria-controls="auth-panel-register" tabindex="-1" data-auth-i18n="tabRegister">Đăng ký</button>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-login" role="tabpanel" aria-labelledby="auth-tab-login">
+            <h2 id="signin-title" data-auth-i18n="signinTitle">Đăng nhập NexaChat</h2>
+            <form id="login-form" method="post" novalidate>
+              <label class="field-label" for="login-identifier" data-i18n="identifier">Số điện thoại hoặc email đã xác minh</label>
+              <input class="text-input" id="login-identifier" type="text" autocomplete="username" required>
+              <label class="field-label" for="login-password" data-i18n="password">Mật khẩu</label>
+              <div class="password-field-wrap">
+                <input class="text-input" id="login-password" type="password" autocomplete="current-password" required>
+                <button class="password-toggle" type="button" data-target="login-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                </button>
+              </div>
+              <button class="button button-primary" id="login-button" type="submit" data-i18n="signinButton">Đăng nhập</button>
+              <p class="status-message" id="login-status" role="alert"></p>
+              <a class="auth-privacy-notice" href="/privacy.html" target="_blank" rel="noopener noreferrer" data-i18n="messagePrivacy">Quyền riêng tư · Khi nào quản trị viên có thể xem tin nhắn?</a>
+              <button class="inline-text-link" id="auth-forgot-link" type="button" data-auth-i18n="forgotLink">Quên mật khẩu?</button>
+            </form>
+            <div class="auth-divider" id="login-google-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
+            <button class="button button-secondary google-auth-btn" id="login-google-btn" type="button">
+              <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg>
+              <span data-auth-i18n="continueWithGoogle">Tiếp tục với Google</span>
+            </button>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-register" role="tabpanel" aria-labelledby="auth-tab-register" hidden>
+            <h2 data-auth-i18n="registerTitle">Tạo tài khoản NexaChat</h2>
+
+            <div class="method-tabs" role="tablist" aria-label="Cách đăng ký" data-auth-aria-label="methodTabs">
+              <button class="method-tab" id="reg-method-email" type="button" role="tab" aria-selected="true" aria-controls="reg-panel-email" tabindex="0" data-auth-i18n="methodEmail">Email (Mã OTP)</button>
+              <button class="method-tab" id="reg-method-phone" type="button" role="tab" aria-selected="false" aria-controls="reg-panel-phone" tabindex="-1" data-auth-i18n="methodPhone">Số điện thoại</button>
+            </div>
+
+            <div id="reg-panel-email" role="tabpanel" aria-labelledby="reg-method-email">
+              <form id="reg-email-form" method="post" novalidate>
+                <div id="reg-email-step1">
+                  <label class="field-label" for="reg-email-name" data-auth-i18n="displayName">Tên hiển thị</label>
+                  <input class="text-input" id="reg-email-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+
+                  <label class="field-label" for="reg-email-address" data-auth-i18n="email">Địa chỉ email</label>
+                  <input class="text-input" id="reg-email-address" type="email" maxlength="254" autocomplete="email" data-auth-placeholder="emailPlaceholder" required>
+
+                  <label class="field-label" for="reg-email-password" data-auth-i18n="password">Mật khẩu</label>
+                  <div class="password-field-wrap">
+                    <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <button class="password-toggle" type="button" data-target="reg-email-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                      <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                      <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                    </button>
+                  </div>
+
+                  <label class="field-label" for="reg-email-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                  <div class="password-field-wrap">
+                    <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <button class="password-toggle" type="button" data-target="reg-email-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                      <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                      <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                    </button>
+                  </div>
+                  <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
+
+                  <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
+                  <p class="status-message" id="reg-email-status" role="alert"></p>
+                  <button class="button button-secondary fallback-btn" id="reg-mail-fallback-btn" type="button" data-auth-i18n="switchToPhoneFallback" hidden>Đăng ký bằng số điện thoại</button>
+                </div>
+
+                <div id="reg-email-step2" hidden>
+                  <p class="otp-banner" id="reg-email-target"></p>
+                  <label class="field-label" for="reg-email-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
+                  <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+                  <button class="button button-primary" id="reg-email-submit" type="submit" data-auth-i18n="verifyAndRegister">Xác nhận và tạo tài khoản</button>
+                  <div class="auth-secondary-row">
+                    <button class="button button-secondary" id="reg-email-resend" type="button" data-auth-i18n="resendCode">Gửi lại mã</button>
+                    <button class="button button-secondary" id="reg-email-change" type="button" data-auth-i18n="changeEmail">Đổi email</button>
+                  </div>
+                  <p class="status-message" id="reg-email-step2-status" role="alert"></p>
+                </div>
+              </form>
+            </div>
+
+            <div id="reg-panel-phone" role="tabpanel" aria-labelledby="reg-method-phone" hidden>
+              <form id="reg-phone-form" method="post" novalidate>
+                <label class="field-label" for="reg-phone-name" data-auth-i18n="displayName">Tên hiển thị</label>
+                <input class="text-input" id="reg-phone-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+
+                <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
+                <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" required>
+                <p class="muted field-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
+
+                <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-phone-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <label class="field-label" for="reg-phone-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-phone-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+                <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
+
+                <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
+                <p class="status-message" id="reg-phone-status" role="alert"></p>
+              </form>
+            </div>
+            <div class="auth-divider" id="register-google-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
+            <button class="button button-secondary google-auth-btn" id="register-google-btn" type="button">
+              <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg>
+              <span data-auth-i18n="continueWithGoogle">Tiếp tục với Google</span>
+            </button>
+            <p class="status-message" id="register-google-status" role="alert"></p>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-reset" hidden>
+            <div class="auth-panel-head">
+              <button class="inline-text-link" id="reset-back-login" type="button" data-auth-i18n="backToLogin">Quay lại đăng nhập</button>
+            </div>
+            <h2 data-auth-i18n="resetTitle">Khôi phục mật khẩu</h2>
+
+            <form id="reset-form" method="post" novalidate>
+              <div id="reset-step1">
+                <label class="field-label" for="reset-identifier" data-auth-i18n="resetIdentifierLabel">Email đã xác minh hoặc số điện thoại</label>
+                <input class="text-input" id="reset-identifier" type="text" autocomplete="username" required>
+                <button class="button button-primary" id="reset-send" type="button" data-auth-i18n="sendResetCode">Gửi mã khôi phục</button>
+                <p class="status-message" id="reset-step1-status" role="alert"></p>
+              </div>
+
+              <div id="reset-step2" hidden>
+                <label class="field-label" for="reset-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
+                <input class="text-input otp-input" id="reset-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+
+                <label class="field-label" for="reset-password" data-auth-i18n="newPassword">Mật khẩu mới</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reset-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reset-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <label class="field-label" for="reset-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reset-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reset-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <button class="button button-primary" id="reset-submit" type="submit" data-auth-i18n="resetConfirmBtn">Đặt lại mật khẩu</button>
+                <div class="auth-secondary-row">
+                  <button class="button button-secondary" id="reset-change-id" type="button" data-auth-i18n="changeAccount">Đổi tài khoản</button>
+                </div>
+                <p class="status-message" id="reset-step2-status" role="alert"></p>
+              </div>
+            </form>
+          </div>
+        </section>
+
+      </div>
+    </div>
+
+    <div class="workspace-skeleton" id="workspace-skeleton" aria-hidden="true" hidden>
+      <div class="skeleton-card skeleton-controls">
+        <span class="skeleton-bar skeleton-title"></span>
+        <span class="skeleton-bar skeleton-toolbar"></span>
+        <div class="skeleton-pills"><span></span><span></span><span></span><span></span></div>
+      </div>
+      <div class="skeleton-card skeleton-composer">
+        <span class="skeleton-avatar"></span>
+        <span class="skeleton-bar skeleton-prompt"></span>
+        <span class="skeleton-circle"></span>
+      </div>
+      <div class="skeleton-card skeleton-post">
+        <div class="skeleton-post-head">
+          <span class="skeleton-avatar"></span>
+          <span class="skeleton-bar skeleton-author"></span>
+        </div>
+        <span class="skeleton-bar skeleton-line"></span>
+        <span class="skeleton-bar skeleton-line skeleton-line-short"></span>
+        <div class="skeleton-media"></div>
+      </div>
+    </div>
+
+    <div class="workspace" id="workspace" hidden>
+      <section class="card app-link-banner" id="app-link-banner" aria-labelledby="app-link-banner-title" hidden>
+        <div class="app-link-banner-copy">
+          <h2 id="app-link-banner-title" data-account-i18n="bannerTitle">Tài khoản NexaChat đã sẵn sàng</h2>
+          <p class="muted" data-account-i18n="bannerBody">Bạn có thể bổ sung hoặc xem lại các phương thức đăng nhập của tài khoản.</p>
+        </div>
+        <div class="app-link-banner-actions">
+          <button class="button button-primary" id="app-link-banner-open" type="button" data-account-i18n="bannerLinkBtn">Quản lý tài khoản</button>
+          <button class="icon-text-button" id="app-link-banner-dismiss" type="button" data-account-i18n="bannerDismiss">Đóng thông báo</button>
+        </div>
+      </section>
+
+      <nav class="home-nav" id="home-nav" aria-label="Lối tắt" hidden>
+        <button type="button" id="home-profile" aria-haspopup="dialog">
+          <span id="home-avatar"></span>
+          <span class="home-identity"><strong id="home-name"></strong><small data-home="profile">Chỉnh sửa tài khoản</small></span>
+        </button>
+        <button type="button" id="home-mine">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM7 9h10M7 13h10M7 16h5"/></svg>
+          <span data-home="mine">Bài viết của tôi</span>
+        </button>
+        <button type="button" id="home-messages">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-12 8.5L3 22l1.5-5A9 9 0 1 1 21 12ZM8 10h8M8 14h5"/></svg>
+          <span data-home="messages">Tin nhắn</span><span class="home-badge" id="home-unread" hidden></span>
+        </button>
+        <button type="button" id="home-friends" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21a7 7 0 0 1 14 0m0-17a4 4 0 1 1 0 8m2 3a7 7 0 0 1 6 6"/></svg>
+          <span data-home="friends">Bạn bè</span>
+        </button>
+        <button type="button" id="home-requests" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21a7 7 0 0 1 14 0m0-11h7m-3.5-3.5v7"/></svg>
+          <span data-home="requests">Lời mời kết bạn</span><span class="home-badge" id="home-incoming" hidden></span>
+        </button>
+        <button type="button" id="home-discover" aria-haspopup="dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 8l-2.5 5.5L8 16l2.5-5.5Z"/></svg>
+          <span data-home="discover">Tìm bạn mới</span>
+        </button>
+      </nav>
+
+      <header class="feed-controls" id="feed-controls">
+        <div class="feed-heading-row">
+          <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
+          <div class="feed-heading-actions">
+            <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
+            <button class="icon-text-button refresh-btn" id="refresh-button" type="button" hidden>
+              <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+              </svg>
+              <span class="refresh-label" data-i18n="refresh">Làm mới</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="feed-filter-pills" id="feed-media-filters" role="group" aria-label="Lọc bài viết" tabindex="0">
+          <button class="feed-filter-pill is-active" id="feed-filter-all" type="button" data-filter="all" aria-pressed="true" data-i18n="filterAll">Tất cả</button>
+          <button class="feed-filter-pill" id="feed-filter-following" type="button" data-filter="following" aria-pressed="false" data-i18n="filterFollowing">Đang theo dõi</button>
+          <button class="feed-filter-pill" id="feed-filter-photos" type="button" data-filter="photos" aria-pressed="false" data-i18n="filterPhotos">Ảnh</button>
+          <button class="feed-filter-pill" id="feed-filter-videos" type="button" data-filter="videos" aria-pressed="false" data-i18n="filterVideos">Video</button>
+          <button class="feed-filter-pill" id="feed-filter-mine" type="button" data-filter="mine" aria-pressed="false" data-i18n="filterMine">Bài viết của tôi</button>
+        </div>
+
+        <div class="feed-toolbar" id="feed-toolbar">
+          <div class="search-field-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/>
+            </svg>
+            <input class="text-input search-input" id="feed-search-input" type="search" maxlength="100" autocomplete="off" aria-label="Tìm kiếm bài viết">
+            <button class="icon-text-button search-clear-btn" id="feed-search-clear" type="button" hidden aria-label="Xóa tìm kiếm">×</button>
+          </div>
+          <div class="active-filter-chip" id="author-filter-chip" hidden>
+            <span class="active-filter-label" id="author-filter-label"></span>
+            <button class="active-filter-clear" id="author-filter-clear" type="button" aria-label="Bỏ lọc theo tác giả">×</button>
+          </div>
+        </div>
+      </header>
+
+      <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
+        <details id="composer-details">
+          <summary class="composer-head">
+            <span class="composer-avatar" id="composer-avatar" aria-hidden="true"></span>
+            <span class="composer-prompt" id="composer-title" data-i18n="composerTitle">Viết bài</span>
+            <span class="composer-mark" aria-hidden="true"></span>
+          </summary>
+          <div class="composer-form">
+            <!-- Only a composer that enforces the choice may reveal it (mixed cached bundles). -->
+            <div class="post-audience" hidden>
+              <label for="post-audience" data-i18n="postAudience">Ai có thể xem?</label>
+              <span class="post-audience-pill">
+                <svg class="post-audience-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm6.92 6h-2.95a15.7 15.7 0 0 0-1.35-3.06A8.03 8.03 0 0 1 18.92 8ZM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82A13.7 13.7 0 0 1 12 4.04ZM4.26 14a8.2 8.2 0 0 1 0-4h3.38a16.5 16.5 0 0 0 0 4H4.26Zm.82 2h2.95c.34 1.08.79 2.1 1.35 3.06A8.03 8.03 0 0 1 5.08 16Zm2.95-8H5.08a8.03 8.03 0 0 1 4.3-3.06A15.7 15.7 0 0 0 8.03 8ZM12 19.96a13.7 13.7 0 0 1-1.91-3.96h3.82A13.7 13.7 0 0 1 12 19.96ZM14.34 14h-4.68a14.6 14.6 0 0 1 0-4h4.68a14.6 14.6 0 0 1 0 4Zm.28 5.06c.56-.96 1.01-1.98 1.35-3.06h2.95a8.03 8.03 0 0 1-4.3 3.06ZM16.36 14a16.5 16.5 0 0 0 0-4h3.38a8.2 8.2 0 0 1 0 4h-3.38Z"/>
+                </svg>
+                <select id="post-audience" class="text-input post-audience-select" autocomplete="off" aria-describedby="post-disclosure">
+                  <option value="EVERYONE" data-i18n="postEveryone" selected>Mọi người</option>
+                  <option value="FRIENDS" data-i18n="postFriends">Bạn bè</option>
+                  <option value="ONLY_ME" data-i18n="postOnlyMe">Chỉ mình tôi</option>
+                </select>
+                <svg class="post-audience-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M7 10l5 5 5-5z"/>
+                </svg>
+              </span>
+            </div>
+            <p class="sr-only" id="post-disclosure" data-i18n="disclosure">Mặc định mọi người trên NexaChat có thể xem. Bạn bè là người đã lưu bạn và được bạn lưu. Bài viết không được mã hóa đầu cuối.</p>
+            <div class="composer-input-surface">
+              <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
+              <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
+              <span class="muted post-counter" id="post-counter">0/1000</span>
+            </div>
+
+            <div class="media-selected" id="media-selected" hidden>
+              <div class="media-preview-thumb" id="media-preview-thumb"></div>
+              <div class="media-preview-meta">
+                <span class="media-name" id="media-name"></span>
+                <span class="media-size muted" id="media-size"></span>
+              </div>
+              <button class="icon-text-button" id="media-remove" type="button" data-i18n="mediaRemove">Gỡ tệp</button>
+            </div>
+
+            <div class="composer-row">
+              <div class="composer-tools">
+                <label class="media-picker-pill" for="post-media">
+                  <svg class="media-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6H16.5z"/>
+                  </svg>
+                  <span data-i18n="mediaPicker">Đính kèm tệp</span>
+                  <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" aria-describedby="media-help">
+                </label>
+              </div>
+              <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
+            </div>
+            <p class="sr-only" id="media-help" data-i18n="mediaHelp">Ảnh JPEG, PNG, WebP tối đa 4 MiB hoặc video MP4 tối đa 25 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
+          </div>
+        </details>
+        <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
+        <div class="composer-quick-actions" id="composer-quick-actions">
+          <button class="composer-quick-btn" id="composer-quick-photo" type="button">
+            <svg class="composer-quick-icon is-photo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
+            </svg>
+            <span data-i18n="quickPhoto">Ảnh</span>
+          </button>
+          <button class="composer-quick-btn" id="composer-quick-video" type="button">
+            <svg class="composer-quick-icon is-video" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/>
+            </svg>
+            <span data-i18n="quickVideo">Video</span>
+          </button>
+        </div>
+      </section>
+
+      <aside class="context-panel" id="context-panel" aria-label="Ghi chú và bạn bè">
+        <section class="card notes-panel" id="notes-panel" hidden>
+          <div class="notes-heading-row">
+            <h2 id="notes-heading">Ghi chú 24 giờ</h2>
+            <button class="button button-secondary" id="notes-compose" type="button">Viết ghi chú</button>
+          </div>
+          <div class="notes-list" id="notes-list"></div>
+          <p class="status-message" id="notes-status" role="status"></p>
+          <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
+        </section>
+        <section id="home-online" class="home-online" aria-label="Bạn bè" hidden>
+          <div class="home-online-head">
+            <h2 id="home-online-title" data-home="active">Bạn bè đang hoạt động</h2>
+            <span id="home-count" hidden></span>
+          </div>
+          <div class="search-field-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg>
+            <input id="home-search" type="search" class="text-input search-input" maxlength="100" autocomplete="off" aria-label="Tìm bạn bè" aria-controls="home-people home-offline-people">
+          </div>
+          <div class="home-results" role="group" aria-labelledby="home-online-title">
+            <p id="home-status" role="status"></p>
+            <button type="button" id="home-retry" class="inline-text-link" data-home="retry" hidden>Thử lại</button>
+            <div class="home-friend-strip">
+              <div id="home-people"></div>
+              <button type="button" id="home-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
+            </div>
+          </div>
+          <div class="home-online-head home-offline-head">
+            <h2 id="home-offline-title" data-home="offline">Bạn bè ngoại tuyến</h2>
+            <span id="home-offline-count" hidden></span>
+          </div>
+          <div class="home-results" role="group" aria-labelledby="home-offline-title">
+            <p id="home-offline-status" role="status"></p>
+            <div class="home-friend-strip">
+              <div id="home-offline-people"></div>
+              <button type="button" id="home-offline-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
+            </div>
+          </div>
+          <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" data-home="all">Xem tất cả bạn bè</button>
+        </section>
+      </aside>
+
+      <div class="workspace-stream" id="workspace-stream">
+        <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
+          <p class="status-message" id="feed-status" aria-live="polite"></p>
+          <div id="feed-list" class="feed-list"></div>
+          <button class="button button-secondary load-more" id="load-more-button" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
+        </section>
+      </div>
+
+      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" data-inbox-empty="false" data-new-chat="false" aria-label="Tin nhắn" data-i18n-aria-label="chatWorkspaceLabel" hidden>
+        <div class="chat-inbox-pane" id="chat-inbox-pane" data-panel="inbox" role="region" aria-label="Danh sách cuộc trò chuyện" data-i18n-aria-label="chatInboxPaneLabel">
+          <div class="chat-inbox-header">
+            <div class="chat-inbox-title-row">
+              <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
+              <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting" role="status" aria-live="polite">Đang kết nối…</span>
+            </div>
+            <div class="chat-inbox-actions">
+              <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
+            </div>
+          </div>
+
+          <div class="chat-inbox-controls" id="chat-inbox-controls">
+            <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm người, nhóm, tin mới" aria-label="Tìm người, nhóm hoặc tin nhắn gần nhất">
+            <div class="chat-people-actions">
+              <button class="button button-secondary chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1m3-13v6m-3-3h6"/></svg>
+                <span data-i18n="chatNewGroup">Nhóm mới</span>
+              </button>
+              <button class="button button-secondary" id="chat-friends-btn" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 12 0v1m1-15a3.5 3.5 0 0 1 0 7m2 2a6 6 0 0 1 5 6"/></svg>
+                <span data-i18n="chatFriends">Bạn bè</span>
+              </button>
+            </div>
+            <div class="chat-filter-tabs" id="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn" hidden>
+              <button class="chat-filter-tab is-active" id="chat-filter-all" type="button" aria-pressed="true" data-i18n="chatFilterAll">Tất cả</button>
+              <button class="chat-filter-tab" id="chat-filter-unread" type="button" aria-pressed="false" data-i18n="chatFilterUnread">Chưa đọc</button>
+              <button class="chat-filter-tab" id="chat-filter-archived" type="button" aria-pressed="false" data-i18n="chatFilterArchived">Lưu trữ</button>
+              <button class="chat-filter-tab" id="chat-filter-groups" type="button" aria-pressed="false" data-i18n="chatFilterGroups">Nhóm</button>
+            </div>
+          </div>
+
+          <div class="chat-new-panel" id="chat-new-panel" role="region" aria-label="Nhắn mới" data-i18n-aria-label="chatNewChat" hidden>
+            <input class="text-input chat-new-search-input" id="chat-new-search-input" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người dùng">
+            <div class="chat-new-results" id="chat-new-results"></div>
+          </div>
+
+          <div class="chat-inbox-empty" id="chat-inbox-empty" hidden>
+            <span class="chat-empty-icon" aria-hidden="true"></span>
+            <p class="chat-inbox-empty-title" data-i18n="chatInboxEmptyTitle">Chưa có cuộc trò chuyện nào</p>
+            <p class="chat-inbox-empty-body" data-i18n="chatInboxEmptyBody">Nhắn tin cho bạn bè để bắt đầu.</p>
+            <button class="button button-primary chat-inbox-empty-cta" id="chat-inbox-empty-cta" type="button" aria-controls="chat-new-panel" data-i18n="chatNewChat">Nhắn mới</button>
+          </div>
+
+          <p class="status-message" id="chat-inbox-status" aria-live="polite" hidden></p>
+          <button class="button button-secondary chat-load-older" id="chat-inbox-retry" type="button" hidden>Thử lại</button>
+          <div class="chat-inbox-list" id="chat-inbox-list"></div>
+        </div>
+
+        <div class="chat-thread-pane" id="chat-thread-pane">
+          <h1 class="sr-only" data-i18n="chatThreadHeading">Trò chuyện</h1>
+          <div class="chat-thread-empty" id="chat-thread-empty">
+            <span class="chat-empty-icon" aria-hidden="true"></span>
+            <h3 data-i18n="chatEmptyHeading">Chọn một cuộc trò chuyện</h3>
+            <p class="subtle" data-i18n="chatEmptyBody">Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.</p>
+          </div>
+
+          <div class="chat-thread-active" id="chat-thread-active" hidden>
+            <header class="chat-thread-header">
+              <button class="button button-secondary chat-back-btn" id="chat-back-btn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                <span class="sr-only" data-i18n="chatBackToInbox">Hộp thư</span>
+              </button>
+              <div class="chat-thread-avatar" id="chat-thread-avatar"></div>
+              <div class="chat-thread-identity" id="chat-thread-identity">
+                <h2 class="chat-thread-title" id="chat-thread-title">NexaChat</h2>
+                <p class="chat-thread-status" id="chat-thread-status"></p>
+              </div>
+              <span class="chat-e2ee-badge" id="chat-e2ee-badge" hidden>E2EE</span>
+              <div class="chat-thread-actions">
+                <button id="chat-call-audio-btn" class="button chat-header-call-btn" type="button" aria-label="Gọi thoại" title="Gọi thoại" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6.62 10.79a15.05 15.05 0 0 0 6.59 6.59l2.2-2.2a1 1 0 0 1 1.01-.24c1.12.37 2.33.57 3.58.57a1 1 0 0 1 1 1V20a1 1 0 0 1-1 1C10.61 21 3 13.39 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1c0 1.25.2 2.46.57 3.58a1 1 0 0 1-.24 1.01l-2.21 2.2Z"/></svg>
+                  <span class="sr-only" data-i18n="chatCallAudioBtn">Gọi thoại</span>
+                </button>
+                <button id="chat-call-video-btn" class="button chat-header-call-btn" type="button" aria-label="Gọi video" title="Gọi video" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
+                  <span class="sr-only" data-i18n="chatCallVideoBtn">Gọi video</span>
+                </button>
+                <button id="chat-group-info-btn" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-group-info" aria-label="Thông tin nhóm" title="Thông tin nhóm" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span class="sr-only" data-i18n="chatGroupInfoBtn">Thông tin nhóm</span>
+                </button>
+                <button id="chat-ask-open" class="button chat-ask-open" type="button" aria-haspopup="dialog" aria-controls="chat-ask" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>
+                  <span id="chat-ask-label">Hỏi AI</span>
+                </button>
+                <button id="chat-settings-open" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-settings" aria-label="Tùy chọn trò chuyện" title="Tùy chọn trò chuyện">
+                  <svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+                </button>
+              </div>
+            </header>
+
+            <div class="chat-group-call-banner" id="chat-group-call-banner" hidden>
+              <span class="chat-group-call-banner-dot" aria-hidden="true"></span>
+              <span class="chat-group-call-banner-text" id="chat-group-call-banner-text" role="status" aria-live="polite"></span>
+              <div class="chat-group-call-banner-actions">
+                <button class="chat-group-call-join is-secondary" id="chat-group-call-join-audio" type="button">Tham gia thoại</button>
+                <button class="chat-group-call-join is-primary" id="chat-group-call-join-video" type="button">Tham gia video</button>
+              </div>
+            </div>
+
+            <p class="status-message chat-thread-action-status" id="chat-thread-action-status" role="status" aria-live="polite" hidden></p>
+
+            <dialog id="chat-settings" aria-labelledby="chat-settings-title">
+              <header>
+                <h3 id="chat-settings-title">Tùy chọn trò chuyện</h3>
+                <button type="button" id="chat-settings-close" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18L18 6"/></svg>
+                </button>
+              </header>
+              <div id="chat-settings-options">
+                <button class="chat-setting-row" type="button" id="chat-settings-group-info" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 7 0 0 1 14 0v1m2-12h4m-4 4h4m-4 4h3"/></svg>
+                  <span id="chat-settings-group-info-label">Thông tin &amp; thành viên nhóm</span>
+                </button>
+                <fieldset>
+                  <legend id="chat-color-title">Màu trò chuyện</legend>
+                  <div id="chat-colors"></div>
+                  <p id="chat-color-note"></p>
+                  <button type="button" id="chat-color-reset" class="button button-secondary" hidden>Theo màu ứng dụng</button>
+                </fieldset>
+                <input type="file" accept="image/jpeg,image/png,image/webp" id="chat-avatar-file" hidden>
+                <button class="chat-setting-row" type="button" id="chat-avatar-change" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/></svg>
+                  <span id="chat-avatar-label">Đổi ảnh nhóm</span>
+                </button>
+                <button id="chat-archive-btn" class="chat-setting-row" type="button" aria-label="Lưu trữ" title="Lưu trữ" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.54 5.23 19.15 3.5A1.48 1.48 0 0 0 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5ZM5.12 5l.82-1h12l.93 1H5.12Z"/></svg>
+                  <span class="chat-setting-label" data-i18n="chatArchiveBtn">Lưu trữ</span>
+                </button>
+                <button id="chat-wallpaper-btn" class="chat-setting-row" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
+                  <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+                  <span class="chat-setting-label" data-i18n="chatWallpaperBtn">Hình nền chat</span>
+                </button>
+                <button class="chat-setting-row" type="button" id="chat-remove">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7"/></svg>
+                  <span id="chat-remove-label">Xóa khỏi danh sách</span>
+                </button>
+              </div>
+              <div id="chat-remove-confirm" hidden>
+                <p id="chat-remove-info"></p>
+                <div class="chat-confirm-actions">
+                  <button class="button button-secondary" type="button" id="chat-remove-cancel">Hủy</button>
+                  <button class="button" type="button" id="chat-remove-accept">Xóa</button>
+                </div>
+              </div>
+              <p id="chat-settings-status" role="status" aria-live="polite" hidden></p>
+            </dialog>
+
+            <dialog class="chat-ask" id="chat-ask" aria-labelledby="chat-ask-title" aria-describedby="chat-ask-thread chat-ask-privacy">
+              <header class="chat-ask-head">
+                <div>
+                  <h3 id="chat-ask-title">Hỏi AI</h3>
+                  <p id="chat-ask-thread" dir="auto"></p>
+                </div>
+                <button id="chat-ask-close" class="button button-secondary" type="button" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+                </button>
+              </header>
+              <div class="chat-ask-body">
+                <p id="chat-ask-privacy"></p>
+                <div class="chat-ask-controls">
+                  <button id="chat-ask-manage" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                  <button id="chat-ask-exclusion" type="button" aria-controls="chat-ask-settings" aria-expanded="false" hidden></button>
+                </div>
+                <section id="chat-ask-settings" aria-labelledby="chat-ask-heading" hidden>
+                  <h4 id="chat-ask-heading" tabindex="-1"></h4>
+                  <p id="chat-ask-detail" role="status" aria-live="polite"></p>
+                  <div class="chat-ask-decisions">
+                    <button id="chat-ask-cancel" type="button" class="button button-secondary"></button>
+                    <button id="chat-ask-reload" type="button" class="button button-secondary" hidden></button>
+                    <button id="chat-ask-save" type="button" class="button button-primary" hidden></button>
+                  </div>
+                </section>
+                <div id="chat-ask-examples"></div>
+                <form id="chat-ask-form" autocomplete="off">
+                  <textarea class="text-input" id="chat-ask-input" rows="2" maxlength="500" required aria-label="Câu hỏi" aria-describedby="chat-ask-count"></textarea>
+                  <div class="chat-ask-actions">
+                    <span id="chat-ask-count"></span>
+                    <div class="chat-ask-action-buttons">
+                      <button type="button" id="chat-ask-new" class="button button-secondary" hidden>Câu hỏi mới</button>
+                      <button type="submit" id="chat-ask-submit" class="button button-primary" disabled>Hỏi AI</button>
+                      <button type="button" id="chat-ask-stop" class="button button-secondary" hidden>Dừng</button>
+                    </div>
+                  </div>
+                </form>
+                <p id="chat-ask-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div id="chat-ask-result" role="region" aria-label="Câu trả lời"></div>
+                <div id="chat-ask-followups" hidden></div>
+              </div>
+            </dialog>
+
+            <dialog class="chat-wallpaper-dialog" id="chat-wallpaper-dialog" aria-labelledby="chat-wallpaper-title" aria-describedby="chat-wallpaper-subtitle">
+              <header class="chat-wallpaper-head">
+                <div>
+                  <h3 class="wallpaper-heading">
+                    <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+                    <span id="chat-wallpaper-title">Hình nền cuộc trò chuyện</span>
+                  </h3>
+                  <p id="chat-wallpaper-subtitle" class="subtle">Đồng bộ với mọi thành viên trong cuộc trò chuyện.</p>
+                </div>
+                <button id="chat-wallpaper-close" class="button button-secondary" type="button" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+                </button>
+              </header>
+              <div class="chat-wallpaper-body">
+                <div class="look-preview shared-preview" id="chat-wallpaper-preview" aria-hidden="true">
+                  <img id="chat-wallpaper-preview-photo" alt="" hidden>
+                  <div id="chat-wallpaper-preview-dim" class="chat-wallpaper-scrim"></div>
+                  <span data-i18n="wallpaperSampleIn">Cà phê nhé?</span>
+                  <span data-i18n="wallpaperSampleOut">Hẹn 9 giờ!</span>
+                </div>
+                <div class="chat-wallpaper-swatches" id="chat-wallpaper-swatches"></div>
+                <label class="chat-wallpaper-dim-row" for="chat-wallpaper-dim">
+                  <span id="chat-wallpaper-dim-label">Độ tối nền</span>
+                  <span id="chat-wallpaper-dim-value">0%</span>
+                </label>
+                <input id="chat-wallpaper-dim" class="chat-wallpaper-dim-slider" type="range" min="0" max="80" step="10" value="0">
+                <input id="chat-wallpaper-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="chat-wallpaper-actions">
+                  <button id="chat-wallpaper-upload-btn" class="button button-secondary" type="button">Tải ảnh lên</button>
+                  <button id="chat-wallpaper-reset-btn" class="button button-secondary" type="button">Mặc định</button>
+                </div>
+                <button class="button button-primary" type="button" id="chat-wallpaper-apply" disabled>Áp dụng cho mọi người</button>
+                <p id="chat-wallpaper-status" class="subtle" role="status" aria-live="polite" hidden></p>
+              </div>
+            </dialog>
+
+            <div class="chat-e2ee-notice" id="chat-e2ee-notice" hidden></div>
+
+            <button class="chat-pinned-banner" id="chat-pinned-banner" type="button" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z"/></svg>
+              <span class="chat-pinned-banner-tag" id="chat-pinned-banner-tag" data-i18n="chatPinnedLabel">Đã ghim</span>
+              <span class="chat-pinned-banner-text" id="chat-pinned-banner-text"></span>
+              <span class="chat-pinned-banner-count" id="chat-pinned-banner-count" hidden></span>
+            </button>
+
+            <div class="chat-messages-stage" id="chat-messages-stage">
+              <div class="chat-wallpaper-layer" id="chat-wallpaper-layer" aria-hidden="true">
+                <img class="chat-wallpaper-img" id="chat-wallpaper-img" alt="" hidden>
+                <div class="chat-wallpaper-scrim" id="chat-wallpaper-scrim" data-dim="0"></div>
+              </div>
+              <div class="chat-messages-scroll" id="chat-messages-scroll">
+                <button class="button button-secondary chat-load-older" id="chat-load-older" type="button" data-i18n="chatLoadOlder" hidden>Tải tin nhắn cũ hơn</button>
+                <div class="chat-messages-list" id="chat-messages-list"></div>
+                <p class="sr-only" id="chat-new-message-status" role="status" aria-live="polite"></p>
+              </div>
+            </div>
+
+            <div class="chat-context-bar" id="chat-context-bar" hidden>
+              <span class="chat-context-label" id="chat-context-label"></span>
+              <button class="button button-secondary chat-context-cancel" id="chat-context-cancel" type="button" data-i18n="chatCancel">Hủy</button>
+            </div>
+
+            <div class="chat-attachment-preview" id="chat-attachment-preview" hidden>
+              <span class="chat-attachment-name" id="chat-attachment-name"></span>
+              <button class="button button-secondary chat-attachment-remove" id="chat-attachment-remove" type="button" data-i18n="chatRemoveAttachment">Gỡ tệp</button>
+            </div>
+            <p class="status-message chat-attachment-status" id="chat-attachment-status" role="status" aria-live="polite" aria-atomic="true"></p>
+
+            <p id="chat-safety-hint" class="chat-safety" role="status" aria-atomic="true" hidden></p>
+            <form class="chat-composer-form" id="chat-composer-form">
+              <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
+              <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
+              <button type="button" class="button button-secondary chat-stickers-btn" id="chat-stickers-btn" aria-haspopup="dialog" aria-expanded="false" aria-label="Biểu cảm &amp; nhãn dán" title="Biểu cảm &amp; nhãn dán">
+                <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M8 14q4 5 8 0M9 9v2m6-2v2"/></svg>
+              </button>
+              <div class="chat-attach-wrap">
+                <button type="button" class="button button-secondary chat-attach-menu-btn" id="chat-attach-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="chat-attach-menu">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/></svg>
+                  <span class="sr-only" data-i18n="chatAttach">Đính kèm</span>
+                </button>
+                <div class="chat-attach-menu" id="chat-attach-menu" role="menu" hidden>
+                  <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-file" role="menuitem" data-i18n="chatAttachMenuFile">Tệp</button>
+                  <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-location" role="menuitem" data-i18n="chatAttachMenuLocation">Vị trí</button>
+                </div>
+              </div>
+              <input class="chat-file-input-hidden" id="chat-file-input" type="file" tabindex="-1" aria-label="Đính kèm tệp" data-i18n-aria-label="chatAttachFile" aria-describedby="chat-attachment-status">
+              <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 4 18 8-18 8 2-8zM5 12h9"/></svg>
+                <span class="sr-only" data-i18n="chatSend">Gửi</span>
+              </button>
+            </form>
+            <dialog class="chat-location-dialog" id="chat-location-dialog" aria-labelledby="chat-location-dialog-title">
+              <form class="chat-location-dialog-body" id="chat-location-form" method="dialog">
+                <h3 id="chat-location-dialog-title" data-i18n="locationDialogTitle">Gửi vị trí hiện tại</h3>
+                <p class="chat-location-coords" id="chat-location-coords" role="status" aria-live="polite"></p>
+                <label class="field-label" for="chat-location-label" data-i18n="locationLabelHint">Nhãn (tùy chọn)</label>
+                <input class="text-input" id="chat-location-label" type="text" maxlength="80" autocomplete="off">
+                <div class="chat-location-dialog-actions">
+                  <button type="button" class="button button-secondary" id="chat-location-cancel" data-i18n="chatCancel">Hủy</button>
+                  <button type="submit" class="button button-primary" id="chat-location-send" data-i18n="locationSendBtn">Gửi vị trí</button>
+                </div>
+              </form>
+            </dialog>
+            <p class="status-message" id="chat-composer-status" aria-live="polite" hidden></p>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="chat-inbox-actions" class="inbox-actions-dialog" aria-labelledby="inbox-actions-title"></dialog>
+  <dialog id="chat-group-info" class="group-info" aria-labelledby="gi-title"></dialog>
+  <dialog class="chat-new-group-dialog" id="chat-new-group-dialog" aria-labelledby="chat-new-group-title">
+    <form class="chat-new-group-form" id="chat-new-group-form" novalidate>
+      <header class="chat-new-group-head">
+        <h3 id="chat-new-group-title" data-i18n="chatNewGroupTitle">Nhóm mới</h3>
+        <button class="button button-secondary chat-new-group-close" id="chat-new-group-close" type="button" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+        </button>
+      </header>
+      <div class="chat-new-group-body">
+        <label class="field-label" for="chat-new-group-title-input" data-i18n="chatNewGroupNameLabel">Tên nhóm</label>
+        <input class="text-input" id="chat-new-group-title-input" type="text" maxlength="80" autocomplete="off" required>
+        <div class="chat-new-group-members-head">
+          <span class="field-label" data-i18n="chatNewGroupMembersLabel">Thành viên</span>
+          <span class="chat-new-group-count" id="chat-new-group-selected-count" aria-live="polite"></span>
+        </div>
+        <div class="chat-new-group-selected" id="chat-new-group-selected"></div>
+        <input class="text-input chat-new-group-search" id="chat-new-group-search" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người theo tên hoặc số điện thoại">
+        <div class="chat-new-group-results" id="chat-new-group-results"></div>
+        <p class="status-message chat-new-group-status" id="chat-new-group-status" role="status" aria-live="polite" hidden></p>
+      </div>
+      <div class="chat-new-group-actions">
+        <button class="button button-secondary" id="chat-new-group-cancel" type="button" data-i18n="chatCancel">Hủy</button>
+        <button class="button button-primary" id="chat-new-group-create" disabled type="submit" aria-busy="false">
+          <span class="chat-new-group-create-label" data-i18n="chatNewGroupCreate">Tạo nhóm</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="chat-new-group-dialog chat-friends-dialog" id="chat-friends-dialog" aria-labelledby="chat-friends-title">
+    <div class="chat-new-group-form">
+      <header class="chat-new-group-head">
+        <h3 id="chat-friends-title" data-i18n="chatFriends">Bạn bè</h3>
+        <button class="button button-secondary chat-new-group-close" id="chat-friends-close" type="button" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+        </button>
+      </header>
+      <div class="chat-new-group-body">
+        <div class="friend-filters" id="chat-friends-filters" role="group" aria-labelledby="chat-friends-title"></div>
+        <input class="text-input" id="chat-friends-search" type="search" maxlength="100" autocomplete="off" hidden>
+        <span id="chat-friends-results" class="subtle" role="status" hidden></span>
+        <p class="sr-only" id="chat-friends-hint"></p>
+        <p class="status-message" id="chat-friends-status" role="status" hidden></p>
+        <div class="friend-list" id="chat-friends-list"></div>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="prefs-dialog" aria-labelledby="prefs-title" aria-describedby="prefs-scope">
+    <header>
+      <h2 id="prefs-title" tabindex="-1" autofocus></h2>
+      <p id="prefs-scope"></p>
+    </header>
+    <div id="prefs-options" hidden>
+      <fieldset>
+        <legend id="prefs-privacy"></legend>
+        <label><span><strong id="prefs-presence"></strong><small id="prefs-online"></small></span>
+          <input type="checkbox" role="switch" id="prefs-showPresence" aria-labelledby="prefs-presence" aria-describedby="prefs-online"></label>
+        <label><span><strong id="prefs-seen"></strong><small id="prefs-receipts"></small></span>
+          <input type="checkbox" role="switch" id="prefs-showSeen" aria-labelledby="prefs-seen" aria-describedby="prefs-receipts"></label>
+      </fieldset>
+      <fieldset>
+        <legend id="prefs-push"></legend>
+        <label><span><strong id="prefs-social"></strong><small id="prefs-activity"></small></span>
+          <input type="checkbox" role="switch" id="prefs-socialNotifications" aria-labelledby="prefs-social" aria-describedby="prefs-activity"></label>
+        <label><span><strong id="prefs-streak"></strong><small id="prefs-reminders"></small></span>
+          <input type="checkbox" role="switch" id="prefs-streakReminders" aria-labelledby="prefs-streak" aria-describedby="prefs-reminders"></label>
+      </fieldset>
+    </div>
+    <footer>
+      <p id="prefs-status" role="status"></p>
+      <div>
+        <button class="button button-secondary" type="button" id="prefs-close"></button>
+        <button class="button button-primary" type="button" id="prefs-save" disabled></button>
+      </div>
+    </footer>
+  </dialog>
+
+  <dialog id="look-dialog" class="chat-wallpaper-dialog look-dialog" aria-labelledby="look-title" aria-describedby="look-scope">
+    <div class="look-body">
+      <header>
+        <h2 class="wallpaper-heading">
+          <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+          <span id="look-title"></span>
+        </h2>
+        <button id="look-close" type="button" class="button button-secondary" data-look="cancel">Hủy</button>
+      </header>
+      <p id="look-scope" class="muted"></p>
+      <label id="look-sync-row" hidden><input id="look-sync" type="checkbox" aria-describedby="look-scope"><span data-look="account">Đồng bộ trên các thiết bị của tôi</span></label>
+      <div id="look-preview" class="author-profile-cover look-preview"><img alt="" hidden></div>
+      <label id="look-adjust" hidden><span data-look="position">Vị trí ảnh</span><input type="range" id="look-position" min="0" max="100" value="50"></label>
+      <div id="look-presets" class="chat-wallpaper-swatches"></div>
+      <input type="file" accept="image/png,image/jpeg,image/webp" id="look-file" hidden>
+      <div class="look-tools">
+        <button type="button" id="look-choose" class="button button-secondary" data-look="choose">Chọn ảnh</button>
+        <button type="button" id="look-reset" class="button button-secondary" data-look="reset">Đặt lại</button>
+      </div>
+      <small class="muted" data-look="format">JPG, PNG, WebP · Tối đa 5 MB</small>
+      <p id="look-status" class="status-message" role="status"></p>
+      <button type="button" id="look-save" class="button button-primary" disabled></button>
+    </div>
+  </dialog>
+
+  <dialog class="report-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
+    <section class="card report-card account-dialog-card">
+      <header class="account-dialog-head">
+        <div class="author-profile-head">
+          <div class="author-profile-avatar" id="account-dialog-avatar"></div>
+          <div class="author-profile-meta">
+            <h2 id="account-dialog-title" data-account-i18n="dialogTitle">Tài khoản &amp; Liên kết NexaChat App</h2>
+            <p class="muted" id="account-dialog-name"></p>
+            <p class="sr-only" id="account-dialog-sub" data-account-i18n="dialogSubtitle">Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.</p>
+          </div>
+        </div>
+        <button class="button button-secondary" id="account-dialog-close" type="button" data-account-i18n="closeDialog">Đóng</button>
+      </header>
+
+      <p class="status-message info" id="account-dialog-loading" role="status" data-account-i18n="loadingProfile" hidden>Đang tải thông tin tài khoản…</p>
+      <div class="account-dialog-error-box" id="account-dialog-error-box" hidden>
+        <p class="status-message" data-account-i18n="profileLoadError">Không tải được hồ sơ tài khoản.</p>
+        <button class="button button-secondary" id="account-dialog-retry" type="button" data-account-i18n="retryProfile">Thử lại</button>
+      </div>
+
+      <div class="account-dialog-body" id="account-dialog-body" hidden>
+        <div class="author-profile-cover profile-banner" id="account-cover">
+          <img alt="" hidden>
+          <button type="button" class="button" id="cover-open" aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>
+            <span data-look="cover">Đổi ảnh bìa</span>
+          </button>
+        </div>
+        <div class="look-tools account-look">
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="avatar-open" data-look="avatar">Đổi ảnh đại diện</button>
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="account-background" aria-controls="look-dialog">
+            <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
+            <span data-look="background">Hình nền Social</span>
+          </button>
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="public-preview" data-look="profile">Xem hồ sơ</button>
+        </div>
+        <h3 class="account-section-title" data-account-i18n="profileSection">Hồ sơ công khai</h3>
+        <form class="identity-row account-profile-form" id="account-profile-form" method="post" novalidate>
+          <label class="field-label" for="account-profile-name" data-account-i18n="profileNameLabel">Tên hiển thị</label>
+          <input class="text-input" id="account-profile-name" type="text" maxlength="60" autocomplete="name" required>
+          <label class="field-label" for="account-profile-bio" data-account-i18n="profileBioLabel">Tiểu sử</label>
+          <textarea class="text-input account-bio-input" id="account-profile-bio" rows="2" maxlength="280" data-account-placeholder="profileBioPlaceholder"></textarea>
+          <div class="identity-form-actions">
+            <span class="muted post-counter" id="account-bio-counter">0/280</span>
+            <button class="button button-primary" id="account-profile-save" type="submit" data-account-i18n="profileSaveBtn">Lưu hồ sơ</button>
+          </div>
+          <p class="status-message" id="account-profile-status" role="status"></p>
+        </form>
+
+        <h3 class="account-section-title" data-account-i18n="identitySection">Phương thức đăng nhập &amp; liên kết</h3>
+
+        <div class="identity-list">
+          <div class="identity-row">
+            <div class="identity-summary">
+              <span class="identity-icon identity-icon-email" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="m4 7 8 6 8-6"/></svg></span>
+              <div class="identity-details">
+                <div class="identity-heading">
+                  <span class="identity-label" data-account-i18n="emailLabel">Email đăng nhập</span>
+                  <span class="status-badge" id="account-email-badge"></span>
+                </div>
+                <span class="identity-value" id="account-email-value"></span>
+              </div>
+              <button class="button button-secondary identity-toggle-btn" id="account-email-toggle" type="button" aria-controls="account-email-form"></button>
+            </div>
+            <form class="identity-inline-form" id="account-email-form" method="post" novalidate hidden>
+              <div id="account-email-step1">
+                <label class="field-label" for="account-email-input" data-account-i18n="emailInputLabel">Địa chỉ email mới</label>
+                <input class="text-input" id="account-email-input" type="email" maxlength="254" data-account-placeholder="emailInputPlaceholder" required>
+                <div id="account-email-password-wrap" hidden>
+                  <label class="field-label" for="account-email-password" data-account-i18n="emailPasswordLabel">Mật khẩu hiện tại (bắt buộc khi đổi email)</label>
+                  <input class="text-input" id="account-email-password" type="password" autocomplete="current-password" maxlength="128">
+                </div>
+                <p class="muted field-hint" id="account-email-passwordless-hint" data-account-i18n="emailPasswordlessHint" hidden>Tài khoản này không dùng mật khẩu. Hãy xác nhận bằng tài khoản Google đã liên kết để đổi email.</p>
+                <div class="identity-form-actions">
+                  <button class="button button-secondary" id="account-email-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                  <button class="button button-primary" id="account-email-send" type="button" data-account-i18n="sendEmailCodeBtn">Gửi mã xác minh</button>
+                </div>
+              </div>
+              <div id="account-email-step2" hidden>
+                <label class="field-label" for="account-email-code" data-account-i18n="emailOtpLabel">Mã xác minh 6 số</label>
+                <input class="text-input otp-input" id="account-email-code" type="text" inputmode="numeric" maxlength="12" data-account-placeholder="emailOtpPlaceholder" required>
+                <div class="identity-form-actions">
+                  <button class="button button-secondary" id="account-email-back" type="button" data-account-i18n="cancelAction">Hủy</button>
+                  <button class="button button-primary" id="account-email-verify" type="submit" data-account-i18n="verifyCodeBtn">Xác nhận email</button>
+                </div>
+              </div>
+            </form>
+            <p class="status-message" id="account-email-status" role="status"></p>
+          </div>
+
+          <div class="identity-row">
+            <div class="identity-summary">
+              <span class="identity-icon identity-icon-phone" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M11 18.5h2"/></svg></span>
+              <div class="identity-details">
+                <div class="identity-heading">
+                  <span class="identity-label" data-account-i18n="phoneLabel">Số điện thoại</span>
+                  <span class="status-badge" id="account-phone-badge"></span>
+                </div>
+                <span class="identity-value" id="account-phone-value"></span>
+              </div>
+              <button class="button button-secondary identity-toggle-btn" id="account-phone-toggle" type="button" aria-controls="account-phone-form"></button>
+            </div>
+            <p class="sr-only" data-account-i18n="phoneHelper">Dùng để đăng nhập và giúp bạn bè tìm thấy bạn trên NexaChat.</p>
+            <form class="identity-inline-form" id="account-phone-form" method="post" novalidate hidden>
+              <label class="field-label" for="account-phone-input" data-account-i18n="phoneInputLabel">Số điện thoại mới</label>
+              <input class="text-input" id="account-phone-input" type="tel" maxlength="32" data-account-placeholder="phoneInputPlaceholder" required>
+              <div id="account-phone-password-wrap" hidden>
+                <label class="field-label" for="account-phone-password" data-account-i18n="phonePasswordLabel">Mật khẩu hiện tại (bắt buộc khi đổi số)</label>
+                <input class="text-input" id="account-phone-password" type="password" autocomplete="current-password">
+              </div>
+              <div class="identity-form-actions">
+                <button class="button button-secondary" id="account-phone-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                <button class="button button-primary" id="account-phone-save" type="submit" data-account-i18n="savePhoneBtn">Lưu số điện thoại</button>
+              </div>
+            </form>
+            <p class="status-message" id="account-phone-status" role="status"></p>
+          </div>
+
+          <div id="identities-state" class="identity-row" hidden>
+            <span id="identities-message" role="status"></span>
+            <button type="button" class="button button-secondary" id="identities-retry" data-account-i18n="retryProfile" hidden>Thử lại</button>
+          </div>
+          <div class="identity-row" id="account-google-row">
+            <div class="identity-summary">
+              <span class="identity-icon identity-icon-google" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg></span>
+              <div class="identity-details">
+                <div class="identity-heading">
+                  <span class="identity-label" data-account-i18n="googleLabel">Tài khoản Google</span>
+                  <span class="status-badge" id="account-google-badge"></span>
+                </div>
+                <span class="identity-value" id="account-google-value"></span>
+              </div>
+              <button class="button button-secondary identity-toggle-btn" id="account-google-toggle" type="button" aria-controls="account-google-form"></button>
+            </div>
+            <p class="sr-only" id="account-google-hint" data-account-i18n="googleHelper">Đăng nhập một chạm qua Google trên thiết bị đã cấu hình.</p>
+            <form class="identity-inline-form" id="account-google-form" method="post" novalidate hidden>
+              <label class="field-label" for="account-google-password" data-account-i18n="googlePasswordLabel">Mật khẩu hiện tại để xác nhận</label>
+              <input class="text-input" id="account-google-password" type="password" autocomplete="current-password" required>
+              <div class="identity-form-actions">
+                <button class="button button-secondary" id="account-google-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                <button class="button button-primary" id="account-google-submit" type="submit"></button>
+              </div>
+            </form>
+            <p class="status-message" id="account-google-status" role="status"></p>
+          </div>
+        </div>
+
+        <section class="account-android" aria-labelledby="companion-title">
+          <h3 class="account-section-title" id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h3>
+          <div class="account-android-card">
+            <div class="account-android-copy">
+              <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK</a>
+              <p class="qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
+            </div>
+            <div class="qr-frame" id="companion-qr-slot"></div>
+          </div>
+        </section>
+
+      </div>
+
+        <section class="account-signout" aria-labelledby="account-signout-title">
+          <h3 class="account-section-title" id="account-signout-title" data-i18n="sessionTitle">Phiên đăng nhập</h3>
+          <button class="button button-secondary account-signout-btn" id="account-logout-button" type="button">
+            <svg class="account-signout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H5v16h9v-2h2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9z"/>
+            </svg>
+            <span data-i18n="signout">Đăng xuất</span>
+          </button>
+        </section>
+    </section>
+  </dialog>
+
+  <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title" data-comments-open="false">
+    <section class="shorts-viewer">
+      <header class="shorts-toolbar">
+        <div class="shorts-brand">
+          <h2 id="shorts-title">Video ngắn</h2>
+          <span class="shorts-counter" id="shorts-counter" hidden></span>
+        </div>
+        <div class="shorts-feed-tabs" id="shorts-feed-tabs" role="tablist" aria-label="Nguồn video ngắn">
+          <button class="shorts-feed-tab is-active" id="shorts-tab-foryou" type="button" role="tab" aria-selected="true" aria-controls="shorts-stage" data-shorts-feed="all">Dành cho bạn</button>
+          <button class="shorts-feed-tab" id="shorts-tab-following" type="button" role="tab" aria-selected="false" aria-controls="shorts-stage" data-shorts-feed="following">Đang theo dõi</button>
+        </div>
+        <div class="shorts-toolbar-actions">
+          <button class="button button-secondary shorts-close-btn" id="shorts-close" type="button" aria-label="Đóng">
+            <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg>
+            <span class="shorts-btn-label">Đóng</span>
+          </button>
+        </div>
+      </header>
+      <div class="shorts-stage" id="shorts-stage" role="group" aria-label="Trình phát video ngắn" data-paused="false">
+        <video id="shorts-player" muted playsinline loop preload="none" hidden></video>
+        <span class="shorts-reactions" id="shorts-reactions" hidden></span>
+        <span class="shorts-burst" id="shorts-burst" aria-hidden="true" hidden>❤️</span>
+        <div class="shorts-play-indicator" id="shorts-play-indicator" aria-hidden="true" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>
+        </div>
+        <div class="shorts-loading-ring" id="shorts-loading-ring" aria-hidden="true" hidden></div>
+        <span class="shorts-time" id="shorts-time" hidden></span>
+        <div class="shorts-progress-bar" id="shorts-progress-bar" role="slider" tabindex="0" aria-label="Tiến độ phát video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+          <div class="shorts-progress-fill" id="shorts-progress-fill"></div>
+        </div>
+      </div>
+      <div class="shorts-side">
+        <div class="shorts-meta">
+          <p class="shorts-swipe-hint" id="shorts-swipe-hint" aria-hidden="true" hidden></p>
+          <div class="shorts-details" id="shorts-details" role="group" aria-label="Thông tin video" tabindex="0" data-expanded="false" hidden>
+            <div class="shorts-author-row">
+              <button class="shorts-author-button" id="shorts-author-button" type="button" aria-label="Xem trang cá nhân">
+                <span class="shorts-avatar" id="shorts-avatar" aria-hidden="true"></span>
+                <span class="shorts-author-meta">
+                  <strong id="shorts-author"></strong>
+                </span>
+              </button>
+              <button class="shorts-follow-btn" id="shorts-follow" type="button" aria-pressed="false" hidden>Theo dõi</button>
+            </div>
+            <div class="shorts-caption-wrap" id="shorts-caption-wrap">
+              <p id="shorts-caption" class="shorts-caption"></p>
+              <button type="button" class="shorts-caption-toggle" id="shorts-caption-toggle" aria-controls="shorts-caption" aria-expanded="false" hidden>Xem thêm</button>
+            </div>
+          </div>
+          <div class="shorts-feedback">
+            <p id="shorts-status" class="status-message" role="status"></p>
+            <button class="button button-secondary" id="shorts-retry" type="button" hidden>Thử lại</button>
+          </div>
+          <input class="text-input" id="shorts-link" type="url" readonly hidden>
+        </div>
+        <div class="shorts-actions">
+          <div class="shorts-navigation">
+            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg>
+            </button>
+            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="shorts-post-actions">
+            <button class="button button-secondary shorts-rail-btn" id="shorts-like" type="button" aria-label="Thích" aria-pressed="false" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon shorts-like-icon" id="shorts-like-icon" viewBox="0 0 24 24" focusable="false"><path d="M7 10H3v11h4zm0 0 5-8c2 0 3 1.5 2.5 4L14 9h5a2 2 0 0 1 2 2.5l-1.8 7.8A2.2 2.2 0 0 1 17 21H7Z"/></svg>
+                <span class="shorts-like-emoji" id="shorts-like-emoji" hidden></span>
+              </span>
+              <span class="shorts-btn-label" id="shorts-like-label">Thích</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+              </span>
+              <span class="shorts-btn-label" id="shorts-comments-label">0</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-mute" type="button" aria-label="Bật âm thanh" data-muted="true" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon shorts-icon-muted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
+                <svg class="shorts-icon shorts-icon-unmuted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </span>
+              <span class="shorts-btn-label">Âm thanh</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-share" type="button" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </span>
+              <span class="shorts-btn-label">Chia sẻ</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-original" type="button" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+              </span>
+              <span class="shorts-btn-label">Bài đăng gốc</span>
+            </button>
+          </div>
+        </div>
+        <div class="shorts-comments-drawer" id="shorts-comments-drawer" role="region" aria-label="Bình luận video" data-state="closed" hidden>
+          <div class="shorts-comments-head">
+            <h3 id="shorts-comments-heading">Bình luận</h3>
+            <button class="shorts-comments-close" id="shorts-comments-close" type="button" aria-label="Đóng bình luận">×</button>
+          </div>
+          <div class="shorts-comments-feedback" id="shorts-comments-feedback" hidden>
+            <p class="status-message" id="shorts-comments-status" role="status"></p>
+            <button class="shorts-comments-retry" id="shorts-comments-retry" type="button" hidden>Thử lại</button>
+          </div>
+          <div class="shorts-comments-list" id="shorts-comments-list"></div>
+          <button class="shorts-comments-more" id="shorts-comments-more" type="button" hidden>Tải thêm</button>
+          <div class="shorts-comment-reply-bar" id="shorts-comment-reply-bar" hidden>
+            <span class="shorts-comment-reply-label" id="shorts-comment-reply-label"></span>
+            <button class="shorts-comment-reply-cancel" id="shorts-comment-reply-cancel" type="button">Hủy</button>
+          </div>
+          <form class="shorts-comment-form" id="shorts-comment-form">
+            <label class="sr-only" for="shorts-comment-input" id="shorts-comment-label">Viết bình luận</label>
+            <input class="shorts-comment-input" id="shorts-comment-input" type="text" maxlength="500" autocomplete="off" placeholder="Viết bình luận…">
+            <button class="shorts-comment-send" id="shorts-comment-send" type="submit" aria-label="Gửi">
+              <svg class="shorts-comment-send-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+              <span class="sr-only shorts-comment-send-label" id="shorts-comment-send-label">Gửi</span>
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
+    <form class="card report-card notes-dialog-card" id="note-form" method="dialog">
+      <h2 id="note-dialog-title"></h2>
+      <blockquote class="note-quote" id="note-quote" hidden></blockquote>
+      <div id="note-text-fields" hidden>
+        <label class="field-label" id="note-input-label" for="note-input">Nội dung ghi chú</label>
+        <textarea class="text-input note-input" id="note-input" rows="3" aria-describedby="note-counter note-hint" autocomplete="off"></textarea>
+        <span class="muted note-counter" id="note-counter"></span>
+      </div>
+      <div id="note-audience-fields" hidden>
+        <label class="field-label" id="note-audience-label" for="note-audience">Ai có thể xem?</label>
+        <select class="text-input" id="note-audience" aria-describedby="note-audience-hint">
+          <option value="EVERYONE" id="note-everyone-option">Mọi người</option>
+          <option value="FRIENDS" id="note-friends-option">Bạn bè</option>
+        </select>
+        <p class="muted note-hint" id="note-audience-hint"></p>
+      </div>
+      <p class="sr-only" id="note-hint"></p>
+      <p class="status-message" id="note-dialog-status" role="status"></p>
+      <button class="button button-secondary" id="note-reload" type="button" hidden>Thử lại</button>
+      <div class="dialog-actions">
+        <button class="button button-secondary note-remove" id="note-remove" type="button" hidden>Gỡ ghi chú</button>
+        <button class="button button-secondary note-report" id="note-report" type="button" hidden>Báo cáo ghi chú</button>
+        <button class="button button-secondary" id="note-cancel" type="button">Hủy</button>
+        <button class="button button-primary" id="note-submit" type="submit" hidden>Lưu ghi chú</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-title">
+    <section class="card report-card">
+      <h2 id="report-title" data-i18n="reportTitle">Báo cáo nội dung</h2>
+      <label class="field-label" for="report-reason" data-i18n="reportReason">Lý do</label>
+      <select class="text-input" id="report-reason">
+        <option value="SPAM" data-i18n="reasonSpam">Spam</option>
+        <option value="HARASSMENT" data-i18n="reasonHarassment">Quấy rối</option>
+        <option value="VIOLENCE" data-i18n="reasonViolence">Bạo lực</option>
+        <option value="SEXUAL" data-i18n="reasonSexual">Nội dung khiêu dâm</option>
+        <option value="SCAM" data-i18n="reasonScam">Lừa đảo</option>
+        <option value="OTHER" data-i18n="reasonOther">Khác</option>
+      </select>
+      <label class="field-label" for="report-details" data-i18n="reportDetailsLabel">Chi tiết bổ sung (không bắt buộc)</label>
+      <textarea class="text-input report-details-input" id="report-details" maxlength="500" rows="3"></textarea>
+      <span class="muted report-details-counter" id="report-details-counter">0/500</span>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="report-cancel" type="button" data-i18n="cancel">Hủy</button>
+        <button class="button button-primary" id="report-submit" type="button" data-i18n="reportSubmit">Gửi báo cáo</button>
+      </div>
+      <p class="status-message" id="report-status" role="alert"></p>
+    </section>
+  </dialog>
+
+  <dialog class="report-dialog" id="reaction-people" aria-labelledby="reaction-people-title">
+    <section class="card report-card">
+      <h2 id="reaction-people-title"></h2>
+      <ul class="reaction-people-list" id="reaction-people-list"></ul>
+      <p class="status-message" role="status" id="reaction-people-status"></p>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="reaction-people-close" type="button" data-i18n="close">Đóng</button>
+        <button class="button button-primary" id="reaction-people-more" type="button" hidden></button>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog class="report-dialog author-dialog" id="author-dialog" aria-labelledby="author-dialog-title">
+    <section class="card report-card author-profile-card">
+      <header class="author-page-bar">
+        <button class="button button-secondary author-page-back" id="author-dialog-back" type="button" hidden><svg class="author-bar-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg><span class="author-bar-btn-label" data-i18n="authorBack">Quay lại</span></button>
+        <span class="author-page-bar-title" id="author-dialog-bar-title" data-i18n="authorPageTitle">Trang cá nhân</span>
+        <button class="button button-secondary author-close-btn" id="author-dialog-close" type="button" aria-label="Đóng"><svg class="author-close-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </header>
+      <p class="status-message" id="author-dialog-status" role="alert"></p>
+      <div class="author-profile-main" id="author-profile-main-view">
+        <div class="author-profile-hero">
+          <div class="author-profile-cover-wrap">
+            <div id="author-cover" class="author-profile-cover profile-banner" aria-hidden="true"><img alt="" hidden></div>
+            <button class="author-photo-trigger author-cover-trigger" id="author-cover-trigger" type="button" aria-haspopup="dialog" aria-controls="profile-photo-viewer" aria-label="Xem ảnh bìa" hidden><span class="author-photo-cue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35M11 8v6M8 11h6"/></svg></span></button>
+          </div>
+          <div class="author-profile-head">
+            <div class="author-profile-avatar-wrap">
+              <div class="author-profile-avatar" id="author-dialog-avatar"></div>
+              <button class="author-photo-trigger author-avatar-trigger" id="author-avatar-trigger" type="button" aria-haspopup="dialog" aria-controls="profile-photo-viewer" aria-label="Xem ảnh đại diện" hidden><span class="author-photo-cue" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.35-4.35M11 8v6M8 11h6"/></svg></span></button>
+            </div>
+            <div class="author-profile-meta">
+              <div class="author-profile-name-row">
+                <h2 id="author-dialog-title"></h2>
+                <span class="status-badge author-relation-badge" id="author-dialog-relation-badge" hidden></span>
+              </div>
+              <p class="author-dialog-bio" id="author-dialog-bio" hidden></p>
+            </div>
+          </div>
+          <div class="author-stats-row">
+            <button class="author-stat-btn" id="author-stat-followers-btn" type="button" hidden>
+              <strong id="author-stat-followers-value">0</strong>
+              <span class="muted" id="author-stat-followers-label" data-i18n="followersLabel">Người theo dõi</span>
+            </button>
+            <button class="author-stat-btn" id="author-stat-following-btn" type="button" hidden>
+              <strong id="author-stat-following-value">0</strong>
+              <span class="muted" id="author-stat-following-label" data-i18n="followingLabel">Đang theo dõi</span>
+            </button>
+            <div class="author-stat-pill">
+              <p class="muted" id="author-dialog-count"></p>
+            </div>
+          </div>
+          <div class="author-profile-actions">
+            <button class="button button-primary author-action-btn" id="author-dialog-follow" type="button" aria-pressed="false" hidden><svg class="author-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path id="author-follow-icon-path" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg><span class="author-action-label">Theo dõi</span></button>
+            <button class="button button-secondary author-action-btn" id="author-dialog-friend" type="button" hidden><svg class="author-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path id="author-friend-icon-path" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></svg><span class="author-action-label">Kết bạn</span></button>
+            <button class="button button-secondary author-action-btn" id="author-dialog-friend-decline" type="button" data-i18n="friendDecline" hidden>Từ chối</button>
+            <button class="button button-secondary author-action-btn" id="author-dialog-message" type="button" hidden><svg class="author-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span class="author-action-label" data-i18n="messageAuthor">Nhắn tin</span></button>
+            <button class="button button-secondary author-action-btn author-action-filter" id="author-dialog-filter" type="button" hidden><svg class="author-action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M7 12h10M10 18h4"/></svg><span class="author-action-label" data-i18n="filterByAuthor">Xem bài viết của tác giả</span></button>
+          </div>
+        </div>
+        <div class="author-profile-tabs" id="author-profile-tabs" role="tablist" aria-label="Nội dung trang cá nhân" hidden>
+          <button class="author-profile-tab is-active" id="author-tab-posts" type="button" role="tab" aria-selected="true" aria-controls="author-profile-posts" data-tab="posts" data-i18n="profileTabPosts">Bài viết</button>
+          <button class="author-profile-tab" id="author-tab-shorts" type="button" role="tab" aria-selected="false" aria-controls="author-profile-shorts" data-tab="shorts" data-i18n="profileTabShorts">Video ngắn</button>
+        </div>
+        <div class="author-profile-content" id="author-profile-content">
+          <p class="status-message" id="author-profile-content-status" role="status"></p>
+          <div class="author-posts-list" id="author-profile-posts" role="tabpanel" aria-labelledby="author-tab-posts"></div>
+          <div class="author-shorts-grid" id="author-profile-shorts" role="tabpanel" aria-labelledby="author-tab-shorts" hidden></div>
+          <button class="button button-secondary author-content-more" id="author-profile-more" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
+        </div>
+      </div>
+      <div class="author-connections-view" id="author-connections-view" hidden>
+        <p class="status-message" id="author-connections-status" role="status"></p>
+        <div class="author-connections-list" id="author-connections-list"></div>
+        <button class="button button-secondary author-content-more" id="author-connections-more" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
+      </div>
+    </section>
+  </dialog>
+  <dialog class="profile-photo-viewer" id="profile-photo-viewer" aria-labelledby="profile-photo-viewer-caption">
+    <div class="profile-photo-viewer-shell">
+      <header class="profile-photo-viewer-bar">
+        <div class="profile-photo-viewer-heading">
+          <p class="profile-photo-viewer-caption" id="profile-photo-viewer-caption"></p>
+          <p class="profile-photo-viewer-counter" id="profile-photo-viewer-counter" aria-live="polite" hidden></p>
+        </div>
+        <button class="profile-photo-viewer-btn profile-photo-viewer-close" id="profile-photo-viewer-close" type="button" aria-label="Đóng"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg></button>
+      </header>
+      <div class="profile-photo-viewer-stage" id="profile-photo-viewer-stage">
+        <button class="profile-photo-viewer-btn profile-photo-viewer-nav profile-photo-viewer-prev" id="profile-photo-viewer-prev" type="button" aria-label="Ảnh trước" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M15 18l-6-6 6-6"/></svg></button>
+        <div class="profile-photo-viewer-frame" id="profile-photo-viewer-frame">
+          <img class="profile-photo-viewer-img" id="profile-photo-viewer-img" alt="" hidden>
+          <div class="profile-photo-viewer-loading" id="profile-photo-viewer-loading" role="status" hidden><span class="profile-photo-viewer-spinner" aria-hidden="true"></span><span id="profile-photo-viewer-loading-text">Đang tải ảnh…</span></div>
+          <div class="profile-photo-viewer-fallback" id="profile-photo-viewer-fallback" role="alert" hidden>
+            <span class="avatar-initial avatar-lg profile-photo-viewer-fallback-avatar" id="profile-photo-viewer-fallback-avatar" aria-hidden="true"></span>
+            <p class="profile-photo-viewer-fallback-name" id="profile-photo-viewer-fallback-name"></p>
+            <p class="profile-photo-viewer-fallback-text" id="profile-photo-viewer-fallback-text"></p>
+          </div>
+        </div>
+        <button class="profile-photo-viewer-btn profile-photo-viewer-nav profile-photo-viewer-next" id="profile-photo-viewer-next" type="button" aria-label="Ảnh sau" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 18l6-6-6-6"/></svg></button>
+      </div>
+    </div>
+  </dialog>
+  <dialog class="report-dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-message">
+    <section class="card report-card">
+      <p id="confirm-dialog-message"></p>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="confirm-dialog-cancel" type="button">Hủy</button>
+        <button class="button button-primary" id="confirm-dialog-ok" type="button">Xóa</button>
+      </div>
+    </section>
+  </dialog>
+  <dialog class="media-lightbox" id="media-lightbox" aria-label="Xem ảnh đầy đủ">
+    <div class="media-lightbox-shell">
+      <header class="media-lightbox-toolbar">
+        <span class="media-lightbox-caption" id="media-lightbox-caption"></span>
+        <button class="button button-secondary media-lightbox-close" id="media-lightbox-close" type="button" aria-label="Đóng">×</button>
+      </header>
+      <div class="media-lightbox-stage">
+        <img class="media-lightbox-img" id="media-lightbox-img" alt="">
+      </div>
+    </div>
+  </dialog>
+  <dialog class="media-lightbox chat-image-lightbox" id="chat-image-lightbox" aria-label="Xem ảnh trong tin nhắn">
+    <div class="media-lightbox-shell">
+      <header class="media-lightbox-toolbar">
+        <span class="media-lightbox-caption" id="chat-image-lightbox-caption"></span>
+        <div class="chat-image-lightbox-actions">
+          <button class="button button-secondary" id="chat-image-lightbox-download" type="button" data-i18n="chatLightboxDownload">Tải xuống</button>
+          <button class="button button-secondary media-lightbox-close" id="chat-image-lightbox-close" type="button" aria-label="Đóng">×</button>
+        </div>
+      </header>
+      <div class="media-lightbox-stage">
+        <img class="media-lightbox-img" id="chat-image-lightbox-img" alt="">
+      </div>
+      <p class="chat-image-lightbox-status" id="chat-image-lightbox-status" role="status" aria-live="polite" hidden></p>
+    </div>
+  </dialog>
+
+  <section class="chat-call-overlay" id="chat-call-overlay" role="dialog" aria-modal="true" aria-labelledby="chat-call-peer-name" hidden>
+    <div class="chat-call-stage" id="chat-call-stage">
+      <video class="chat-call-remote-video" id="chat-call-remote-video" autoplay playsinline muted hidden></video>
+      <audio class="chat-call-remote-audio" id="chat-call-remote-audio" autoplay playsinline></audio>
+      <div class="chat-call-peer-card" id="chat-call-peer-card">
+        <div class="chat-call-avatar-ring" id="chat-call-avatar"></div>
+        <h2 class="chat-call-peer-name" id="chat-call-peer-name">NexaChat</h2>
+        <p class="chat-call-status" id="chat-call-status" role="status" aria-live="polite"></p>
+        <p class="chat-call-timer" id="chat-call-timer" hidden>00:00</p>
+        <button class="chat-call-play-audio" id="chat-call-play-audio" type="button" hidden>Phát âm thanh</button>
+      </div>
+      <div class="chat-call-local-wrap" id="chat-call-local-wrap" hidden>
+        <video class="chat-call-local-video" id="chat-call-local-video" autoplay playsinline muted></video>
+        <div class="chat-call-local-fallback" id="chat-call-local-fallback" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 3l18 18-1.4 1.4-2.8-2.8A2 2 0 0 1 16 20H4a2 2 0 0 1-2-2V6c0-.5.2-1 .5-1.3L1.6 3.8 3 3Zm4.4 4.4L17 17h-.4L21 21V7l-4 4V7a2 2 0 0 0-2-2H8.4l-.9.9Z"/></svg>
+        </div>
+      </div>
+      <div class="chat-call-controls">
+        <div class="chat-call-incoming-actions" id="chat-call-incoming-actions" hidden>
+          <button class="chat-call-pill-btn is-decline" id="chat-call-decline-btn" type="button">Từ chối</button>
+          <button class="chat-call-pill-btn is-audio-accept" id="chat-call-accept-audio" type="button" hidden>Chỉ nghe tiếng</button>
+          <button class="chat-call-pill-btn is-accept" id="chat-call-accept-video" type="button">Trả lời</button>
+        </div>
+        <div class="chat-call-active-actions" id="chat-call-active-actions">
+          <button class="chat-call-circle-btn" id="chat-call-mute-btn" type="button" aria-pressed="false" aria-label="Tắt micro">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+          </button>
+          <button class="chat-call-circle-btn" id="chat-call-camera-btn" type="button" aria-pressed="false" aria-label="Tắt camera" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
+          </button>
+          <button class="chat-call-circle-btn" id="chat-call-flip-btn" type="button" aria-label="Đổi camera" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 5V2L8 6l4 4V7c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 13c0-4.42-3.58-8-8-8Zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 8.74A7.93 7.93 0 0 0 4 13c0 4.42 3.58 8 8 8v3l4-4-4-4v3Z"/></svg>
+          </button>
+          <button class="chat-call-circle-btn" id="chat-call-minimize-btn" type="button" aria-label="Thu nhỏ">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 13h14v-2H5v2Z"/></svg>
+          </button>
+          <button class="chat-call-circle-btn is-end" id="chat-call-end-btn" type="button" aria-label="Kết thúc">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9Z"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <aside class="chat-call-mini-bar" id="chat-call-mini-bar" aria-label="Cuộc gọi đang diễn ra" hidden>
+    <div class="chat-call-mini-avatar" id="chat-call-mini-avatar"></div>
+    <div class="chat-call-mini-meta">
+      <span class="chat-call-mini-name" id="chat-call-mini-name"></span>
+      <span class="chat-call-mini-timer" id="chat-call-mini-timer">00:00</span>
+    </div>
+    <button class="chat-call-mini-btn" id="chat-call-mini-mute" type="button" aria-pressed="false" aria-label="Tắt micro">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+    </button>
+    <button class="chat-call-mini-btn" id="chat-call-mini-expand" type="button" aria-label="Mở rộng">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 14H5v5h5v-2H7v-3Zm-2-4h2V7h3V5H5v5Zm12 7h-3v2h5v-5h-2v3ZM14 5v2h3v3h2V5h-5Z"/></svg>
+    </button>
+    <button class="chat-call-mini-btn is-end" id="chat-call-mini-end" type="button" aria-label="Kết thúc">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.996.996 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67c.18.18.29.43.29.71 0 .28-.11.53-.29.71l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.27 11.27 0 0 0-2.67-1.85.996.996 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9Z"/></svg>
+    </button>
+  </aside>
+
+  <p class="chat-call-toast" id="chat-call-toast" role="status" aria-live="polite" hidden></p>
+
+  <div class="floating-banner-stack">
+    <div class="group-call-alert-region" id="group-call-alert" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="activity-banner-region" id="activity-banner" role="status" aria-live="polite" aria-atomic="true"></div>
+  </div>
+</body>
+</html>

@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import OverviewPage from '../../src/pages/OverviewPage';
 import { I18nProvider } from '../../src/i18n';
-import { ApiException, type Overview } from '../../src/api';
+import { SessionProvider } from '../../src/auth';
+import { ApiException, type E2eeAdminSnapshot, type Overview } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
@@ -34,6 +35,15 @@ const overview = (over: Partial<Overview> = {}): Overview => ({
       enabled: true,
       dryRun: false,
     },
+    contentSafetyQueue: {
+      depth: 2,
+      dropped: 1,
+      scanned: 50,
+      signalsChanged: 3,
+      failures: 0,
+      enabled: true,
+      dryRun: false,
+    },
   },
   days: 14,
   series: [
@@ -59,6 +69,7 @@ const tile = (label: string) =>
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('OverviewPage', () => {
@@ -75,12 +86,77 @@ describe('OverviewPage', () => {
     // bytes and rates are formatted, not raw numbers
     expect(tile('Database')).toHaveTextContent('2.0 MB');
     expect(tile('Uploads')).toHaveTextContent('512.0 KB');
-    expect(tile('5xx rate')).toHaveTextContent('1.50%');
+    expect(tile('5xx since restart')).toHaveTextContent('1.50%');
     // queue depth uses the interpolated detail string
     expect(tile('Scan queue')).toHaveTextContent('4');
     expect(tile('Scan queue')).toHaveTextContent('2 dropped / 300 scanned');
+    expect(tile('Content safety queue')).toHaveTextContent('2');
+    expect(tile('Content safety queue')).toHaveTextContent('1 dropped / 50 scanned / 0 failed');
     // i18n keys are resolved, not leaked raw
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
+  });
+
+  it('keeps the newest E2EE snapshot when admin requests resolve out of order', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    const pending: Array<(snap: E2eeAdminSnapshot) => void> = [];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/overview') return Promise.resolve(overview());
+      if (path === '/api/v1/admin/e2ee') {
+        return new Promise<E2eeAdminSnapshot>((resolve) => { pending.push(resolve); });
+      }
+      return Promise.reject(new Error(`unstubbed ${path}`));
+    });
+    const snapshot = (devices: number, chats: number): E2eeAdminSnapshot => ({
+      settings: {
+        revision: 1,
+        activationEnabled: false,
+        activationOverride: null,
+        envActivationDefault: false,
+        requireV2: false,
+        settingsUiEnabled: false,
+        settingsUiOverride: null,
+        maxActiveDevices: 10,
+        updatedBy: null,
+        updatedAt: null,
+      },
+      overview: {
+        activeDevices: devices,
+        v2CapableDevices: devices,
+        revokedDevices: 0,
+        usersWithActiveDevice: devices,
+        enabledConversations: chats,
+        v2Conversations: chats,
+        v1Conversations: 0,
+        overCapUsers: 0,
+      },
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <OverviewPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+
+    await act(async () => {
+      pending[1](snapshot(5, 2));
+    });
+    expect(await screen.findByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
+    await act(async () => {
+      pending[0](snapshot(99, 88));
+    });
+    await waitFor(() => expect(screen.queryByText(/99 active devices/)).toBeNull());
+    expect(screen.getByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
   });
 
   it('deep-links the open-alerts KPI to /alerts while keeping the tile look', async () => {
@@ -96,6 +172,24 @@ describe('OverviewPage', () => {
     expect(tile('Signups today').closest('a')).toBeNull();
   });
 
+  it('switches the series window between 7, 30 and 90 days', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(overview({ days: 30 }));
+    renderPage();
+    await screen.findByText('Signups today');
+
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/overview?days=30'),
+    );
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: '90 days' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/overview?days=90'),
+    );
+  });
+
   it('renders the two series charts', async () => {
     apiMock.mockResolvedValue(overview());
     renderPage();
@@ -109,12 +203,22 @@ describe('OverviewPage', () => {
         kpis: {
           ...overview().kpis,
           queue: { depth: 0, dropped: 0, scanned: 0, alertsCreated: 0, enabled: false, dryRun: true },
+          contentSafetyQueue: {
+            depth: 0,
+            dropped: 0,
+            scanned: 0,
+            signalsChanged: 0,
+            failures: 0,
+            enabled: false,
+            dryRun: true,
+          },
         },
       }),
     );
     renderPage();
     expect(await screen.findByText('Scan queue')).toBeInTheDocument();
     expect(tile('Scan queue')).toHaveTextContent('off');
+    expect(tile('Content safety queue')).toHaveTextContent('off');
     expect(tile('Open alerts')).toHaveTextContent('dry-run');
   });
 
@@ -122,10 +226,44 @@ describe('OverviewPage', () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     apiMock.mockResolvedValueOnce(overview());
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Signups today')).toBeInTheDocument();
+  });
+
+  it('shows busy feedback on Retry and disables it while the initial load retries', async () => {
+    const user = userEvent.setup();
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    renderPage();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(retry).toBeEnabled();
+
+    let resolveRetry!: (value: Overview) => void;
+    apiMock.mockImplementationOnce(
+      () => new Promise<Overview>((resolve) => { resolveRetry = resolve; }),
+    );
+    await user.click(retry);
+
+    expect(retry).toBeDisabled();
+    expect(retry.closest('.error-block')).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => {
+      resolveRetry(overview());
+    });
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('keeps server codes and messages out of the localized reload error', async () => {
+    localStorage.setItem('admin.lang', 'vi');
+    apiMock.mockRejectedValueOnce(new ApiException(400, 'UNRECOGNIZED_FIXTURE_CODE', 'Internal fixture text'));
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Hãy kiểm tra thông tin đã nhập rồi thử lại.');
+    expect(alert).not.toHaveTextContent(/UNRECOGNIZED_FIXTURE_CODE|Internal fixture text|400/);
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
   });
 });
 
@@ -193,7 +331,7 @@ describe('OverviewPage live refresh', () => {
     expect(apiMock).toHaveBeenCalledTimes(2);
     // stale data stays on screen; the error block does not replace it
     expect(screen.getByText('Signups today')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByText(/Refresh failed/)).toBeInTheDocument();
     // the manual refresh button is the retry affordance
     apiMock.mockResolvedValueOnce(
@@ -265,5 +403,17 @@ describe('OverviewPage trend chips', () => {
     expect(await screen.findByText('Signups today')).toBeInTheDocument();
     expect(tile('Signups today').querySelector('.chip')).toBeNull();
     expect(tile('Messages today').querySelector('.chip')).toBeNull();
+  });
+
+  it('renders a single-point sparkline circle and shows zero max on flat-zero series', async () => {
+    apiMock.mockResolvedValue(
+      overview({ series: [{ date: '2026-11-17', registrations: 0, messages: 0 }] }),
+    );
+    renderPage();
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    const spark = document.querySelector('svg.spark');
+    expect(spark?.querySelector('circle')).not.toBeNull();
+    expect(spark?.querySelector('title')?.textContent).toContain('0');
+    expect(spark?.querySelector('title')?.textContent).not.toContain('0–1');
   });
 });

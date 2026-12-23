@@ -1,5 +1,6 @@
 package com.nexachat.summary;
 
+import com.nexachat.common.error.ApiException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -63,19 +64,54 @@ public class SummaryProviderSelector {
      * the primary cloud model is escalated to only when a window is complex or an explicit refresh is requested.
      */
     public PreparedSummaryProvider prepare(boolean consented, SummaryWindow window, boolean refresh) {
+        return prepare(consented, window, refresh, SummaryLanguage.AUTO);
+    }
+
+    /**
+     * Same routing as {@link #prepare(boolean, SummaryWindow, boolean)}, but a
+     * concrete requested language that differs from the window's detected
+     * language escalates like a complex window: the local extractive engine
+     * returns verbatim extracts and cannot translate.
+     */
+    public PreparedSummaryProvider prepare(boolean consented, SummaryWindow window, boolean refresh,
+            SummaryLanguage requestedLanguage) {
         PreparedSummaryProvider base = prepare(consented);
         if (base.provider().id().equals("LLM")) {
-            boolean isComplex = complexityAssessor.isComplex(window, refresh);
+            boolean isComplex = complexityAssessor.isComplex(window, refresh)
+                    || requiresTranslation(window, requestedLanguage);
             if (!localLlmEnabled && !isComplex) {
-                return new PreparedSummaryProvider(requireLocalProvider(), "LOCAL", null);
+                return prepareLocal();
             }
+            return new PreparedSummaryProvider(base.provider(), base.cacheProvider(), base.fallbackReason(), refresh);
         }
         return base;
     }
 
+    private static boolean requiresTranslation(SummaryWindow window, SummaryLanguage requestedLanguage) {
+        if (requestedLanguage == null || requestedLanguage == SummaryLanguage.AUTO) {
+            return false;
+        }
+        return !requestedLanguage.name().equals(detectedLanguage(window).name());
+    }
+
+    private static com.nexachat.summary.engine.SummaryLanguage detectedLanguage(SummaryWindow window) {
+        List<com.nexachat.summary.engine.SummaryMessage> messages = window == null
+                ? List.of()
+                : window.messages().stream()
+                        .map(message -> new com.nexachat.summary.engine.SummaryMessage(
+                                message.id() == null ? null : message.id().toString(),
+                                message.seq(),
+                                message.senderId() == null ? null : message.senderId().toString(),
+                                message.senderName(),
+                                message.text()))
+                        .toList();
+        return com.nexachat.summary.engine.LanguageDetector.detect(
+                new com.nexachat.summary.engine.SummaryWindow(messages));
+    }
+
     public PreparedSummaryProvider prepare(boolean consented) {
         if (configuredProvider.equals("local")) {
-            return new PreparedSummaryProvider(requireLocalProvider(), "LOCAL", null);
+            return prepareLocal();
         }
         if (!consented) {
             return new PreparedSummaryProvider(requireLocalProvider(), "LOCAL", SummaryFallbackReason.NO_CONSENT);
@@ -87,38 +123,68 @@ public class SummaryProviderSelector {
         return new PreparedSummaryProvider(llmProvider, "LLM", null);
     }
 
+    PreparedSummaryProvider prepareLocal() {
+        return new PreparedSummaryProvider(requireLocalProvider(), "LOCAL", null);
+    }
+
     public SummaryGeneration generate(
             PreparedSummaryProvider prepared,
             SummaryWindow window,
             SummaryLanguage requestedLanguage) {
+        return generate(prepared, window, requestedLanguage, null, Set.of());
+    }
+
+    public SummaryGeneration generate(
+            PreparedSummaryProvider prepared,
+            SummaryWindow window,
+            SummaryLanguage requestedLanguage,
+            Runnable requireCurrentSources,
+            Set<UUID> excludedSenders) {
         SummaryProvider provider = prepared.provider();
         if (!provider.id().equals("LLM")) {
-            ProviderResult result = provider.summarize(window, requestedLanguage);
+            ProviderResult result = generate(provider, window, requestedLanguage, requireCurrentSources);
             validate(result, window);
             return generation(result, provider.id(), prepared.fallbackReason());
         }
 
         try {
-            ProviderResult result = provider.summarize(window, requestedLanguage);
+            ProviderResult result;
+            if (requireCurrentSources == null) {
+                result = prepared.refresh()
+                        ? provider.summarize(window, requestedLanguage, () -> {}, excludedSenders, true)
+                        : provider.summarize(window, requestedLanguage);
+            } else {
+                result = provider.summarize(
+                        window, requestedLanguage, requireCurrentSources, excludedSenders, prepared.refresh());
+            }
             validate(result, window);
             return generation(result, provider.id(), null);
+        } catch (ApiException ex) {
+            throw ex;
         } catch (SummaryProviderException ex) {
-            return fallback(window, requestedLanguage, ex.fallbackReason());
+            return fallback(window, requestedLanguage, ex.fallbackReason(), requireCurrentSources);
         } catch (IllegalArgumentException | NullPointerException ex) {
-            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_BAD_OUTPUT);
+            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_BAD_OUTPUT, requireCurrentSources);
         } catch (RuntimeException ex) {
-            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_HTTP_ERROR);
+            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_HTTP_ERROR, requireCurrentSources);
         }
     }
 
     private SummaryGeneration fallback(
             SummaryWindow window,
             SummaryLanguage requestedLanguage,
-            SummaryFallbackReason reason) {
+            SummaryFallbackReason reason,
+            Runnable requireCurrentSources) {
         SummaryProvider local = requireLocalProvider();
-        ProviderResult result = local.summarize(window, requestedLanguage);
+        ProviderResult result = generate(local, window, requestedLanguage, requireCurrentSources);
         validate(result, window);
         return generation(result, local.id(), reason);
+    }
+
+    private static ProviderResult generate(SummaryProvider provider, SummaryWindow window,
+            SummaryLanguage language, Runnable requireCurrentSources) {
+        return requireCurrentSources == null ? provider.summarize(window, language)
+                : provider.summarize(window, language, requireCurrentSources);
     }
 
     private static SummaryGeneration generation(

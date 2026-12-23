@@ -1,8 +1,11 @@
 package com.nexachat.recovery;
 
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -17,6 +20,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class EmailOtpClockBoundaryTest {
@@ -52,6 +56,7 @@ class EmailOtpClockBoundaryTest {
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);
         OtpAttemptRecorder attempts = mock(OtpAttemptRecorder.class);
         User user = verifiedUser();
+        when(user.getPasswordHash()).thenReturn("verified-password-hash");
         when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         when(users.existsVerifiedEmailForOtherUser("next@example.com", USER_ID)).thenReturn(false);
         when(hasher.newCode()).thenReturn("123456");
@@ -59,14 +64,91 @@ class EmailOtpClockBoundaryTest {
         when(otps.latestCreatedAt(USER_ID, OtpPurpose.VERIFY_EMAIL)).thenReturn(NOW.minusSeconds(60));
         EmailOtpService service = service(users, otps, hasher, attempts);
 
-        assertThat(service.beginEmailVerification(USER_ID, "next@example.com").code()).isEqualTo("123456");
+        assertThat(service.beginEmailVerification(USER_ID, "next@example.com", "verified-password-hash").code())
+                .isEqualTo("123456");
         verify(otps).insert(any(), eq(USER_ID), eq(OtpPurpose.VERIFY_EMAIL), eq("next@example.com"),
                 eq("b".repeat(64)), eq(NOW.plus(EmailOtpService.CODE_TTL)), eq(NOW));
 
         when(otps.latestCreatedAt(USER_ID, OtpPurpose.VERIFY_EMAIL))
                 .thenReturn(NOW.minusSeconds(60).plusNanos(1));
-        assertThatThrownBy(() -> service.beginEmailVerification(USER_ID, "next@example.com"))
-                .isInstanceOf(com.nexachat.common.error.ApiException.class);
+        assertThatThrownBy(() -> service.beginEmailVerification(
+                USER_ID, "next@example.com", "verified-password-hash"))
+                .isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void beginEmailVerificationRejectsPasswordChangedAfterReauthentication() {
+        UserRepository users = mock(UserRepository.class);
+        EmailOtpRepository otps = mock(EmailOtpRepository.class);
+        OtpCodeHasher hasher = mock(OtpCodeHasher.class);
+        OtpAttemptRecorder attempts = mock(OtpAttemptRecorder.class);
+        User user = verifiedUser();
+        when(user.getPasswordHash()).thenReturn("new-password-hash");
+        when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        EmailOtpService service = service(users, otps, hasher, attempts);
+
+        assertThatThrownBy(() -> service.beginEmailVerification(
+                USER_ID, "next@example.com", "old-password-hash"))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+
+        verifyNoInteractions(otps);
+    }
+
+    @Test
+    void emailChangeReauthenticationFailsClosedForPasswordlessAndWrongPasswords() {
+        UserRepository users = mock(UserRepository.class);
+        EmailOtpRepository otps = mock(EmailOtpRepository.class);
+        OtpCodeHasher hasher = mock(OtpCodeHasher.class);
+        OtpAttemptRecorder attempts = mock(OtpAttemptRecorder.class);
+        PasswordEncoder encoder = mock(PasswordEncoder.class);
+        User user = mock(User.class);
+        when(user.getDeletedAt()).thenReturn(null);
+        when(users.findById(USER_ID)).thenReturn(Optional.of(user));
+        EmailOtpService service = new EmailOtpService(
+                users, otps, hasher, attempts, Clock.fixed(NOW, ZoneOffset.UTC), encoder);
+
+        when(user.getPasswordHash()).thenReturn(null);
+        assertThatThrownBy(() -> service.requireEmailChangePassword(USER_ID, "secret123"))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.REAUTH_REQUIRED);
+
+        when(user.getPasswordHash()).thenReturn("$2a$10$stored-hash");
+        when(encoder.matches("wrong-password", "$2a$10$stored-hash")).thenReturn(false);
+        assertThatThrownBy(() -> service.requireEmailChangePassword(USER_ID, "wrong-password"))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+        assertThatThrownBy(() -> service.requireEmailChangePassword(USER_ID, null))
+                .isInstanceOf(ApiException.class)
+                .extracting(exception -> ((ApiException) exception).getCode())
+                .isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+
+        when(encoder.matches("secret123", "$2a$10$stored-hash")).thenReturn(true);
+        assertThat(service.requireEmailChangePassword(USER_ID, "secret123")).isEqualTo("$2a$10$stored-hash");
+        verifyNoInteractions(otps);
+    }
+
+    @Test
+    void removeEmailFailsClosedWhenPasswordEncoderIsUnavailableOnPasswordedAccount() {
+        UserRepository users = mock(UserRepository.class);
+        EmailOtpRepository otps = mock(EmailOtpRepository.class);
+        OtpCodeHasher hasher = mock(OtpCodeHasher.class);
+        OtpAttemptRecorder attempts = mock(OtpAttemptRecorder.class);
+        User user = mock(User.class);
+        when(user.getDeletedAt()).thenReturn(null);
+        when(user.getPhone()).thenReturn("+84905551122");
+        when(user.getPasswordHash()).thenReturn("$2a$10$hash");
+        when(users.findById(USER_ID)).thenReturn(Optional.of(user));
+        org.mockito.Mockito.lenient().when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        EmailOtpService service = service(users, otps, hasher, attempts);
+
+        assertThatThrownBy(() -> service.removeEmail(USER_ID, "secret123"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("PasswordEncoder");
+        verify(users, never()).save(any());
     }
 
     private static EmailOtpService service(UserRepository users,

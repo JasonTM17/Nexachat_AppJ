@@ -37,6 +37,8 @@ class UserServiceTest {
     @Mock
     private ContactRepository contactRepository;
     @Mock
+    private UserBlockRepository blockRepository;
+    @Mock
     private com.nexachat.config.SecurityProperties securityProperties;
     @Mock
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
@@ -48,6 +50,36 @@ class UserServiceTest {
         User user = User.create("+84912345678", "hash", displayName);
         ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
         return user;
+    }
+
+    @Test
+    void retryOfAlreadyLinkedPhoneNeedsNoPasswordOrWrite() {
+        User user = userWithId("Lan");
+        when(phoneService.toE164("0912345678")).thenReturn(user.getPhone());
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+
+        assertThat(userService.linkPhone(user.getId(), "0912345678", null)).isSameAs(user);
+        verify(userRepository, never()).saveAndFlush(any());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void retryCannotReplaceAConcurrentlyChangedPhoneWithoutPassword() {
+        User user = userWithId("Lan");
+        String original = user.getPhone();
+        when(phoneService.toE164(original)).thenReturn(original);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenAnswer(invocation -> {
+            user.changePhone("+84987654321");
+            return Optional.of(user);
+        });
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> userService.linkPhone(user.getId(), original, null));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+        assertThat(user.getPhone()).isEqualTo("+84987654321");
+        verify(userRepository, never()).saveAndFlush(any());
     }
 
     @Test
@@ -96,6 +128,52 @@ class UserServiceTest {
         verify(userRepository, never()).save(user);
     }
 
+    @Test
+    void publicProfile_nonContact_redactsPhoneButKeepsBio() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        target.changeBio("  Xin chào, mình là Lan  ");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of());
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.id()).isEqualTo(target.getId());
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.bio()).isEqualTo(target.getBio());
+    }
+
+    @Test
+    void publicProfile_mutualContact_disclosesPhone() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of(target.getId()));
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.phone()).isEqualTo(target.getPhone());
+    }
+
+    @Test
+    void publicProfile_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        target.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findMutualContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of(target.getId()));
+        when(blockRepository.existsBetweenEitherDirection(callerId, target.getId())).thenReturn(true);
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.id()).isEqualTo(target.getId());
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.avatarUrl()).isNull();
+    }
+
     // --------------------------------------------------------------- search
 
     @Test
@@ -141,7 +219,7 @@ class UserServiceTest {
         User second = userWithId("Lan B");
         when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(first, second));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of());
 
         List<UserResponse> results = userService.search(callerId, null, null, " Lan ");
@@ -155,13 +233,13 @@ class UserServiceTest {
     }
 
     @Test
-    void search_q_disclosesPhoneOnlyForContacts() {
+    void search_q_disclosesPhoneOnlyForMutualContacts() {
         UUID callerId = UUID.randomUUID();
         User contact = userWithId("Lan Contact");
         User stranger = userWithId("Lan Stranger");
         when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
                 .thenReturn(List.of(contact, stranger));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
 
         List<UserResponse> results = userService.search(callerId, null, null, "Lan");
@@ -171,6 +249,26 @@ class UserServiceTest {
         assertThat(results.get(0).phone()).isEqualTo(contact.getPhone());
         assertThat(results.get(1).id()).isEqualTo(stranger.getId());
         assertThat(results.get(1).phone()).isNull();
+    }
+
+    @Test
+    void search_q_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User contact = userWithId("Lan Contact");
+        contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.searchByDisplayNamePrefix(eq("Lan"), eq(callerId), any(Pageable.class)))
+                .thenReturn(List.of(contact));
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+        when(blockRepository.findRelatedIdsEitherDirection(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+
+        List<UserResponse> results = userService.search(callerId, null, null, "Lan");
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).id()).isEqualTo(contact.getId());
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
     }
 
     @Test
@@ -240,7 +338,7 @@ class UserServiceTest {
     }
 
     @Test
-    void search_email_disclosesPhoneOnlyForContacts() {
+    void search_email_disclosesPhoneOnlyForMutualContacts() {
         UUID callerId = UUID.randomUUID();
         User contact = userWithId("Lan Contact");
         contact.changeEmail("contact@example.com");
@@ -250,7 +348,7 @@ class UserServiceTest {
                 .thenReturn(Optional.of(contact));
         when(userRepository.findActiveByVerifiedEmail("stranger@example.com"))
                 .thenReturn(Optional.of(stranger));
-        when(contactRepository.findContactUserIdsAmong(eq(callerId), any()))
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
                 .thenReturn(List.of(contact.getId()));
 
         List<UserResponse> contactHit = userService.search(callerId, null, "contact@example.com", null);
@@ -264,10 +362,59 @@ class UserServiceTest {
     }
 
     @Test
+    void search_email_blockedContact_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User contact = userWithId("Lan Contact");
+        contact.changeEmail("contact@example.com");
+        contact.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(userRepository.findActiveByVerifiedEmail("contact@example.com"))
+                .thenReturn(Optional.of(contact));
+        when(contactRepository.findMutualContactUserIdsAmong(eq(callerId), any()))
+                .thenReturn(List.of(contact.getId()));
+        when(blockRepository.existsBetweenEitherDirection(callerId, contact.getId())).thenReturn(true);
+
+        List<UserResponse> results = userService.search(callerId, null, "contact@example.com", null);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).id()).isEqualTo(contact.getId());
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
+    }
+
+    @Test
+    void search_phone_blockedTarget_hidesPhoneAndAvatar() {
+        UUID callerId = UUID.randomUUID();
+        User found = userWithId("Lan");
+        found.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        when(phoneService.toE164("0987776655")).thenReturn("+84987776655");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84987776655")).thenReturn(Optional.of(found));
+        when(blockRepository.existsBetweenEitherDirection(callerId, found.getId())).thenReturn(true);
+
+        List<UserResponse> results = userService.search(callerId, "0987776655", null, null);
+
+        assertThat(results).hasSize(1);
+        assertThat(results.get(0).phone()).isNull();
+        assertThat(results.get(0).avatarUrl()).isNull();
+    }
+
+    @Test
     void search_threeParams_throwsValidationFailed() {
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> userService.search(UUID.randomUUID(), "+84912345678", "x@example.com", "Lan"));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void search_phoneSelf_returnsEmptyList() {
+        UUID callerId = UUID.randomUUID();
+        User self = userWithId("Me");
+        ReflectionTestUtils.setField(self, "id", callerId);
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(self));
+
+        List<UserResponse> results = userService.search(callerId, "0912345678", null, null);
+
+        assertThat(results).isEmpty();
     }
 }

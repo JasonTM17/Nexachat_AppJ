@@ -2,9 +2,8 @@
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
     <solid android:color="@color/bubble_other" />
-    <corners
-        android:topLeftRadius="@dimen/corner_xl"
-        android:topRightRadius="@dimen/corner_xl"
-        android:bottomLeftRadius="@dimen/corner_xs"
-        android:bottomRightRadius="@dimen/corner_xl" />
+    <corners android:radius="@dimen/corner_bubble_outer" />
+    <stroke
+        android:width="@dimen/control_stroke_width"
+        android:color="?attr/colorOutlineVariant" />
 </shape>

@@ -50,6 +50,10 @@ public interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:messageIds)")
     Single<List<MessageEntity>> byIds(List<String> messageIds);
 
+    /** Targeted observer for pinned previews, avoiding a full conversation query + remap. */
+    @Query("SELECT * FROM messages WHERE id IN (:messageIds)")
+    Flowable<List<MessageEntity>> observeByIds(List<String> messageIds);
+
     /** Clears embedded previews for replies that reference a tombstoned message. */
     @Query("UPDATE messages SET replyToSnippet = NULL WHERE replyToId = :messageId")
     Completable clearReplySnippets(String messageId);
@@ -85,6 +89,10 @@ public interface MessageDao {
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     Completable deleteForConversation(String conversationId);
 
+    /** Evicts isolated older-jump rows below the contiguous tail floor on reopen. */
+    @Query("DELETE FROM messages WHERE conversationId = :conversationId AND seq < :floorSeq")
+    Completable deleteBelowSeq(String conversationId, long floorSeq);
+
     /** Synchronous variant for {@code AppDatabase.runInTransaction} bodies (issue #184). */
     @Query("DELETE FROM messages WHERE conversationId = :conversationId")
     void deleteForConversationInTransaction(String conversationId);
@@ -92,4 +100,8 @@ public interface MessageDao {
     /** Explicit server downgrade invalidates revision authority without deleting cached history. */
     @Query("UPDATE messages SET changeVersion = 0, generation = 0 WHERE conversationId = :conversationId")
     void clearSyncVersionsForConversation(String conversationId);
+
+    /** Synchronous recent visible rows up to a sequence watermark for MessagingStyle notification context. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deletedAtEpochMs IS NULL AND seq <= :upToSeq ORDER BY seq DESC LIMIT :limit")
+    List<MessageEntity> recentVisibleInTransaction(String conversationId, long upToSeq, int limit);
 }

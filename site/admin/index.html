@@ -10,15 +10,20 @@
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <style>
       /* Pre-CSS background; styles.css then owns html's background via var(--bg). */
-      html { background: #fdf8fc; }
+      html { background: #f7f3f7; }
       @media (prefers-color-scheme: dark) {
-        html:not([data-theme='light']) { background: #1e1520; }
+        html:not([data-theme='light']) { background: #151316; }
+      }
+      .admin-boot { min-height: 100vh; display: grid; place-items: center; padding: 24px; color: #4f434b; font: 600 1rem/1.5 system-ui, sans-serif; text-align: center; }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme='light']) .admin-boot { color: #d2c2cb; }
       }
     </style>
-    <script type="module" crossorigin src="/admin/assets/index-CeqvXMNg.js"></script>
-    <link rel="stylesheet" crossorigin href="/admin/assets/index-B5U904ZK.css">
+    <script type="module" crossorigin src="/admin/assets/index-BXfwLZaw.js"></script>
+    <link rel="stylesheet" crossorigin href="/admin/assets/index-6Fv_0e9x.css">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="admin-boot" role="status" aria-live="polite">Loading NexaChat Admin…</div></div>
+    <noscript><p class="admin-boot">NexaChat Admin requires JavaScript to run.</p></noscript>
   </body>
 </html>

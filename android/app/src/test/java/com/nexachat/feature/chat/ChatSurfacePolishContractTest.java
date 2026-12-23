@@ -30,6 +30,14 @@ public final class ChatSurfacePolishContractTest {
             "item_message_video_incoming", "item_message_video_outgoing"
     };
 
+    private static final String[] BUBBLE_LAYOUTS = {
+            "item_message_text_incoming", "item_message_text_outgoing",
+            "item_message_audio_incoming", "item_message_audio_outgoing",
+            "item_message_file_incoming", "item_message_file_outgoing",
+            "item_message_image_incoming", "item_message_image_outgoing",
+            "item_message_video_incoming", "item_message_video_outgoing"
+    };
+
     @Test
     public void bubbleCornersComeFromTheSharedMergeRule() throws Exception {
         String source = readSource("feature/chat/adapter/MessageBubbleBinder.java");
@@ -38,9 +46,120 @@ public final class ChatSurfacePolishContractTest {
         assertTrue("bubble shape binder must exist", start >= 0 && end > start);
         String body = source.substring(start, end);
         assertTrue("sender-side merge must come from ChatBubbleRules",
-                body.contains("ChatBubbleRules.bubbleMergedCorners(position, tailOnRight)"));
-        assertTrue("corner radii must still honour the dimens",
-                body.contains("R.dimen.corner_xl") && body.contains("R.dimen.corner_xs"));
+                body.contains("renderCache.bubbleRadii("));
+        assertTrue("outer, join and tail radii come from shared tokens",
+                body.contains("R.dimen.corner_bubble_outer")
+                        && body.contains("R.dimen.corner_bubble_join")
+                        && body.contains("R.dimen.corner_bubble_tail"));
+        assertFalse("no square corners on grouped messages", body.contains("R.dimen.corner_xs"));
+        assertFalse("merged joins no longer borrow the generic large radius",
+                body.contains("R.dimen.corner_lg"));
+        for (String side : new String[]{"incoming", "outgoing"}) {
+            Document doc = parse("src/main/res/drawable/bg_message_bubble_" + side + ".xml");
+            Element corners = (Element) doc.getElementsByTagName("corners").item(0);
+            assertEquals("@dimen/corner_bubble_outer", corners.getAttributeNS(ANDROID, "radius"));
+        }
+        Element incoming = parse("src/main/res/drawable/bg_message_bubble_incoming.xml").getDocumentElement();
+        Element stroke = (Element) incoming.getElementsByTagName("stroke").item(0);
+        assertNotNull("incoming fallback bubble carries the subtle outline", stroke);
+        assertEquals("@dimen/control_stroke_width", stroke.getAttributeNS(ANDROID, "width"));
+        assertEquals("?attr/colorOutlineVariant", stroke.getAttributeNS(ANDROID, "color"));
+    }
+
+    @Test
+    public void bubbleLayoutsOverlapReactionsAndSpaceReplyQuotes() throws Exception {
+        for (String layout : BUBBLE_LAYOUTS) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element reactions = findById(doc, "reactionsRow");
+            assertEquals(layout + " reactions container offsets the 12dp touch inset around the 24dp pill,\n"
+                            + "leaving an 8dp visible overlap over the bubble edge",
+                    "-20dp", reactions.getAttributeNS(ANDROID, "layout_marginTop"));
+            Element quote = findById(doc, "replyQuote");
+            assertEquals(layout + " quote needs breathing room above the body",
+                    "@dimen/space_xs", quote.getAttributeNS(ANDROID, "layout_marginBottom"));
+        }
+        Document reactionsRow = parse("src/main/res/layout/include_message_reactions_row.xml");
+        Element group = findById(reactionsRow, "reactionChipGroup");
+        assertFalse("the chip group must not add its own top margin on top of the overlap",
+                group.hasAttributeNS(ANDROID, "layout_marginTop"));
+        assertEquals("the chip row draws above the elevated bubble so overlapping pills stay visible",
+                "@dimen/reaction_row_elevation", group.getAttributeNS(ANDROID, "elevation"));
+        assertTrue("chip shadows are never clipped inside the row",
+                "false".equals(group.getAttributeNS(ANDROID, "clipChildren")));
+    }
+
+    @Test
+    public void incomingLayoutsAnchorSenderAvatarToTheBubbleBottom() throws Exception {
+        for (String layout : new String[]{
+                "item_message_text_incoming", "item_message_audio_incoming",
+                "item_message_file_incoming", "item_message_image_incoming",
+                "item_message_video_incoming"}) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element avatar = findById(doc, "senderAvatar");
+            assertEquals(layout + " avatar rides the bottom of the last/single bubble",
+                    "@id/bubbleContainer", avatar.getAttributeNS(APP, "layout_constraintBottom_toBottomOf"));
+            assertFalse(layout + " avatar must not pin to the top of the row",
+                    avatar.hasAttributeNS(APP, "layout_constraintTop_toTopOf"));
+            assertEquals(layout + " bubble stays anchored beside the avatar column",
+                    "@id/senderAvatar", findById(doc, "bubbleContainer")
+                            .getAttributeNS(APP, "layout_constraintStart_toEndOf"));
+            assertEquals(layout + " bubble sits inside the shared end guide",
+                    "@id/bubbleEndLimit", findById(doc, "bubbleContainer")
+                            .getAttributeNS(APP, "layout_constraintEnd_toStartOf"));
+        }
+    }
+
+    @Test
+    public void bubbleDesignTokensMatchTheMessengerStyleSystem() throws Exception {
+        Document dimens = parse("src/main/res/values/dimens_nexachat.xml");
+        assertEquals("22dp", dimen(dimens, "corner_bubble_outer"));
+        assertEquals("10dp", dimen(dimens, "corner_bubble_join"));
+        assertEquals("8dp", dimen(dimens, "corner_bubble_tail"));
+        assertEquals("20dp", dimen(dimens, "corner_bubble_media"));
+        assertEquals("14dp", dimen(dimens, "corner_bubble_quote"));
+        assertEquals("1dp", dimen(dimens, "bubble_elevation_incoming"));
+        assertEquals("2dp", dimen(dimens, "bubble_elevation_outgoing"));
+        assertEquals("4dp", dimen(dimens, "reaction_row_elevation"));
+        assertEquals("14dp", dimen(dimens, "metadata_icon_size"));
+        assertEquals("2dp", dimen(dimens, "bubble_group_gap"));
+
+        Element image = parse("src/main/res/drawable/bg_message_image.xml").getDocumentElement();
+        Element corners = (Element) image.getElementsByTagName("corners").item(0);
+        assertEquals("@dimen/corner_bubble_media", corners.getAttributeNS(ANDROID, "radius"));
+        Element quote = parse("src/main/res/drawable/bg_message_reply_quote.xml").getDocumentElement();
+        Element quoteCorners = (Element) quote.getElementsByTagName("corners").item(0);
+        assertEquals("@dimen/corner_bubble_quote", quoteCorners.getAttributeNS(ANDROID, "radius"));
+        Element album = parse("src/main/res/layout/include_message_album_grid.xml").getDocumentElement();
+        assertEquals("@dimen/corner_bubble_media", album.getAttributeNS(APP, "cardCornerRadius"));
+    }
+
+    private static String dimen(Document document, String name) {
+        NodeList nodes = document.getElementsByTagName("dimen");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            if (name.equals(node.getAttribute("name"))) {
+                return node.getTextContent().trim();
+            }
+        }
+        throw new AssertionError("Missing dimen " + name);
+    }
+
+    @Test
+    public void streakReminderTargetPreservesCompactBadgeAndBothToolbarLayouts() throws Exception {
+        for (String folder : new String[]{"layout", "layout-land"}) {
+            Document doc = parse("src/main/res/" + folder + "/fragment_chat.xml");
+            Element action = findById(doc, "chatStreakAction");
+            assertNotNull(action);
+            assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "minWidth"));
+            assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "minHeight"));
+            assertEquals("gone", action.getAttributeNS(ANDROID, "visibility"));
+            assertEquals(action, findById(doc, "chatStreakBadge").getParentNode());
+            assertTrue(findById(doc, "chatToolbarTrailingBarrier")
+                    .getAttributeNS(APP, "constraint_referenced_ids").contains("chatStreakAction"));
+        }
+        String chat = readSource("feature/chat/ChatFragment.java");
+        assertTrue(chat.contains("chatStreakAction.setOnClickListener"));
+        assertTrue(chat.contains("StreakReminderSheet.showForChat"));
     }
 
     @Test
@@ -76,17 +195,19 @@ public final class ChatSurfacePolishContractTest {
     }
 
     @Test
-    public void composerFieldAndRecordingPillShareTheFilledPillShape() throws Exception {
-        for (String drawable : new String[]{"bg_composer_field", "bg_composer_pill"}) {
+    public void fieldsUseCompactCornersAndTheRecordingOverlayUsesThePillShape() throws Exception {
+        for (String drawable : new String[]{"bg_composer_field", "bg_search_pill", "bg_composer_pill"}) {
             Document doc = parse("src/main/res/drawable/" + drawable + ".xml");
             Element solid = (Element) doc.getElementsByTagName("solid").item(0);
             Element corners = (Element) doc.getElementsByTagName("corners").item(0);
             assertNotNull(drawable + " needs a solid fill", solid);
             assertNotNull(drawable + " needs corners", corners);
             assertEquals(drawable + " must use the high container fill",
-                    "@color/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
-            assertEquals(drawable + " must be a full pill",
-                    "@dimen/corner_full", corners.getAttributeNS(ANDROID, "radius"));
+                    "?attr/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
+            String expectedRadius = drawable.equals("bg_composer_pill")
+                    ? "@dimen/corner_full" : "@dimen/corner_md";
+            assertEquals(drawable + " must use its shared corner token",
+                    expectedRadius, corners.getAttributeNS(ANDROID, "radius"));
         }
     }
 
@@ -97,7 +218,7 @@ public final class ChatSurfacePolishContractTest {
         boolean softDivider = false;
         for (int i = 0; i < solids.getLength(); i++) {
             Element solid = (Element) solids.item(i);
-            if ("@color/colorSurfaceContainerHighest".equals(solid.getAttributeNS(ANDROID, "color"))) {
+            if ("?attr/colorSurfaceContainerHighest".equals(solid.getAttributeNS(ANDROID, "color"))) {
                 softDivider = true;
             }
             assertFalse("composer separator must not be a hard outline",
@@ -171,6 +292,21 @@ public final class ChatSurfacePolishContractTest {
     }
 
     @Test
+    public void toolbarTitleAndSubtitleEllipsizeAndWrapOnlyForLargeType() throws Exception {
+        String source = readSource("feature/chat/ChatFragment.java");
+        int start = source.indexOf("private void applyChatTitleWrapping()");
+        int end = source.indexOf("private void configureComposer()", start);
+        assertTrue("toolbar wrapping hook must exist", start >= 0 && end > start);
+        String body = source.substring(start, end);
+        assertTrue("line limit must come from the toolbar policy",
+                body.contains("ChatToolbarPolicy.toolbarTextMaxLines("));
+        assertTrue("normal type stays one line; large type may wrap to two",
+                body.contains("textView.setMaxLines(maxLines)"));
+        assertTrue("toolbar text must ellipsize at the end",
+                body.contains("TextUtils.TruncateAt.END"));
+    }
+
+    @Test
     public void toolbarOverflowUsesTheVariantTintInBothOrientations() throws Exception {
         for (String dir : new String[]{"layout", "layout-land"}) {
             Document doc = parse("src/main/res/" + dir + "/fragment_chat.xml");
@@ -228,6 +364,31 @@ public final class ChatSurfacePolishContractTest {
         for (String layout : layouts) {
             assertFalse(layout + " uses a raw colour",
                     read("src/main/res/" + layout).contains("\"#"));
+        }
+    }
+
+    @Test
+    public void mediaMetaSitsBelowPreviewAndVideoShowsDurationBadge() throws Exception {
+        for (String layout : new String[]{
+                "item_message_image_incoming", "item_message_image_outgoing",
+                "item_message_video_incoming", "item_message_video_outgoing"}) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element bubble = findById(doc, "bubbleContainer");
+            Element meta = findById(doc, "bubbleMeta");
+            assertEquals(layout + " bubbleMeta must sit as footer inside bubbleContainer, not over media",
+                    bubble, meta.getParentNode());
+        }
+        for (String layout : new String[]{
+                "item_message_video_incoming", "item_message_video_outgoing"}) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element badge = findById(doc, "videoDurationBadge");
+            Element label = findById(doc, "videoDurationText");
+            assertEquals("@drawable/bg_message_image_meta",
+                    badge.getAttributeNS(ANDROID, "background"));
+            assertEquals("@color/nexa_on_media_meta",
+                    label.getAttributeNS(ANDROID, "textColor"));
+            assertEquals("wrap_content",
+                    label.getAttributeNS(ANDROID, "layout_height"));
         }
     }
 

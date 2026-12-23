@@ -281,7 +281,7 @@ ROWS: tuple[JourneyRow, ...] = (
         title="Polls and reminders",
         matrix_refs=("phase-08:Groups/group board", "c1-5:Polls", "c1-5:Reminders"),
         preconditions=("An is signed in on the device",
-                       "A disposable An+Binh group is seeded over REST",
+                       "A disposable An+Binh+Chi group is seeded over REST",
                        "The reminder_clock fixture (local Postgres, nexachat-db-1) "
                        "points at the stack's database — NEXACHAT_E2E_REMINDER_DB "
                        "when it is not the default 'nexachat' schema"),
@@ -320,7 +320,7 @@ ROWS: tuple[JourneyRow, ...] = (
                   "reminder-edited.png", "reminder-fired.png", "reminder-daily.png",
                   "ui-tree.txt", "logcat.txt", "rest-transcript.json", "summary.json"),
         cleanup=("Delete any remaining row-created polls/reminders over REST",
-                 "Remove Binh from the row's disposable group and have An leave",
+                 "Remove Binh/Chi from the row's disposable group and have An leave",
                  "Return the device to the inbox"),
         rest_plan=(("POST", "/api/v1/conversations/group"),
                    ("POST", "/api/v1/conversations/{id}/polls"),
@@ -468,15 +468,15 @@ ROWS: tuple[JourneyRow, ...] = (
                        "An is signed in on the device; aiSummaryConsent is fixture-enabled and restored",
                        "The local extractive engines are enabled (no LLM provider keys required)"),
         steps=("Seed a unique lookup fact plus fillers as Binh and mark the conversation read as An",
-               "Open the summary sheet from the chat overflow, switch to Last N and read the LOCAL summary",
-               "Tap a summary citation chip, then drive Ask this chat: type the fact question, read the "
-               "extractive answer, tap the Sources chip and land on the cited message",
+               "Open the summary sheet from the chat overflow, select Recent messages and read the LOCAL summary",
+               "Tap a summary citation chip, return to the latest messages, then use Ask this chat to "
+               "answer the fact question and open its cited message",
                "Verify the ask through peer REST cache replay and exercise the ai-opt-out exclusion "
                "round-trip as Binh"),
         assertions=("The summary sheet renders LOCAL engine sections and a jumpable citation chip; the "
                     "chip tap dismisses the sheet through the real jump listener",
                     "Ask this chat answers EXTRACTIVE quoting the seeded fact with a Sources chip",
-                    "The citation tap dismisses the sheet and renders the cited messageBody",
+                    "The citation tap dismisses the sheet and brings the previously off-screen message into view",
                     "Peer REST replays the same question as CACHE citing the seeded message id",
                     "Binh ai-opt-out drops the fact citation (contextOmitted) and opt back in restores it"),
         captures=("summary-ask-*.png", "ui-tree.txt", "logcat.txt",
@@ -505,7 +505,7 @@ ROWS: tuple[JourneyRow, ...] = (
                "force-stop and relaunch while still offline",
                "Restore the network; the outbox flushes exactly once per "
                "clientMessageId and the reaction lands",
-               "Seed 105 disposable An+Binh groups plus one An/Chi-only group; "
+               "Seed 105 disposable An+Binh+Chi groups plus one An/Chi/Dung-only group; "
                "walk the paged inbox to the oldest seeded row",
                "Force-stop; land 30 edits + 30 recalls plus a marker message in "
                "a conversation that sorts into the second 100-watermark batch; "
@@ -528,7 +528,7 @@ ROWS: tuple[JourneyRow, ...] = (
                   "rest-transcript.json", "summary.json"),
         cleanup=("Restore wifi/data/font/locale to the pre-row snapshot",
                  "Soft-delete only this run's unique messages as their authors",
-                 "Remove the second member and leave all 106 seeded groups "
+                 "Remove both peers and leave all 106 seeded groups "
                  "(orphaned)",
                  "Leave the device signed back in as An on the inbox"),
         rest_plan=(("POST", "/api/v1/conversations/group"),
@@ -638,7 +638,7 @@ HELPER_CALLS = {
         {"helper": "adb_ui.Device.tap_node", "target": "confirm Delete; forwardSend; sendButton desc Save changes"},
         {"helper": "e2e_common.history", "actor": "Binh", "assert": "reactions/replyToId/editedAt/deletedAt/forwarded copy"},
         {"helper": "e2e_common.Client.post", "path": "/api/v1/conversations/{id}/read", "actor": "Binh",
-         "assert": "device deliveryIcon desc Read"},
+         "assert": "target bubble announces Read or Seen"},
         {"helper": "realtime_probe.FrameReader", "actor": "Binh",
          "assert": "REACTION_UPDATED/MESSAGE_CREATED/MESSAGE_UPDATED/MESSAGE_DELETED/MESSAGE_READ"},
     ),
@@ -685,10 +685,12 @@ HELPER_CALLS = {
         {"helper": "adb_ui.Device.tap_node", "target": "resource-id moreButton"},
         {"helper": "adb_ui.Device.tap_node", "target": "text Summarize conversation",
          "opens": "resource-id summarySheetRoot"},
-        {"helper": "adb_ui.Device.tap_node", "target": "summary scope chip Last N",
-         "assert": "resource-id summaryResultHeader/summaryBulletText render the LOCAL summary"},
+        {"helper": "adb_ui.Device.tap_node", "target": "summary scope chip Recent messages or Tin nhắn gần đây",
+         "assert": "summaryResultHeader/summaryBulletText render the LOCAL summary for the recent 50 messages"},
         {"helper": "adb_ui.Device.tap_node", "target": "resource-id citationChip (↗ …)",
          "assert": "summary sheet dismisses through the citation jump listener"},
+        {"helper": "adb_ui.Device.tap_node", "target": "resource-id scrollDownFab when away from latest",
+         "assert": "latest message is visible; Ask's seeded source is off-screen"},
         {"helper": "adb_ui.Device.tap_node", "target": "text Ask this chat",
          "opens": "resource-id askSheetRoot"},
         {"helper": "adb_ui.Device.type_text", "target": "resource-id askQuestion",
@@ -703,7 +705,7 @@ HELPER_CALLS = {
          "actor": "Binh", "assert": "ask drops the fact citation and reports contextOmitted"},
     ),
     "groups-contacts": (
-        {"helper": "adb_ui.Device.tap_node", "target": "resource-id inboxContactsButton",
+        {"helper": "adb_ui.Device.tap_node", "target": "resource-id contactsFragment",
          "assert": "contactList renders Binh/Chi/Dung and agrees with GET /contacts"},
         {"helper": "adb_ui.Device.tap_node + type_text",
          "target": "createGroupEntry -> groupNameInput, memberPickerList rows, createButton",
@@ -713,7 +715,7 @@ HELPER_CALLS = {
          "assert": "groupTitle and the REST entry title both carry the new name"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "addMemberButton -> addMemberList Chi -> addMemberConfirm; "
-                   "member row content-desc 'Remove Chi from this group?' -> Remove",
+                   "member row content-desc 'Remove Chi from the group' -> Remove",
          "assert": "memberList and REST members gain then drop Chi; Chi inbox/messages denied"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "inviteLinkButton -> approvalSwitch -> createLinkButton",
@@ -736,12 +738,12 @@ HELPER_CALLS = {
     "polls-reminders": (
         {"helper": "e2e_common.Client.post",
          "path": "POST /api/v1/conversations/group", "actor": "An",
-         "seed": "disposable group with Binh as the only member"},
+         "seed": "disposable group with Binh and Chi"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "chat overflow moreButton -> 'Group board' -> boardTabs",
          "assert": "boardTabs renders Reminders + Polls"},
         {"helper": "adb_ui.Device.tap_node + type_text",
-         "target": "pollAdd -> pollQuestionInput + optionInput x2 + pollCreateSubmit",
+         "target": "emptyAction (New poll) -> pollQuestionInput + optionInput x2 + pollCreateSubmit",
          "assert": "poll card lands on pollList; peer REST list agrees"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "optionControl <label> -> pollVote (and again to change)",
@@ -752,7 +754,7 @@ HELPER_CALLS = {
          "assert": "pollMeta Closed, no vote/retract controls; REST status "
                   "CLOSED and the peer vote is refused"},
         {"helper": "adb_ui.Device.tap_node + type_text",
-         "target": "reminderAdd -> reminderEditorTitleInput + reminderEditorSave; "
+         "target": "emptyAction (New reminder) -> reminderEditorTitleInput + reminderEditorSave; "
                    "reminderMenu -> Edit -> title -> Save",
          "assert": "reminder card + REST agree on title/remindAt/repeat"},
         {"helper": "adb_ui.Device.tap_node",
@@ -775,7 +777,7 @@ HELPER_CALLS = {
          "assert": "exactly one server row per flushed clientMessageId; "
                   "the 👍 reaches REST on its target"},
         {"helper": "e2e_common.Client.post",
-         "path": "POST /api/v1/conversations/group x105 + one An/Chi group",
+         "path": "POST /api/v1/conversations/group x105 + one An/Chi/Dung group",
          "assert": "the paged inbox walk reaches sj-os-<tag>-001 (Room >100)"},
         {"helper": "e2e_common.Client.patch+delete+post", "actor": "Binh+An",
          "assert": "30 edits + 30 recalls + a second-chunk marker land while "
@@ -907,7 +909,7 @@ UI_MARKERS = {
               "resource-id:pickDocumentRow", "text:unique media fixture name",
               "text:voice duration"),
     "groups-contacts": (
-        "resource-id:inboxContactsButton", "resource-id:contactList",
+        "resource-id:contactsFragment", "resource-id:contactList",
         "resource-id:createGroupEntry", "resource-id:groupNameInput",
         "resource-id:memberPickerList", "resource-id:createButton",
         "resource-id:chatToolbar", "resource-id:groupTitle",
@@ -923,14 +925,15 @@ UI_MARKERS = {
     ),
     "polls-reminders": (
         "resource-id:boardTabs", "resource-id:boardContent",
-        "resource-id:pollList", "resource-id:pollAdd",
+        "resource-id:pollList", "resource-id:pollEmpty", "resource-id:emptyAction",
         "resource-id:pollQuestionInput", "resource-id:optionInput",
         "resource-id:pollCreateSubmit", "resource-id:pollQuestion",
         "resource-id:pollMeta", "resource-id:pollOptions",
         "resource-id:optionControl", "resource-id:optionCount",
         "resource-id:pollVoterCount", "resource-id:pollVote",
         "resource-id:pollRetract", "resource-id:pollManage",
-        "resource-id:reminderList", "resource-id:reminderAdd",
+        "resource-id:reminderList", "resource-id:reminderEmpty",
+        "text:New poll", "text:New reminder",
         "resource-id:reminderEditorTitleInput", "resource-id:reminderEditorSave",
         "resource-id:reminderEditorRepeat", "resource-id:reminderTitle",
         "resource-id:reminderTime", "resource-id:reminderMenu",
@@ -1075,7 +1078,18 @@ def sanitize_text(value: str) -> str:
     return value
 
 
+_API_ERROR_TYPES = frozenset({
+    "RECALL_WINDOW_EXPIRED", "RATE_LIMITED", "TOKEN_REUSED",
+    "AI_CONSENT_REQUIRED", "TRANSLATION_UNAVAILABLE",
+    "VALIDATION_FAILED", "NOT_MEMBER", "NOT_ADMIN", "FORBIDDEN",
+    "NOT_MESSAGE_AUTHOR", "CONVERSATION_NOT_FOUND", "NOT_FOUND",
+    "UNAUTHORIZED", "ALERT_RULE_NOT_FOUND",
+})
+
+
 def redact(value: Any, key: str | None = None) -> Any:
+    if key is not None and key.casefold() == "api_error_type":
+        return value if isinstance(value, str) and value in _API_ERROR_TYPES else None
     if key is not None:
         folded = key.casefold()
         if key in REDACT_KEYS or folded in {item.casefold() for item in REDACT_KEYS}:
@@ -1097,6 +1111,21 @@ def safe_url_path(path: str) -> str:
     raw_path = re.sub(r"(?i)(/invite-links/)[^/?#]+", r"\1[REDACTED]", parsed.path)
     query = re.sub(r"(?i)(token|code|otp|password|secret)=([^&]+)", r"\1=[REDACTED]", parsed.query)
     return sanitize_text(raw_path + (f"?{query}" if query else ""))
+
+
+def _safe_api_error_type(body: Any) -> str | None:
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and code in _API_ERROR_TYPES else None
+
+
+def _failure_http_detail(response: Any) -> str:
+    """Retain only allowlisted error enums; never copy raw response values."""
+    try:
+        code = _safe_api_error_type(response.json())
+    except (AttributeError, ValueError, TypeError):
+        code = None
+    return f"HTTP {response.status}" + (f" ({code})" if code else "")
 
 
 class RecordingClient:
@@ -1127,6 +1156,9 @@ class RecordingClient:
             "request": redact(body) if body is not None else None,
             "status": response.status,
             "response": redact(response_body),
+            # Preserve only known non-secret error enums; generic code fields
+            # remain redacted (OTP, secret codes, etc.).
+            "api_error_type": _safe_api_error_type(response_body),
         })
         return response
 
@@ -1290,7 +1322,7 @@ def _actor_session(api: Any, recorder: RecordingClient, phone: str) -> dict[str,
     cached = api._cached_session(recorder, phone)
     if cached is not None:
         return cached
-    response = recorder.post("/api/v1/auth/login", body={"phone": phone, "password": api.PASSWORD})
+    response = _auth_login_with_rate_limit_backoff(recorder, phone, api.PASSWORD)
     if response.status != 200:
         raise EnvironmentFailure(f"local fixture login returned HTTP {response.status}")
     data = response.json() or {}
@@ -1496,7 +1528,7 @@ def run_chat_send_receive(row: JourneyRow, context: dict[str, Any]) -> dict[str,
                     token=author["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -1524,11 +1556,18 @@ _CHAT_REACTION_EMOJI = "👍"
 _CHAT_DELETE_CONFIRM = ("Delete", "Xóa")
 _CHAT_EDITED_MARKERS = ("Edited", "Đã chỉnh sửa")
 _CHAT_TOMBSTONE_MARKERS = ("This message was deleted", "Tin nhắn đã bị xóa")
-_CHAT_READ_MARKERS = ("Read", "Đã xem")
+_CHAT_READ_MARKERS = ("Read", "Seen", "Đã xem")
 _CHAT_SAVE_DESC = ("Save changes", "Lưu thay đổi")
 _CHAT_SEND_DESC = ("Send", "Gửi")
 _CHAT_FORWARD_TITLE = ("Forward message", "Chuyển tiếp tin nhắn")
 _CHAT_FORWARD_TARGET_TITLE = "NexaChat Team"
+
+
+def _bubble_is_read(node: Any, marker: str) -> bool:
+    # MessageBubbleBinder announces both the peer avatar and the fallback eye
+    # on the bubble. An older message's read indicator must not satisfy this probe.
+    parts = (node.desc or "").split(", ")
+    return node.clickable and marker in parts and any(label in parts for label in _CHAT_READ_MARKERS)
 
 
 def _rid_ends(node: Any, suffix: str) -> bool:
@@ -1586,6 +1625,51 @@ def _dismiss_anr_dialog(context: dict[str, Any], nodes: list[Any]) -> bool:
     return True
 
 
+def _deadline_dump(context: dict[str, Any], label: str) -> None:
+    """Best-effort forensic capture when a bounded wait expires.
+
+    A ProductFailure that carries only its message leaves the verdict
+    "rendered late vs never applied" undecidable — the offline-sync
+    investigation (run-51) burned six consecutive attempts on INDETERMINATE
+    outcomes because nothing showed the screen at the deadline. Dropping the
+    a11y tree, a screenshot, and an unfiltered logcat slice next to the row's
+    other evidence turns the next timeout into a diagnosis instead of a
+    rerun. Every capture is individually guarded: a dump error must never
+    mask the real failure.
+    """
+    row_dir = context.get("row_dir")
+    if row_dir is None:
+        return
+    try:
+        row_dir = Path(row_dir)
+        row_dir.mkdir(parents=True, exist_ok=True)
+        safe = re.sub(r"[^A-Za-z0-9_.-]+", "-", str(label)).strip("-")[:48] \
+            or "wait"
+        stem = f"deadline-{safe}-{int(time.time())}"
+        try:
+            nodes = _ui_nodes(context)
+            (row_dir / f"{stem}-ui-tree.txt").write_text(
+                sanitize_text("\n".join(node.describe() for node in nodes)) +
+                "\n", encoding="utf-8")
+        except Exception:
+            pass
+        try:
+            context["device"].screenshot(str(row_dir / f"{stem}.png"))
+        except Exception:
+            pass
+        try:
+            adb = context.get("adb")
+            if adb is not None:
+                text = adb.command("logcat", "-d", "-v", "brief", "-t", "400",
+                                   timeout=15)
+                (row_dir / f"{stem}-logcat.txt").write_text(
+                    sanitize_text(str(text)) + "\n", encoding="utf-8")
+        except Exception:
+            pass
+    except Exception:
+        pass
+
+
 def _wait_ui_node(context: dict[str, Any], predicate: Callable[[Any], bool],
                   what: str, timeout: float | None = None) -> Any:
     deadline = time.monotonic() + float(timeout or _ui_timeout(context))
@@ -1598,6 +1682,7 @@ def _wait_ui_node(context: dict[str, Any], predicate: Callable[[Any], bool],
         if match is not None:
             return match
         if time.monotonic() >= deadline:
+            _deadline_dump(context, what)
             raise ProductFailure(what)
         time.sleep(0.4)
 
@@ -1613,6 +1698,7 @@ def _wait_ui_absent(context: dict[str, Any], predicate: Callable[[Any], bool],
         if not any(predicate(node) for node in nodes):
             return
         if time.monotonic() >= deadline:
+            _deadline_dump(context, what)
             raise ProductFailure(what)
         time.sleep(0.4)
 
@@ -1623,6 +1709,7 @@ def _wait_sheet_closed(context: dict[str, Any], timeout: float = 12) -> None:
         if not any(_rid_ends(node, "messageActionsTitle") for node in _ui_nodes(context)):
             return
         time.sleep(0.4)
+    _deadline_dump(context, "the message action sheet did not dismiss")
     raise ProductFailure("the message action sheet did not dismiss")
 
 
@@ -1654,21 +1741,37 @@ def _message_bubble(context: dict[str, Any], content: str) -> Any:
     )
 
 
+def _await_action_sheet(context: dict[str, Any]) -> bool:
+    """Sent messages offer a reaction tray first. Unsent messages may open the sheet directly."""
+    deadline = time.monotonic() + 6
+    tapped = False
+    while time.monotonic() < deadline:
+        nodes = _ui_nodes(context)
+        if any(_rid_ends(node, "messageActionsTitle") for node in nodes):
+            return True
+        more = next((n for n in nodes if n.text in ("Message actions", "Thao tác với tin nhắn")
+                     and n.clickable and not _rid_ends(n, "messageBody")), None)
+        if not tapped and more is not None:
+            context["device"].tap_node(more)
+            tapped = True
+        time.sleep(0.4)
+    return False
+
+
 def _open_action_sheet(context: dict[str, Any], content: str) -> None:
-    """Long-press the rendered bubble until the action sheet title appears."""
+    """Long-press the bubble, then follow the contextual actions entry."""
     ui = context["device"]
     deadline = time.monotonic() + _ui_timeout(context)
     while True:
         bubble = _message_bubble(context, content)
         if bubble is None:
+            _deadline_dump(context, f"message bubble {content!r} was not on screen")
             raise ProductFailure(f"message bubble {content!r} was not on screen")
         ui.long_press(bubble)
-        sheet_deadline = time.monotonic() + 6
-        while time.monotonic() < sheet_deadline:
-            if any(_rid_ends(node, "messageActionsTitle") for node in _ui_nodes(context)):
-                return
-            time.sleep(0.4)
+        if _await_action_sheet(context):
+            return
         if time.monotonic() >= deadline:
+            _deadline_dump(context, "the message action sheet did not open after long-press")
             raise ProductFailure("the message action sheet did not open after long-press")
 
 
@@ -1702,7 +1805,40 @@ def _tap_sheet_action(context: dict[str, Any], labels: tuple[str, ...]) -> None:
             return
         _sheet_scroll(context)
         time.sleep(0.4)
+    _deadline_dump(context, "action not offered by the message action sheet")
     raise ProductFailure(f"action {labels!r} was not offered by the message action sheet")
+
+
+def _forward_sheet_scroll(context: dict[str, Any]) -> None:
+    """Scroll the forward picker's conversation list down by one viewport."""
+    patch = context["helpers"][2]
+    nodes = _ui_nodes(context)
+    list_node = patch.node_by_id(nodes, "forwardList")
+    if list_node is not None and getattr(list_node, "box", None):
+        left, top, right, bottom = list_node.box
+        cx = (left + right) // 2
+        context["device"].swipe(cx, bottom - 24, cx, top + 32, 300)
+        return
+    root = nodes[0] if nodes else None
+    box = getattr(root, "box", None) or (0, 0, 320, 640)
+    width, height = box[2], box[3]
+    context["device"].swipe(width // 2, int(height * 0.78), width // 2, int(height * 0.55), 300)
+
+
+def _wait_forward_target(context: dict[str, Any], desc: str) -> Any:
+    """Wait for a forward-target row, scrolling the picker list until it appears."""
+    for _ in range(8):
+        target = next(
+            (node for node in _ui_nodes(context)
+             if (node.desc or "").strip() == desc),
+            None,
+        )
+        if target is not None:
+            return target
+        _forward_sheet_scroll(context)
+        time.sleep(0.4)
+    _deadline_dump(context, "the seeded group was not offered as a forward target")
+    raise ProductFailure("the seeded group was not offered as a forward target")
 
 
 def _history_items(recorder: RecordingClient, token: str,
@@ -1763,7 +1899,6 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
     """
     _campaign_serial(context)
     _campaign_base_url(context)
-    _prepare_seeded_an(context)
     api = context["helpers"][0]
     patch = context["helpers"][2]
     recorder: RecordingClient = context["client"]
@@ -1780,25 +1915,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
     if group_heals:
         context.setdefault("seed_heals", []).extend(group_heals)
 
-    # Open the seeded direct conversation on the device.
-    row_node = patch.named_conversation_row(_ui_nodes(context), "Binh")
-    if row_node is None:
-        raise EnvironmentFailure("seed An↔Binh conversation is not visible in the device inbox")
-    ui.tap_node(row_node)
-    _wait_ui_node(
-        context,
-        lambda node: _rid_ends(node, "messageInput"),
-        "the seeded direct conversation did not open its composer",
-    )
-
     from realtime_probe import FrameReader
-
-    ws_url = recorder.base_url.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
-    factory = context.get("frame_reader_factory") or FrameReader
-    reader = factory(ws_url, binh["accessToken"])
-    context["frame_reader"] = reader
-    reader.subscribe(f"/topic/conversations.{conversation_id}")
-    reader.subscribe(f"/topic/conversations.{group_id}")
 
     tag = uuid.uuid4().hex[:8]
     msg_a = "sj-ia-" + tag          # reaction + reply target
@@ -1821,9 +1938,62 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
     ids: dict[str, str] = {}
     result: dict[str, Any] = {}
     primary_error: Exception | None = None
+    settings_to_restore: list[str] = []
     try:
+        # Read receipts require both accounts to have the preference enabled.
+        # Start the app after setup so its SettingsRepository reads the same value.
+        for actor in (an, binh):
+            token = actor["accessToken"]
+            seen = _user_settings(recorder, token).get("showSeen")
+            if not isinstance(seen, bool):
+                raise EnvironmentFailure("seed account is missing its showSeen setting")
+            if not seen:
+                settings_to_restore.append(token)
+                _patch_settings(recorder, token, {"showSeen": True})
+        if an["accessToken"] in settings_to_restore and not context.get("reset_app_data"):
+            _offline_force_stop(context)
+        _prepare_seeded_an(context)
+
+        row_node = patch.named_conversation_row(_ui_nodes(context), "Binh")
+        if row_node is None:
+            raise EnvironmentFailure("seed An↔Binh conversation is not visible in the device inbox")
+        ui.tap_node(row_node)
+        _wait_ui_node(context, lambda node: _rid_ends(node, "messageInput"),
+                      "the seeded direct conversation did not open its composer")
+
+        ws_url = recorder.base_url.replace("https://", "wss://").replace("http://", "ws://") + "/ws"
+        factory = context.get("frame_reader_factory") or FrameReader
+        reader = factory(ws_url, binh["accessToken"])
+        context["frame_reader"] = reader
+        reader.subscribe(f"/topic/conversations.{conversation_id}")
+        reader.subscribe(f"/topic/conversations.{group_id}")
+
         # --- send + react 👍 ---
-        _chat_send_text(context, msg_a)
+        try:
+            _chat_send_text(context, msg_a)
+        except ProductFailure:
+            # Capture peer state even when the UI wait fails before the normal
+            # history assertion. Do not resend or change the failed verdict.
+            probe = {"text": msg_a, "conversation_id": conversation_id}
+            try:
+                ui.screenshot(str(row_dir / "send-failure-screen.png"))
+            except Exception:
+                pass
+            try:
+                items = _history_items(recorder, binh["accessToken"], conversation_id)
+                probe["peer_matches"] = [item for item in items if item.get("content") == msg_a]
+                for item in probe["peer_matches"]:
+                    if item.get("id"):
+                        created.append((conversation_id, str(item["id"]), an))
+                drain()
+                probe["stomp_events"] = observed[-12:]
+            except Exception as error:
+                probe["probe_error"] = type(error).__name__
+            try:
+                _write_json(row_dir / "send-failure-probe.json", probe)
+            except OSError:
+                pass
+            raise
         a_rest = _history_item_by_content(recorder, binh["accessToken"], conversation_id, msg_a)
         ids["a"] = str(a_rest["id"])
         created.append((conversation_id, ids["a"], an))
@@ -1988,11 +2158,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
             lambda node: _rid_ends(node, "forwardDialogRoot"),
             "the forward picker did not open",
         )
-        target = _wait_ui_node(
-            context,
-            lambda node: (node.desc or "").strip() == _CHAT_FORWARD_TARGET_TITLE,
-            "the seeded group was not offered as a forward target",
-        )
+        target = _wait_forward_target(context, _CHAT_FORWARD_TARGET_TITLE)
         ui.tap_node(target)
         send = _wait_ui_node(
             context,
@@ -2030,8 +2196,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
             raise ProductFailure(f"peer read receipt returned HTTP {read.status}")
         _wait_ui_node(
             context,
-            lambda node: _rid_ends(node, "deliveryIcon")
-                         and (node.desc or "").strip() in _CHAT_READ_MARKERS,
+            lambda node: _bubble_is_read(node, msg_d),
             "the device did not render the peer Read receipt",
         )
         ui.screenshot(str(row_dir / "chat-interactions-read.png"))
@@ -2051,6 +2216,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         # Discover any of this run's unique markers that reached the server but
         # whose ids were not recorded yet, so the sweep is complete.
@@ -2073,7 +2239,17 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
                     token=author["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
+            except Exception as error:
+                cleanup_errors.append(type(error).__name__)
+        for token in settings_to_restore:
+            try:
+                _patch_settings(recorder, token, {"showSeen": False})
+            except Exception as error:
+                cleanup_errors.append(type(error).__name__)
+        if an["accessToken"] in settings_to_restore:
+            try:
+                _offline_force_stop(context)
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -2081,24 +2257,27 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
     if primary_error is not None:
         raise primary_error
     if context.get("cleanup_errors"):
-        raise HarnessError("one or more unique chat-interactions messages could not be soft-deleted")
-    result["cleanup"] = "unique direct and group messages soft-deleted"
+        raise HarnessError("chat-interactions cleanup could not restore the fixture")
+    result["cleanup"] = "unique messages soft-deleted and read receipt settings restored"
     return result
 
 
 # --- summary-ask ---------------------------------------------------------------
 # Conversation summary sheet + Ask this chat on the seeded An↔Binh direct.
 # The summary's scope chips are rendered client-side; the deterministic path is
-# "Last N" (UNREAD depends on the peer-read watermark). Ask uses a lookup-style
+# LAST_N, displayed as "Recent messages" (UNREAD depends on the read watermark). Ask uses a lookup-style
 # question against a seeded unique fact, so the local extractive engine answers
 # deterministically and cites the fact message itself.
 _SUMMARY_MENU_ITEM = ("Summarize conversation", "Tóm tắt trò chuyện")
-_SUMMARY_SCOPE_LAST_N = ("Last N", "N tin gần nhất")
+_SUMMARY_SCOPE_LAST_N = ("Recent messages", "Tin nhắn gần đây")
+_SUMMARY_RECENT_LIMIT = 50
+_SUMMARY_RECENT_HEADER = (f"{_SUMMARY_RECENT_LIMIT} recent messages",
+                          f"{_SUMMARY_RECENT_LIMIT} tin nhắn gần đây")
 _SUMMARY_LOCAL_BADGE = ("Local", "Cục bộ")
 _SUMMARY_CHIP_PREFIX = "↗"  # summary_citation_chip "↗ <label>" is the jumpable form
 _SUMMARY_CHIP_UNAVAILABLE = ("Unavailable", "Không khả dụng")
 _ASK_MENU_ITEM = ("Ask this chat", "Hỏi trong trò chuyện")
-_ASK_MODE_BADGE = ("From a message", "Từ tin nhắn")
+_ASK_MODE_BADGE = ("Quoted from chat", "Trích từ trò chuyện")
 _ASK_CONSENT_TITLE = ("Use AI to answer?", "Bật AI để trả lời?")
 _ASK_CONSENT_CONFIRM = ("Agree", "Đồng ý")
 _ASK_FILLER_COUNT = 14  # pushes the fact bubble off the initial viewport
@@ -2196,7 +2375,7 @@ def _ask_cited_ids(payload: dict[str, Any]) -> list[str]:
 
 
 def _wait_summary_ready(context: dict[str, Any]) -> Any:
-    """Wait for the summary sheet's READY body; report the last visible error.
+    """Wait for the recent-messages READY body; report the last visible error.
 
     Bullet rows render inside `summarySheetScroll`; uiautomator prunes the
     rows sitting below the sheet's inner viewport, so a valid summary with
@@ -2213,7 +2392,8 @@ def _wait_summary_ready(context: dict[str, Any]) -> Any:
                    if _rid_ends(node, "summaryBulletText") and _node_visible(node)]
         header = next((node for node in nodes
                        if _rid_ends(node, "summaryResultHeader")
-                       and node.text.strip() and _node_visible(node)), None)
+                       and node.text.strip().startswith(_SUMMARY_RECENT_HEADER)
+                       and _node_visible(node)), None)
         # Scrolling to expose bullets expands the sheet and slides the header
         # above the viewport — header and bullets are never co-visible on a
         # filled sheet. Latch the header at first sight (the collapsed sheet
@@ -2228,7 +2408,7 @@ def _wait_summary_ready(context: dict[str, Any]) -> Any:
         last_error = error.text.strip() if error is not None else last_error
         if time.monotonic() >= deadline:
             detail = f" (error card: {last_error!r})" if last_error else ""
-            raise ProductFailure(f"the LOCAL summary did not render its content{detail}")
+            raise ProductFailure(f"the recent-messages summary did not render its header and content{detail}")
         scroll = next((node for node in nodes
                        if _rid_ends(node, "summarySheetScroll")), None)
         if scroll is not None:
@@ -2397,8 +2577,9 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
         )
         last_n = _wait_ui_node(
             context,
-            lambda node: node.text.strip() in _SUMMARY_SCOPE_LAST_N and node.clickable,
-            "the summary scope chips did not offer Last N",
+            lambda node: node.text.strip() in _SUMMARY_SCOPE_LAST_N
+            and node.clickable and _node_visible(node),
+            "the summary scope chips did not offer Recent messages (LAST_N)",
         )
         ui.tap_node(last_n)
         header = _wait_summary_ready(context)
@@ -2424,11 +2605,13 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
         summary_verify = _call_minute_retry(lambda: recorder.post(
             f"/api/v1/conversations/{conversation_id}/summary",
             token=an["accessToken"],
-            body={"scope": "LAST_N", "limit": 50, "refresh": False},
+            body={"scope": "LAST_N", "limit": _SUMMARY_RECENT_LIMIT, "refresh": False},
         ))
         if summary_verify.status != 200:
             raise ProductFailure(f"peer REST summary returned HTTP {summary_verify.status}")
         summary_body = dict(summary_verify.json() or {})
+        if summary_body.get("scope") != "LAST_N" or summary_body.get("limit") != _SUMMARY_RECENT_LIMIT:
+            raise ProductFailure("peer REST summary did not return the requested LAST_N window")
         if summary_body.get("generatedBy") != "LOCAL":
             raise ProductFailure(
                 f"peer REST summary was not produced by the LOCAL engine: "
@@ -2437,9 +2620,30 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
             raise ProductFailure("peer REST summary covered fewer than 5 messages")
 
         # --- ask this chat -------------------------------------------------
+        # Summary may have just jumped to the same message that Ask will cite.
+        # Return to the latest message so a later successful assertion proves a jump.
+        latest_text = f"sj-ask filler {_ASK_FILLER_COUNT - 1} {tag}"
+
+        def visible_message(node: Any, text: str) -> bool:
+            return _rid_ends(node, "messageBody") and node.text.strip() == text and _node_visible(node)
+
+        if not any(visible_message(node, latest_text) for node in _ui_nodes(context)):
+            latest = _wait_ui_node(
+                context,
+                lambda node: _rid_ends(node, "scrollDownFab") and node.clickable and _node_visible(node),
+                "the chat did not offer a return to the latest messages after the summary jump",
+            )
+            ui.tap_node(latest)
+            _wait_ui_node(
+                context,
+                lambda node: visible_message(node, latest_text),
+                "the last seeded message did not enter the viewport",
+            )
         fact_visible_before = any(
-            _rid_ends(node, "messageBody") and code in (node.text or "")
-            for node in _ui_nodes(context))
+            visible_message(node, fact_content) for node in _ui_nodes(context))
+        if fact_visible_before:
+            raise EnvironmentFailure("the Ask source was already visible at the latest messages")
+        ui.screenshot(str(row_dir / "summary-ask-before-ask.png"))
         _open_chat_overflow(context, _ASK_MENU_ITEM)
         _wait_ui_node(
             context,
@@ -2458,10 +2662,22 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
             lambda node: _rid_ends(node, "askSend") and node.clickable,
             "the ask send control was not exposed",
         )
+        actual_questions = [node.text for node in _ui_nodes(context) if _rid_ends(node, "askQuestion")]
         ui.tap_node(send)
         answer_node, chips = _wait_ask_answer(context, ("Ask", "Hỏi"))
         answer_text = answer_node.text.strip()
         if secret not in answer_text:
+            probe = {"seeded_fact": fact_content, "fact_id": fact_id, "question": question,
+                     "rendered_answer": answer_text, "question_field_before_send": actual_questions,
+                     "rendered_sources": [(chip.text or "", chip.desc or "") for chip in chips]}
+            try:
+                ui.screenshot(str(row_dir / "summary-ask-answer-failed.png"))
+            except Exception:
+                pass
+            try:
+                _write_json(row_dir / "ask-failure-probe.json", probe)
+            except OSError:
+                pass
             raise ProductFailure("the ask answer did not quote the seeded fact")
         fact_chip = next(
             (chip for chip in chips
@@ -2473,7 +2689,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
                       and node.text.strip() in _ASK_MODE_BADGE
                       and _node_visible(node)), None)
         if badge is None:
-            raise ProductFailure("the EXTRACTIVE 'From a message' badge did not render")
+            raise ProductFailure("the EXTRACTIVE 'Quoted from chat' badge did not render")
         ui.screenshot(str(row_dir / "summary-ask-answer.png"))
 
         # Peer REST verify: the same question must now replay the device ask's
@@ -2501,7 +2717,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
         )
         _wait_ui_node(
             context,
-            lambda node: _rid_ends(node, "messageBody") and code in (node.text or ""),
+            lambda node: visible_message(node, fact_content),
             "the cited message did not render after the ask citation jump",
         )
         ui.screenshot(str(row_dir / "summary-ask-jump.png"))
@@ -2535,6 +2751,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
             "summary_header": header_text,
             "summary_chip": chip_label,
             "summary_rest": {"generatedBy": summary_body.get("generatedBy"),
+                             "scope": summary_body.get("scope"), "limit": summary_body.get("limit"),
                              "cached": summary_body.get("cached"),
                              "messageCount": summary_body.get("messageCount")},
             "ask_answer": "EXTRACTIVE badge + answer quotes the seeded fact",
@@ -2545,6 +2762,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         cleanup_errors: list[str] = []
         # Best-effort UI restore: leave any open sheet/dialog before the next row.
@@ -2574,7 +2792,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
                     token=binh["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -2763,6 +2981,24 @@ def _open_chat_menu(context: dict[str, Any], item_labels: tuple[str, ...]) -> No
     _tap_dialog_item(context, item_labels)
 
 
+def _inbox_list_container(nodes: list) -> Any | None:
+    """The inbox RecyclerView, by resource-id or class when the dump drops ids.
+
+    Variant dumps occasionally omit the RecyclerView's resource-id while its
+    rows and bounds are present (a11y sweep at 320x640, 200% text), which
+    made every row lookup report the row missing. The class fallback keeps
+    the bounds check honest: presence-strip nodes sit above the list box.
+    """
+    for node in nodes:
+        if _rid_ends(node, "conversationList"):
+            return node
+    for node in nodes:
+        if str(getattr(node, "attrs", {}).get("class", "") or "").endswith("RecyclerView") \
+                and getattr(node, "box", None):
+            return node
+    return None
+
+
 def _inbox_conversation_row(context: dict[str, Any], title: str | tuple,
                             nodes: list | None = None) -> Any | None:
     """Title/avatar node of a conversation row INSIDE the conversationList.
@@ -2785,8 +3021,7 @@ def _inbox_conversation_row(context: dict[str, Any], title: str | tuple,
     titles = (title,) if isinstance(title, str) else tuple(title)
     if nodes is None:
         nodes = _ui_nodes(context)
-    container = next((node for node in nodes
-                      if _rid_ends(node, "conversationList")), None)
+    container = _inbox_list_container(nodes)
     if container is None or not container.box:
         # An empty variant drops the RecyclerView from the a11y dump entirely
         # (verified: only 'No archived chats' remains) — no row can render,
@@ -2802,6 +3037,41 @@ def _inbox_conversation_row(context: dict[str, Any], title: str | tuple,
     return None
 
 
+def _inbox_conversation_row_visible(context: dict[str, Any], title: str | tuple,
+                                    nodes: list | None = None) -> Any | None:
+    """Like `_inbox_conversation_row` but also accepts a row clipped by the
+    viewport when at least half of it is still on screen.
+
+    On the 320x640 emulator the inbox header (active-now strip, wrapped
+    filter chips, label chips, Manage labels) shrinks the conversationList to
+    a sliver, so a restored top row renders partially below the fold — it is
+    present in the ui tree yet fails the fully-inside-bounds check
+    (final-journeys2 archive-preferences: Undo restored the row but the wait
+    reported it missing). A node whose visible height covers its center is
+    readable and tappable, so it counts as present; the match still requires
+    the node to exist in the dump inside the conversationList bounds.
+    """
+    titles = (title,) if isinstance(title, str) else tuple(title)
+    if nodes is None:
+        nodes = _ui_nodes(context)
+    container = _inbox_list_container(nodes)
+    if container is None or not container.box:
+        return None
+    top, bottom = container.box[1], container.box[3]
+    for node in nodes:
+        if node.text.strip() not in titles and node.desc.strip() not in titles:
+            continue
+        if not node.box:
+            continue
+        height = node.box[3] - node.box[1]
+        if height <= 0:
+            continue
+        visible = min(node.box[3], bottom) - max(node.box[1], top)
+        if visible * 2 >= height:
+            return node
+    return None
+
+
 def _open_inbox_actions(context: dict[str, Any]) -> None:
     """Long-press the seeded peer row until the actions dialog opens."""
     ui = context["device"]
@@ -2813,7 +3083,7 @@ def _open_inbox_actions(context: dict[str, Any]) -> None:
             if time.monotonic() >= deadline:
                 raise ProductFailure("the seeded peer row was not on the inbox")
             continue
-        row = _inbox_conversation_row(context, "Binh")
+        row = _inbox_conversation_row_visible(context, "Binh")
         if row is None:
             if time.monotonic() >= deadline:
                 raise ProductFailure("the seeded peer row was not on the inbox")
@@ -2844,7 +3114,9 @@ def _wait_binh_row(context: dict[str, Any], present: bool, what: str,
     else:
         deadline = time.monotonic() + float(timeout or _ui_timeout(context))
         while True:
-            if _inbox_conversation_row(context, "Binh") is None:
+            # A partially clipped row still proves the row is in the tree, so
+            # the absence wait must use the same visibility test as presence.
+            if _inbox_conversation_row_visible(context, "Binh") is None:
                 return
             if time.monotonic() >= deadline:
                 raise ProductFailure(what)
@@ -2880,7 +3152,12 @@ def _scroll_list_to_top(context: dict[str, Any], container_rid: str,
         box = getattr(container, "box", None) or (0, 0, 320, 640)
         cx = (box[0] + box[2]) // 2
         height = box[3] - box[1]
-        ui.swipe(cx, box[1] + int(height * 0.30), cx, box[3] - int(height * 0.12), 300)
+        # Mirror of the upward sweep: a down-fling must out-travel the
+        # collapsing app bar's expansion before it scrolls the list back to
+        # the top, so it continues past the container edge.
+        screen_bottom = max((node.box[3] for node in nodes if node.box), default=640)
+        ui.swipe(cx, box[1] + int(height * 0.06), cx,
+                 min(screen_bottom, box[3] + int(height * 2)), 300)
         time.sleep(0.5)
 
 
@@ -2898,7 +3175,7 @@ def _inbox_row_found_scrolled(context: dict[str, Any], title: str | tuple,
     ui = context["device"]
     for _ in range(swipes):
         nodes = _ui_nodes(context)
-        if _inbox_conversation_row(context, title, nodes) is not None:
+        if _inbox_conversation_row_visible(context, title, nodes) is not None:
             return True
         container = next((node for node in nodes
                           if _rid_ends(node, "conversationList")), None)
@@ -2907,8 +3184,16 @@ def _inbox_row_found_scrolled(context: dict[str, Any], title: str | tuple,
         box = getattr(container, "box", None) or (0, 0, 320, 640)
         cx = (box[0] + box[2]) // 2
         height = box[3] - box[1]
-        ui.swipe(cx, box[3] - int(height * 0.12), cx,
-                 box[1] + int(height * 0.30), 300)
+        # The collapsing inbox header consumes the start of an up-fling until
+        # it collapses; a gesture shorter than the bar's snap edge leaves the
+        # bar expanded and the list unmoved. When the chips wrap, the bar can
+        # be taller than the whole list viewport, so the fling must continue
+        # well above the container — the gesture still scrolls the view under
+        # its start point. Keep the start above the gesture-nav home strip:
+        # starting the fling at the bottom edge backgrounds the app.
+        screen_bottom = max((node.box[3] for node in nodes if node.box), default=640)
+        ui.swipe(cx, min(box[3] - int(height * 0.12), screen_bottom - 48), cx,
+                 max(1, box[1] - int(height * 2)), 300)
         time.sleep(0.5)
     _scroll_list_to_top(context, "conversationList")
     return False
@@ -3250,6 +3535,10 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
         result["mute"] = "muted forever caller-side; peer unaffected"
 
         _open_chat_menu(context, _PREF_MENU_UNMUTE)
+        _wait_ui_node(context, lambda node: _rid_ends(node, "alertTitle")
+                      and node.text.strip() in _PREF_MENU_MUTE,
+                      "the mute dialog did not open from the unmute entry")
+        _tap_dialog_item(context, _PREF_MENU_UNMUTE, "the mute dialog did not offer Unmute")
         _wait_inbox_entry(
             recorder, an["accessToken"], conversation_id,
             lambda entry: entry is not None and entry.get("muted") is False,
@@ -3538,6 +3827,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
         result["summary"] = "all phases passed"
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         cleanup_errors: list[str] = []
         # Back to the inbox so the next row starts from a known surface.
@@ -3582,7 +3872,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
             try:
                 deleted = recorder.delete(f"/api/v1/labels/{label_id}", token=an["accessToken"])
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"label delete HTTP {deleted.status}")
+                    cleanup_errors.append(f"label delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"label delete: {type(error).__name__}")
         for key, wanted in (("showSeen", an_settings0.get("showSeen")),
@@ -3607,7 +3897,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
                     f"/api/v1/conversations/{conversation_id}/messages/{message_id}",
                     token=author_token)
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"message HTTP {deleted.status}")
+                    cleanup_errors.append(f"message {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -4347,8 +4637,10 @@ def _screen_size(context: dict[str, Any]) -> tuple[int, int]:
         return cached
     size = (320, 640)
     try:
-        out = context["device"].shell("wm", "size")
-        match = re.search(r"(\d+)x(\d+)", out or "")
+        out = context["device"].shell("wm", "size") or ""
+        match = re.search(r"(?m)^Override size:\s*(\d+)x(\d+)", out)
+        if match is None:
+            match = re.search(r"(\d+)x(\d+)", out)
         if match:
             size = (int(match.group(1)), int(match.group(2)))
     except Exception:
@@ -4477,10 +4769,10 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
 
         # === contacts surface ==============================================
         _wait_ui_node(
-            context, lambda node: _rid_ends(node, "inboxContactsButton"),
-            "the inbox contacts entry point was not visible")
+            context, lambda node: _rid_ends(node, "contactsFragment"),
+            "the Contacts tab was not visible")
         ui.tap_node(next(node for node in _ui_nodes(context)
-                         if _rid_ends(node, "inboxContactsButton")))
+                         if _rid_ends(node, "contactsFragment")))
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "contactList"),
             "the contacts screen did not render contactList")
@@ -4530,6 +4822,25 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             "the picker did not list Binh",
             rid="name", text="Binh")
         ui.tap_node(picker_row)
+        # Verify that Binh is selected before evaluating the disabled
+        # button; a missed first tap must not masquerade as a passing guard.
+        deadline = time.monotonic() + _ui_timeout(context)
+        while True:
+            first_selection = [node for node in _list_children(context, "memberPickerList")
+                               if _rid_ends(node, "rowContent") and _node_checked(node)]
+            if len(first_selection) == 1:
+                break
+            if time.monotonic() >= deadline:
+                raise ProductFailure("the picker did not retain the first selected contact")
+            time.sleep(0.4)
+        # Exactly one other person must not permit group creation.
+        _wait_ui_node(
+            context, lambda node: _rid_ends(node, "createButton") and not _node_enabled(node),
+            "one selected contact incorrectly enabled Create")
+        second = _wait_list_row(
+            context, "memberPickerList", "the picker did not list Chi",
+            rid="name", text="Chi")
+        ui.tap_node(second)
         deadline = time.monotonic() + _ui_timeout(context)
         while True:
             # The CheckBox is accessibility-hidden; the row itself carries the
@@ -4538,10 +4849,10 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         if _rid_ends(node, "rowContent") and _node_checked(node)]
             create_button = next((node for node in _ui_nodes(context)
                                   if _rid_ends(node, "createButton")), None)
-            if selected and create_button is not None and _node_enabled(create_button):
+            if len(selected) == 2 and create_button is not None and _node_enabled(create_button):
                 break
             if time.monotonic() >= deadline:
-                raise ProductFailure("picking Binh never enabled the Create button")
+                raise ProductFailure("picking Binh and Chi never enabled the Create button")
             time.sleep(0.4)
         ui.screenshot(str(row_dir / "group-create.png"))
         ui.tap_node(create_button)
@@ -4571,12 +4882,12 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                 f"the UI-created group {title!r} never appeared in An's inbox")
         entry = _wait_group_roles(
             recorder, an_token, conversation_id,
-            {"An": "ADMIN", "Binh": "MEMBER"},
+            {"An": "ADMIN", "Binh": "MEMBER", "Chi": "MEMBER"},
             "the created group's REST members disagree with the picker selection")
         if str(entry.get("type") or "") != "GROUP":
             raise ProductFailure("the created conversation is not type GROUP")
         result["create"] = ("groupNameInput + memberPickerList created the group; "
-                            "REST members are An ADMIN + Binh")
+                            "REST members are An ADMIN + Binh + Chi")
 
         # === group detail: members agree ==================================
         toolbar = _wait_ui_node(
@@ -4596,11 +4907,11 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         deadline = time.monotonic() + _ui_timeout(context)
         while True:
             names = _member_names_ui(context)
-            if names == {"An", "Binh"}:
+            if names == {"An", "Binh", "Chi"}:
                 break
             if time.monotonic() >= deadline:
                 raise ProductFailure(
-                    f"member list {sorted(names)!r} != ['An', 'Binh']")
+                    f"member list {sorted(names)!r} != ['An', 'Binh', 'Chi']")
             time.sleep(0.4)
         admins = [node for node in _list_children(context, "memberList")
                   if _rid_ends(node, "memberRole") and node.text.strip()]
@@ -4608,7 +4919,7 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             raise ProductFailure(
                 f"expected exactly one Admin badge, saw {[n.text for n in admins]!r}")
         ui.screenshot(str(row_dir / "group-detail.png"))
-        result["member_list"] = ("group detail rendered An(Admin)+Binh and agreed "
+        result["member_list"] = ("group detail rendered An(Admin)+Binh+Chi and agreed "
                                  "with the REST member map")
 
         # === rename through the title dialog ===============================
@@ -4635,6 +4946,23 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             and str(item.get("title") or "") == title_renamed,
             "the rename never reached An's REST inbox entry")
         result["rename"] = "the title dialog renamed the group on UI and REST"
+
+        # Re-admit Chi in the add-member test while keeping Dung a true outsider
+        # for the approval journey. A newly created group always has 3 people.
+        initial_remove = _wait_ui_node(
+            context, lambda node: node.desc.strip() == "Remove Chi from the group",
+            "the initial member row did not expose Chi's remove button")
+        ui.tap_node(initial_remove)
+        _wait_ui_node(
+            context, lambda node: node.text.strip() == "Remove Chi from this group?",
+            "the initial remove confirmation did not open")
+        _tap_dialog_text(context, "Remove")
+        _wait_ui_absent(
+            context, lambda node: _rid_ends(node, "memberName") and node.text.strip() == "Chi",
+            "Chi stayed in the initial member list")
+        _wait_group_roles(
+            recorder, an_token, conversation_id, {"An": "ADMIN", "Binh": "MEMBER"},
+            "REST did not reflect the initial member removal")
 
         # === add a member through the bottom sheet =========================
         add_button = _wait_ui_node(
@@ -4671,7 +4999,7 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         # === remove the member through the row button ======================
         remove_button = _wait_ui_node(
             context,
-            lambda node: node.desc.strip() == "Remove Chi from this group?",
+            lambda node: node.desc.strip() == "Remove Chi from the group",
             "the member row did not expose Chi's remove button")
         ui.tap_node(remove_button)
         _wait_ui_node(
@@ -5079,7 +5407,7 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                 left = recorder.post(
                     f"/api/v1/conversations/{conversation_id}/leave", token=an_token)
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         if cleanup_errors:
@@ -5103,6 +5431,8 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
 _BOARD_MENU_ITEM = ("Group board",)
 _BOARD_TAB_REMINDERS = "Reminders"
 _BOARD_TAB_POLLS = "Polls"
+_NEW_POLL_LABELS = ("New poll", "Bình chọn mới")
+_NEW_REMINDER_LABELS = ("New reminder", "Nhắc hẹn mới")
 _POLL_PEER_REFRESH_TIMEOUT = 25.0  # PollFragment re-reads the board every ~15s
 _REMINDER_REPEAT_LABEL = {"NONE": "No repeat", "DAILY": "Daily",
                           "WEEKLY": "Weekly", "MONTHLY": "Monthly"}
@@ -5119,13 +5449,9 @@ def _import_reminder_clock() -> Any:
 def _reminder_clock(context: dict[str, Any]) -> Any:
     """The DB fixture for the stack under test.
 
-    The device-E2E jar serves its own database on the shared postgres
-    container — which is not necessarily the default `nexachat` schema, so the
-    caller overrides it via context["reminder_db"] or the
-    NEXACHAT_E2E_REMINDER_DB env var. reminder_clock's target validation keeps
-    the name inside the local nexa* family. An unusable target (bad env var,
-    missing helper module) is a harness/environment failure, never a product
-    verdict."""
+    The device fixture can run in a dedicated PostgreSQL container. Set
+    NEXACHAT_E2E_DB_CONTAINER for the container and NEXACHAT_E2E_REMINDER_DB
+    for the database. The clock validates both before querying the fixture."""
     override = context.get("reminder_clock")
     if override is not None:
         return override
@@ -5133,12 +5459,14 @@ def _reminder_clock(context: dict[str, Any]) -> Any:
         module = _import_reminder_clock()
         db_name = (context.get("reminder_db")
                    or os.environ.get("NEXACHAT_E2E_REMINDER_DB")
+                   or os.environ.get("NEXACHAT_E2E_DB_NAME")
                    or module.DEFAULT_DB_NAME)
-        return module.ReminderClock(db_name=db_name)
+        container = os.environ.get("NEXACHAT_E2E_DB_CONTAINER") or module.DEFAULT_CONTAINER
+        return module.ReminderClock(db_name=db_name, container=container)
     except Exception as error:
         raise EnvironmentFailure(
             "the reminder_clock DB fixture is not usable (set "
-            "NEXACHAT_E2E_REMINDER_DB to the stack's database): "
+            "NEXACHAT_E2E_REMINDER_DB and NEXACHAT_E2E_DB_CONTAINER for the fixture): "
             f"{type(error).__name__}: {error}") from error
 
 
@@ -5217,6 +5545,17 @@ def _board_tab(context: dict[str, Any], label: str) -> None:
         f"the board tab {label!r} was not rendered")
     context["device"].tap_node(node)
     time.sleep(0.6)
+
+
+def _wait_board_empty_action(context: dict[str, Any], labels: tuple[str, ...],
+                             what: str) -> Any:
+    def is_create_button(node: Any) -> bool:
+        box = node.box
+        return (_rid_ends(node, "emptyAction") and node.text.strip() in labels
+                and node.clickable and node.attrs.get("enabled") == "true"
+                and box is not None and box[0] < box[2] and box[1] < box[3])
+
+    return _wait_ui_node(context, is_create_button, what)
 
 
 def _back_to_chat(context: dict[str, Any]) -> None:
@@ -5389,7 +5728,7 @@ def _poll_meta_ui(context: dict[str, Any]) -> str:
 
 
 def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
-    """Group-board polls + reminders on a disposable An+Binh group.
+    """Group-board polls + reminders on a disposable An+Binh+Chi group.
 
     Every mutation is driven through the Android board UI; peer truth comes
     from Binh's REST client. The reminder due/next transition is pulled under
@@ -5407,11 +5746,13 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
     ui = context["device"]
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
+    chi = _actor_session(api, recorder, api.USER_B["phone"])
+    chi_id = str((chi.get("user") or {}).get("id") or "")
     an_token = an["accessToken"]
     binh_token = binh["accessToken"]
     binh_id = str((binh.get("user") or {}).get("id") or "")
     an_id = str((an.get("user") or {}).get("id") or "")
-    if not binh_id or not an_id:
+    if not all((an_id, binh_id, chi_id)) or len({an_id, binh_id, chi_id}) != 3:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
     clock = _reminder_clock(context)
     row_dir = Path(context["row_dir"])
@@ -5432,14 +5773,14 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
     try:
         created = recorder.post(
             "/api/v1/conversations/group", token=an_token,
-            body={"title": group_title, "memberIds": [binh_id]})
+            body={"title": group_title, "memberIds": [binh_id, chi_id]})
         _expect_status(created, {200, 201}, "disposable group create")
         conversation_id = str((created.json() or {}).get("id") or "")
         if not conversation_id:
             raise EnvironmentFailure("group create did not return an id")
         _wait_group_roles(
             recorder, an_token, conversation_id,
-            {"An": "ADMIN", "Binh": "MEMBER"},
+            {"An": "ADMIN", "Binh": "MEMBER", "Chi": "MEMBER"},
             "the seeded group's members disagree with the REST create")
 
         # The REST-created group reaches the device inbox via the next
@@ -5471,9 +5812,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             lambda node: _rid_ends(node, "pollEmpty") or _rid_ends(node, "pollList"),
             "the polls tab did not render its list surface")
         ui.screenshot(str(row_dir / "board-polls.png"))
-        add_poll = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "pollAdd"),
-            "the New poll control was not exposed")
+        add_poll = _wait_board_empty_action(
+            context, _NEW_POLL_LABELS, "the empty Polls tab did not expose a labeled create button")
         ui.tap_node(add_poll)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "pollQuestionInput"),
@@ -5643,9 +5983,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             lambda node: _rid_ends(node, "reminderEmpty")
             or _rid_ends(node, "reminderList"),
             "the reminders tab did not render its list surface")
-        add_reminder = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "reminderAdd"),
-            "the New reminder control was not exposed")
+        add_reminder = _wait_board_empty_action(
+            context, _NEW_REMINDER_LABELS, "the empty Reminders tab did not expose a labeled create button")
         ui.tap_node(add_reminder)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "reminderEditorTitleInput"),
@@ -5747,9 +6086,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                                     "board and REST dropped the one-off")
 
         # === daily reminder: create, fire, next occurrence, delete ==========
-        add_daily = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "reminderAdd"),
-            "the New reminder control was not exposed for the daily row")
+        add_daily = _wait_board_empty_action(
+            context, _NEW_REMINDER_LABELS, "the empty Reminders tab lost its create button after firing")
         ui.tap_node(add_daily)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "reminderEditorTitleInput"),
@@ -5858,6 +6196,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         result["summary"] = "all phases passed"
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         try:
             for _ in range(6):
@@ -5875,7 +6214,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         f"/api/v1/conversations/{conversation_id}/polls/{poll_id}",
                         token=an_token)
                     if deleted.status not in (200, 204, 404):
-                        cleanup_errors.append(f"poll delete HTTP {deleted.status}")
+                        cleanup_errors.append(f"poll delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"poll delete: {type(error).__name__}")
             try:
@@ -5896,18 +6235,19 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         f"/api/v1/conversations/{conversation_id}/reminders/{rid}",
                         token=an_token)
                     if deleted.status not in (200, 204, 404):
-                        cleanup_errors.append(f"reminder {rid} delete HTTP {deleted.status}")
+                        cleanup_errors.append(f"reminder {rid} delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"reminder sweep: {type(error).__name__}")
-            try:
-                _remove_member_rest(recorder, an_token, conversation_id, binh_id)
-            except Exception as error:
-                cleanup_errors.append(f"member sweep: {type(error).__name__}")
+            for member_id in (binh_id, chi_id):
+                try:
+                    _remove_member_rest(recorder, an_token, conversation_id, member_id)
+                except Exception as error:
+                    cleanup_errors.append(f"member sweep: {type(error).__name__}")
             try:
                 left = recorder.post(
                     f"/api/v1/conversations/{conversation_id}/leave", token=an_token)
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         if cleanup_errors:
@@ -5916,7 +6256,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         raise primary_error
     if context.get("cleanup_errors"):
         raise HarnessError("polls-reminders cleanup could not release the fixture")
-    result["cleanup"] = ("row poll/reminders removed, Binh removed and An left "
+    result["cleanup"] = ("row poll/reminders removed, Binh/Chi removed and An left "
                          "the disposable group")
     return result
 
@@ -5945,6 +6285,12 @@ _OFFLINE_FULL_BATCH_BYTES = 3000
 _OFFLINE_SIGN_OUT_LABELS = ("Sign out", "Đăng xuất")
 _OFFLINE_RETRY_LABELS = ("Retry", "Thử lại")
 _OFFLINE_SYNC_POLL_S = 180.0
+# The tail-edit assertion kept dying to the silent-pop/re-tap race inside its
+# 60s budget on the bloated e2e dataset, with no artifact separating "still
+# settling" from "never applied" (run-51 advisory probe). Widening the window
+# distinguishes a budget race from a reconcile gap — a passing run is
+# unaffected because the wait returns on the first match.
+_OFFLINE_TAIL_EDIT_WAIT_S = 300.0
 _OFFLINE_ROW_SWEEP_LIMIT = 56  # ~1-viewport page-downs per inbox row scan cycle
 
 
@@ -6390,6 +6736,7 @@ def _offline_wait_inbox_row(context: dict[str, Any], title: str | tuple,
     sweeps = 0
     while True:
         if time.monotonic() >= deadline:
+            _deadline_dump(context, what)
             raise ProductFailure(what)
         nodes = _ui_nodes(context)
         if _dismiss_occluder(context, nodes):
@@ -6467,6 +6814,7 @@ def _offline_open_direct(context: dict[str, Any],
                 time.sleep(1.0)
                 continue
         time.sleep(0.6)
+    _deadline_dump(context, "the An-Binh conversation did not open")
     raise ProductFailure("the An-Binh conversation did not open")
 
 
@@ -6483,8 +6831,7 @@ def _offline_inbox_scroll(context: dict[str, Any]) -> None:
     rows. ~28% of the list height over 650ms advances roughly two rows per
     drag, so consecutive viewports always overlap."""
     nodes = _ui_nodes(context)
-    container = next((node for node in nodes
-                      if _rid_ends(node, "conversationList")), None)
+    container = _inbox_list_container(nodes)
     box = getattr(container, "box", None) or (0, 0, 320, 640)
     cx = (box[0] + box[2]) // 2
     height = box[3] - box[1]
@@ -6524,13 +6871,19 @@ def _offline_wait_conv_body(context: dict[str, Any],
     A reopened conversation can also settle at a scroll position where the
     reconciled tail rows sit below the rendered window (run-21: three
     deterministic "reconciled tail edit was not rendered" failures with the
-    edits confirmed applied host-side). While the chat stays open, an
-    occasional upward swipe inside messageList walks the viewport toward the
-    newest rows so a present-but-off-screen match is found instead of timing
-    out. A genuinely absent message still fails on the deadline."""
+    edits confirmed applied host-side), or with the target row mostly
+    clipped above the viewport's top edge — uiautomator drops clipped
+    children, so the deadline dump showed the tail-edit row rendered as a
+    23px sliver (desc + Edited marker) while its messageBody TextView never
+    entered the tree (run-51). The periodic swipe therefore ping-pongs: three
+    swipes toward older rows (revealing content clipped above the top edge),
+    three back toward the newest rows, alternating. A genuinely absent
+    message still fails on the deadline."""
     ui = context["device"]
     deadline = time.monotonic() + timeout
     next_scroll = time.monotonic() + 8.0
+    scroll_count = 0
+    grace_used = False
     while True:
         nodes = _ui_nodes(context)
         if _dismiss_occluder(context, nodes):
@@ -6542,6 +6895,20 @@ def _offline_wait_conv_body(context: dict[str, Any],
         if hit is not None:
             return hit
         if time.monotonic() >= deadline:
+            # One last shot before the dump: if the chat popped to the inbox
+            # at the deadline, re-tap the row once and grant a short grace —
+            # the normal loop (scroll ping-pong, occluders) then runs a few
+            # more seconds and the dump captures the best possible screen
+            # instead of whichever transient state the clock hit.
+            if not grace_used and any(
+                    _rid_ends(node, "conversationList") for node in nodes):
+                row = _inbox_conversation_row(context, reopen_title)
+                if row is not None:
+                    grace_used = True
+                    ui.tap_node(row)
+                    deadline = time.monotonic() + 10.0
+                    continue
+            _deadline_dump(context, what)
             raise ProductFailure(what)
         if any(_rid_ends(node, "conversationList") for node in nodes):
             row = _inbox_conversation_row(context, reopen_title)
@@ -6549,6 +6916,14 @@ def _offline_wait_conv_body(context: dict[str, Any],
                 ui.tap_node(row)
                 time.sleep(1.2)
                 continue
+            # The row can sit far below the rendered window — the fixture
+            # seeds >100 group conversations after bumping the DM, so the
+            # post-restart inbox sorts the DM deep. Sweep the list toward
+            # older rows instead of polling a viewport that never contains
+            # it; the deadline still bounds the total search.
+            if time.monotonic() >= next_scroll:
+                _offline_inbox_scroll(context)
+                next_scroll = time.monotonic() + 1.5
         else:
             message_list = next(
                 (node for node in nodes
@@ -6559,9 +6934,19 @@ def _offline_wait_conv_body(context: dict[str, Any],
                     cx = bounds[0] + (bounds[2] - bounds[0]) // 2
                     top = bounds[1]
                     bottom = bounds[3]
-                    ui.swipe(cx, top + int((bottom - top) * 0.7),
-                             cx, top + int((bottom - top) * 0.3),
-                             duration_ms=350)
+                    span = bottom - top
+                    # Down-swipe pulls older rows into the top edge; up-swipe
+                    # walks toward the newest rows. Three each, alternating —
+                    # the target can sit on either side of the open viewport.
+                    if (scroll_count // 3) % 2 == 0:
+                        ui.swipe(cx, top + int(span * 0.3),
+                                 cx, top + int(span * 0.7),
+                                 duration_ms=350)
+                    else:
+                        ui.swipe(cx, top + int(span * 0.7),
+                                 cx, top + int(span * 0.3),
+                                 duration_ms=350)
+                    scroll_count += 1
                 next_scroll = time.monotonic() + 4.0
                 continue
         time.sleep(0.7)
@@ -6581,6 +6966,8 @@ def _offline_open_action_sheet(context: dict[str, Any], reopen_title: str,
         bubble = _message_bubble(context, content)
         if bubble is None:
             if time.monotonic() >= deadline:
+                _deadline_dump(
+                    context, f"message bubble {content!r} was not on screen")
                 raise ProductFailure(
                     f"message bubble {content!r} was not on screen")
             nodes = _ui_nodes(context)
@@ -6593,13 +6980,11 @@ def _offline_open_action_sheet(context: dict[str, Any], reopen_title: str,
             time.sleep(0.7)
             continue
         ui.long_press(bubble)
-        sheet_deadline = time.monotonic() + 6
-        while time.monotonic() < sheet_deadline:
-            if any(_rid_ends(node, "messageActionsTitle")
-                   for node in _ui_nodes(context)):
-                return
-            time.sleep(0.4)
+        if _await_action_sheet(context):
+            return
         if time.monotonic() >= deadline:
+            _deadline_dump(
+                context, "the message action sheet did not open after long-press")
             raise ProductFailure(
                 "the message action sheet did not open after long-press")
 
@@ -7220,10 +7605,12 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
     chi = _actor_session(api, recorder, api.USER_B["phone"])
+    dung = _actor_session(api, recorder, _GROUPS_DUNG_PHONE)
     an_id = str((an.get("user") or {}).get("id") or "")
     binh_id = str((binh.get("user") or {}).get("id") or "")
     chi_id = str((chi.get("user") or {}).get("id") or "")
-    if not an_id or not binh_id or not chi_id:
+    dung_id = str((dung.get("user") or {}).get("id") or "")
+    if not all((an_id, binh_id, chi_id, dung_id)) or len({an_id, binh_id, chi_id, dung_id}) != 4:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
     _TOK_PHONES = {"an": api.USER_A["phone"], "binh": api.USER_C["phone"],
                    "chi": api.USER_B["phone"]}
@@ -7268,7 +7655,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     aonly_title = f"sj-os-{tag}-aonly"
 
     seeded: dict[str, str] = {}                  # title -> conversation id
-    group_members: list[tuple[str, str]] = []    # (conv id, member uid to sweep)
+    group_members: list[tuple[str, tuple[str, ...]]] = []    # conv id + all peers
     created: list[tuple[str, str, str]] = []  # (conv, msg, author phone)
     edit_ids: list[str] = []
     recall_ids: list[str] = []
@@ -7385,7 +7772,9 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                 os.environ.get("NEXACHAT_E2E_DB_CONTAINER", "nexachat-db-1"),
                 os.environ.get("NEXACHAT_E2E_DB_NAME", "nexachat"),
                 ot_texts)
-        except Exception:
+        except Exception as error:
+            if type(error).__name__ == "FixtureDbRefused":
+                raise EnvironmentFailure("offline DB target could not be attested") from error
             db_rows = None
         if db_rows:
             matched = {row_db.get("content"): int(row_db.get("count") or 0)
@@ -7416,22 +7805,22 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
             created_group = _offline_rest_once(
                 lambda t=title: recorder.post(
                     "/api/v1/conversations/group", token=_ta(),
-                    body={"title": t, "memberIds": [binh_id]}),
+                    body={"title": t, "memberIds": [binh_id, chi_id]}),
                 {200, 201}, f"seeded group {title}")
             cid = str((created_group.json() or {}).get("id") or "")
             if not cid:
                 raise EnvironmentFailure("a seeded group create returned no id")
             seeded[title] = cid
-            group_members.append((cid, binh_id))
+            group_members.append((cid, (binh_id, chi_id)))
         created_group = _offline_rest_once(
             lambda: recorder.post(
                 "/api/v1/conversations/group", token=_ta(),
-                body={"title": aonly_title, "memberIds": [chi_id]}),
-            {200, 201}, "the An/Chi-only group")
+                body={"title": aonly_title, "memberIds": [chi_id, dung_id]}),
+            {200, 201}, "the An/Chi/Dung-only group")
         aonly_id = str((created_group.json() or {}).get("id") or "")
         if not aonly_id:
-            raise EnvironmentFailure("the An/Chi group create returned no id")
-        group_members.append((aonly_id, chi_id))
+            raise EnvironmentFailure("the An/Chi/Dung group create returned no id")
+        group_members.append((aonly_id, (chi_id, dung_id)))
 
         # Group creation writes a system message, so every seeded group carries
         # lastMessageSeq=1 and ranks by createdAt DESC under the messaged
@@ -7539,17 +7928,38 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
         # Post-relaunch the DM row has rendered the fresh last-message text
         # as its title instead of the peer name (run-31 attempt-1); either
         # string identifies the same unambiguous row.
-        _offline_open_direct(context, title=("Binh", probe_text))
+        _offline_open_direct(
+            context, title=("Binh", probe_text) + _CHAT_TOMBSTONE_MARKERS)
         _offline_wait_conv_body(
-            context, "Binh",
+            context, ("Binh", probe_text) + _CHAT_TOMBSTONE_MARKERS,
             lambda node: probe_text in (node.text or ""),
             "the post-restart peer text did not render in the direct chat",
             timeout=60)
         last_edit = edited_to[edit_src[-1]]
-        _offline_wait_conv_body(
-            context, ("Binh", probe_text, last_edit),
-            lambda node: node.text.strip() == last_edit,
-            "the reconciled tail edit was not rendered", timeout=60)
+        # After the 30-message recall burst the DM row's newest activity is a
+        # tombstone, so its inbox title/preview can render "This message was
+        # deleted" instead of the peer name or the probe text — neither of
+        # the earlier aliases then matches the row (exact-match lookup) even
+        # though it is visible at the top of the list.
+        try:
+            _offline_wait_conv_body(
+                context,
+                ("Binh", probe_text, last_edit) + _CHAT_TOMBSTONE_MARKERS,
+                lambda node: node.text.strip() == last_edit,
+                "the reconciled tail edit was not rendered",
+                timeout=_OFFLINE_TAIL_EDIT_WAIT_S)
+        except ProductFailure as failure:
+            # Cheapest discriminator (Kongming): the REST history oracle at the
+            # row's end never runs on this failure path, so fold server truth
+            # into the error — "HAS" separates a UI-scroll miss from a
+            # reconcile gap without opening the deadline dump first.
+            applied = any(item.get("content") == last_edit
+                          for item in _offline_history(
+                              recorder, _tb, conversation_id))
+            raise ProductFailure(
+                f"{failure} (server history "
+                f"{'HAS' if applied else 'does NOT have'} "
+                "the edited content)") from failure
         _wait_ui_node(
             context,
             lambda node: node.text.strip() in _CHAT_EDITED_MARKERS,
@@ -7584,7 +7994,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
             timeout=60)
         if aonly_id in _offline_inbox_ids(recorder, _tb):
             raise ProductFailure(
-                "the An/Chi-only fixture leaked into Binh's inbox")
+                "the An/Chi/Dung-only fixture leaked into Binh's inbox")
         ui.screenshot(str(row_dir / "switch-b-inbox.png"))
         _offline_sign_out(context)
         _offline_sign_in(context, api.USER_A["phone"], "An")
@@ -7623,6 +8033,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         try:
             _offline_patch(context, "restore_device_settings", before)
@@ -7675,7 +8086,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                         retry_after = 5
                     time.sleep(min(30, max(2, retry_after + 1)))
                 if deleted is not None and deleted.status not in (200, 204, 404):
-                    cleanup_errors.append(f"message delete HTTP {deleted.status}")
+                    cleanup_errors.append(f"message delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"message sweep: {type(error).__name__}")
             time.sleep(0.25)
@@ -7697,16 +8108,17 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                 response = make_call()
             return response
 
-        for conv_id, member_id in group_members:
-            try:
-                _remove_member_rest(recorder, sweep_an, conv_id, member_id)
-            except Exception as error:
-                cleanup_errors.append(f"member sweep: {type(error).__name__}")
+        for conv_id, member_ids in group_members:
+            for member_id in member_ids:
+                try:
+                    _remove_member_rest(recorder, sweep_an, conv_id, member_id)
+                except Exception as error:
+                    cleanup_errors.append(f"member sweep: {type(error).__name__}")
             try:
                 left = _cleanup_call(lambda: recorder.post(
                     f"/api/v1/conversations/{conv_id}/leave", token=sweep_an))
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         try:
@@ -7721,12 +8133,12 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     if context.get("cleanup_errors"):
         raise HarnessError("offline-sync cleanup could not release its fixtures")
     result["cleanup"] = ("queued/fixture messages soft-deleted; 106 groups "
-                         "orphaned (member removed, An left); settings restored")
+                         "orphaned (peers removed, An left); settings restored")
     return result
 
 
 SEED_PHONES = frozenset({
-    "+84900000001", "+84900000002", "+84900000003",
+    "+84900000001", "+84900000002", "+84900000003", "+84900000004",
     "+84900000101", "+84900000102",
 })
 DISPOSABLE_PASSWORD = "password123"
@@ -7771,7 +8183,8 @@ def _require_disposable_phone(phone: str) -> str:
 
 
 def _new_disposable_phone() -> str:
-    return _require_disposable_phone(f"+8499{uuid.uuid4().int % 10_000_000:07d}")
+    # Keep the complete supported mobile prefix and randomize only the subscriber number.
+    return _require_disposable_phone(f"+84993{uuid.uuid4().int % 1_000_000:06d}")
 
 
 def _new_disposable_email() -> str:
@@ -8029,6 +8442,10 @@ def _ensure_forward_target_group(api: Any, recorder: RecordingClient,
             extra_id = _search_user_id(recorder, an_token, str(fixture["phone"]))
             if extra_id and extra_id not in member_ids:
                 member_ids.append(extra_id)
+        creator_id = str((an.get("user") or {}).get("id") or "")
+        member_ids = list(dict.fromkeys(uid for uid in member_ids if uid and uid != creator_id))
+        if len(member_ids) < 2:
+            raise EnvironmentFailure("re-seeding requires two distinct eligible fixture peers")
         created = recorder.post(
             "/api/v1/conversations/group", token=an_token,
             body={"title": _CHAT_FORWARD_TARGET_TITLE, "memberIds": member_ids})
@@ -8207,15 +8624,43 @@ def run_calls_injected_notification(row: JourneyRow, context: dict[str, Any]) ->
                 raise HarnessError("injected call cleanup failed")
 
 
+def _generic_public_notifications(dump: str, forbidden: tuple[str, ...]) -> bool:
+    """API 36 dumpsys --noredact includes both private history and the public copy."""
+    message_ok = reminder_ok = False
+    for record in re.split(r"(?m)^[ \t]*NotificationRecord\(", dump)[1:]:
+        header = record.partition("\n")[0]
+        if f"pkg={PACKAGE} " not in header:
+            continue
+        if "Notification(channel=reminders " in header:
+            public = record
+            reminder_ok |= bool(re.search(
+                r"(?m)^[ \t]*android\.text=String \((?:A reminder is due|Đến giờ nhắc)\)[ \t]*$", record))
+        elif re.search(r"Notification\(channel=messages(?:_v2)? ", header):
+            parts = re.split(r"(?m)^[ \t]*publicNotification=[ \t]*$", record, maxsplit=1)
+            private = parts[0]
+            if ("vis=PRIVATE" not in header.partition(" publicVersion=")[0]
+                    or len(parts) != 2 or "Notification$MessagingStyle" not in private):
+                raise ProductFailure("message notification lacks a private conversation and public copy")
+            public = parts[1]
+            message_ok |= bool(re.search(
+                r"(?m)^[ \t]*android\.text=String \((?:You have a new message|Bạn có tin nhắn mới)\)[ \t]*$",
+                public))
+        else:
+            continue
+        if any(secret and secret in public for secret in forbidden):
+            raise ProductFailure("public notification contained the payload body")
+    if not message_ok or not reminder_ok:
+        raise ProductFailure("missing generic message or reminder notification")
+    return True
+
+
 def _wait_for_generic_shade(adb: Adb, forbidden: tuple[str, ...], timeout: float) -> str:
     deadline = time.monotonic() + timeout
     while True:
         dump = _notification_dump(adb)
-        message_ok = any(marker in dump for marker in MESSAGE_SHADE)
-        reminder_ok = any(marker in dump for marker in REMINDER_SHADE)
-        if message_ok and reminder_ok:
-            if any(secret and secret in dump for secret in forbidden):
-                raise ProductFailure("notification shade contained the payload body")
+        if any(marker in dump for marker in MESSAGE_SHADE) and any(
+                marker in dump for marker in REMINDER_SHADE):
+            _generic_public_notifications(dump, forbidden)
             return dump
         if time.monotonic() >= deadline:
             raise ProductFailure("notification shade did not show the injected generic text")
@@ -8223,10 +8668,10 @@ def _wait_for_generic_shade(adb: Adb, forbidden: tuple[str, ...], timeout: float
 
 
 def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
-    """Inject NEW_MESSAGE and REMINDER through inject_push and read the generic shade.
+    """Verify the generic public message and reminder copies after debug injection.
 
-    The notification copy is the generic string, not the message or reminder
-    body. Evidence is labeled INJECTED. This does not claim a live provider push.
+    The private MessagingStyle history is intentionally visible when unlocked.
+    This does not claim a live provider push or a particular lockscreen setting.
     """
     serial = _campaign_serial(context)
     _campaign_base_url(context)
@@ -8280,7 +8725,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
             "label": "INJECTED",
             "message_shade": True,
             "reminder_shade": True,
-            "payload_body_in_shade": False,
+            "payload_body_in_public_copy": False,
         }
     except Exception as error:
         primary_error = error
@@ -8297,7 +8742,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
                     token=binh["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"message HTTP {deleted.status}")
+                    cleanup_errors.append(f"message {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if reminder_id:
@@ -8307,7 +8752,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
                     token=an["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"reminder HTTP {deleted.status}")
+                    cleanup_errors.append(f"reminder {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -8318,7 +8763,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
 
 def _expect_status(response: Any, allowed: set[int], what: str) -> None:
     if response.status not in allowed:
-        raise ProductFailure(f"{what} returned HTTP {response.status}")
+        raise ProductFailure(f"{what} returned {_failure_http_detail(response)}")
 
 
 def _read_otp(mail: Any, email: str) -> str:
@@ -8339,11 +8784,16 @@ def _register_disposable(client: Any, phone: str, name: str) -> dict[str, Any]:
     user = data.get("user") or {}
     if not data.get("accessToken") or user.get("phone") != phone:
         raise EnvironmentFailure("disposable registration did not return the requested account")
+    _manifest_record(client, phone, DISPOSABLE_PASSWORD, name, user.get("id"))
     return data
 
 
 def _verify_recovery_email(client: Any, mail: Any, token: str, email: str) -> None:
-    requested = client.put("/api/v1/users/me/email", token=token, body={"email": email})
+    requested = client.put(
+        "/api/v1/users/me/email",
+        token=token,
+        body={"email": email, "password": DISPOSABLE_PASSWORD},
+    )
     _expect_status(requested, {202}, "recovery email request")
     code = _read_otp(mail, email)
     verified = client.post("/api/v1/users/me/email/verify", token=token, body={"code": code})
@@ -8395,12 +8845,41 @@ def _complete_password_reset(context: dict[str, Any], mail: Any, phone: str, ema
     _expect_status(stale, {400}, "previous reset code after resend")
     fresh = _confirm_reset(client, phone, resent_code, REPLACEMENT_PASSWORD + "-2")
     _expect_status(fresh, {204}, "resent reset code")
+    _manifest_rotate(client, phone, REPLACEMENT_PASSWORD + "-2")
 
 
 def _import_disposable_stack():
     if str(E2E_DIR) not in sys.path:
         sys.path.insert(0, str(E2E_DIR))
     return importlib.import_module("disposable_stack")
+
+
+def _import_e2e_accounts():
+    if str(E2E_DIR) not in sys.path:
+        sys.path.insert(0, str(E2E_DIR))
+    return importlib.import_module("e2e_accounts")
+
+
+def _manifest_record(client: Any, phone: str, password: str, name: str,
+                     user_id: Any = None) -> None:
+    """Best-effort manifest write for a harness-registered disposable (GH#322)."""
+    try:
+        _import_e2e_accounts().record(
+            phone, password, source=f"stable_journeys:{name}",
+            backend=str(getattr(client, "base_url", "") or ""),
+            user_id=user_id, display_name=name)
+    except Exception:  # noqa: BLE001 - bookkeeping must never break a row
+        pass
+
+
+def _manifest_rotate(client: Any, phone: str, new_password: str) -> None:
+    """Track the final password after a journey rotates it mid-run (GH#322)."""
+    try:
+        _import_e2e_accounts().rotate_password(
+            phone, new_password,
+            backend=str(getattr(client, "base_url", "") or ""))
+    except Exception:  # noqa: BLE001 - bookkeeping must never break a row
+        pass
 
 
 # Rows that provision their own backend through apply_server_env when --dstack
@@ -8435,7 +8914,7 @@ def _dstack_apply_server_env(context: dict[str, Any], api: Any) -> Callable[[dic
                 "--spring.mail.properties.mail.smtp.starttls.required=false",
             ])
         try:
-            stack.start()
+            state = stack.start()
         except Exception:
             try:
                 stack.stop()
@@ -8988,7 +9467,7 @@ def _a11y_open_screen(context: dict[str, Any], screen: str, group_title: str) ->
     if screen == "contacts":
         entry = _wait_ui_node(
             context,
-            lambda node: _rid_ends(node, "inboxContactsButton"),
+            lambda node: _rid_ends(node, "contactsFragment"),
             "the inbox contacts button was not exposed")
         ui.tap_node(entry)
         _wait_ui_node(
@@ -9047,8 +9526,11 @@ def _a11y_sweep_cell(context: dict[str, Any], oracle: Any, density: float,
         "status": "PASS" if report["ok"] else "FINDINGS",
         "node_count": report["node_count"],
         "interactive_count": report["interactive_count"],
-        "checks": {check: {"ok": entry["ok"], "count": entry["count"]}
-                   for check, entry in report["checks"].items()},
+        "checks": {check: {
+                       "ok": entry["ok"], "count": entry["count"],
+                       "clipped_skipped_count": entry.get("clipped_skipped_count", 0),
+                       "framework_skipped_count": entry.get("framework_skipped_count", 0),
+                   } for check, entry in report["checks"].items()},
     })
     if not report["ok"]:
         # Keep the evidence bounded: the first findings per check carry the
@@ -9089,9 +9571,11 @@ def run_accessibility_sweep(row: JourneyRow, context: dict[str, Any]) -> dict[st
     oracle = _import_a11y_oracle()
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
+    chi = _actor_session(api, recorder, api.USER_B["phone"])
+    chi_id = str((chi.get("user") or {}).get("id") or "")
     an_id = str((an.get("user") or {}).get("id") or "")
     binh_id = str((binh.get("user") or {}).get("id") or "")
-    if not an_id or not binh_id:
+    if not all((an_id, binh_id, chi_id)) or len({an_id, binh_id, chi_id}) != 3:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
 
     tag = uuid.uuid4().hex[:8]
@@ -9104,7 +9588,7 @@ def run_accessibility_sweep(row: JourneyRow, context: dict[str, Any]) -> dict[st
     created_group = _offline_rest_once(
         lambda: recorder.post(
             "/api/v1/conversations/group", token=an["accessToken"],
-            body={"title": group_title, "memberIds": [binh_id]}),
+            body={"title": group_title, "memberIds": [binh_id, chi_id]}),
         {200, 201}, "sweep group create")
     group_id = str((created_group.json() or {}).get("id") or "")
     if not group_id:
@@ -9254,7 +9738,13 @@ def _auth_reader_factory(context: dict[str, Any]) -> Any:
     if str(DEVICE_DIR) not in sys.path:
         sys.path.insert(0, str(DEVICE_DIR))
     from realtime_probe import FrameReader
-    return FrameReader
+
+    def open_reader(url: str, token: str) -> Any:
+        # The native client does not send an Origin header. The barrier uses a
+        # different loopback port from its upstream WebSocket server.
+        return FrameReader(url, token, native_client=True)
+
+    return open_reader
 
 
 def _auth_note(scenarios: list[dict[str, Any]], name: str, evidence: str) -> None:
@@ -9274,10 +9764,9 @@ def _auth_login_with_rate_limit_backoff(client: Any, phone: str,
     """POST /auth/login, retrying once after a bounded 429 backoff.
 
     Serial board runs push the per-phone login limiter over the edge; the
-    server answers HTTP 429 with error.details.retryAfterSeconds. Sleep
-    exactly that long and retry ONCE when the hint is present and at most
-    the bound; a second 429, a missing hint, or a larger hint is returned
-    to the caller so the rate limit surfaces, never masked.
+    server answers HTTP 429 with error.details.retryAfterSeconds. Wait the
+    hinted time plus its fractional-second rounding allowance within the
+    bound, then retry once. A second 429 or invalid hint remains visible.
     """
     response = _auth_login_once(client, phone, password)
     if response.status == 429:
@@ -9287,7 +9776,7 @@ def _auth_login_with_rate_limit_backoff(client: Any, phone: str,
         except (TypeError, ValueError):
             retry_after = 0
         if 1 <= retry_after <= _AUTH_LOGIN_BACKOFF_MAX_SECONDS:
-            time.sleep(retry_after)
+            time.sleep(min(retry_after + 1, _AUTH_LOGIN_BACKOFF_MAX_SECONDS))
             response = _auth_login_once(client, phone, password)
     return response
 
@@ -9309,8 +9798,8 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
     _auth_note(scenarios, "register",
                "201 with a token pair; duplicate phone rejected with HTTP 409")
 
-    def login(password: str) -> dict[str, Any]:
-        response = _auth_login_with_rate_limit_backoff(client, phone, password)
+    def login(password: str, *, actor_phone: str = phone) -> dict[str, Any]:
+        response = _auth_login_with_rate_limit_backoff(client, actor_phone, password)
         _expect_status(response, {200}, "auth login")
         data = response.json() or {}
         if not data.get("accessToken") or not data.get("refreshToken"):
@@ -9322,8 +9811,7 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
     _expect_status(me, {200}, "users/me after login")
     _auth_note(scenarios, "login", "200; /users/me confirms the disposable identity")
 
-    bad = client.post("/api/v1/auth/login",
-                      body={"phone": phone, "password": "not-the-account-password"})
+    bad = _auth_login_with_rate_limit_backoff(client, phone, "not-the-account-password")
     _expect_status(bad, {401}, "invalid credential login")
     _auth_note(scenarios, "invalid-credentials-rest",
                "wrong password rejected with HTTP 401")
@@ -9353,33 +9841,54 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
     _expect_status(out, {204}, "logout")
     _expect_status(client.get("/api/v1/users/me", token=session["accessToken"]),
                    {401}, "logout access token rejection")
-    _expect_status(client.post("/api/v1/auth/refresh",
-                               body={"refreshToken": session["refreshToken"]}),
-                   {401}, "logout refresh token rejection")
+    _expect_status(client.get("/api/v1/users/me", token=concurrent["accessToken"]),
+                   {401}, "concurrent access token cutoff after logout")
     survived = client.post("/api/v1/auth/refresh",
                            body={"refreshToken": concurrent["refreshToken"]})
     _expect_status(survived, {200},
                    "concurrent-session refresh after single logout")
+    surviving_session = survived.json() or {}
+    if not surviving_session.get("accessToken") or not surviving_session.get("refreshToken"):
+        raise ProductFailure("concurrent-session refresh did not return a token pair")
     me = client.get("/api/v1/users/me",
-                    token=(survived.json() or {}).get("accessToken"))
+                    token=surviving_session.get("accessToken"))
     _expect_status(me, {200}, "users/me after the concurrent session rotated")
+    # Check reuse after proving that plain logout preserved the other lineage.
+    reused = client.post("/api/v1/auth/refresh",
+                         body={"refreshToken": session["refreshToken"]})
+    _expect_status(reused, {401}, "logout refresh token rejection")
+    if ((reused.json() or {}).get("error") or {}).get("code") != "TOKEN_REUSED":
+        raise ProductFailure("logged-out refresh token was rejected without TOKEN_REUSED")
+    survivor = client.post("/api/v1/auth/refresh",
+                           body={"refreshToken": surviving_session["refreshToken"]})
+    _expect_status(survivor, {200}, "concurrent refresh after logged-out token reuse")
+    _expect_status(client.get("/api/v1/users/me",
+                              token=(survivor.json() or {}).get("accessToken")),
+                   {200}, "concurrent identity after logged-out token reuse")
     _auth_note(scenarios, "logout",
-               "204; the logged-out session's access and refresh tokens are "
-               "rejected while a concurrent session recovers by rotating its "
-               "kept refresh token")
+               "204 and both existing access tokens are rejected. Reusing a "
+               "logged-out token without a rotated successor returns TOKEN_REUSED "
+               "but does not revoke the other device's refresh lineage")
 
-    # Logout-all must kill every session, not only the one that called it.
-    session = login(DISPOSABLE_PASSWORD)
-    concurrent = login(DISPOSABLE_PASSWORD)
-    out = client.post("/api/v1/auth/logout-all", token=session["accessToken"])
-    _expect_status(out, {204}, "logout-all")
-    for label, dead in (("issuing session", session),
-                        ("concurrent session", concurrent)):
-        _expect_status(client.get("/api/v1/users/me", token=dead["accessToken"]),
-                       {401}, f"logout-all {label} access token rejection")
+    def check_logout_all(issuer: dict[str, Any], concurrent: dict[str, Any],
+                         check_concurrent: bool) -> None:
+        out = client.post("/api/v1/auth/logout-all", token=issuer["accessToken"])
+        _expect_status(out, {204}, "logout-all")
+        for label, session in (("issuing session", issuer), ("concurrent session", concurrent)):
+            _expect_status(client.get("/api/v1/users/me", token=session["accessToken"]),
+                           {401}, f"logout-all {label} access token rejection")
+        label, dead = ("concurrent session", concurrent) if check_concurrent else ("issuing session", issuer)
         _expect_status(client.post("/api/v1/auth/refresh",
                                    body={"refreshToken": dead["refreshToken"]}),
                        {401}, f"logout-all {label} refresh token rejection")
+
+    # Strict reuse can close every remaining lineage. Test each first refresh on its own account.
+    check_logout_all(login(DISPOSABLE_PASSWORD), login(DISPOSABLE_PASSWORD), True)
+    extra_phone = _new_disposable_phone()
+    extra = _register_disposable(client, extra_phone, "Journey Logout All")
+    accounts.append({"label": "logout-all", "phone": extra_phone,
+                     "password": DISPOSABLE_PASSWORD, "token": None})
+    check_logout_all(extra, login(DISPOSABLE_PASSWORD, actor_phone=extra_phone), False)
     _auth_note(scenarios, "logout-all",
                "204; both the issuing session and a concurrent second session "
                "lose their access and refresh tokens")
@@ -9390,15 +9899,16 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
                            body={"oldPassword": DISPOSABLE_PASSWORD,
                                  "newPassword": _AUTH_NEW_PASSWORD})
     _expect_status(changed, {204}, "password change")
-    _expect_status(client.post("/api/v1/auth/login",
-                               body={"phone": phone, "password": DISPOSABLE_PASSWORD}),
+    accounts[0]["password"] = _AUTH_NEW_PASSWORD
+    accounts[0]["token"] = None
+    _manifest_rotate(client, phone, _AUTH_NEW_PASSWORD)
+    _expect_status(_auth_login_with_rate_limit_backoff(client, phone, DISPOSABLE_PASSWORD),
                    {401}, "old password rejection")
     session = login(_AUTH_NEW_PASSWORD)
     me = client.get("/api/v1/users/me", token=session["accessToken"])
     _expect_status(me, {200}, "users/me with post-change session")
     _auth_note(scenarios, "password-change",
                "204; old password 401, new password 200")
-    accounts[0]["password"] = _AUTH_NEW_PASSWORD
     accounts[0]["token"] = session["accessToken"]
 
 
@@ -9520,13 +10030,33 @@ def _auth_paused_frame(context: dict[str, Any], client: Any, base_url: str,
                     pass
 
 
+def _auth_fill_with_focus_retry(context: dict[str, Any], field: str, value: str) -> None:
+    """Retry only a missing field/focus; never retry an authentication request."""
+    patch = context["helpers"][2]
+    for attempt in range(2):
+        try:
+            _dismiss_occluder(context, _ui_nodes(context))
+            patch.fill_login_field(context["device"], field, value)
+            return
+        except Exception as error:
+            retryable = str(error) in (
+                f"login field {field} is not visible",
+                f"login field {field} did not receive input focus",
+            )
+            if not retryable or attempt == 1:
+                _deadline_dump(context, "auth-focus-" + field)
+                raise
+            print(f"[ROW PROGRESS] auth focus retry: {field}", flush=True)
+            time.sleep(0.7)
+
+
 def _auth_invalid_login_ui(context: dict[str, Any], phone: str) -> None:
     """Wrong password must keep the form and render the accessible error."""
     patch = context["helpers"][2]
     ui = context["device"]
-    patch.fill_login_field(ui, "phoneInput", phone)
+    _auth_fill_with_focus_retry(context, "phoneInput", phone)
     ui.key("KEYCODE_BACK")
-    patch.fill_login_field(ui, "passwordInput", "not-the-account-password")
+    _auth_fill_with_focus_retry(context, "passwordInput", "not-the-account-password")
     context["adb"].command("shell", "input", "keyevent", "4",
                            timeout=15, check=False)
     time.sleep(1)
@@ -9558,15 +10088,19 @@ def _auth_sign_out_all(context: dict[str, Any]) -> None:
     confirm = _wait_ui_node(
         context,
         lambda node: node.text.strip() in _AUTH_LOGOUT_ALL_LABELS
-                     and node.clickable and not _rid_ends(node, "logoutAllRow"),
+                     and node.clickable and bool(node.box) and _rid_ends(node, "button1"),
         "the Sign out all devices confirmation was not rendered")
+    print("[ROW PROGRESS] auth: confirmed Sign out all devices", flush=True)
     ui.tap_node(confirm)
     patch = context["helpers"][2]
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if patch.login_form_visible(_ui_nodes(context)):
+        nodes = _ui_nodes(context)
+        if patch.login_form_visible(nodes):
             return
+        _dismiss_occluder(context, nodes)
         time.sleep(0.7)
+    _deadline_dump(context, "auth-logout-all")
     raise EnvironmentFailure("the login form did not appear after Sign out all devices")
 
 
@@ -9603,12 +10137,14 @@ def _auth_device_scenarios(context: dict[str, Any], client: Any,
     accounts.append({"label": "ui-b", "phone": phone_b,
                      "password": DISPOSABLE_PASSWORD, "token": None})
 
-    nodes = _ui_nodes(context)
-    if patch.inbox_visible(nodes):
-        _offline_sign_out(context)
+    _offline_relaunch(context)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if patch.login_form_visible(_ui_nodes(context)):
+        nodes = _ui_nodes(context)
+        if patch.login_form_visible(nodes):
+            break
+        if patch.inbox_visible(nodes):
+            _offline_sign_out(context)
             break
         time.sleep(0.7)
     else:
@@ -9846,11 +10382,30 @@ def _kill_orphan_uiautomators(adb: Adb) -> list[str]:
     return killed
 
 
+def _capture_pre_cleanup_failure(context: dict[str, Any], error: Exception) -> None:
+    """Capture pre-cleanup evidence without replacing the original exception."""
+    try:
+        directory = Path(context["row_dir"]) / "pre-cleanup"
+        directory.mkdir(parents=True, exist_ok=True)
+        capture = _capture_row_artifacts(
+            directory, context["device"], context["helpers"][2],
+            context.get("capture_baseline", set()), context["client"],
+            context.get("stomp_events", []), context.get("capture_record_start", 0))
+        _write_json(directory / "failure.json", {
+            "status": _status_for_error(error), "reason": sanitize_text(str(error))[:1000],
+            "captures": capture, "room_db": "NOT_CAPTURED",
+        })
+        context["pre_cleanup_evidence"] = {"directory": "pre-cleanup", "captures": capture}
+    except Exception as capture_error:
+        context["pre_cleanup_evidence"] = {"status": "INCOMPLETE",
+                                           "error": type(capture_error).__name__}
+
+
 def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                  runner: Callable[[JourneyRow, dict[str, Any]], dict[str, Any]] | None = None,
                  *, max_attempts: int = ATTEMPTS_PER_ROW) -> list[dict[str, Any]]:
-    if max_attempts != ATTEMPTS_PER_ROW:
-        raise ValueError("the campaign allows exactly one rerun per row")
+    if max_attempts not in (1, ATTEMPTS_PER_ROW):
+        raise ValueError("the campaign allows at most one rerun per row")
     selected = tuple(rows)
     context["selected_ids"] = tuple(row.id for row in selected)
     run_row = runner or _capability_runner
@@ -9862,10 +10417,15 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
         status = "NOT_RUN"
         reason = None
         assertions: dict[str, Any] = {}
-        for attempt in range(1, ATTEMPTS_PER_ROW + 1):
+        for attempt in range(1, max_attempts + 1):
+            print(f"[ROW START] {row.id} attempt-{attempt}", flush=True)
+            row_started = time.monotonic()
+            reason = None
+            assertions = {}
             context.update({"row": row, "row_dir": row_dir / f"attempt-{attempt}",
                             "attempt": attempt, "stomp_events": [],
-                            "cleanup_errors": [], "seed_heals": []})
+                            "cleanup_errors": [], "seed_heals": [],
+                            "pre_cleanup_evidence": None})
             attempt_dir: Path = context["row_dir"]
             attempt_dir.mkdir(parents=True, exist_ok=True)
             record_start = len(context["client"].records)
@@ -9879,6 +10439,8 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                 baseline = set(raw.splitlines())
             except Exception:
                 baseline = set()
+            context["capture_baseline"] = baseline
+            context["capture_record_start"] = record_start
             try:
                 if row.capability_gap and runner is None:
                     raise CapabilityBlocked(row.capability_gap)
@@ -9895,16 +10457,32 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                 if context.get("cleanup_errors"):
                     assertions = {"cleanup_errors": list(context["cleanup_errors"])}
             finally:
-                captures = _capture_row_artifacts(
-                    attempt_dir, device, patch, baseline, context["client"],
-                    context["stomp_events"], record_start,
-                )
+                primary_status = status
+                try:
+                    captures = _capture_row_artifacts(
+                        attempt_dir, device, patch, baseline, context["client"],
+                        context["stomp_events"], record_start,
+                    )
+                except Exception as capture_error:
+                    captures = {"capture_error": type(capture_error).__name__}
+                cleanup_errors = list(context.get("cleanup_errors") or [])
+                cleanup_status = ("FAILED" if cleanup_errors else
+                                  "REPORTED" if assertions.get("cleanup") else "NOT_REPORTED")
+                if cleanup_errors:
+                    assertions["cleanup_errors"] = cleanup_errors
+                    if status == "PASS":
+                        status = "FAIL_HARNESS_OR_ENVIRONMENT"
+                        reason = "row cleanup failed"
                 if captures.get("fatal_or_anr"):
                     status = "FAIL_PRODUCT"
                     reason = reason or "logcat contained a FATAL EXCEPTION or ANR during this row"
-                if captures.get("screenshot_error") or captures.get("logcat_error"):
-                    status = "FAIL_HARNESS_OR_ENVIRONMENT"
-                    reason = reason or "required screenshot or logcat evidence could not be captured"
+                if (captures.get("capture_error") or captures.get("screenshot_error")
+                        or captures.get("logcat_error") or captures.get("ui_tree_error")):
+                    # Capture failure is a separate evidence defect. Do not
+                    # turn a proven product assertion failure into a harness failure.
+                    if status == "PASS":
+                        status = "FAIL_HARNESS_OR_ENVIRONMENT"
+                        reason = "required evidence could not be captured"
                 if context.get("frame_reader") is not None:
                     try:
                         context["frame_reader"].close()
@@ -9915,9 +10493,13 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                     "row_id": row.id, "attempt": attempt, "status": status,
                     "reason": reason, "assertions": assertions, "captures": captures,
                     "seed_heals": list(context.get("seed_heals") or []),
+                    "primary_status": primary_status, "cleanup_status": cleanup_status,
+                    "pre_cleanup_evidence": context.get("pre_cleanup_evidence"),
                 })
+            print(f"[ROW {status}] {row.id} attempt-{attempt} ({time.monotonic()-row_started:.1f}s): {reason or ''}", flush=True)
             attempts.append({"number": attempt, "status": status,
-                             "reason": reason,
+                             "reason": reason, "primary_status": primary_status,
+                             "cleanup_status": cleanup_status,
                              "evidence_dir": attempt_dir.relative_to(context["evidence_root"]).as_posix()})
             if status in {"PASS", "BLOCKED_CAPABILITY"}:
                 break
@@ -9929,9 +10511,35 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
     return results
 
 
+def _cleanup_manifest_accounts(context: dict[str, Any]) -> dict[str, Any]:
+    """Run the GH#322 manifest cleanup through the campaign REST client.
+
+    Opt-in only (--cleanup / NEXACHAT_E2E_CLEANUP=1). Any failure here is
+    reported inside the result, never raised: the campaign verdict was
+    already computed from the rows.
+    """
+    try:
+        e2e_accounts = _import_e2e_accounts()
+    except Exception as error:  # noqa: BLE001
+        return {"status": "unavailable", "reason": type(error).__name__}
+    client = context.get("client")
+    base_url = str(context.get("base_url") or "").rstrip("/")
+    if client is None or not base_url:
+        return {"status": "skipped", "reason": "no REST client or base_url in context"}
+    try:
+        return e2e_accounts.cleanup(
+            base_url, lambda message: print(f"[cleanup] {message}"),
+            client=client)
+    except Exception as error:  # noqa: BLE001 - cleanup must never fail a run
+        return {"status": "error", "reason": type(error).__name__}
+
+
 def snapshot_settings(adb: Adb, patch: Any) -> dict[str, str]:
     values = patch.settings_snapshot()
     values["night_mode"] = adb.command("shell", "cmd", "uimode", "night", timeout=20)
+    # The effective device locale lives on persist.sys.locale — system_locales
+    # alone does not describe what apps render on API 33+.
+    values["device_locale"] = adb.command("shell", "getprop", "persist.sys.locale", timeout=20)
     return values
 
 
@@ -9951,6 +10559,13 @@ def restore_settings(adb: Adb, patch: Any, before: dict[str, str]) -> dict[str, 
     except Exception as error:
         failures.append(f"network/font/locale restore: {type(error).__name__}")
     try:
+        saved_device_locale = before.get("device_locale")
+        if saved_device_locale not in (None, "", "null"):
+            adb.command("shell", "cmd", "locale", "set-device-locale",
+                        saved_device_locale, timeout=20)
+    except Exception as error:
+        failures.append(f"device-locale restore: {type(error).__name__}")
+    try:
         adb.command("shell", "cmd", "uimode", "night", _night_mode_value(before["night_mode"]), timeout=20)
     except Exception as error:
         failures.append(f"night-mode restore: {type(error).__name__}")
@@ -9968,10 +10583,14 @@ def set_accessibility_variant(adb: Adb, variant: dict[str, str]) -> None:
         raise HarnessError("unexpected accessibility locale")
     adb.command("shell", "settings", "put", "system", "font_scale", variant["font_scale"])
     adb.command("shell", "cmd", "uimode", "night", variant["night"])
-    # `cmd locale set` does not exist on this emulator's locale service
-    # (API 36 exposes only `help`); the system_locales setting is the
-    # working per-device locale switch here.
+    # API 33+ moved the effective locale to LocaleManagerService: a bare
+    # system_locales write persists but does not reconfigure apps (post-
+    # v1.2.18 sweep: every vi-VN cell captured English UI while
+    # persist.sys.locale stayed en-US). `cmd locale set-device-locale` is the
+    # switch that actually reaches the app; the settings write stays so the
+    # snapshot key keeps reporting what the sweep asked for.
     adb.command("shell", "settings", "put", "system", "system_locales", variant["locale"])
+    adb.command("shell", "cmd", "locale", "set-device-locale", variant["locale"])
 
 
 def preflight(base_url: str, apk: Path, adb: Adb, recorder: RecordingClient,
@@ -10012,7 +10631,7 @@ def with_settings_restored(action: Callable[[], Any], restore: Callable[[], Any]
 
 def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
                  apk: Path, evidence_dir: Path, reset_app_data: bool = False,
-                 dstack: bool = False,
+                 dstack: bool = False, cleanup: bool = False,
                  adb_adapter: Adb | None = None,
                  runner: Callable[[JourneyRow, dict[str, Any]], dict[str, Any]] | None = None) -> dict[str, Any]:
     selected = tuple(rows)
@@ -10092,7 +10711,10 @@ def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
             install_apk(apk, adb)
             summary["apk_sha256"] = sha256_file(apk)
             patch.prepare_network(before)
-            summary["rows"] = execute_rows(selected, context, runner or run_registered_row)
+            summary["rows"] = execute_rows(
+                selected, context, runner or run_registered_row,
+                max_attempts=1 if os.environ.get("NEXACHAT_UI_ONE_ATTEMPT") == "1"
+                else ATTEMPTS_PER_ROW)
             statuses = {item["status"] for item in summary["rows"]}
             if "FAIL_PRODUCT" in statuses:
                 summary["status"] = "FAIL_PRODUCT"
@@ -10104,12 +10726,17 @@ def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
                 summary["status"] = "PASS"
             else:
                 summary["status"] = "NOT_RUN"
+            if cleanup:
+                # Opt-in GH#322 sweep: tombstone manifest accounts that the
+                # harness registered on this backend. Per-account best effort;
+                # the counts are evidence only and never move the verdict.
+                summary["account_cleanup"] = _cleanup_manifest_accounts(context)
 
         def restore_selected() -> None:
             after = restore_settings(adb, patch, before)
             summary["settings_after_restore"] = after
             keys = ("wifi_on", "mobile_data", "airplane_mode_on", "font_scale",
-                    "system_locales", "navigation_mode")
+                    "system_locales", "device_locale", "navigation_mode")
             summary["settings_restored"] = all(after.get(key) == before.get(key) for key in keys)
             summary["night_mode_restored"] = _night_mode_value(after.get("night_mode", "")) == _night_mode_value(before["night_mode"])
 
@@ -10128,7 +10755,16 @@ def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
 
 
 def _finish_run(summary: dict[str, Any], run_root: Path, recorder: RecordingClient) -> dict[str, Any]:
-    _write_json(run_root / "run-summary.json", summary)
+    # Redact the report, but retain only the internally generated exact
+    # source/APK identifiers. A six-digit OTP regex must not corrupt a SHA.
+    clean_summary = redact(summary)
+    for identity_key, width in (("git_head", 40), ("stable_journeys_sha256", 64),
+                                ("apk_sha256", 64)):
+        value = summary.get(identity_key)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{%d}" % width, value):
+            clean_summary[identity_key] = value
+    (run_root / "run-summary.json").write_text(
+        json.dumps(clean_summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_json(run_root / "preflight-rest-transcript.json", recorder.records)
     return summary
 
@@ -10178,6 +10814,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dstack", action="store_true",
                         help="let mail/OTP rows provision a disposable backend via "
                              "tools/e2e/disposable_stack.py instead of staying blocked")
+    parser.add_argument("--cleanup", action="store_true",
+                        help="after the rows run, tombstone every e2e account the "
+                             "manifest recorded on this backend "
+                             "(NEXACHAT_E2E_CLEANUP=1); never changes the verdict")
     return parser
 
 
@@ -10200,10 +10840,12 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if not args.evidence_dir:
             raise HarnessError("--evidence-dir is required for a real run")
+        cleanup = (args.cleanup
+                   or os.environ.get("NEXACHAT_E2E_CLEANUP") not in (None, "", "0"))
         summary = run_campaign(
             selected, base_url=args.base_url, serial=args.serial, apk=Path(args.apk),
             evidence_dir=Path(args.evidence_dir), reset_app_data=args.reset_app_data,
-            dstack=args.dstack,
+            dstack=args.dstack, cleanup=cleanup,
         )
         print(render_summary(summary))
         return 0 if summary["status"] == "PASS" else 1

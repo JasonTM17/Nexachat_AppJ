@@ -43,7 +43,10 @@ public final class LogoutAllOutcomeTest {
         else when(call.execute()).thenReturn(response);
         TokenStore store = mock(TokenStore.class);
         AtomicBoolean cleared = new AtomicBoolean();
-        when(store.clear()).thenReturn(Completable.fromAction(() -> cleared.set(true)));
+        when(store.clear()).thenAnswer(ignored -> {
+            cleared.set(true);
+            return Completable.complete();
+        });
         TokenRefresher refresher = mock(TokenRefresher.class);
         DeviceTokenRegistrationManager devices = mock(DeviceTokenRegistrationManager.class);
         when(devices.onLogout()).thenReturn(Completable.complete());
@@ -67,7 +70,10 @@ public final class LogoutAllOutcomeTest {
             verify(refresher).onLogout();
             verify(devices).onLogout();
             verify(cleaner).clearForLogout(any(), eq(true));
-            verify(store).clear();
+            // Verify the method invocation order because the DataStore update starts eagerly.
+            var cleanupOrder = inOrder(call, store);
+            cleanupOrder.verify(call).execute();
+            cleanupOrder.verify(store).clear();
             if (unconfirmed) assertEquals(Integer.valueOf(com.nexachat.R.string.logout_all_unconfirmed), shown.get());
             else assertNull(shown.get());
             assertNull("Notice is one-shot", notice.consume());

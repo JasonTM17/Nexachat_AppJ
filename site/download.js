@@ -1,0 +1,241 @@
+(async function () {
+  'use strict';
+
+  const releasesUrl = 'https://github.com/JasonTM17/Nexachat_AppJ/releases';
+  const latestApi = 'https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest';
+
+  const DOWNLOAD_STATUS = {
+    vi: 'Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.',
+    en: "Couldn't check the latest downloads. Use the release page to download directly.",
+  };
+
+  function showDownloadStatus() {
+    for (const node of document.querySelectorAll?.('[data-download-status]') || []) {
+      node.textContent = DOWNLOAD_STATUS[node.dataset.downloadStatus === 'en' ? 'en' : 'vi'];
+      node.hidden = false;
+    }
+  }
+
+  function detectClientPlatform(nav) {
+    const ua = String(nav?.userAgent || '').toLowerCase();
+    const platform = String(nav?.platform || '').toLowerCase();
+    const uaDataPlatform = String(nav?.userAgentData?.platform || '').toLowerCase();
+    const maxTouchPoints = Number(nav?.maxTouchPoints || 0);
+
+    if (/iphone|ipad|ipod/.test(ua) || (platform === 'macintel' && maxTouchPoints > 1)) {
+      return 'ios';
+    }
+    if (uaDataPlatform === 'android' || /android/.test(ua)) {
+      return 'android';
+    }
+    if (/cros|chrome os/.test(ua) || uaDataPlatform.includes('chrome os')) {
+      // Chromebooks present a Linux-like UA; don't steer them to a Linux installer.
+      return 'unknown';
+    }
+    if (uaDataPlatform === 'macos' || /mac os x|macintosh/.test(ua) || platform.includes('mac')) {
+      return 'macos';
+    }
+    if (uaDataPlatform === 'windows' || /windows|win32|win64/.test(ua) || platform.includes('win')) {
+      return 'windows';
+    }
+    if (uaDataPlatform === 'linux' || /linux|x11/.test(ua) || platform.includes('linux')) {
+      return 'linux';
+    }
+    return 'unknown';
+  }
+
+  const BANNER_COPY = {
+    vi: {
+      ios: {
+        title: 'NexaChat trên iPhone và iPad',
+        body: 'Dùng ngay trong trình duyệt. Để mở nhanh lần sau, thêm NexaChat vào Màn hình chính từ Safari.',
+      },
+      android: {
+        title: 'Khuyên dùng cho thiết bị Android của bạn',
+        body: 'Dùng nút bên dưới để mở hoặc tải bản Android chính thức.',
+      },
+      macos: {
+        title: 'Khuyên dùng cho máy Mac (Electron Desktop)',
+        body: 'Mở NexaChat trên web hoặc chọn gói macOS (.dmg) khi có bản tải.',
+      },
+      windows: {
+        title: 'Khuyên dùng cho Windows (Electron Desktop)',
+        body: 'Mở NexaChat trên web hoặc chọn gói Windows (.exe) khi có bản tải.',
+      },
+      linux: {
+        title: 'Khuyên dùng cho Linux (Electron Desktop)',
+        body: 'Mở NexaChat trên web hoặc chọn gói Linux (.AppImage) khi có bản tải.',
+      },
+    },
+    en: {
+      ios: {
+        title: 'NexaChat on iPhone and iPad',
+        body: 'Use NexaChat in your browser. For quick access next time, add it to your Home Screen from Safari.',
+      },
+      android: {
+        title: 'Recommended for your Android device',
+        body: 'Use the button below to get the official Android app.',
+      },
+      macos: {
+        title: 'Recommended for macOS (Electron Desktop)',
+        body: 'Open NexaChat on the web or use the macOS (.dmg) installer when available.',
+      },
+      windows: {
+        title: 'Recommended for Windows (Electron Desktop)',
+        body: 'Open NexaChat on the web or use the Windows (.exe) installer when available.',
+      },
+      linux: {
+        title: 'Recommended for Linux (Electron Desktop)',
+        body: 'Open NexaChat on the web or use the Linux (.AppImage) build when available.',
+      },
+    },
+  };
+
+  function applyDetectedPlatform(detected) {
+    if (detected === 'unknown') return;
+    const cardTarget = (detected === 'macos' || detected === 'windows' || detected === 'linux')
+      ? 'desktop'
+      : detected;
+    if (detected === 'ios' || cardTarget === 'desktop') {
+      for (const link of document.querySelectorAll('[data-release-link="apk"]')) {
+        link.hidden = true;
+      }
+      const primarySelector = detected === 'ios' ? '[data-ios-web-app]' : '[data-desktop-options]';
+      for (const link of document.querySelectorAll(primarySelector)) {
+        link.hidden = false;
+      }
+    }
+    if (cardTarget === 'desktop') {
+      for (const link of document.querySelectorAll('[data-desktop-android]')) {
+        link.hidden = false;
+      }
+    }
+
+    for (const card of document.querySelectorAll?.('[data-platform-card]') || []) {
+      const match = card.dataset?.platformCard === cardTarget;
+      card.classList?.toggle?.('is-recommended', match);
+      const badge = card.querySelector?.('[data-platform-badge]');
+      if (badge) badge.hidden = !match;
+    }
+
+    for (const banner of document.querySelectorAll?.('[data-platform-banner]') || []) {
+      const lang = banner.dataset?.platformBanner === 'en' ? 'en' : 'vi';
+      const copy = BANNER_COPY[lang]?.[detected];
+      if (!copy) continue;
+      const titleEl = banner.querySelector?.('[data-platform-banner-title]');
+      const bodyEl = banner.querySelector?.('[data-platform-banner-body]');
+      if (titleEl) titleEl.textContent = copy.title;
+      if (bodyEl) bodyEl.textContent = copy.body;
+      banner.hidden = false;
+    }
+  }
+
+  const client = typeof navigator !== 'undefined' ? navigator : null;
+  const detected = detectClientPlatform(client);
+  applyDetectedPlatform(detected);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+
+  let release;
+  try {
+    const response = await fetch(latestApi, {
+      credentials: 'omit',
+      redirect: 'error',
+      referrerPolicy: 'no-referrer',
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      showDownloadStatus();
+      return;
+    }
+    release = await response.json();
+  } catch {
+    // The HTML links still work if release metadata cannot be loaded.
+    showDownloadStatus();
+    return;
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const tag = release?.tag_name;
+  if (release?.draft !== false || release.prerelease !== false
+      || typeof tag !== 'string' || !/^v\d+\.\d+\.\d+$/.test(tag)
+      || !Array.isArray(release.assets)) {
+    showDownloadStatus();
+    return;
+  }
+
+  const assetBase = releasesUrl + '/download/' + tag + '/';
+  const hasAsset = (name) => release.assets.some((asset) =>
+    asset?.name === name && asset.state === 'uploaded'
+    && Number.isInteger(asset.size) && asset.size > 0
+    && asset.browser_download_url === assetBase + name
+  );
+  // Keep the installer chooser for ambiguous architectures and partial releases.
+  if ((detected === 'windows' || detected === 'linux')
+      && /\b(?:x64|x86_64|amd64)\b/i.test(client.userAgent)) {
+    const windows = detected === 'windows';
+    const suffix = windows ? 'win-x64.exe' : 'linux-x86_64.AppImage';
+    const installer = `NexaChat-${tag.slice(1)}-${suffix}`;
+    if (hasAsset(installer) && hasAsset(installer + '.sha256')) {
+      const label = windows ? 'Windows x64 (.exe)' : 'Linux x64 (.AppImage)';
+      for (const link of document.querySelectorAll('[data-desktop-options]')) {
+        link.href = assetBase + installer;
+        link.textContent = link.closest?.('[lang]')?.lang === 'vi' ? 'Tải cho ' + label : 'Download for ' + label;
+      }
+    }
+  }
+  const apkName = ['nexachat-latest.apk', `nexachat-${tag}.apk`].find((name) =>
+    hasAsset(name) && hasAsset(name + '.sha256')
+  );
+  if (apkName) {
+    const links = {
+      apk: assetBase + apkName,
+      checksum: assetBase + apkName + '.sha256',
+      notes: releasesUrl + '/tag/' + tag,
+    };
+    // Pin both downloads to the displayed tag even if GitHub publishes a new release.
+    for (const link of document.querySelectorAll?.('[data-release-link], [data-desktop-android]') || []) {
+      const { releaseLink, releaseReadyLabel } = link.dataset;
+      link.href = links[releaseLink ?? 'apk'];
+      if (releaseReadyLabel) link.textContent = releaseReadyLabel;
+    }
+    for (const version of document.querySelectorAll?.('[data-release-version]') || []) {
+      version.textContent = tag;
+    }
+    for (const label of document.querySelectorAll?.('[data-release-version-label]') || []) {
+      label.hidden = false;
+    }
+  }
+
+  const findDesktopAsset = (suffix) => release.assets.find((asset) =>
+    typeof asset?.name === 'string'
+    && asset.name.endsWith(suffix)
+    && asset.state === 'uploaded'
+    && Number.isInteger(asset.size) && asset.size > 0
+    && asset.browser_download_url === assetBase + asset.name
+  );
+  const macArm = findDesktopAsset('-mac-arm64.dmg');
+  const macIntel = findDesktopAsset('-mac-x64.dmg');
+  const macLegacy = macArm || macIntel ? undefined : findDesktopAsset('.dmg');
+  const desktopUrls = {
+    'mac-arm64': macArm?.browser_download_url,
+    'mac-x64': macIntel?.browser_download_url,
+    mac: macLegacy?.browser_download_url,
+    win: (findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe'))?.browser_download_url,
+    linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('-linux-x86_64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
+  };
+  let hasAnyDesktop = false;
+  for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {
+    const matched = desktopUrls[link.dataset?.desktopLink];
+    if (matched) {
+      link.href = matched;
+      link.hidden = false;
+      hasAnyDesktop = true;
+    }
+  }
+  for (const fb of document.querySelectorAll?.('[data-desktop-fallback]') || []) {
+    fb.hidden = hasAnyDesktop;
+  }
+})();

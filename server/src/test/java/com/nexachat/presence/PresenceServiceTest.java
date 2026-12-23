@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -97,6 +98,23 @@ class PresenceServiceTest {
 
         assertThat(result).containsEntry(conversationId, new InboxEntry.PeerPresence(false, lastSeenAt));
         assertThat(result).doesNotContainKey(hiddenConversation);
+    }
+
+    @Test
+    void peerPresenceFromRowsAppliesHiddenBlocksAndOnlineStateWithoutQuerying() {
+        UUID secondConversation = UUID.randomUUID();
+        UUID blockedPeer = UUID.randomUUID();
+        Instant lastSeenAt = Instant.parse("2026-11-05T11:00:00Z");
+        sessionState.setOnline(peerId, true);
+
+        Map<UUID, InboxEntry.PeerPresence> result = presenceService.peerPresenceFromRows(List.of(
+                new DirectPeerPresenceRow(conversationId, peerId, true, lastSeenAt),
+                new DirectPeerPresenceRow(secondConversation, blockedPeer, true, lastSeenAt)),
+                java.util.Set.of(blockedPeer));
+
+        assertThat(result).containsEntry(conversationId, new InboxEntry.PeerPresence(true, null));
+        assertThat(result).doesNotContainKey(secondConversation);
+        verifyNoInteractions(memberRepository, userRepository);
     }
 
     @Test

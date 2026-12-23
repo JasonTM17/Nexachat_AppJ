@@ -20,6 +20,9 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -157,10 +160,15 @@ class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
                 UserRepository users,
                 ConversationRepository conversations,
                 ConversationMemberRepository members,
+                com.nexachat.user.UserBlockRepository blocks,
                 InMemoryFirebaseRtdbClient firebase,
                 FirebaseBridgeLock locks,
-                FirebaseProjectionMetrics metrics) {
-            return new FirebaseAuthorizationProjectionService(users, conversations, members, firebase, locks, metrics);
+                FirebaseProjectionMetrics metrics,
+                PlatformTransactionManager transactionManager) {
+            TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+            transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            return new FirebaseAuthorizationProjectionService(
+                    users, conversations, members, blocks, firebase, locks, metrics, transactionTemplate);
         }
 
         @Bean

@@ -3,6 +3,8 @@ package com.nexachat.summary;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.llm.CircuitBreaker;
+import com.nexachat.summary.llm.HardeningP6Properties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -158,14 +160,38 @@ public class SummaryService {
             @Value("${nexachat.summary.llm.local-timeout-ms:60000}") long localLlmTimeoutMs,
             @Value("${nexachat.summary.llm-fallback.timeout-ms:30000}") long llmFallbackTimeoutMs,
             SummaryConsentRepository consentRepository,
-            SummaryConsentRecheck consentRecheck) {
-        // One generation can spend the primary, fallback and local-server budgets
-        // sequentially, so the wait bound is their sum, not one tier's timeout.
+            SummaryConsentRecheck consentRecheck,
+            ObjectProvider<HardeningP6Properties> p6PropertiesProvider) {
+        // Bound follower coalescing wait to the Phase 6 single-flight follower limit
+        // so Render servlet threads never stall for the combined 120s multi-tier budget.
         this(rateLimiter, windowService, providerSelector, cacheRepository, aiOptOuts, clock,
-                llmTimeoutMs + localLlmTimeoutMs + llmFallbackTimeoutMs, consentRepository, consentRecheck);
+                boundedFollowerWaitMs(llmTimeoutMs + localLlmTimeoutMs + llmFallbackTimeoutMs, p6PropertiesProvider),
+                consentRepository, consentRecheck);
+    }
+
+    private static long boundedFollowerWaitMs(
+            long combinedBudgetMs, ObjectProvider<HardeningP6Properties> p6PropertiesProvider) {
+        HardeningP6Properties p6 = p6PropertiesProvider != null
+                ? p6PropertiesProvider.getIfAvailable(HardeningP6Properties::new)
+                : new HardeningP6Properties();
+        return Math.min(combinedBudgetMs, Math.max(1L, p6.getSingleFlightFollowerWaitMs()));
     }
 
     public SummaryResponse summarize(UUID conversationId, UUID userId, SummaryRequest request) {
+        return summarizeForResponse(conversationId, userId, request).response();
+    }
+
+    /** The HTTP writer retains these authorization facts through JSON serialization. */
+    SummaryExecution summarizeForResponse(UUID conversationId, UUID userId, SummaryRequest request) {
+        return summarizeForResponse(conversationId, userId, request, false);
+    }
+
+    SummaryExecution summarizeLocallyForResponse(UUID conversationId, UUID userId, SummaryRequest request) {
+        return summarizeForResponse(conversationId, userId, request, true);
+    }
+
+    private SummaryExecution summarizeForResponse(UUID conversationId, UUID userId, SummaryRequest request,
+            boolean localOnly) {
         // Reject a garbage zone before it costs a rate-limit token.
         SummaryPeriods.resolveZone(request.timeZone());
         rateLimiter.consume(userId);
@@ -177,16 +203,21 @@ public class SummaryService {
                     request.scope(), window.messageCount(), MIN_MESSAGES, readContext.period());
         }
 
-        Set<UUID> optedOut = aiOptOuts.optedOutUserIds(conversationId);
-        PreparedSummaryProvider prepared = providerSelector.prepare(readContext.aiSummaryConsent(), window, request.refresh());
+        // Bind the complete prompt exclusion context, including uncited overview sources.
+        Set<UUID> optedOut = Set.copyOf(aiOptOuts.optedOutUserIds(conversationId));
+        PreparedSummaryProvider prepared = localOnly
+                ? providerSelector.prepareLocal()
+                : providerSelector.prepare(readContext.aiSummaryConsent(), window, request.refresh(),
+                        request.language());
         if (request.refresh()) {
             // An explicit refresh always regenerates: it neither replays nor waits on a flight.
-            GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, true);
-            SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+            GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, true,
+                    request.language());
+            SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
             return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
         }
         String flightKey = flightKey(conversationId, window, request, readContext.period(), prepared,
-                readContext.consentEpoch());
+                readContext.consentEpoch(), optedOut);
         // Single-flight: one provider call per cache-cold key. Every request that
         // arrives while the key is being filled waits, then replays the winner.
         // A waiter whose leader failed, timed out or was rejected re-enters the
@@ -196,7 +227,7 @@ public class SummaryService {
         // the whole bound per round would outlive the client's own read timeout.
         long waitDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(singleFlightWaitMs);
         for (int round = 0; round < SINGLE_FLIGHT_ROUNDS; round++) {
-            SummaryResponse replayed = replayIfCached(conversationId, window, request, readContext, prepared, optedOut);
+            SummaryExecution replayed = replayIfCached(userId, conversationId, window, request, readContext, prepared, optedOut);
             if (replayed != null) {
                 return replayed;
             }
@@ -209,11 +240,11 @@ public class SummaryService {
                 try {
                     // A previous flight may have filled this key just before this
                     // leader registered: re-check before spending a provider call.
-                    SummaryResponse winner = replayIfCached(conversationId, window, request, readContext, prepared, optedOut);
+                    SummaryExecution winner = replayIfCached(userId, conversationId, window, request, readContext, prepared, optedOut);
                     if (winner == null) {
                         GeneratePreparation gen = preparedForGenerate(
-                                userId, readContext, prepared, window, false);
-                        SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+                                userId, readContext, prepared, window, false, request.language());
+                        SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
                         winner = generateAndStore(userId, conversationId, window, request, readContext, gen,
                                 generated, optedOut);
                     }
@@ -238,15 +269,24 @@ public class SummaryService {
         }
         // The last wait may have ended the moment the leader finished: probe once
         // more before spending a provider call of our own.
-        SummaryResponse finalReplay = replayIfCached(conversationId, window, request, readContext, prepared, optedOut);
+        SummaryExecution finalReplay = replayIfCached(userId, conversationId, window, request, readContext, prepared, optedOut);
         if (finalReplay != null) {
             return finalReplay;
         }
         // No usable winner after the bounded rounds or once the shared wait
         // deadline ran out: answer on our own.
-        GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, false);
-        SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+        GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, false,
+                request.language());
+        SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
         return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
+    }
+
+    private SummaryGeneration generate(UUID userId, SummaryReadContext context, PreparedSummaryProvider prepared,
+            SummaryLanguage language, Set<UUID> optedOut) {
+        return context.admittedFrom() == null
+                ? providerSelector.generate(prepared, context.window(), language)
+                : providerSelector.generate(prepared, context.window(), language,
+                        () -> windowService.requireCurrentSources(userId, context), optedOut);
     }
 
     /** The provider preparation plus the consent snapshot it was authorized under. */
@@ -266,7 +306,8 @@ public class SummaryService {
      * entirely: they never transmit anyway.
      */
     private GeneratePreparation preparedForGenerate(UUID userId, SummaryReadContext readContext,
-            PreparedSummaryProvider prepared, SummaryWindow window, boolean refresh) {
+            PreparedSummaryProvider prepared, SummaryWindow window, boolean refresh,
+            SummaryLanguage language) {
         SummaryConsentRepository.ConsentSnapshot atRead = new SummaryConsentRepository.ConsentSnapshot(
                 readContext.aiSummaryConsent(), readContext.consentEpoch());
         if (consentRepository == null || !"LLM".equals(prepared.cacheProvider())
@@ -278,7 +319,7 @@ public class SummaryService {
             return new GeneratePreparation(prepared, atRead);
         }
         return new GeneratePreparation(
-                providerSelector.prepare(current.consented(), window, refresh), current);
+                providerSelector.prepare(current.consented(), window, refresh, language), current);
     }
 
     /**
@@ -320,10 +361,12 @@ public class SummaryService {
             SummaryRequest request,
             SummaryPeriod period,
             PreparedSummaryProvider prepared,
-            long consentEpoch) {
+            long consentEpoch,
+            Set<UUID> optedOut) {
         long lookupEpoch = "LLM".equals(prepared.cacheProvider()) ? consentEpoch : -1L;
         return conversationId + "|" + window.fromSeq() + "|" + window.toSeq() + "|"
-                + contentHash(window, request, period, lookupEpoch) + "|"
+                + contentHash(window, request, period, lookupEpoch,
+                        "LLM".equals(prepared.cacheProvider()) ? optedOut : Set.of()) + "|"
                 + prepared.cacheProvider() + "|" + request.language().name();
     }
 
@@ -335,7 +378,8 @@ public class SummaryService {
      * failure, so the failing tier is not retried on every repeat; rows stored
      * under a consent, policy or routing downgrade stay invisible to it.
      */
-    private SummaryResponse replayIfCached(
+    private SummaryExecution replayIfCached(
+            UUID userId,
             UUID conversationId,
             SummaryWindow window,
             SummaryRequest request,
@@ -345,14 +389,15 @@ public class SummaryService {
         long consentEpoch = "LLM".equals(prepared.cacheProvider()) ? readContext.consentEpoch() : -1L;
         // The key names the scope, the resolved day and zone, every included message and, for
         // external AI, the consent generation, so a result is never replayed under other access.
-        String contentHash = contentHash(window, request, readContext.period(), consentEpoch);
+        String contentHash = contentHash(window, request, readContext.period(), consentEpoch,
+                "LLM".equals(prepared.cacheProvider()) ? optedOut : Set.of());
         Optional<SummaryCacheEntry> cached = cacheRepository.findValid(conversationId, window.fromSeq(),
                 window.toSeq(), contentHash, prepared.cacheProvider(), request.language());
         if (cached.isPresent()) {
             SummaryCacheEntry entry = cached.get();
             if (citationsWithinWindow(entry.payload().content(), window)
                     && replayAllowed(entry, window, optedOut)) {
-                return cachedResponse(entry, window, request, readContext, prepared, optedOut);
+                return cachedResponse(userId, entry, window, request, readContext, prepared, optedOut);
             }
             // A previous external summary cites a message whose author has
             // since opted out. It must never be replayed; remove it and let
@@ -390,7 +435,7 @@ public class SummaryService {
                     fallbackHash, "LOCAL", request.language());
             return null;
         }
-        return cachedResponse(entry, window, request, readContext, prepared, optedOut);
+        return cachedResponse(userId, entry, window, request, readContext, prepared, optedOut);
     }
 
     private static SummaryFallbackReason fallbackReasonOf(String raw) {
@@ -401,31 +446,35 @@ public class SummaryService {
         }
     }
 
-    private SummaryResponse cachedResponse(
+    private SummaryExecution cachedResponse(
+            UUID userId,
             SummaryCacheEntry entry,
             SummaryWindow window,
             SummaryRequest request,
             SummaryReadContext readContext,
             PreparedSummaryProvider prepared,
             Set<UUID> optedOut) {
+        if (readContext.admittedFrom() != null) {
+            windowService.requireCurrentSources(userId, readContext);
+        }
         SummaryGeneration generation = forRequest(entry.payload().toGeneration(), prepared, null);
-        return SummaryResponse.create(entry.id(), window, generation, true,
-                contextOmitted(generation, window, optedOut), entry.createdAt(), request, readContext.period());
+        consentRecheck.verifyUnchanged(userId, generation.generatedBy(),
+                new SummaryConsentRepository.ConsentSnapshot(
+                        readContext.aiSummaryConsent(), readContext.consentEpoch()));
+        Set<UUID> currentOptedOut = verifyExclusionsUnchanged(
+                window.conversationId(), generation.generatedBy(), optedOut);
+        return new SummaryExecution(new SummaryConsentRepository.ConsentSnapshot(
+                readContext.aiSummaryConsent(), readContext.consentEpoch()), optedOut, readContext,
+                SummaryResponse.create(entry.id(), window, generation, true,
+                        contextOmitted(generation, window, currentOptedOut), entry.createdAt(), request, readContext.period()));
     }
 
     /**
-     * Post-generation consent re-check, mirroring the ask lane's
-     * {@code AskResponseWriter}: {@link SummaryConsentRecheck} takes the
-     * {@code FOR SHARE} row lock and re-reads the snapshot on the external
-     * lane only. A consent revoke uses a conflicting write lock on the same
-     * row, so it either commits before this lock (the snapshot differs and
-     * the generated summary is dropped — never stored, never served) or
-     * after it (the epoch bump already keeps any stored row out of LLM-tier
-     * replay through the content hash, so the cache write needs no lock of
-     * its own, exactly as the ask lane writes its cache outside the response
-     * lock). The check is one locked SELECT: no extra LLM call.
+     * Preliminary post-generation check avoids storing a result after an observed
+     * revoke. The cache key isolates later epoch movement; SummaryResponseWriter
+     * retains the final authorization locks through JSON serialization.
      */
-    private SummaryResponse generateAndStore(
+    private SummaryExecution generateAndStore(
             UUID userId,
             UUID conversationId,
             SummaryWindow window,
@@ -435,8 +484,18 @@ public class SummaryService {
             SummaryGeneration generated,
             Set<UUID> optedOut) {
         consentRecheck.verifyUnchanged(userId, generated.generatedBy(), preparation.snapshot());
+        if (readContext.admittedFrom() != null) {
+            return windowService.withCurrentSources(userId, readContext, current -> {
+                if ("LLM".equals(generated.generatedBy()) && !preparation.snapshot().equals(current)) {
+                    throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                            "AI summary consent changed while the summary was being generated");
+                }
+                return storeGenerated(userId, conversationId, window, request, readContext, preparation.prepared(),
+                        generated, optedOut, preparation.snapshot());
+            });
+        }
         return storeGenerated(userId, conversationId, window, request, readContext, preparation.prepared(),
-                generated, optedOut, preparation.snapshot().epoch());
+                generated, optedOut, preparation.snapshot());
     }
 
     /**
@@ -444,7 +503,7 @@ public class SummaryService {
      * and reports the response, including the concurrent-fill guards on the
      * save path.
      */
-    private SummaryResponse storeGenerated(
+    private SummaryExecution storeGenerated(
             UUID userId,
             UUID conversationId,
             SummaryWindow window,
@@ -453,13 +512,19 @@ public class SummaryService {
             PreparedSummaryProvider prepared,
             SummaryGeneration generated,
             Set<UUID> optedOut,
-            long generationConsentEpoch) {
+            SummaryConsentRepository.ConsentSnapshot generationConsentSnapshot) {
         // The row is stored under the engine that actually answered, so its key carries the
         // consent generation only when that engine was the external one. The epoch is the
         // one the generation was authorized under, which can be newer than the window
         // read's when consent moved before the provider call.
         String storeHash = contentHash(window, request, readContext.period(),
-                "LLM".equals(generated.generatedBy()) ? generationConsentEpoch : -1L);
+                "LLM".equals(generated.generatedBy()) ? generationConsentSnapshot.epoch() : -1L,
+                "LLM".equals(generated.generatedBy()) ? optedOut : Set.of());
+        Set<UUID> exclusionsBeforeStore = verifyExclusionsUnchanged(conversationId, generated.generatedBy(), optedOut);
+        if (!externalContentAllowed(generated.generatedBy(), generated.content(), window, exclusionsBeforeStore)) {
+            throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                    "AI summary contains sources excluded from external processing");
+        }
         SummaryCacheEntry entry;
         boolean cached;
         if (request.refresh()) {
@@ -472,6 +537,7 @@ public class SummaryService {
                     generated);
             entry = saved.entry();
             cached = !saved.inserted();
+            verifyExclusionsUnchanged(conversationId, entry.payload().generatedBy(), optedOut);
             if (cached && !(citationsWithinWindow(entry.payload().content(), window)
                     && replayAllowed(entry, window, optedOut))) {
                 // A concurrent fill that started before the opt-out won the
@@ -489,9 +555,24 @@ public class SummaryService {
         // the winner's row, not this request's own labels.
         SummaryGeneration responseGeneration = forRequest(
                 entry.payload().toGeneration(), prepared, cached ? null : generated);
-        return SummaryResponse.create(entry.id(), window, responseGeneration, cached,
-                contextOmitted(responseGeneration, window, optedOut), entry.createdAt(),
-                request, readContext.period());
+        // Own inserted and refresh rows need the same post-store check as concurrent winners.
+        consentRecheck.verifyUnchanged(userId, responseGeneration.generatedBy(), generationConsentSnapshot);
+        Set<UUID> currentOptedOut = verifyExclusionsUnchanged(
+                conversationId, responseGeneration.generatedBy(), optedOut);
+        return new SummaryExecution(generationConsentSnapshot, optedOut, readContext,
+                SummaryResponse.create(entry.id(), window, responseGeneration, cached,
+                        contextOmitted(responseGeneration, window, currentOptedOut), entry.createdAt(),
+                        request, readContext.period()));
+    }
+
+    /** Citation guards cannot prove which authors contributed uncited overview text. */
+    private Set<UUID> verifyExclusionsUnchanged(UUID conversationId, String generatedBy, Set<UUID> expected) {
+        Set<UUID> current = Set.copyOf(aiOptOuts.optedOutUserIds(conversationId));
+        if ("LLM".equals(generatedBy) && !expected.equals(current)) {
+            throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                    "AI summary exclusions changed while the summary was being generated");
+        }
+        return current;
     }
 
     private static SummaryGeneration forRequest(
@@ -527,10 +608,14 @@ public class SummaryService {
             SummaryCacheEntry entry,
             SummaryWindow window,
             Set<UUID> optedOut) {
-        if (optedOut.isEmpty() || !"LLM".equals(entry.payload().generatedBy())) {
+        return externalContentAllowed(entry.payload().generatedBy(), entry.payload().content(), window, optedOut);
+    }
+
+    static boolean externalContentAllowed(String generatedBy, SummaryContent content, SummaryWindow window,
+            Set<UUID> optedOut) {
+        if (optedOut.isEmpty() || !"LLM".equals(generatedBy)) {
             return true;
         }
-        SummaryContent content = entry.payload().content();
         Map<UUID, UUID> senderByMessage = new HashMap<>();
         for (SummaryMessage message : window.messages()) {
             if (message.id() != null) {
@@ -616,6 +701,11 @@ public class SummaryService {
     }
 
     static String contentHash(SummaryWindow window, SummaryRequest request, SummaryPeriod period, long consentEpoch) {
+        return contentHash(window, request, period, consentEpoch, Set.of());
+    }
+
+    static String contentHash(SummaryWindow window, SummaryRequest request, SummaryPeriod period,
+            long consentEpoch, Set<UUID> optedOut) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             if (request != null) {
@@ -635,6 +725,13 @@ public class SummaryService {
                 updateHashField(digest, message.text());
                 updateHashField(digest, message.createdAt() == null ? null : message.createdAt().toString());
                 updateHashField(digest, message.editedAt() == null ? null : message.editedAt().toString());
+            }
+            // Preserve historical empty-set hashes and local keys. Length-prefixed sorted
+            // UUID fields give every nonempty complete exclusion set a stable identity.
+            if (!optedOut.isEmpty()) {
+                updateHashField(digest, "AI_EXCLUSIONS");
+                updateHashField(digest, Integer.toString(optedOut.size()));
+                optedOut.stream().map(UUID::toString).sorted().forEach(id -> updateHashField(digest, id));
             }
             return HexFormat.of().formatHex(digest.digest());
         } catch (NoSuchAlgorithmException ex) {

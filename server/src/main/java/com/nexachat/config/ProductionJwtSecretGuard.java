@@ -13,7 +13,7 @@ import java.util.Locale;
  * must not boot when that value, or a secret with almost no diversity, is configured.
  */
 @Configuration(proxyBeanMethods = false)
-@Profile("prod")
+@Profile({"prod", "render"})
 public class ProductionJwtSecretGuard {
 
     /** Exact default from {@code application.yml}. Public, so it must not sign production tokens. */

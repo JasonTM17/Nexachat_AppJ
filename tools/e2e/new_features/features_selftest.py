@@ -307,9 +307,11 @@ class FakeClient:
             return _json_response(201, self._conversation_view(conv))
         if route == "/api/v1/conversations/group" and method == "POST":
             body = body or {}
-            member_ids = [member_id for member_id in body.get("memberIds", [])
-                          if member_id in self.users and member_id != user_id]
-            if len(body.get("title", "").strip()) == 0 or not member_ids:
+            member_ids = list(dict.fromkeys(
+                member_id for member_id in body.get("memberIds", [])
+                if member_id in self.users and member_id != user_id
+            ))
+            if len(body.get("title", "").strip()) == 0 or len(member_ids) < 2:
                 return _error(400, "VALIDATION_FAILED")
             conv = {
                 "id": str(uuid.uuid4()), "type": "GROUP",

@@ -69,9 +69,10 @@ public final class LocalExtractiveSummaryProvider implements com.nexachat.summar
 
     public LocalSummary summarize(SummaryWindow window, SummaryLanguage requestedLanguage) {
         List<SummaryMessage> orderedMessages = orderedUsableMessages(window);
-        SummaryLanguage language = requestedLanguage == null || requestedLanguage == SummaryLanguage.AUTO
-                ? LanguageDetector.detect(new SummaryWindow(orderedMessages))
-                : requestedLanguage;
+        // Extracts are verbatim message text: the engine cannot translate, so
+        // scoring and the reported language always follow the window's own
+        // detected language rather than the requested one.
+        SummaryLanguage language = LanguageDetector.detect(new SummaryWindow(orderedMessages));
         List<SummaryMessage> candidates = orderedMessages.stream()
                 .filter(message -> !NoiseFilter.isNoise(message.text()))
                 .toList();
@@ -80,14 +81,14 @@ public final class LocalExtractiveSummaryProvider implements com.nexachat.summar
                 .map(SummaryMessage::id)
                 .collect(Collectors.toSet());
 
-        List<SummaryCandidate> keyPoints = Mmr.select(scored, MAX_KEY_POINTS);
-        List<SummaryCandidate> decisions = Mmr.select(scored.stream()
+        List<SummaryCandidate> keyPoints = Mmr.selectForSummary(scored, MAX_KEY_POINTS);
+        List<SummaryCandidate> decisions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isDecision(candidate.message()))
                 .toList(), MAX_CLASSIFIED_ITEMS);
-        List<SummaryCandidate> actions = Mmr.select(scored.stream()
+        List<SummaryCandidate> actions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isAction(candidate.message()))
                 .toList(), MAX_CLASSIFIED_ITEMS);
-        List<SummaryCandidate> questions = Mmr.select(scored.stream()
+        List<SummaryCandidate> questions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isUnansweredQuestion(candidate.message(), orderedMessages))
                 .toList(), MAX_CLASSIFIED_ITEMS);
 

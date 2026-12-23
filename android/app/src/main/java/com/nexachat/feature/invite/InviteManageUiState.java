@@ -58,7 +58,10 @@ public final class InviteManageUiState {
     public InviteManageUiState withLoaded(
             Optional<InviteLinkResponse> loadedLink,
             List<JoinRequestResponse> loadedRequests) {
-        return copy(false, false, true, loadedLink.orElse(null), null, loadedRequests, null);
+        InviteLinkResponse next = loadedLink.orElse(null);
+        // Only creation returns the share URL. Never carry it over to a different link.
+        boolean sameLink = link != null && link.id != null && next != null && link.id.equals(next.id);
+        return copy(false, false, true, next, sameLink ? shareUrl : null, loadedRequests, null);
     }
 
     public InviteManageUiState withLink(

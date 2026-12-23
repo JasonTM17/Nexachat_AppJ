@@ -127,17 +127,12 @@ class TranslationSuppressionIT {
     }
 
     @Test
-    void contextWindowExcludesSuppressedRowsForTheBlockerButNotForTheSender() {
-        List<TranslationMessage> forBlocker = contextRepository.findContextBefore(
-                conversationId, blocker.getId(), Long.MAX_VALUE, Instant.EPOCH, 10, 1_000);
-        assertThat(forBlocker).extracting(TranslationMessage::content)
+    void providerContextContainsSharedMessagesOnly() {
+        List<TranslationMessage> context = contextRepository.findContextBefore(
+                conversationId, Long.MAX_VALUE, Instant.EPOCH, 10, 1_000);
+        assertThat(context).extracting(TranslationMessage::content)
                 .anyMatch(content -> content.contains("blocker own visible text"))
                 .noneMatch(content -> content.contains("alpha-bravo"));
-
-        List<TranslationMessage> forSender = contextRepository.findContextBefore(
-                conversationId, blocked.getId(), Long.MAX_VALUE, Instant.EPOCH, 10, 1_000);
-        assertThat(forSender).extracting(TranslationMessage::content)
-                .anyMatch(content -> content.contains("alpha-bravo"));
     }
 
     private User createUser(String displayName) {

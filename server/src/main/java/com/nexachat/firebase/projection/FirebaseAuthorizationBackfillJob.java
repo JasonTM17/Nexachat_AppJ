@@ -2,7 +2,10 @@ package com.nexachat.firebase.projection;
 
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.firebase.FirebaseFailures;
 import com.nexachat.firebase.client.FirebaseRtdbClient;
+import com.nexachat.user.UserBlockChangedEvent;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,6 +26,7 @@ public class FirebaseAuthorizationBackfillJob {
 
     private final UserRepository users;
     private final ConversationRepository conversations;
+    private final UserBlockRepository blocks;
     private final FirebaseAuthorizationProjectionService projections;
     private final FirebaseRtdbClient rtdb;
     private final FirebaseProjectionMetrics metrics;
@@ -31,14 +35,28 @@ public class FirebaseAuthorizationBackfillJob {
 
     public FirebaseAuthorizationBackfillJob(UserRepository users,
                                             ConversationRepository conversations,
+                                            UserBlockRepository blocks,
                                             FirebaseAuthorizationProjectionService projections,
                                             FirebaseRtdbClient rtdb,
                                             FirebaseProjectionMetrics metrics) {
         this.users = users;
         this.conversations = conversations;
+        this.blocks = blocks;
         this.projections = projections;
         this.rtdb = rtdb;
         this.metrics = metrics;
+    }
+
+    /**
+     * Legacy wiring kept for tests that do not exercise the block-edge
+     * backfill: behaves as if no block edges exist.
+     */
+    public FirebaseAuthorizationBackfillJob(UserRepository users,
+                                            ConversationRepository conversations,
+                                            FirebaseAuthorizationProjectionService projections,
+                                            FirebaseRtdbClient rtdb,
+                                            FirebaseProjectionMetrics metrics) {
+        this(users, conversations, null, projections, rtdb, metrics);
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -47,7 +65,7 @@ public class FirebaseAuthorizationBackfillJob {
             metrics.write("control", () -> rtdb.applyAuthorizationProjection(Map.of("control/enabled", false)));
         } catch (RuntimeException failure) {
             log.warn("Firebase authorization admission could not be closed at startup ({})",
-                    failure.getClass().getSimpleName());
+                    FirebaseFailures.describe(failure));
         }
     }
 
@@ -58,7 +76,7 @@ public class FirebaseAuthorizationBackfillJob {
             backfill();
         } catch (RuntimeException failure) {
             log.warn("Firebase authorization backfill did not complete ({})",
-                    failure.getClass().getSimpleName());
+                    FirebaseFailures.describe(failure));
         }
     }
 
@@ -104,6 +122,27 @@ public class FirebaseAuthorizationBackfillJob {
                 }
                 metrics.backfillRows("direct-readers", page.size());
                 afterConversationId = page.get(page.size() - 1);
+            }
+
+            // Reconcile every stored block edge into the RTDB blocked mirror,
+            // bounded keyset pagination over user_blocks.
+            if (blocks != null) {
+                UUID afterBlockerId = null;
+                UUID afterBlockedId = null;
+                while (true) {
+                    var page = blocks.findBlockEdgesAfter(
+                            afterBlockerId, afterBlockedId, PageRequest.of(0, PAGE_SIZE));
+                    if (page.isEmpty()) {
+                        break;
+                    }
+                    for (UserBlockChangedEvent edge : page) {
+                        projections.syncBlockEdge(edge.blockerId(), edge.blockedId());
+                    }
+                    metrics.backfillRows("blocked-edges", page.size());
+                    UserBlockChangedEvent last = page.get(page.size() - 1);
+                    afterBlockerId = last.blockerId();
+                    afterBlockedId = last.blockedId();
+                }
             }
             if (rtdb.isAdministrativelyDisabled()) {
                 return;

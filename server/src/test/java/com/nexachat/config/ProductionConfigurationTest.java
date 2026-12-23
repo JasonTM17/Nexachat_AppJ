@@ -2,8 +2,12 @@ package com.nexachat.config;
 
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.JwtService;
+import com.zaxxer.hikari.HikariConfig;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.flyway.autoconfigure.FlywayProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -57,6 +61,48 @@ class ProductionConfigurationTest {
             assertThat(dataSource.getPassword()).isEqualTo("compose-password");
             assertThat(context.getEnvironment().getProperty("management.endpoints.web.exposure.include"))
                     .isEqualTo("health");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.validate-on-migrate"))
+                    .isEqualTo("true");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.url"))
+                    .isEqualTo("jdbc:postgresql://db:5432/nexachat");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.user"))
+                    .isEqualTo("compose-user");
+            assertThat(context.getEnvironment().getProperty("spring.flyway.password"))
+                    .isEqualTo("compose-password");
+
+            HikariConfig hikari = Binder.get(context.getEnvironment())
+                    .bind("spring.datasource.hikari", Bindable.ofInstance(new HikariConfig()))
+                    .get();
+            assertThat(hikari.getConnectionInitSql())
+                    .isEqualTo("SET statement_timeout = 10000; SET lock_timeout = 3000");
+
+            FlywayProperties flyway = Binder.get(context.getEnvironment())
+                    .bind("spring.flyway", Bindable.ofInstance(new FlywayProperties()))
+                    .get();
+            assertThat(flyway.getUrl()).isEqualTo("jdbc:postgresql://db:5432/nexachat");
+            assertThat(flyway.getUser()).isEqualTo("compose-user");
+            assertThat(flyway.getPassword()).isEqualTo("compose-password");
+            assertThat(flyway.getInitSqls())
+                    .containsExactly("SET statement_timeout = 0; SET lock_timeout = 0");
+        });
+    }
+
+    @Test
+    void productionDatabaseTimeoutsAllowEnvironmentOverrides() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "compose-user",
+                "DATABASE_PASSWORD", "compose-password",
+                "JWT_SECRET", TEST_JWT_SECRET,
+                "STORAGE_ROOT", "/tmp/nexachat-test-uploads",
+                "NEXACHAT_DB_STATEMENT_TIMEOUT_MS", "25000",
+                "NEXACHAT_DB_LOCK_TIMEOUT_MS", "4000")).run(context -> {
+            assertThat(context).hasNotFailed();
+            HikariConfig hikari = Binder.get(context.getEnvironment())
+                    .bind("spring.datasource.hikari", Bindable.ofInstance(new HikariConfig()))
+                    .get();
+            assertThat(hikari.getConnectionInitSql())
+                    .isEqualTo("SET statement_timeout = 25000; SET lock_timeout = 4000");
         });
     }
 
@@ -69,7 +115,7 @@ class ProductionConfigurationTest {
         assertThat(production.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
         assertThat(production.getProperty("spring.jpa.open-in-view")).isEqualTo(false);
         assertThat(production.getProperty("spring.flyway.validate-on-migrate")).isEqualTo(true);
-        assertThat(production.getProperty("spring.jackson.deserialization.fail-on-unknown-properties"))
+        assertThat(production.getProperty("spring.jackson2.deserialization.fail-on-unknown-properties"))
                 .isEqualTo(false);
         assertThat(production.getProperty("spring.datasource.hikari.maximum-pool-size")).isEqualTo(10);
         assertThat(production.getProperty("spring.datasource.hikari.minimum-idle")).isEqualTo(2);
@@ -77,6 +123,12 @@ class ProductionConfigurationTest {
         assertThat(production.getProperty("spring.datasource.hikari.validation-timeout")).isEqualTo(5000);
         assertThat(production.getProperty("spring.datasource.hikari.max-lifetime")).isEqualTo(1800000);
         assertThat(production.getProperty("spring.datasource.hikari.leak-detection-threshold")).isEqualTo(60000);
+        assertThat(production.getProperty("spring.datasource.hikari.connection-init-sql"))
+                .isEqualTo("SET statement_timeout = ${NEXACHAT_DB_STATEMENT_TIMEOUT_MS:10000}; "
+                        + "SET lock_timeout = ${NEXACHAT_DB_LOCK_TIMEOUT_MS:3000}");
+        assertThat(production.getProperty("spring.flyway.url")).isEqualTo("${DATABASE_URL}");
+        assertThat(production.getProperty("spring.flyway.user")).isEqualTo("${DATABASE_USER}");
+        assertThat(production.getProperty("spring.flyway.password")).isEqualTo("${DATABASE_PASSWORD}");
         assertThat(production.getProperty("spring.servlet.multipart.max-file-size")).isEqualTo("25MB");
         assertThat(production.getProperty("spring.servlet.multipart.max-request-size")).isEqualTo("25MB");
     }
@@ -86,12 +138,25 @@ class ProductionConfigurationTest {
         PropertySource<?> production = productionProperties();
 
         assertThat(production.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
-        assertThat(production.getProperty("server.error.include-exception")).isEqualTo(false);
-        assertThat(production.getProperty("server.error.include-message")).isEqualTo("never");
-        assertThat(production.getProperty("server.error.include-binding-errors")).isEqualTo("never");
-        assertThat(production.getProperty("server.error.include-stacktrace")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-exception")).isEqualTo(false);
+        assertThat(production.getProperty("spring.web.error.include-message")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-binding-errors")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-stacktrace")).isEqualTo("never");
         assertThat(production.getProperty("logging.level.root")).isEqualTo("INFO");
         assertThat(production.getProperty("logging.level.com.nexachat")).isEqualTo("INFO");
+    }
+
+    @Test
+    void bootFourPreservesJsonContractsAndSuppressesJdbcDetails() throws IOException {
+        PropertySource<?> defaults = new YamlPropertySourceLoader()
+                .load("application", new ClassPathResource("application.yml"))
+                .get(0);
+
+        assertThat(defaults.getProperty("spring.http.converters.preferred-json-mapper")).isEqualTo("jackson2");
+        assertThat(defaults.getProperty("spring.websocket.messaging.preferred-json-mapper")).isEqualTo("jackson2");
+        assertThat(defaults.getProperty("spring.http.clients.imperative.factory")).isEqualTo("jdk");
+        assertThat(defaults.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
+        assertThat(defaults.getProperty("logging.level.org.hibernate.orm.jdbc.warn")).isEqualTo("OFF");
     }
 
     @Test
@@ -171,6 +236,37 @@ class ProductionConfigurationTest {
             assertThat(context).hasNotFailed();
             assertThat(context.getEnvironment().getProperty("nexachat.storage.provider")).isEqualTo("s3");
         });
+    }
+
+    @Test
+    void productionAzureProviderDoesNotRequireALocalStorageRoot() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "test-user",
+                "DATABASE_PASSWORD", "test-password",
+                "JWT_SECRET", TEST_JWT_SECRET,
+                "NEXACHAT_STORAGE_PROVIDER", "azure",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", "nexachattest",
+                "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY", "dGVzdC1rZXk=",
+                "NEXACHAT_STORAGE_AZURE_CONTAINER", "nexachat-uploads")).run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context.getEnvironment().getProperty("nexachat.storage.provider")).isEqualTo("azure");
+        });
+    }
+
+    @Test
+    void renderProfileEnforcesProductionJwtSecretAndDataSourceGuards() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "test-user",
+                "JWT_SECRET", "short-secret",
+                "STORAGE_ROOT", "/var/lib/nexachat"))
+                .withPropertyValues("spring.profiles.active=render")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure().toString())
+                            .contains("must be at least 32 bytes (256-bit) for HS256");
+                });
     }
 
     private static ApplicationContextRunner productionContext(Map<String, Object> variables) {

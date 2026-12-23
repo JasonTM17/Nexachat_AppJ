@@ -2,7 +2,9 @@ package com.nexachat.admin;
 
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,6 +38,15 @@ public class SensitiveMessageScanner {
 
     /** Longest pattern an admin-authored rule may carry. */
     static final int MAX_PATTERN_CHARS = 200;
+
+    /** Maximum regex group nesting accepted at write time. */
+    static final int MAX_GROUP_DEPTH = 2;
+
+    /** Maximum number of quantifiers accepted at write time. */
+    static final int MAX_QUANTIFIERS = 6;
+
+    /** charAt() budget per rule per scan; a pathological rule aborts past this. */
+    static final long MAX_SCAN_STEPS = 100_000L;
 
     private static final Pattern DIGIT_RUN = Pattern.compile("[0-9][0-9\\s\\-]{6,}[0-9]");
     private static final Pattern EMAIL = Pattern.compile(
@@ -106,10 +117,18 @@ public class SensitiveMessageScanner {
                     if (regex == null) {
                         continue;
                     }
-                    Matcher matcher = regex.matcher(capped);
-                    if (matcher.find()) {
-                        matches.add(new Match(rule, matcher.start(),
-                                Math.max(1, matcher.end() - matcher.start())));
+                    // Step-bounded input: any regex — including one persisted before
+                    // the write-time validation got stricter — aborts in bounded
+                    // CPU once it touches more than MAX_SCAN_STEPS characters.
+                    try {
+                        Matcher matcher = regex.matcher(new StepBoundedCharSequence(capped));
+                        if (matcher.find()) {
+                            matches.add(new Match(rule, matcher.start(),
+                                    Math.max(1, matcher.end() - matcher.start())));
+                        }
+                    } catch (ScanStepBudgetExceededException budgetExceeded) {
+                        // Caught per rule: one pathological rule never stalls the
+                        // scan, the scheduler thread, or a Tomcat worker.
                     }
                 }
                 case "CARD" -> {
@@ -172,8 +191,10 @@ public class SensitiveMessageScanner {
     /**
      * Write-time validation for admin-authored rule patterns. KEYWORD rules
      * just need a non-blank short pattern; REGEX rules must compile, stay
-     * short and contain no backreferences or nested quantifiers (the classic
-     * exponential-backtracking shape); CARD rules take no pattern.
+     * short and contain no backreferences, lookarounds, deep group nesting,
+     * excessive quantifiers, overlapping alternations inside quantified
+     * groups, or adjacent unbounded wildcards/repeated character classes (the
+     * classic exponential-backtracking shapes); CARD rules take no pattern.
      */
     public void validatePattern(String patternType, String pattern) {
         switch (patternType == null ? "" : patternType) {
@@ -193,6 +214,10 @@ public class SensitiveMessageScanner {
                         || QUANTIFIED_DOT_STAR.matcher(pattern).find()) {
                     throw invalidPattern("Regex shape is not allowed (ReDoS risk)");
                 }
+                String shapeProblem = regexShapeProblem(pattern);
+                if (shapeProblem != null) {
+                    throw invalidPattern("Regex shape is not allowed (ReDoS risk): " + shapeProblem);
+                }
                 try {
                     Pattern.compile(pattern);
                 } catch (java.util.regex.PatternSyntaxException e) {
@@ -203,6 +228,210 @@ public class SensitiveMessageScanner {
                 // No pattern to validate — the detector is fixed.
             }
             default -> throw invalidPattern("Unknown pattern type");
+        }
+    }
+
+    /**
+     * Structural scan for the remaining ReDoS shapes: lookarounds, group
+     * nesting deeper than {@value #MAX_GROUP_DEPTH}, more than
+     * {@value #MAX_QUANTIFIERS} quantifiers, alternation inside a quantified
+     * group, and adjacent unbounded wildcards or repeated character classes.
+     *
+     * @return a short reason, or {@code null} when the pattern is acceptable
+     */
+    static String regexShapeProblem(String pattern) {
+        int depth = 0;
+        int maxDepth = 0;
+        int quantifiers = 0;
+        boolean inClass = false;
+        // "the previous token was a wildcard/class AND it carried an unbounded quantifier"
+        boolean lastWildcardUnbounded = false;
+        boolean lastTokenWasWildcard = false;
+        Deque<Boolean> groupHasTopLevelAlternation = new ArrayDeque<>();
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '\\') {
+                if (i + 1 >= pattern.length()) {
+                    return "trailing escape";
+                }
+                char escaped = pattern.charAt(++i);
+                if (escaped == 'd' || escaped == 'D' || escaped == 'w' || escaped == 'W'
+                        || escaped == 's' || escaped == 'S') {
+                    if (lastTokenWasWildcard && lastWildcardUnbounded) {
+                        return "adjacent unbounded wildcards or repeated character classes";
+                    }
+                    lastTokenWasWildcard = true;
+                    lastWildcardUnbounded = isUnboundedQuantifierAt(pattern, i + 1);
+                } else {
+                    lastTokenWasWildcard = false;
+                    lastWildcardUnbounded = false;
+                }
+                continue;
+            }
+            if (inClass) {
+                if (c == ']') {
+                    inClass = false;
+                }
+                continue;
+            }
+            if (c == '[') {
+                if (lastTokenWasWildcard && lastWildcardUnbounded) {
+                    return "adjacent unbounded wildcards or repeated character classes";
+                }
+                int close = pattern.indexOf(']', i + 1);
+                if (close < 0) {
+                    return "unterminated character class";
+                }
+                lastTokenWasWildcard = true;
+                lastWildcardUnbounded = isUnboundedQuantifierAt(pattern, close + 1);
+                i = close;
+                continue;
+            }
+            if (c == '(') {
+                depth++;
+                maxDepth = Math.max(maxDepth, depth);
+                if (maxDepth > MAX_GROUP_DEPTH) {
+                    return "group nesting deeper than " + MAX_GROUP_DEPTH;
+                }
+                if (i + 1 < pattern.length() && pattern.charAt(i + 1) == '?') {
+                    String rest = pattern.substring(i);
+                    if (rest.startsWith("(?=") || rest.startsWith("(?!")
+                            || rest.startsWith("(?<=") || rest.startsWith("(?<!")) {
+                        return "lookarounds are not allowed";
+                    }
+                    i++; // consume the '?' so it is not counted as a quantifier
+                }
+                groupHasTopLevelAlternation.push(Boolean.FALSE);
+                lastTokenWasWildcard = false;
+                lastWildcardUnbounded = false;
+                continue;
+            }
+            if (c == ')') {
+                if (!groupHasTopLevelAlternation.isEmpty()) {
+                    boolean hadAlternation = groupHasTopLevelAlternation.pop();
+                    depth--;
+                    if (isQuantifierAt(pattern, i + 1) && hadAlternation) {
+                        return "overlapping alternation inside a quantified group";
+                    }
+                }
+                lastTokenWasWildcard = false;
+                lastWildcardUnbounded = false;
+                continue;
+            }
+            if (c == '|') {
+                if (!groupHasTopLevelAlternation.isEmpty()) {
+                    groupHasTopLevelAlternation.pop();
+                    groupHasTopLevelAlternation.push(Boolean.TRUE);
+                }
+                lastTokenWasWildcard = false;
+                lastWildcardUnbounded = false;
+                continue;
+            }
+            if (c == '.') {
+                if (lastTokenWasWildcard && lastWildcardUnbounded) {
+                    return "adjacent unbounded wildcards or repeated character classes";
+                }
+                lastTokenWasWildcard = true;
+                lastWildcardUnbounded = isUnboundedQuantifierAt(pattern, i + 1);
+                continue;
+            }
+            if (c == '*' || c == '+' || c == '?' || c == '{') {
+                quantifiers++;
+                if (quantifiers > MAX_QUANTIFIERS) {
+                    return "more than " + MAX_QUANTIFIERS + " quantifiers";
+                }
+                // A quantifier following a wildcard/class completes that token;
+                // any other token ends the wildcard run.
+                if (!lastTokenWasWildcard) {
+                    lastWildcardUnbounded = false;
+                }
+                continue;
+            }
+            lastTokenWasWildcard = false;
+            lastWildcardUnbounded = false;
+        }
+        if (inClass) {
+            return "unterminated character class";
+        }
+        if (depth != 0) {
+            return "unbalanced group";
+        }
+        return null;
+    }
+
+    private static boolean isQuantifierAt(String pattern, int pos) {
+        return pos < pattern.length()
+                && (pattern.charAt(pos) == '*' || pattern.charAt(pos) == '+'
+                        || pattern.charAt(pos) == '?' || pattern.charAt(pos) == '{');
+    }
+
+    /** Whether the quantifier at {@code pos} is unbounded ({@code *}, {@code +}, {@code {n,}}). */
+    private static boolean isUnboundedQuantifierAt(String pattern, int pos) {
+        if (pos >= pattern.length()) {
+            return false;
+        }
+        char c = pattern.charAt(pos);
+        if (c == '*' || c == '+') {
+            return true;
+        }
+        if (c == '{') {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\{(\\d+),\\}").matcher(pattern);
+            return m.region(pos, pattern.length()).lookingAt();
+        }
+        return false;
+    }
+
+    /** Thrown when a rule's regex exceeds the per-rule charAt() budget. */
+    public static final class ScanStepBudgetExceededException extends RuntimeException {
+        public ScanStepBudgetExceededException() {
+            super("Scan step budget exceeded", null, false, false);
+        }
+    }
+
+    /**
+     * CharSequence wrapper that counts {@link #charAt(int)} accesses and throws
+     * {@link ScanStepBudgetExceededException} past {@value #MAX_SCAN_STEPS},
+     * bounding any regex's backtracking work without extra threads.
+     */
+    static final class StepBoundedCharSequence implements CharSequence {
+
+        private final CharSequence delegate;
+        private final StepCounter counter;
+
+        StepBoundedCharSequence(CharSequence delegate) {
+            this(delegate, new StepCounter());
+        }
+
+        private StepBoundedCharSequence(CharSequence delegate, StepCounter counter) {
+            this.delegate = delegate;
+            this.counter = counter;
+        }
+
+        @Override
+        public int length() {
+            return delegate.length();
+        }
+
+        @Override
+        public char charAt(int index) {
+            if (++counter.steps > MAX_SCAN_STEPS) {
+                throw new ScanStepBudgetExceededException();
+            }
+            return delegate.charAt(index);
+        }
+
+        @Override
+        public CharSequence subSequence(int start, int end) {
+            return new StepBoundedCharSequence(delegate.subSequence(start, end), counter);
+        }
+
+        @Override
+        public String toString() {
+            return delegate.toString();
+        }
+
+        private static final class StepCounter {
+            private long steps;
         }
     }
 

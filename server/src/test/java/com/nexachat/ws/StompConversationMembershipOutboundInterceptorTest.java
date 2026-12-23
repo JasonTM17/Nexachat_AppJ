@@ -321,6 +321,79 @@ class StompConversationMembershipOutboundInterceptorTest {
         assertThat(interceptor.preSend(withQuote, channel)).isSameAs(withQuote);
     }
 
+    @Test
+    void quoteStripCastFailureNeverReleasesTheUnredactedFrame() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        Message<byte[]> frame = replyFrame(conversationId, "2026-01-01T10:00:00Z", "2026-01-01T09:00:00Z");
+        // The quote must be redacted. Inject a tree shape that breaks the
+        // cast, exercising the existing exception path without changing the
+        // real wire fixture (whose original bytes still contain the secret).
+        com.fasterxml.jackson.databind.node.ObjectNode quoted =
+                new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
+        quoted.put("id", UUID.randomUUID().toString());
+        quoted.put("createdAt", "2026-01-01T09:00:00Z");
+        com.fasterxml.jackson.databind.JsonNode payload =
+                mock(com.fasterxml.jackson.databind.JsonNode.class);
+        when(payload.path("replyTo")).thenReturn(quoted);
+        com.fasterxml.jackson.databind.JsonNode root =
+                mock(com.fasterxml.jackson.databind.JsonNode.class);
+        when(root.path("eventType"))
+                .thenReturn(com.fasterxml.jackson.databind.node.TextNode.valueOf("MESSAGE_CREATED"));
+        when(root.path("payload")).thenReturn(payload);
+        Instant quotedAt = Instant.parse("2026-01-01T09:00:00Z");
+        when(memberRepository.existsAdmittedAt(conversationId, userId, quotedAt)).thenReturn(false);
+
+        Message<?> released = invokeQuoteStrip(conversationId, userId, frame, root);
+
+        verify(memberRepository).existsAdmittedAt(conversationId, userId, quotedAt);
+        assertThat(released)
+                .as("cast failure must not release the unredacted quote")
+                .isNull();
+    }
+
+    @Test
+    void quoteStripSerializationFailureNeverReleasesTheUnredactedFrame() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        Message<byte[]> frame = replyFrame(conversationId, "2026-01-01T10:00:00Z", "2026-01-01T09:00:00Z");
+        Instant quotedAt = Instant.parse("2026-01-01T09:00:00Z");
+        when(memberRepository.existsAdmittedAt(conversationId, userId, quotedAt)).thenReturn(false);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var attempted = new java.util.concurrent.atomic.AtomicBoolean();
+        // Use a parsed, otherwise ordinary payload. Fault injection at Jackson's
+        // serialization boundary occurs after the forbidden quote is removed.
+        var root = new com.fasterxml.jackson.databind.node.ObjectNode(
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance) {
+            @Override
+            public void serialize(com.fasterxml.jackson.core.JsonGenerator generator,
+                                  com.fasterxml.jackson.databind.SerializerProvider provider) throws IOException {
+                attempted.set(true);
+                throw new IOException("injected quote re-serialization failure");
+            }
+        };
+        root.setAll((com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(frame.getPayload()));
+
+        Message<?> released = invokeQuoteStrip(conversationId, userId, frame, root);
+
+        assertThat(attempted.get()).isTrue();
+        assertThat(root.path("payload").has("replyTo")).isFalse();
+        assertThat(mapper.readTree(frame.getPayload()).path("payload").path("replyTo")
+                .path("content").asText()).isEqualTo("secret from the absence");
+        assertThat(released)
+                .as("serialization failure must not release the unredacted quote")
+                .isNull();
+    }
+
+    private Message<?> invokeQuoteStrip(UUID conversationId, UUID userId, Message<byte[]> frame,
+                                        com.fasterxml.jackson.databind.JsonNode root) throws Exception {
+        java.lang.reflect.Method strip = StompConversationMembershipOutboundInterceptor.class
+                .getDeclaredMethod("withoutUnadmittedQuote",
+                        UUID.class, UUID.class, Message.class, com.fasterxml.jackson.databind.JsonNode.class);
+        strip.setAccessible(true);
+        return (Message<?>) strip.invoke(interceptor, conversationId, userId, frame, root);
+    }
+
     // ------------------------------------------------------------- V38 blocks
 
     @Test
@@ -480,6 +553,40 @@ class StompConversationMembershipOutboundInterceptorTest {
                 + "\",\"replyToId\":\"" + quotedId + "\",\"replyTo\":{\"id\":\"" + quotedId
                 + "\",\"content\":\"secret from the absence\",\"deleted\":false,\"createdAt\":\""
                 + quotedAt + "\"}}}";
+        return MessageBuilder.createMessage(
+                json.getBytes(java.nio.charset.StandardCharsets.UTF_8), accessor.getMessageHeaders());
+    }
+
+    @Test
+    void liveLocationFrameIsDroppedAcrossABlockEdgeAndPassesOtherwise() {
+        UUID recipient = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        bindSessionTo(recipient);
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, recipient)).thenReturn(true);
+
+        when(blockRepository.existsBetweenEitherDirection(actor, recipient)).thenReturn(true);
+        assertThat(interceptor.preSend(liveFrame(conversationId, actor), channel))
+                .as("a blocked peer must not receive the actor's live position")
+                .isNull();
+
+        when(blockRepository.existsBetweenEitherDirection(actor, recipient)).thenReturn(false);
+        Message<byte[]> unblocked = liveFrame(conversationId, actor);
+        assertThat(interceptor.preSend(unblocked, channel)).isSameAs(unblocked);
+
+        Message<byte[]> selfFrame = liveFrame(conversationId, recipient);
+        assertThat(interceptor.preSend(selfFrame, channel))
+                .as("the sharer's own sessions always receive their own live frame")
+                .isSameAs(selfFrame);
+    }
+
+    private static Message<byte[]> liveFrame(UUID conversationId, UUID actorId) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.MESSAGE);
+        accessor.setSessionId(SESSION_ID);
+        accessor.setDestination("/topic/conversations." + conversationId);
+        String json = "{\"eventType\":\"LOCATION_LIVE_UPDATED\",\"conversationId\":\"" + conversationId
+                + "\",\"payload\":{\"sessionId\":\"" + UUID.randomUUID() + "\",\"userId\":\"" + actorId
+                + "\",\"lat\":21.0,\"lon\":105.8,\"status\":\"ACTIVE\"}}";
         return MessageBuilder.createMessage(
                 json.getBytes(java.nio.charset.StandardCharsets.UTF_8), accessor.getMessageHeaders());
     }

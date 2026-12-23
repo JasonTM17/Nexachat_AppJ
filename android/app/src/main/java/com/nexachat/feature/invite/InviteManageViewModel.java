@@ -7,9 +7,10 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import java.util.List;
+import java.util.ArrayList;
 import java.util.Optional;
 import javax.inject.Inject;
 
@@ -39,18 +40,30 @@ public final class InviteManageViewModel extends ViewModel {
         if (id.equals(conversationId) && (state.isLoading() || state.isLoaded())) {
             return;
         }
+        disposables.clear();
         conversationId = id;
         mutableState.setValue(InviteManageUiState.initial());
-        disposables.add(
-                io.reactivex.rxjava3.core.Single.zip(
-                                repository.getActiveLink(id),
-                                repository.listPendingRequests(id),
-                                InviteManageLoad::new)
-                        .observeOn(AndroidSchedulers.mainThread())
-                        .subscribe(
-                                loaded -> mutableState.setValue(
-                                        current().withLoaded(loaded.link, loaded.requests)),
-                                this::showFailure));
+        loadInviteData(id);
+    }
+
+    private void loadInviteData(String id) {
+        InviteManageUiState state = current();
+        disposables.add(Single.zip(
+                        repository.getActiveLink(id).materialize(),
+                        repository.listPendingRequests(id).materialize(),
+                        (link, requests) -> {
+                            Throwable error = link.isOnError() ? link.getError() : requests.getError();
+                            if (error != null && !state.isLoaded()) {
+                                return state.withFailure(failureOf(error));
+                            }
+                            // A failed queue read must not restore a link that just expired.
+                            InviteManageUiState loaded = state.withLoaded(
+                                    link.isOnError() ? Optional.ofNullable(state.getLink()) : link.getValue(),
+                                    requests.isOnError() ? state.getRequests() : requests.getValue());
+                            return error == null ? loaded : loaded.withFailure(failureOf(error));
+                        })
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(mutableState::setValue, this::showFailure));
     }
 
     public void createOrRotate(
@@ -108,10 +121,8 @@ public final class InviteManageViewModel extends ViewModel {
         if (id == null || !current().isLoaded() || current().isBusy()) {
             return;
         }
-        disposables.add(repository.listPendingRequests(id)
-                .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(requests -> mutableState.setValue(current().withRequests(requests)),
-                        this::showFailure));
+        mutableState.setValue(current().withBusy(true));
+        loadInviteData(id);
     }
 
     public void dismissFailure() {
@@ -127,8 +138,20 @@ public final class InviteManageViewModel extends ViewModel {
         Completable action = approve
                 ? repository.approveRequest(id, requestId)
                 : repository.rejectRequest(id, requestId);
-        disposables.add(action
-                .andThen(repository.listPendingRequests(id))
+        disposables.add(action.observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> onReviewed(id, requestId, approve), this::showFailure));
+    }
+
+    private void onReviewed(String id, String requestId, boolean approved) {
+        // The decision succeeded even if the subsequent refresh loses connectivity.
+        ArrayList<JoinRequestResponse> remaining = new ArrayList<>(current().getRequests());
+        remaining.removeIf(request -> requestId.equals(request.id));
+        mutableState.setValue(current().withRequests(remaining).withBusy(true));
+        if (approved) {
+            loadInviteData(id);
+            return;
+        }
+        disposables.add(repository.listPendingRequests(id)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(requests -> mutableState.setValue(current().withRequests(requests)),
                         this::showFailure));
@@ -144,10 +167,13 @@ public final class InviteManageViewModel extends ViewModel {
     }
 
     private void showFailure(Throwable error) {
-        InviteFailure failure = error instanceof InviteApiException inviteError
+        mutableState.setValue(current().withFailure(failureOf(error)));
+    }
+
+    private static InviteFailure failureOf(Throwable error) {
+        return error instanceof InviteApiException inviteError
                 ? inviteError.getFailure()
                 : InviteFailure.UNKNOWN;
-        mutableState.setValue(current().withFailure(failure));
     }
 
     private InviteManageUiState current() {
@@ -158,17 +184,5 @@ public final class InviteManageViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-    }
-
-    private static final class InviteManageLoad {
-        private final Optional<InviteLinkResponse> link;
-        private final List<JoinRequestResponse> requests;
-
-        private InviteManageLoad(
-                Optional<InviteLinkResponse> link,
-                List<JoinRequestResponse> requests) {
-            this.link = link;
-            this.requests = requests;
-        }
     }
 }

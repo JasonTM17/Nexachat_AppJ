@@ -85,7 +85,7 @@ public final class KeysetTrustStoreTest {
         byte[] verified = baseTranscript();
         byte[] grown = addedDeviceTranscript();
         store.markVerified(OWNER_A, CONV, verified).blockingAwait();
-        store.checkBeforeEncrypt(OWNER_A, CONV, grown).blockingGet();
+        store.checkBeforeEncrypt(OWNER_A, CONV, grown).ignoreElement().blockingAwait();
 
         store.checkBeforeEncrypt(OWNER_A, CONV, verified).test()
                 .awaitDone(5, TimeUnit.SECONDS)
@@ -97,7 +97,7 @@ public final class KeysetTrustStoreTest {
         byte[] verified = baseTranscript();
         byte[] grown = addedDeviceTranscript();
         store.markVerified(OWNER_A, CONV, verified).blockingAwait();
-        store.checkBeforeEncrypt(OWNER_A, CONV, grown).blockingGet();
+        store.checkBeforeEncrypt(OWNER_A, CONV, grown).ignoreElement().blockingAwait();
 
         store.markVerified(OWNER_A, CONV, grown).blockingAwait();
 

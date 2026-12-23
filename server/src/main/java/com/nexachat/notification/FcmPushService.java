@@ -37,4 +37,57 @@ public interface FcmPushService {
 
     void sendCallInviteNotification(UUID recipientId, UUID callId, UUID conversationId,
                                     UUID callerId, String callerName, String callType, long timestamp);
+
+    /**
+     * High-priority terminal/cancel pointer for a direct call. Dismisses a
+     * ringing notification on other devices and lets a closed app surface a
+     * missed-call alert for {@code MISSED} even when STOMP was not connected.
+     * Default no-op preserves existing test doubles.
+     */
+    default void sendCallEndedNotification(UUID recipientId, UUID callId, UUID conversationId,
+                                           UUID callerId, String callerName, String reason,
+                                           String callType, long timestampMs) {
+    }
+
+    /**
+     * Pointer-only social activity push. {@code FRIEND_REQUEST} and
+     * {@code FRIEND_ACCEPTED} are always dispatched at high priority; other
+     * kinds are opt-in via {@code socialNotifications} and use normal priority.
+     * Default no-op preserves existing test doubles.
+     */
+    default void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            String actorName) {
+    }
+
+    /**
+     * High-priority pointer push when a group call starts (0 -&gt; 1 live seat).
+     * Carries bounded metadata only so the client payload stays under 512 bytes.
+     */
+    default void sendGroupCallStartedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            String groupName,
+            UUID starterId,
+            String starterName,
+            boolean video,
+            int participants,
+            long timestampMs) {
+    }
+
+    /**
+     * High-priority pointer push when the last live seat leaves or expires so
+     * clients can dismiss stale incoming group-call notifications.
+     */
+    default void sendGroupCallEndedNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID conversationId,
+            long timestampMs) {
+    }
 }

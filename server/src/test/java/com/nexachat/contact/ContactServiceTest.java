@@ -5,6 +5,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.contact.dto.ContactResponse;
 import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +17,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +41,8 @@ class ContactServiceTest {
     private UserRepository userRepository;
     @Mock
     private PhoneService phoneService;
+    @Mock
+    private UserBlockRepository blockRepository;
 
     private ContactService contactService;
 
@@ -48,8 +52,7 @@ class ContactServiceTest {
     void setUp() {
         // lenient: the pass-through save covers every happy-path insert.
         lenient().when(contactRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
-        contactService = new ContactService(contactRepository, userRepository, phoneService,
-                org.mockito.Mockito.mock(com.nexachat.user.UserBlockRepository.class));
+        contactService = new ContactService(contactRepository, userRepository, phoneService, blockRepository);
     }
 
     private User userWithId(String phone, String displayName) {
@@ -144,6 +147,65 @@ class ContactServiceTest {
         verify(contactRepository, never()).saveAndFlush(any());
     }
 
+    // -------------------------------------------------------- add by userId
+
+    @Test
+    void addByUserId_success_persistsWithoutPhoneLookup() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner()));
+
+        ContactResponse response = contactService.addByUserId(ownerId, target.getId());
+
+        assertThat(response.contactUserId()).isEqualTo(target.getId());
+        assertThat(response.displayName()).isEqualTo("Lan");
+        ArgumentCaptor<Contact> saved = ArgumentCaptor.forClass(Contact.class);
+        verify(contactRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getOwner().getId()).isEqualTo(ownerId);
+        assertThat(saved.getValue().getContactUser().getId()).isEqualTo(target.getId());
+        // The userId route never normalizes a phone: redacted targets are the point.
+        verify(phoneService, never()).toE164(anyString());
+    }
+
+    @Test
+    void addByUserId_unknown_throwsUserNotFound() {
+        UUID stranger = UUID.randomUUID();
+        when(userRepository.findByIdAndDeletedAtIsNull(stranger)).thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, stranger));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByUserId_self_throwsValidationFailedBeforeInsert() {
+        when(userRepository.findByIdAndDeletedAtIsNull(ownerId)).thenReturn(Optional.of(owner()));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, ownerId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByUserId_duplicatePk_throwsAlreadyContact409() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner()));
+        when(contactRepository.saveAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("contacts_pkey"));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, target.getId()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ALREADY_CONTACT);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+    }
+
     @Test
     void addByEmail_success_normalizesAndPersists() {
         User target = userWithId("+84987776655", "Lan");
@@ -179,6 +241,97 @@ class ContactServiceTest {
         verify(userRepository, never()).findActiveByVerifiedEmail(anyString());
     }
 
+    // ------------------------------------------------------------- blocked add
+
+    @Test
+    void addByUserId_targetBlockedOwner_isUniformUserNotFound() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(false);
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(target.getId(), ownerId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, target.getId()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
+        assertThat(ex.getMessage()).isEqualTo("User not found");
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByUserId_ownerBlockedTarget_isBlocked() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, target.getId()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.BLOCKED);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByPhone_targetBlockedOwner_looksLikeUnknownPhone() {
+        User target = userWithId("+84987776655", "Lan");
+        when(phoneService.toE164("0987776655")).thenReturn("+84987776655");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84987776655")).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(false);
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(target.getId(), ownerId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByPhone(ownerId, "0987776655"));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
+        assertThat(ex.getMessage()).isEqualTo("No user registered with that phone number");
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByPhone_ownerBlockedTarget_isBlocked() {
+        User target = userWithId("+84987776655", "Lan");
+        when(phoneService.toE164("0987776655")).thenReturn("+84987776655");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84987776655")).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByPhone(ownerId, "0987776655"));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.BLOCKED);
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByEmail_targetBlockedOwner_looksLikeUnknownEmail() {
+        User target = userWithId("+84987776655", "Lan");
+        target.changeEmail("friend@example.com");
+        when(userRepository.findActiveByVerifiedEmail("friend@example.com")).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(false);
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(target.getId(), ownerId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByEmail(ownerId, "friend@example.com"));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
+        assertThat(ex.getMessage()).isEqualTo("No user registered with that email address");
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByEmail_ownerBlockedTarget_isBlocked() {
+        User target = userWithId("+84987776655", "Lan");
+        target.changeEmail("friend@example.com");
+        when(userRepository.findActiveByVerifiedEmail("friend@example.com")).thenReturn(Optional.of(target));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(ownerId, target.getId())).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByEmail(ownerId, "friend@example.com"));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.BLOCKED);
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
     // ----------------------------------------------------------------- list
 
     @Test
@@ -198,6 +351,29 @@ class ContactServiceTest {
         contactService.list(ownerId);
 
         assertThat(pageable.getValue().getPageSize()).isEqualTo(ContactService.LIST_LIMIT);
+    }
+
+    @Test
+    void list_blockEdge_hidesPhoneAndAvatarInBothDirections() {
+        UUID hiddenId = UUID.randomUUID();
+        UUID visibleId = UUID.randomUUID();
+        Instant createdAt = Instant.parse("2026-11-15T10:00:00Z");
+        ContactResponse hidden = new ContactResponse(
+                hiddenId, "+84987776655", "Lan", "Lan alias", "/api/v1/files/avatars/lan.png", createdAt);
+        ContactResponse visible = new ContactResponse(
+                visibleId, "+84982223333", "Minh", null, "/api/v1/files/avatars/minh.png", createdAt);
+        when(contactRepository.findAllByOwnerId(eq(ownerId), any())).thenReturn(List.of(hidden, visible));
+        when(blockRepository.findRelatedIdsEitherDirection(ownerId, List.of(hiddenId, visibleId)))
+                .thenReturn(List.of(hiddenId));
+
+        List<ContactResponse> contacts = contactService.list(ownerId);
+
+        assertThat(contacts).hasSize(2);
+        assertThat(contacts.get(0).contactUserId()).isEqualTo(hiddenId);
+        assertThat(contacts.get(0).phone()).isNull();
+        assertThat(contacts.get(0).avatarUrl()).isNull();
+        assertThat(contacts.get(0).displayName()).isEqualTo("Lan");
+        assertThat(contacts.get(1)).isSameAs(visible);
     }
 
     // ------------------------------------------------------------ updateAlias
@@ -249,6 +425,23 @@ class ContactServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
+    }
+
+    @Test
+    void updateAlias_blockEdge_hidesPhoneAndAvatar() {
+        User target = userWithId("+84987776655", "Lan");
+        target.changeAvatarUrl("/api/v1/files/avatars/lan.png");
+        Contact contact = Contact.add(owner(), target);
+        ContactId id = new ContactId(ownerId, target.getId());
+        when(contactRepository.findById(id)).thenReturn(Optional.of(contact));
+        when(blockRepository.existsBetweenEitherDirection(ownerId, target.getId())).thenReturn(true);
+
+        ContactResponse response = contactService.updateAlias(ownerId, target.getId(), "  Bạn Lan  ");
+
+        assertThat(response.aliasName()).isEqualTo("Bạn Lan");
+        assertThat(response.phone()).isNull();
+        assertThat(response.avatarUrl()).isNull();
+        verify(contactRepository).save(contact);
     }
 
     // --------------------------------------------------------------- delete

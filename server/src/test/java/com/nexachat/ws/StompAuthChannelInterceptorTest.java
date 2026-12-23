@@ -1,10 +1,15 @@
 package com.nexachat.ws;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.AccessTokenValidityCache;
+import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.JwtService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.message.MessageRateLimitInterceptor;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.dto.WsErrorResponse;
@@ -14,8 +19,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
+import org.springframework.messaging.MessageHandler;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
@@ -23,6 +31,8 @@ import org.springframework.messaging.simp.stomp.StompCommand;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.messaging.support.MessageHeaderAccessor;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
@@ -40,6 +50,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.eq;
 import org.mockito.ArgumentCaptor;
 import static org.mockito.Mockito.lenient;
@@ -238,6 +249,65 @@ class StompAuthChannelInterceptorTest {
     }
 
     @Test
+    void connectedSession_sendProbesAreServedFromTheSharedValidityCache() {
+        AccessTokenValidityCache cache = new AccessTokenValidityCache(
+                new JwtProperties("test-secret", 3600, 30), 60, java.time.Clock.systemUTC());
+        StompAuthChannelInterceptor cached = new StompAuthChannelInterceptor(
+                jwtService, userRepository, memberRepository, rateLimitService, messaging,
+                new ObjectMapper(), 30, 10, 60, 10, 120, 10, null, null, cache);
+        Instant issuedAt = Instant.now().minusSeconds(60);
+        StompUserPrincipal principal = new StompUserPrincipal(
+                userId, issuedAt, issuedAt.plusSeconds(3600));
+        when(userRepository.findAuthValidityById(userId))
+                .thenReturn(Optional.of(new UserAuthValidity(userId, null)));
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(true);
+
+        StompHeaderAccessor first = StompHeaderAccessor.create(StompCommand.SEND);
+        first.setUser(principal);
+        first.setDestination("/app/conversations/" + conversationId + "/typing");
+        assertThat(cached.preSend(message(first), channel)).isNotNull();
+
+        StompHeaderAccessor second = StompHeaderAccessor.create(StompCommand.SEND);
+        second.setUser(principal);
+        second.setDestination("/app/conversations/" + conversationId + "/typing");
+        assertThat(cached.preSend(message(second), channel)).isNotNull();
+
+        // The second probe came from the cache — one database read total.
+        verify(userRepository).findAuthValidityById(userId);
+    }
+
+    @Test
+    void cachedSessionProbeStillDiesAtTheAuthoritativeFence() {
+        AccessTokenValidityCache cache = new AccessTokenValidityCache(
+                new JwtProperties("test-secret", 3600, 30), 60, java.time.Clock.systemUTC());
+        // Stale "valid" answer (no cutoff) while the DB now reports a
+        // revocation cutoff newer than the token's issue time.
+        cache.put(userId, new AccessTokenValidityCache.Validity(true, null));
+        Instant issuedAt = Instant.now().minusSeconds(60);
+        Instant cutoff = Instant.now().minusSeconds(1);
+        when(userRepository.findAuthValidityById(userId))
+                .thenReturn(Optional.of(new UserAuthValidity(userId, cutoff)));
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(true);
+        StompAuthChannelInterceptor cached = new StompAuthChannelInterceptor(
+                jwtService, userRepository, memberRepository, rateLimitService, messaging,
+                new ObjectMapper(), 30, 10, 60, 10, 120, 10, null,
+                new StompRevocationFence(userRepository), cache);
+        StompUserPrincipal principal = new StompUserPrincipal(
+                userId, issuedAt, issuedAt.plusSeconds(3600));
+        StompHeaderAccessor send = StompHeaderAccessor.create(StompCommand.SEND);
+        send.setUser(principal);
+        send.setDestination("/app/conversations/" + conversationId + "/typing");
+
+        // The stale cached probe admits the frame past preSend...
+        Message<?> framed = cached.preSend(message(send), channel);
+        assertThat(framed).isNotNull();
+        // ...but the per-frame revocation fence still drops it before any handler.
+        assertThat(cached.beforeHandle(framed, channel, mock(MessageHandler.class))).isNull();
+    }
+
+    @Test
     void expiredConnectedSession_cannotSubscribe() {
         StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.SUBSCRIBE);
         accessor.setUser(new StompUserPrincipal(
@@ -311,6 +381,20 @@ class StompAuthChannelInterceptorTest {
         Message<?> message = subscribeMessage("/user/queue/calls", true);
 
         assertThat(interceptor.preSend(message, channel)).isSameAs(message);
+    }
+
+    @Test
+    void subscribe_userActivityQueue_authenticated_allowed() {
+        Message<?> message = subscribeMessage("/user/queue/activity", true);
+
+        assertThat(interceptor.preSend(message, channel)).isSameAs(message);
+    }
+
+    @Test
+    void subscribe_userActivityQueue_unauthenticated_rejected() {
+        Message<?> message = subscribeMessage("/user/queue/activity", false);
+
+        assertThat(interceptor.preSend(message, channel)).isNull();
     }
 
     @Test
@@ -682,6 +766,72 @@ class StompAuthChannelInterceptorTest {
         Message<?> chatMessage = sendMessage("/app/conversations/" + conversationId + "/messages",
                 userId, UUID.randomUUID());
         assertThat(interceptor.preSend(chatMessage, channel)).isSameAs(chatMessage);
+    }
+
+    @Test
+    void restAndStompShareTheSameSendAndAckBuckets() {
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(true);
+        RateLimitService sharedLimits = new RateLimitService();
+        StompAuthChannelInterceptor stomp = new StompAuthChannelInterceptor(
+                jwtService, userRepository, memberRepository, sharedLimits, messaging,
+                new ObjectMapper(), 2, 60, 3, 10, 2, 60);
+        MessageRateLimitInterceptor rest = new MessageRateLimitInterceptor(
+                sharedLimits, 2, 60, 30, 60, 60, 60, 30, 2, 60, 10, 30, 10);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(
+                        new JwtPrincipal(userId), "", List.of()));
+        try {
+            // Send budget is 2. One REST send + one STOMP send exhaust it; a
+            // third send on EITHER transport is refused (old code kept two
+            // independent buckets and allowed four in total).
+            assertThat(rest.preHandle(
+                    restRequest("POST", "/api/v1/conversations/" + conversationId + "/messages"),
+                    new MockHttpServletResponse(), new Object())).isTrue();
+            Message<?> stompSend = sendMessage(
+                    "/app/conversations/" + conversationId + "/messages", userId, UUID.randomUUID());
+            assertThat(stomp.preSend(stompSend, channel)).isSameAs(stompSend);
+
+            ApiException restSendLimited = catchThrowableOfType(ApiException.class,
+                    () -> rest.preHandle(
+                            restRequest("POST",
+                                    "/api/v1/conversations/" + conversationId + "/messages"),
+                            new MockHttpServletResponse(), new Object()));
+            assertThat(restSendLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+            UUID rejectedSendId = UUID.randomUUID();
+            assertThat(stomp.preSend(sendMessage(
+                    "/app/conversations/" + conversationId + "/messages", userId, rejectedSendId),
+                    channel)).isNull();
+            verify(messaging).convertAndSendToUser(userId.toString(), "/queue/errors",
+                    new WsErrorResponse("RATE_LIMITED", rejectedSendId));
+
+            // Ack budget is 2. A STOMP ack + a REST ack exhaust it; both the
+            // next STOMP ack and the next REST ack are refused.
+            Message<?> stompAck = sendAckMessage("/app/chat.read.ack", userId, conversationId);
+            assertThat(stomp.preSend(stompAck, channel)).isSameAs(stompAck);
+            assertThat(rest.preHandle(
+                    restRequest("POST", "/api/v1/conversations/" + conversationId + "/read"),
+                    new MockHttpServletResponse(), new Object())).isTrue();
+
+            assertThat(stomp.preSend(sendAckMessage(
+                    "/app/chat.delivery.ack", userId, conversationId), channel)).isNull();
+            verify(messaging).convertAndSendToUser(userId.toString(), "/queue/errors",
+                    new WsErrorResponse("RATE_LIMITED", null));
+            ApiException restAckLimited = catchThrowableOfType(ApiException.class,
+                    () -> rest.preHandle(
+                            restRequest("POST",
+                                    "/api/v1/conversations/" + conversationId + "/delivered"),
+                            new MockHttpServletResponse(), new Object()));
+            assertThat(restAckLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
+    }
+
+    private MockHttpServletRequest restRequest(String method, String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest(method, path);
+        request.setRequestURI(path);
+        return request;
     }
 
     @Test

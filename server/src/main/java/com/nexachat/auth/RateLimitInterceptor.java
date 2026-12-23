@@ -2,6 +2,7 @@ package com.nexachat.auth;
 
 import com.nexachat.auth.google.GoogleSignInProperties;
 import com.nexachat.config.ClientIpResolver;
+import com.nexachat.config.RequestPaths;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -44,12 +45,18 @@ public class RateLimitInterceptor implements HandlerInterceptor {
 
     private static final List<Rule> RULES = List.of(
             new Rule(HttpMethod.POST, "login", "/api/v1/auth/login", 10, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "login", "/api/social/v1/session/login", 10, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "register", "/api/v1/auth/register", 10, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "register", "/api/social/v1/session/register", 10, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "register-email-code", "/api/v1/auth/register/email-code",
                     10, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "register-email", "/api/v1/auth/register/email",
                     10, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "register-email", "/api/social/v1/session/register/email",
+                    10, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "refresh", "/api/v1/auth/refresh", 30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "refresh", "/api/social/v1/session/refresh", 30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "refresh", "/api/social/v1/session/restore", 30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "account-deletion-request", "/api/v1/account-deletion/request",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "account-deletion-confirm", "/api/v1/account-deletion/confirm",
@@ -59,9 +66,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             new Rule(HttpMethod.POST, "password-reset-confirm", "/api/v1/auth/password-reset/confirm",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.PUT, "link-phone", "/api/v1/users/me/phone", 30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.DELETE, "remove-phone", "/api/v1/users/me/phone", 30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.PUT, "recovery-email-request", "/api/v1/users/me/email",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "recovery-email-confirm", "/api/v1/users/me/email/verify",
+                    30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.DELETE, "recovery-email-remove", "/api/v1/users/me/email",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "account-deletion-code", "/api/v1/users/me/deletion-code",
                     30, Duration.ofMinutes(5)));
@@ -74,7 +84,8 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             // A nonce is requested before every attempt, so it needs more
             // headroom than the sign-in call itself.
             new Rule(HttpMethod.POST, "google-nonce", "/api/v1/auth/google/nonce", 30, Duration.ofMinutes(5)),
-            new Rule(HttpMethod.POST, "google-signin", "/api/v1/auth/google", 20, Duration.ofMinutes(5)));
+            new Rule(HttpMethod.POST, "google-signin", "/api/v1/auth/google", 20, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.POST, "google-signin", "/api/social/v1/session/google", 20, Duration.ofMinutes(5)));
 
     private final RateLimitService rateLimitService;
     private final ClientIpResolver clientIpResolver;
@@ -96,7 +107,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     public boolean preHandle(@NonNull HttpServletRequest request,
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.normalizedPath(request);
         List<Rule> rules = googleEnabled()
                 ? java.util.stream.Stream.concat(RULES.stream(), GOOGLE_RULES.stream()).toList()
                 : RULES;

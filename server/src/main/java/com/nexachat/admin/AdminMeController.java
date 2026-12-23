@@ -1,14 +1,10 @@
 package com.nexachat.admin;
 
+import com.nexachat.admin.dto.AdminMeResponse;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.common.error.ApiErrorCode;
-import com.nexachat.common.error.ApiException;
-import com.nexachat.user.UserRepository;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-
-import java.util.UUID;
 
 /**
  * The admin-web session bootstrap: who the caller is, with the effective
@@ -19,21 +15,15 @@ import java.util.UUID;
 @RequestMapping("/api/v1/admin")
 public class AdminMeController {
 
-    private final UserRepository userRepository;
+    private final AdminMeService adminMeService;
 
-    public AdminMeController(UserRepository userRepository) {
-        this.userRepository = userRepository;
-    }
-
-    public record MeResponse(UUID userId, String role, String displayName) {
+    public AdminMeController(AdminMeService adminMeService) {
+        this.adminMeService = adminMeService;
     }
 
     @GetMapping("/me")
-    public MeResponse me() {
+    public AdminMeResponse me() {
         JwtPrincipal principal = AdminGuard.requireStaff();
-        return userRepository.findById(principal.userId())
-                .map(user -> new MeResponse(user.getId(), AdminGuard.role().name(),
-                        user.getDisplayName()))
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        return adminMeService.resolveCurrentStaff(principal, AdminGuard.role().name());
     }
 }

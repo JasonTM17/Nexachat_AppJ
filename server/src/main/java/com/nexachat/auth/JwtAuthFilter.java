@@ -3,6 +3,7 @@ package com.nexachat.auth;
 import com.nexachat.auth.AccessTokenValidityCache.Validity;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.config.RequestPaths;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
@@ -22,7 +23,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,10 +41,10 @@ import java.util.UUID;
  * </ul>
  *
  * <p><b>Revocation:</b> after a logout, logout-all or password change the user
- * row carries a cutoff instant; a token whose {@code iat} is at or before it is
- * rejected with {@code TOKEN_INVALID}. The account-exists-plus-cutoff lookup is
- * served from {@link AccessTokenValidityCache} so the hot path does no database
- * work, falling back to the database on a cache miss.
+ * row carries a revocation version and cutoff. Tokens must match the current
+ * version and postdate the cutoff. The validity lookup is
+ * served from {@link AccessTokenValidityCache} when enabled. A cache miss or
+ * a zero cache TTL reads the database projection.
  */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
@@ -53,7 +53,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     public static final String ACCESS_TOKEN_ID_ATTRIBUTE = "nexachat.accessTokenId";
     /** Isolated bot-token API prefix; never authenticated by the human JWT filter. */
     static final String BOT_API_PREFIX = "/api/v1/bot-api";
+    public static final String EXPIRED_TOKEN_SUBJECT_ATTRIBUTE = "nexachat.expiredTokenSubject";
     private static final String BEARER_PREFIX = "Bearer ";
+    private static final String ADMIN_PREFIX = "/api/v1/admin/";
 
     private final JwtService jwtService;
     private final UserRepository userRepository;
@@ -89,7 +91,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             try {
                 JwtService.AccessTokenClaims claims =
                         jwtService.parseAccessTokenClaims(header.substring(BEARER_PREFIX.length()));
-                Validity validity = loadValidity(claims.userId());
+                Validity validity = loadValidity(claims.userId(), isAdminRequest(request));
                 if (!validity.present()) {
                     request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_INVALID);
                 } else if (validity.suspended()) {
@@ -97,20 +99,25 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     // suspend also stamps the cutoff, but a token minted in the
                     // same second must still fail closed.
                     request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.ACCOUNT_SUSPENDED);
-                } else if (isRevoked(claims, validity)) {
+                } else if (!validity.acceptsAccessToken(claims.issuedAt(), claims.accessTokenVersion())) {
                     request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_INVALID);
                 } else {
                     if (claims.tokenId() != null && !claims.tokenId().isBlank()) {
                         request.setAttribute(ACCESS_TOKEN_ID_ATTRIBUTE, claims.tokenId());
                     }
                     var authentication = new UsernamePasswordAuthenticationToken(
-                            new JwtPrincipal(claims.userId(), claims.issuedAt(), claims.expiresAt()),
+                            new JwtPrincipal(claims.userId(), claims.issuedAt(), claims.expiresAt(),
+                                    claims.accessTokenVersion()),
                             null, authoritiesFor(validity.role()));
                     authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 }
             } catch (ExpiredJwtException e) {
                 request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_EXPIRED);
+                UUID expiredSubject = expiredSubject(e);
+                if (expiredSubject != null) {
+                    request.setAttribute(EXPIRED_TOKEN_SUBJECT_ATTRIBUTE, expiredSubject);
+                }
             } catch (JwtException | IllegalArgumentException e) {
                 request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_INVALID);
             }
@@ -119,11 +126,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Resolves the account's revocation facts, served from the bounded cache
-     * first and falling back to the database on a miss so the hot path does no
-     * per-request SQL in the steady state.
+     * Resolves the account's revocation facts from the bounded cache when
+     * enabled, with a database projection on misses and in zero-TTL mode.
+     * Admin routes bypass the cache: staff role demotion, suspension and
+     * deletion must take effect on the very next admin request, not after
+     * the cache TTL and not only on the node that performed the change.
      */
-    private Validity loadValidity(UUID userId) {
+    private Validity loadValidity(UUID userId, boolean bypassCache) {
+        if (bypassCache) {
+            return userRepository.findAuthValidityById(userId)
+                    .map(found -> toValidity(userId, found))
+                    .orElseGet(Validity::missing);
+        }
         Optional<Validity> cached = validityCache.get(userId);
         if (cached.isPresent()) {
             return cached.get();
@@ -148,18 +162,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 .isPresent();
         return new Validity(true, found.tokensValidAfter(),
                 found.role() == null ? null : found.role().name(),
-                bot || found.suspended());
+                bot || found.suspended(), found.accessTokenVersion());
     }
 
-    /**
-     * True when the token was issued at or before the cutoff. A token without
-     * an {@code iat} is treated as issued at the epoch, so any cutoff rejects
-     * it. Inclusive comparison fails closed for the cutoff second because JWT
-     * {@code iat} has one-second resolution.
-     */
-    private boolean isRevoked(JwtService.AccessTokenClaims claims, Validity validity) {
-        Instant cutoff = validity.tokensValidAfter();
-        return cutoff != null && !claims.issuedAt().isAfter(cutoff);
+    private static boolean isAdminRequest(HttpServletRequest request) {
+        String path = RequestPaths.normalizedPath(request);
+        return path.startsWith(ADMIN_PREFIX) || path.equals("/api/v1/admin");
     }
 
     /**
@@ -173,5 +181,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return List.of();
         }
         return List.of(new SimpleGrantedAuthority("ROLE_" + role));
+    }
+
+    /** Verified subject of a correctly signed but expired token; null when unusable. */
+    private static UUID expiredSubject(ExpiredJwtException exception) {
+        try {
+            String subject = exception.getClaims() == null ? null : exception.getClaims().getSubject();
+            return subject == null ? null : UUID.fromString(subject);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 }

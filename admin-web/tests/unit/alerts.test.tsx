@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import AlertsPage from '../../src/pages/AlertsPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -20,7 +21,7 @@ import { api } from '../../src/api';
 
 const apiMock = api as ReturnType<typeof vi.fn>;
 
-const me = { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' };
+const me = { userId: 'me-admin', role: 'ADMIN', displayName: 'Admin' };
 
 const alert = (over: Partial<AlertSummary> = {}): AlertSummary => ({
   id: 'a1',
@@ -47,7 +48,7 @@ const detail = (over: Partial<AlertSummary> = {}): AlertDetail => ({
     {
       id: 1,
       alertId: 'a1',
-      authorId: 'me-mod',
+      authorId: 'me-admin',
       body: 'looking into it',
       createdAt: '2026-11-17T08:30:00Z',
     },
@@ -65,17 +66,24 @@ const page = (items: AlertSummary[]): Page<AlertSummary> => ({
 
 // Route api calls by path so the list, detail drawer and the SessionProvider
 // /me lookup can each be stubbed independently of call order.
+type AlertList = Page<AlertSummary> & {
+  safetySignals?: { reference: string; category: string }[];
+  contentSignals?: unknown;
+  legacyRevealEnabled?: boolean;
+};
 const stubRoutes = ({
   list = page([alert()]),
   alertDetail = detail(),
   failDetail = false,
+  currentUser = me,
 }: {
-  list?: Page<AlertSummary>;
+  list?: AlertList;
   alertDetail?: AlertDetail;
   failDetail?: boolean;
+  currentUser?: typeof me;
 } = {}) =>
   apiMock.mockImplementation((path: string) => {
-    if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path === '/api/v1/admin/me') return Promise.resolve(currentUser);
     if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(list);
     if (path === '/api/v1/admin/alerts/a1') {
       return failDetail
@@ -89,9 +97,11 @@ const renderPage = () => {
   sessionStorage.setItem('admin.accessToken', 'tok');
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <AlertsPage />
-      </SessionProvider>
+      <MemoryRouter>
+        <SessionProvider>
+          <AlertsPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 };
@@ -100,6 +110,23 @@ beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
   sessionStorage.clear();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  delete (document as unknown as Record<string, unknown>).visibilityState;
+});
+
+const revealedReply = () => ({
+  messages: [
+    {
+      id: 'm1',
+      seq: 42,
+      senderId: 'u-sender',
+      content: 'full unredacted body',
+      createdAt: '2026-11-17T08:00:00Z',
+    },
+  ],
 });
 
 describe('AlertsPage', () => {
@@ -111,7 +138,7 @@ describe('AlertsPage', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts?status=OPEN&page=0&size=25');
     const row = screen.getByText('send me your password').closest('tr') as HTMLElement;
     expect(within(row).getByText('HIGH')).toBeInTheDocument();
-    expect(within(row).getByText('SCAM_PHISHING')).toBeInTheDocument();
+    expect(within(row).getByText('Scams & phishing')).toBeInTheDocument();
     expect(within(row).getByText('Open')).toBeInTheDocument();
     // i18n keys are resolved, not leaked raw
     expect(screen.getByRole('columnheader', { name: 'Snippet' })).toBeInTheDocument();
@@ -128,7 +155,7 @@ describe('AlertsPage', () => {
   it('shows the empty state', async () => {
     stubRoutes({ list: page([]) });
     renderPage();
-    expect(await screen.findByText('Nothing here')).toBeInTheDocument();
+    expect(await screen.findByText('No open alerts')).toBeInTheDocument();
   });
 
   it('opens the row with Space and marks it busy while the detail loads', async () => {
@@ -150,7 +177,7 @@ describe('AlertsPage', () => {
     expect(row).toHaveAttribute('aria-busy', 'true');
 
     resolveDetail(detail());
-    expect(await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' })).toBeInTheDocument();
     await waitFor(() => expect(row).not.toHaveAttribute('aria-busy'));
   });
 
@@ -170,7 +197,7 @@ describe('AlertsPage', () => {
 
     await user.click(row);
     resolvers[0](detail());
-    await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
 
     // A second fetch for the same alert (e.g. the post-action refetch) is in
     // flight when the user dismisses the drawer; its late response must not
@@ -232,13 +259,13 @@ describe('AlertsPage', () => {
     expect(screen.getByText('high severity row')).toBeInTheDocument();
   });
 
-  it('opens the drawer and assigns the alert to the signed-in moderator', async () => {
+  it('opens the drawer and assigns the alert to the signed-in admin', async () => {
     const user = userEvent.setup();
     stubRoutes();
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1');
     // detail renders sender, rule chip and existing note
     expect(within(drawer).getByText('Quân')).toBeInTheDocument();
@@ -250,9 +277,9 @@ describe('AlertsPage', () => {
     apiMock.mockResolvedValueOnce(undefined);
     await user.click(within(drawer).getByRole('button', { name: 'Assign to me' }));
     await waitFor(() =>
-      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1', {
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1/assignment', {
         method: 'PATCH',
-        body: { assigneeId: 'me-mod' },
+        body: { assigneeId: 'me-admin', expectedRevision: 0 },
       }),
     );
   });
@@ -272,7 +299,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     const detailCalls = () =>
       apiMock.mock.calls.filter(([p]) => p === '/api/v1/admin/alerts/a1').length;
     const listCalls = () =>
@@ -282,35 +309,44 @@ describe('AlertsPage', () => {
 
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'handled offline');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
 
     // The failure renders inside the drawer (the page-top alert sits behind
     // the scrim); the confirm dialog closed but the drawer stayed open.
-    expect(await within(drawer).findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     // Both the detail and the list are refetched after the failed action.
     await waitFor(() => expect(detailCalls()).toBe(3));
     await waitFor(() => expect(listCalls()).toBe(2));
   });
 
-  it('resolves an alert from the drawer without a reason', async () => {
+  it('requires a reason for a status change and sends it with the resolution', async () => {
     const user = userEvent.setup();
     stubRoutes();
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
-    // status changes do not ask for a reason
-    expect(within(dialog).queryByLabelText(/Reason/)).toBeNull();
+    const reason = within(dialog).getByLabelText(/Reason/);
+    expect(reason).toBeRequired();
 
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(within(dialog).getByText('A reason is required')).toBeInTheDocument();
+    expect(apiMock).not.toHaveBeenCalledWith(
+      '/api/v1/admin/alerts/a1',
+      expect.objectContaining({ method: 'PATCH' }),
+    );
+
+    await user.type(reason, 'confirmed scam');
     apiMock.mockResolvedValueOnce(undefined);
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a1', {
         method: 'PATCH',
-        body: { status: 'RESOLVED' },
+        body: { status: 'RESOLVED', reason: 'confirmed scam' },
       }),
     );
   });
@@ -321,7 +357,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
     await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
@@ -345,10 +381,116 @@ describe('AlertsPage', () => {
       }),
     );
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    // NOTE: the revealed messages are never displayed — confirm() calls
-    // openDetail(), which runs setRevealed(null) in the same commit as
-    // setRevealed(res.messages). Asserting 'Revealed context' here would be a
-    // false positive; flagged as a UI bug for follow-up.
+    expect(await within(drawer).findByText('full unredacted body')).toBeInTheDocument();
+  });
+
+  it('announces and focuses revealed context, then auto-hides it after 30 seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    stubRoutes();
+    renderPage();
+
+    await user.click(await screen.findByText('send me your password'));
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+    apiMock.mockResolvedValueOnce(revealedReply());
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    const region = await within(drawer).findByRole('status', { name: 'Revealed context' });
+    expect(region).toHaveAttribute('aria-live', 'polite');
+    expect(region).toHaveTextContent('full unredacted body');
+    expect(region).toHaveTextContent('Hides automatically after 30 seconds.');
+    await waitFor(() => expect(region).toHaveFocus());
+
+    act(() => {
+      vi.advanceTimersByTime(20_000);
+    });
+    expect(within(drawer).getByText('full unredacted body')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(10_000);
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+    expect(within(drawer).queryByRole('status', { name: 'Revealed context' })).toBeNull();
+    // Focus must not be lost to document.body when the focused reveal section
+    // disappears on auto-hide.
+    expect(drawer).toHaveFocus();
+  });
+
+  it('clears revealed context when the tab becomes hidden or the page unloads', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+
+    await user.click(await screen.findByText('send me your password'));
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    const reveal = async () => {
+      await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+      await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+      apiMock.mockResolvedValueOnce(revealedReply());
+      await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+      await within(drawer).findByText('full unredacted body');
+    };
+
+    await reveal();
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => 'hidden',
+    });
+    act(() => {
+      fireEvent(document, new Event('visibilitychange'));
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+
+    delete (document as unknown as Record<string, unknown>).visibilityState;
+    await reveal();
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+  });
+
+  it('clears revealed context when the drawer closes or another alert is opened', async () => {
+    const user = userEvent.setup();
+    const alertA = alert({ id: 'a1', snippet: 'first alert' });
+    const alertB = alert({ id: 'a2', snippet: 'second alert' });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alertA, alertB]));
+      if (path === '/api/v1/admin/alerts/a1') return Promise.resolve(detail(alertA));
+      if (path === '/api/v1/admin/alerts/a2') return Promise.resolve(detail(alertB));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await user.click(await screen.findByText('first alert'));
+    let drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    const reveal = async () => {
+      await user.click(within(drawer).getByRole('button', { name: 'Reveal context' }));
+      const dialog = screen.getByRole('alertdialog', { name: 'Reveal context' });
+      await user.type(within(dialog).getByLabelText(/Reason/), 'active investigation');
+      apiMock.mockResolvedValueOnce(revealedReply());
+      await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+      await within(drawer).findByText('full unredacted body');
+    };
+
+    await reveal();
+    // Opening a different alert's detail must drop the previous plaintext.
+    await user.click(screen.getByText('second alert'));
+    await waitFor(() => expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts/a2'));
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
+
+    await reveal();
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByText('full unredacted body')).toBeNull();
+
+    // Reopening the same alert after close must not resurrect the reveal.
+    await user.click(screen.getByText('first alert'));
+    drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    expect(within(drawer).queryByText('full unredacted body')).toBeNull();
   });
 
   it('adds a note from the drawer', async () => {
@@ -357,7 +499,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     const add = within(drawer).getByRole('button', { name: 'Add' });
     expect(add).toBeDisabled();
 
@@ -431,6 +573,20 @@ describe('AlertsPage', () => {
     expect(screen.queryByRole('navigation', { name: 'Pagination' })).toBeNull();
   });
 
+  it('clears the bulk selection as soon as a filter changes', async () => {
+    const user = userEvent.setup();
+    stubRoutes();
+    renderPage();
+    await screen.findByText('send me your password');
+
+    await user.click(screen.getByRole('checkbox', { name: /Select a1/ }));
+    expect(screen.getByRole('button', { name: /Dismiss selected/ })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Severity'), 'HIGH');
+    expect(screen.queryByRole('button', { name: /Dismiss selected/ })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: /Select a1/ })).not.toBeChecked();
+  });
+
   it('bulk-dismisses selected alerts with a required reason', async () => {
     const user = userEvent.setup();
     stubRoutes();
@@ -467,7 +623,7 @@ describe('AlertsPage', () => {
     row.focus();
     await user.keyboard('{Enter}');
     expect(
-      await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' }),
+      await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
 
@@ -477,7 +633,7 @@ describe('AlertsPage', () => {
     row.focus();
     await user.keyboard('[Space]');
     expect(
-      await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' }),
+      await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' }),
     ).toBeInTheDocument();
   });
 
@@ -504,7 +660,7 @@ describe('AlertsPage', () => {
     ) as HTMLElement;
     await user.click(row);
     expect(await within(row).findByRole('alert')).toHaveTextContent(
-      'Something went wrong',
+      'NexaChat could not complete the request. Try again in a moment.',
     );
     // the drawer never opens and no banner duplicates the row-level error
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -517,7 +673,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     await user.type(within(drawer).getByLabelText('Add a note'), 'contacted sender');
 
     let resolveNote!: () => void;
@@ -543,7 +699,7 @@ describe('AlertsPage', () => {
     renderPage();
 
     await user.click(await screen.findByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     const assign = within(drawer).getByRole('button', { name: 'Assign to me' });
 
     let resolveAssign!: () => void;
@@ -556,7 +712,7 @@ describe('AlertsPage', () => {
     resolveAssign();
     await waitFor(() => {
       const assigns = apiMock.mock.calls.filter(
-        ([p, o]) => p === '/api/v1/admin/alerts/a1' && o?.method === 'PATCH',
+        ([p, o]) => p === '/api/v1/admin/alerts/a1/assignment' && o?.method === 'PATCH',
       );
       expect(assigns).toHaveLength(1);
     });
@@ -569,12 +725,13 @@ describe('AlertsPage', () => {
     await screen.findByText('send me your password');
 
     await user.click(screen.getByText('send me your password'));
-    const drawer = await screen.findByRole('dialog', { name: 'SCAM_PHISHING · HIGH' });
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'handled offline');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
 
     // Close the drawer and change the query; a banner for a failed action on
     // the previous view must not linger over the new one.
@@ -585,4 +742,374 @@ describe('AlertsPage', () => {
     });
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('clears unsent noteText when switching alerts and applies maxLength=1000', async () => {
+    const user = userEvent.setup();
+    const alertA = alert({ id: 'a1', snippet: 'first alert' });
+    const alertB = alert({ id: 'a2', snippet: 'second alert' });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alertA, alertB]));
+      if (path === '/api/v1/admin/alerts/a1') return Promise.resolve(detail(alertA));
+      if (path === '/api/v1/admin/alerts/a2') return Promise.resolve(detail(alertB));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await user.click(await screen.findByText('first alert'));
+    let drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    const noteBox = within(drawer).getByLabelText('Add a note');
+    expect(noteBox).toHaveAttribute('maxLength', '1000');
+    await user.type(noteBox, 'unsent note for a1');
+    expect(noteBox).toHaveValue('unsent note for a1');
+
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByText('second alert'));
+    drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    expect(within(drawer).getByLabelText('Add a note')).toHaveValue('');
+  });
+
+  it('does not reopen the drawer if closed while assignMe is in flight', async () => {
+    const user = userEvent.setup();
+    let resolveAssign!: () => void;
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([alert()]));
+      if (path === '/api/v1/admin/alerts/a1/assignment' && opts?.method === 'PATCH') {
+        return new Promise<void>((res) => { resolveAssign = res; });
+      }
+      if (path === '/api/v1/admin/alerts/a1') return Promise.resolve(detail());
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    await user.click(await screen.findByText('send me your password'));
+    const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+    await user.click(within(drawer).getByRole('button', { name: 'Assign to me' }));
+
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await act(async () => {
+      resolveAssign();
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('disables row checkboxes for RESOLVED/DISMISSED alerts and selects all actionable rows via header checkbox', async () => {
+    const user = userEvent.setup();
+    const openAlert = alert({ id: 'a1', status: 'OPEN', snippet: 'open one' });
+    const resolvedAlert = alert({ id: 'a2', status: 'RESOLVED', snippet: 'done one' });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([openAlert, resolvedAlert]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const openCheck = await screen.findByRole('checkbox', { name: 'Select a1' });
+    const resolvedCheck = screen.getByRole('checkbox', { name: 'Select a2' });
+    expect(openCheck).not.toBeDisabled();
+    expect(resolvedCheck).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(openCheck).toBeChecked();
+    expect(resolvedCheck).not.toBeChecked();
+  });
+
+  it('renders public content safety signals with author, source, snippet and time', async () => {
+    const list: AlertList = {
+      ...page([alert()]),
+      contentSignals: [
+        {
+          reference: 'content-ref-1',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:30:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-9',
+          userId: 'user-9',
+          userName: 'Mai',
+          snippet: 'buy crypto now',
+        },
+        {
+          reference: 'content-ref-2',
+          category: 'THREAT_VIOLENCE',
+          createdAt: '2026-12-18T09:31:00Z',
+          sourceType: 'COMMENT',
+          sourceId: 'comment-7',
+          userId: 'user-7',
+          userName: ' ',
+          snippet: '',
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    const first = within(section).getByText('buy crypto now').closest('li') as HTMLElement;
+    expect(within(first).getByText('Scams & phishing')).toBeInTheDocument();
+    expect(within(first).getByText('Post')).toBeInTheDocument();
+    expect(within(first).getByText(/Mai/)).toBeInTheDocument();
+    expect(within(first).getByText('content-ref-1')).toBeInTheDocument();
+    expect(first.querySelector('time[datetime="2026-12-18T09:30:00Z"]')).not.toBeNull();
+
+    // Empty author name falls back to the user id; empty snippet falls back
+    // to the reference.
+    const second = within(section).getByText(/user-7/).closest('li') as HTMLElement;
+    expect(within(second).getByText('Comment')).toBeInTheDocument();
+    expect(within(second).getByText('Threats & violence')).toBeInTheDocument();
+    expect(within(second).getAllByText(/content-ref-2/).length).toBe(1);
+    // Content signals link to the author and offer the matching hide action.
+    expect(within(first).getByRole('link', { name: 'Open author' })).toHaveAttribute(
+      'href',
+      '/users?userId=user-9',
+    );
+    expect(within(first).getByRole('button', { name: 'Hide post' })).toBeInTheDocument();
+    expect(within(second).getByRole('link', { name: 'Open author' })).toHaveAttribute(
+      'href',
+      '/users?userId=user-7',
+    );
+    expect(within(second).getByRole('button', { name: 'Hide comment' })).toBeInTheDocument();
+    // Message safety signals stay reference-only.
+    expect(screen.queryByRole('heading', { name: 'High-risk signals' })).toBeNull();
+  });
+
+  it('accepts a nullable content-signal snippet instead of marking the page malformed', async () => {
+    const list: AlertList = {
+      ...page([alert()]),
+      contentSignals: [
+        {
+          reference: 'content-ref-null',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:35:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-null',
+          userId: 'user-null',
+          userName: 'Null Snippet',
+          snippet: null,
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    expect(within(section).getByText(/content-ref-null/)).toBeInTheDocument();
+    expect(screen.queryByText('NexaChat could not read the response from the server.')).toBeNull();
+  });
+
+  it('hides a post from a content signal with a required reason and reloads', async () => {
+    const user = userEvent.setup();
+    const signal = {
+      reference: 'content-ref-1',
+      category: 'SCAM_PHISHING',
+      createdAt: '2026-12-18T09:30:00Z',
+      sourceType: 'POST' as const,
+      sourceId: 'post-9',
+      userId: 'user-9',
+      userName: 'Mai',
+      snippet: 'buy crypto now',
+    };
+    let hidden = false;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path === '/api/v1/admin/feed/posts/post-9/hide') {
+        hidden = true;
+        return Promise.resolve(undefined);
+      }
+      if (path.startsWith('/api/v1/admin/alerts?')) {
+        return Promise.resolve({
+          ...page([alert()]),
+          contentSignals: hidden ? [] : [signal],
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    await user.click(within(section).getByRole('button', { name: 'Hide post' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Hide post' });
+
+    // Hiding content requires an audit reason.
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('A reason is required');
+
+    await user.type(within(dialog).getByLabelText(/Reason/), 'spam post');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/posts/post-9/hide', {
+        method: 'POST',
+        body: { reason: 'spam post' },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText('Content hidden')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull(),
+    );
+    const listCalls = apiMock.mock.calls.filter(([path]) =>
+      String(path).startsWith('/api/v1/admin/alerts?'),
+    );
+    expect(listCalls).toHaveLength(2);
+  });
+
+  it('shows a not-found banner and reloads when hiding a stale comment signal fails', async () => {
+    const user = userEvent.setup();
+    const signal = {
+      reference: 'content-ref-2',
+      category: 'THREAT_VIOLENCE',
+      createdAt: '2026-12-18T09:31:00Z',
+      sourceType: 'COMMENT' as const,
+      sourceId: 'comment-7',
+      userId: 'user-7',
+      userName: 'Minh',
+      snippet: 'stale comment',
+    };
+    let listCalls = 0;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path === '/api/v1/admin/feed/comments/comment-7/hide') {
+        return Promise.reject(new ApiException(404, 'NOT_FOUND', 'gone'));
+      }
+      if (path.startsWith('/api/v1/admin/alerts?')) {
+        listCalls += 1;
+        return Promise.resolve({
+          ...page([alert()]),
+          contentSignals: listCalls > 1 ? [] : [signal],
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const section = (
+      await screen.findByRole('heading', { name: 'Content safety signals' })
+    ).closest('section') as HTMLElement;
+    await user.click(within(section).getByRole('button', { name: 'Hide comment' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Hide comment' });
+    await user.type(within(dialog).getByLabelText(/Reason/), 'stale row');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The item is no longer available. Refresh and try again.',
+    );
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() =>
+      expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull(),
+    );
+    expect(
+      apiMock.mock.calls.filter(([path]) => path === '/api/v1/admin/feed/comments/comment-7/hide'),
+    ).toHaveLength(1);
+    expect(listCalls).toBe(2);
+  });
+
+  it('keeps content signals absent for older servers without breaking the list', async () => {
+    stubRoutes();
+    renderPage();
+    await screen.findByText('send me your password');
+    expect(screen.queryByRole('heading', { name: 'Content safety signals' })).toBeNull();
+  });
+
+  it('shows both message and public content safety sections when both are present', async () => {
+    const list: AlertList = {
+      ...page([]),
+      safetySignals: [{ reference: 'msg-ref-1', category: 'SCAM_PHISHING' }],
+      contentSignals: [
+        {
+          reference: 'content-ref-1',
+          category: 'SCAM_PHISHING',
+          createdAt: '2026-12-18T09:30:00Z',
+          sourceType: 'POST',
+          sourceId: 'post-9',
+          userId: 'user-9',
+          userName: 'Mai',
+          snippet: 'public post text',
+        },
+      ],
+    };
+    stubRoutes({ list });
+    renderPage();
+
+    const messageSection = (
+      await screen.findByRole('heading', { name: 'High-risk signals' })
+    ).closest('section') as HTMLElement;
+    expect(within(messageSection).getByText('msg-ref-1')).toBeInTheDocument();
+    // Message signals keep the exact reference + category shape.
+    expect(within(messageSection).queryByText(/Mai/)).toBeNull();
+    expect(within(messageSection).queryByText('public post text')).toBeNull();
+
+    const contentSection = screen
+      .getByRole('heading', { name: 'Content safety signals' })
+      .closest('section') as HTMLElement;
+    expect(within(contentSection).getByText('public post text')).toBeInTheDocument();
+    expect(within(contentSection).getByText(/Mai/)).toBeInTheDocument();
+  });
+});
+
+it('gates legacy reveal on the server capability flag, not signal presence', async () => {
+  const user = userEvent.setup();
+  const list = {
+    ...page([alert()]),
+    safetySignals: [],
+    contentSignals: [],
+    legacyRevealEnabled: true,
+  };
+  stubRoutes({ list });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).getByRole('button', { name: 'Reveal context' })).toBeInTheDocument();
+});
+
+it('hides legacy reveal from moderators because plaintext disclosure is ADMIN-only', async () => {
+  const user = userEvent.setup();
+  stubRoutes({
+    list: {
+      ...page([alert()]),
+      safetySignals: [],
+      contentSignals: [],
+      legacyRevealEnabled: true,
+    },
+    currentUser: { userId: 'me-mod', role: 'MODERATOR', displayName: 'Mod' },
+  });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).queryByRole('button', { name: 'Reveal context' })).toBeNull();
+});
+
+it('hides legacy reveal when the server reports reference-only mode', async () => {
+  const user = userEvent.setup();
+  const list = {
+    ...page([alert()]),
+    safetySignals: [{ reference: 'msg-ref-1', category: 'SCAM_PHISHING' }],
+    contentSignals: [],
+    legacyRevealEnabled: false,
+  };
+  stubRoutes({ list });
+  renderPage();
+  await user.click(await screen.findByText('send me your password'));
+  const drawer = await screen.findByRole('dialog', { name: 'Scams & phishing · HIGH' });
+  expect(within(drawer).queryByRole('button', { name: 'Reveal context' })).toBeNull();
+});
+
+it('keeps private signals separate from the details and reveal workflow', async () => {
+  const reference = 'bac91a6c-64f7-43ee-87bc-054ddd2e3605';
+  const list = { ...page([]), safetySignals: [{ reference, category: 'SCAM_PHISHING' }] };
+  stubRoutes({ list });
+  renderPage();
+  const code = await screen.findByText(reference);
+  const item = code.closest('li')!;
+  expect(within(item).queryByRole('button')).toBeNull();
+  expect(within(item).queryByRole('link')).toBeNull();
+  expect(item.textContent).not.toContain(alert().senderId);
 });

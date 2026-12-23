@@ -19,6 +19,18 @@ public interface GroupInviteLinkRepository extends JpaRepository<GroupInviteLink
 
     List<GroupInviteLink> findAllByConversation_IdAndRevokedAtIsNull(UUID conversationId);
 
+    // Read a scalar before waiting on the review locks. Do not cache a
+    // pre-lock link entity in the persistence context.
+    @Query(value = """
+            SELECT l.id FROM group_join_requests r
+            JOIN group_invite_links l ON l.id = r.invite_link_id
+            WHERE r.id = :requestId AND r.conversation_id = :conversationId
+              AND l.conversation_id = r.conversation_id
+              AND (l.revoked_at IS NOT NULL OR l.expires_at <= clock_timestamp())
+            """, nativeQuery = true)
+    Optional<UUID> findInactiveLinkForReview(@Param("conversationId") UUID conversationId,
+                                             @Param("requestId") UUID requestId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT l FROM GroupInviteLink l WHERE l.id = :id")
     Optional<GroupInviteLink> findByIdForUpdate(@Param("id") UUID id);

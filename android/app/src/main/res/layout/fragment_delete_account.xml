@@ -3,14 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/deleteAccountToolbar"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
+        android:minHeight="@dimen/app_bar_min_height"
         app:navigationContentDescription="@string/cd_back"
         app:navigationIcon="@drawable/ic_arrow_back"
         app:title="@string/delete_account_title"
@@ -114,9 +114,9 @@
                 android:layout_marginTop="@dimen/space_md"
                 android:accessibilityLiveRegion="polite"
                 android:background="@drawable/bg_auth_inline_error"
-                android:drawableStart="@drawable/ic_error_outline"
+                app:drawableStartCompat="@drawable/ic_error_outline"
                 android:drawablePadding="@dimen/space_sm"
-                android:drawableTint="?attr/colorError"
+                app:drawableTint="?attr/colorError"
                 android:padding="@dimen/space_inset"
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="?attr/colorOnErrorContainer"

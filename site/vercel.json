@@ -8,13 +8,259 @@
     }
   },
   "ignoreCommand": "bash -c 'p=$VERCEL_GIT_PREVIOUS_SHA; [ -n \"$p\" ] && git cat-file -e \"$p^{commit}\" 2>/dev/null || exit 1; git diff --quiet \"$p\" \"${VERCEL_GIT_COMMIT_SHA:-HEAD}\" -- :/site 2>/dev/null && exit 0; exit 1'",
+  "routes": [
+    {
+      "src": "^/[aA][pP][iI]/(.*)$",
+      "continue": true,
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "delete",
+          "target": { "key": "x-real-ip" }
+        },
+        {
+          "type": "request.headers",
+          "op": "delete",
+          "target": { "key": "x-forwarded-for" }
+        },
+        {
+          "type": "request.headers",
+          "op": "delete",
+          "target": { "key": "x-nexachat-origin-secret" }
+        },
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-nexachat-origin-secret" },
+          "args": "$NEXACHAT_VERCEL_ORIGIN_SECRET",
+          "env": ["NEXACHAT_VERCEL_ORIGIN_SECRET"]
+        }
+      ]
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/api/social/v1/session/login",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/login"
+    },
+    {
+      "source": "/api/social/v1/session/refresh",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/refresh"
+    },
+    {
+      "source": "/api/social/v1/session/restore",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/restore"
+    },
+    {
+      "source": "/api/social/v1/session/logout",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/logout"
+    },
+    {
+      "source": "/api/social/v1/session/register/email-code",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email-code"
+    },
+    {
+      "source": "/api/social/v1/session/register/email",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/register/email"
+    },
+    {
+      "source": "/api/social/v1/session/register",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/register"
+    },
+    {
+      "source": "/api/social/v1/session/password-reset/request",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"
+    },
+    {
+      "source": "/api/social/v1/session/password-reset/confirm",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"
+    },
+    {
+      "source": "/api/social/v1/session/google/nonce",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/google/nonce"
+    },
+    {
+      "source": "/api/social/v1/session/google",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/google"
+    },
+    {
+      "source": "/api/social/v1/account/settings",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/settings"
+    },
+    {
+      "source": "/api/social/v1/account/me",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me"
+    },
+    {
+      "source": "/api/social/v1/account/avatar",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/avatar"
+    },
+    {
+      "source": "/api/social/v1/account/cover",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/cover"
+    },
+    {
+      "source": "/api/social/v1/account/wallpaper",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/wallpaper"
+    },
+    {
+      "source": "/api/social/v1/account/phone",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"
+    },
+    {
+      "source": "/api/social/v1/account/email",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/email"
+    },
+    {
+      "source": "/api/social/v1/account/email/verify",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/email/verify"
+    },
+    {
+      "source": "/api/social/v1/account/identities",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities"
+    },
+    {
+      "source": "/api/social/v1/account/identities/google/nonce",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"
+    },
+    {
+      "source": "/api/social/v1/account/identities/google",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google"
+    },
+    {
+      "source": "/api/social/v1/reports",
+      "destination": "https://api.nexachat.io.vn/api/v1/reports"
+    },
+    {
+      "source": "/api/social/v1/posts",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/posts"
+    },
+    {
+      "source": "/api/social/v1/posts/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/posts/:path*"
+    },
+    {
+      "source": "/api/social/v1/comments/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/comments/:path*"
+    },
+    {
+      "source": "/api/social/v1/images",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/images"
+    },
+    {
+      "source": "/api/social/v1/images/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/images/:path*"
+    },
+    {
+      "source": "/api/social/v1/videos",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/videos"
+    },
+    {
+      "source": "/api/social/v1/videos/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/videos/:path*"
+    },
+    {
+      "source": "/api/social/v1/config",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/config"
+    },
+    {
+      "source": "/api/social/v1/authors/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/authors/:path*"
+    },
+    {
+      "source": "/api/social/v1/notes",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/notes"
+    },
+    {
+      "source": "/api/social/v1/notes/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"
+    },
+    {
+      "source": "/api/social/v1/activity",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/activity"
+    },
+    {
+      "source": "/api/social/v1/activity/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/activity/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/conversations",
+      "destination": "https://api.nexachat.io.vn/api/v1/conversations"
+    },
+    {
+      "source": "/api/social/v1/chat/conversations/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/conversations/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/messages/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/messages/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/sync",
+      "destination": "https://api.nexachat.io.vn/api/v1/sync"
+    },
+    {
+      "source": "/api/social/v1/chat/attachments",
+      "destination": "https://api.nexachat.io.vn/api/v1/attachments"
+    },
+    {
+      "source": "/api/social/v1/chat/attachments/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/maps/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/maps/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/calls/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/calls/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/users/:id/block",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/:id/block"
+    },
+    {
+      "source": "/api/social/v1/chat/users/search",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/search"
+    },
+    {
+      "source": "/api/social/v1/chat/friends/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/friends/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/contacts",
+      "destination": "https://api.nexachat.io.vn/api/v1/contacts"
+    },
+    {
+      "source": "/api/social/v1/presence/active-conversation",
+      "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"
+    },
+    {
+      "source": "/api/v1/files/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"
+    },
+    {
+      "source": "/social",
+      "destination": "/social/index.html"
+    },
+    {
+      "source": "/social/",
+      "destination": "/social/index.html"
+    },
+    {
+      "source": "/social/clip/:clipId",
+      "destination": "/social/index.html"
+    },
     {
       "source": "/join/:token",
       "destination": "/join/index.html"
     },
     {
-      "source": "/admin/:path*",
+      "source": "/admin",
+      "destination": "/admin/index.html"
+    },
+    {
+      "source": "/admin/((?!assets/).*)",
       "destination": "/admin/index.html"
     }
   ],
@@ -49,17 +295,172 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.nexachat.io.vn; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.nexachat.io.vn; img-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         },
         {
           "key": "Strict-Transport-Security",
           "value": "max-age=63072000; includeSubDomains; preload"
+        },
+        {
+          "key": "X-Robots-Tag",
+          "value": "noai, noimageai"
+        },
+        {
+          "key": "Content-Signal",
+          "value": "search=yes, ai-train=no, ai-input=no"
+        }
+      ]
+    },
+    {
+      "source": "/robots.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/ai.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/llms.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/security.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/.well-known/security.txt",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/plain; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/ai-policy.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/security.md",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/markdown; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/download.html",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest; img-src 'self'; font-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        }
+      ]
+    },
+    {
+      "source": "/api/social/v1/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/api/v1/files/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
+        {
+          "key": "CDN-Cache-Control",
+          "value": "no-store"
+        },
+        {
+          "key": "Vercel-CDN-Cache-Control",
+          "value": "no-store"
+        }
+      ]
+    },
+    {
+      "source": "/social(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         }
       ]
     },
     {
       "source": "/join/(.*)",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Cache-Control",
           "value": "no-store"
@@ -69,6 +470,10 @@
     {
       "source": "/join",
       "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
+        },
         {
           "key": "Cache-Control",
           "value": "no-store"
@@ -85,19 +490,38 @@
       ]
     },
     {
+      "source": "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
       "source": "/admin(.*)",
       "headers": [
         {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Referrer-Policy",
-          "value": "no-referrer"
-        },
-        {
-          "key": "X-Frame-Options",
-          "value": "DENY"
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noai, noimageai"
         },
         {
           "key": "Permissions-Policy",
@@ -105,11 +529,16 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
-        },
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src blob:; font-src 'self'; connect-src 'self' https://api.nexachat.io.vn; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+        }
+      ]
+    },
+    {
+      "source": "/admin/assets/(.*)",
+      "headers": [
         {
-          "key": "Strict-Transport-Security",
-          "value": "max-age=63072000; includeSubDomains; preload"
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
         }
       ]
     }

@@ -18,7 +18,8 @@ import java.util.UUID;
 
 /**
  * Maps {@code users} (V1__init.sql). {@code phone} is the unique identity in
- * E.164 form (+84912345678); {@code password_hash} holds a bcrypt(12) digest.
+ * E.164 form (+84912345678); {@code password_hash} holds a bcrypt digest at the
+ * configured cost (10; legacy cost-12 digests are re-encoded on next login).
  *
  * <p>Never returned to clients — controllers must map to
  * {@link com.nexachat.user.dto.UserResponse} (NFR-5).
@@ -45,8 +46,18 @@ public class User {
     @Column(name = "display_name", nullable = false, length = 60)
     private String displayName;
 
+    /**
+     * Short public profile text (V57), shown on profiles and author sheets.
+     * {@code null} = unset; blank is normalized away by the service layer.
+     */
+    @Column(name = "bio", length = 280)
+    private String bio;
+
     @Column(name = "avatar_url")
     private String avatarUrl;
+
+    @Column(name = "cover_url")
+    private String coverUrl;
 
     @Column(name = "last_seen_at")
     private Instant lastSeenAt;
@@ -77,30 +88,42 @@ public class User {
     @Column(name = "translate_target_lang", length = 8)
     private String translateTargetLang;
 
+    @Column(name = "social_notifications_enabled", nullable = false)
+    private boolean socialNotificationsEnabled;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
     /**
-     * Access tokens issued before this instant are rejected. {@code null} means
+     * Access tokens issued at or before this instant are rejected. {@code null} means
      * no cutoff. Stamped by logout, logout-all and password change.
      */
     @Column(name = "tokens_valid_after")
     private Instant tokensValidAfter;
+
+    /** Incremented under the user row lock at each access-token revocation. */
+    @Column(name = "access_token_version", nullable = false)
+    private long accessTokenVersion;
 
     /** Non-null once the owner has deleted the account through DELETE /users/me. */
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
     /**
-     * Global account role (V36). {@code USER} is the default and carries no
-     * extra privileges; {@code MODERATOR} and {@code ADMIN} reach
-     * {@code /api/v1/admin/**}. Stored per account — never read from the JWT,
-     * so a demotion or suspension takes effect on the next request.
+     * Global account role (V36, extended in V90). {@code USER} is the default
+     * and carries no extra privileges. {@code ADMIN} has full console access,
+     * {@code MODERATOR} keeps the existing staff moderation capabilities,
+     * {@code AUDITOR} is read-only across the console and {@code SUPPORT} is
+     * read-only plus alert notes and force-logout of plain user accounts.
+     * Stored per account — never read from the JWT, so a demotion or
+     * suspension takes effect on the next request.
      */
     public enum Role {
         USER,
         MODERATOR,
-        ADMIN
+        ADMIN,
+        AUDITOR,
+        SUPPORT
     }
 
     @Enumerated(EnumType.STRING)
@@ -108,7 +131,7 @@ public class User {
     private Role role = Role.USER;
 
     /**
-     * Account classification (V49). HUMAN rows may own bots and use human
+     * Account classification (V98). HUMAN rows may own bots and use human
      * credentials; BOT rows are credential-free senders outside every human
      * roster/contact/block relationship. Immutable after insert.
      */
@@ -150,7 +173,7 @@ public class User {
     }
 
     /**
-     * Bot identity factory (V49): suspended, credential-free, presence/seen
+     * Bot identity factory (V98): suspended, credential-free, presence/seen
      * off, role USER. Callers insert the matching {@code bots} registry row.
      */
     public static User createBot(String displayName) {
@@ -206,6 +229,18 @@ public class User {
         return displayName;
     }
 
+    public String getBio() {
+        return bio;
+    }
+
+    public void changeBio(String bio) {
+        this.bio = bio == null || bio.isBlank() ? null : bio.trim();
+    }
+
+    public String getCoverUrl() { return coverUrl; }
+
+    public void changeCoverUrl(String coverUrl) { this.coverUrl = coverUrl; }
+
     public String getAvatarUrl() {
         return avatarUrl;
     }
@@ -222,12 +257,19 @@ public class User {
         return tokensValidAfter;
     }
 
+    public long getAccessTokenVersion() {
+        return accessTokenVersion;
+    }
+
     /**
      * Rejects every access token issued at or before {@code cutoff}. Called by
      * logout, logout-all and password change.
      */
     public void invalidateAccessTokens(Instant cutoff) {
-        this.tokensValidAfter = cutoff;
+        accessTokenVersion = Math.incrementExact(accessTokenVersion);
+        if (tokensValidAfter == null || cutoff.isAfter(tokensValidAfter)) {
+            tokensValidAfter = cutoff;
+        }
     }
 
     public boolean isShowPresence() {
@@ -248,6 +290,14 @@ public class User {
 
     public long getAiSummaryConsentEpoch() {
         return aiSummaryConsentEpoch;
+    }
+
+    public boolean isSocialNotificationsEnabled() {
+        return socialNotificationsEnabled;
+    }
+
+    public void changeSocialNotificationsEnabled(boolean enabled) {
+        this.socialNotificationsEnabled = enabled;
     }
 
     public void changeDisplayName(String displayName) {
@@ -385,7 +435,9 @@ public class User {
         this.deletedAt = deletedAt;
         this.phone = null;
         this.displayName = DeletedAccountPolicy.DISPLAY_NAME;
+        this.bio = null;
         this.avatarUrl = null;
+        this.coverUrl = null;
         this.showPresence = false;
         this.showSeen = false;
         aiSummaryConsent = false;

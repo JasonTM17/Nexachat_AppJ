@@ -254,7 +254,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         if (scopeRes != 0) {
             binding.botsScopeStatus.setText(scopeRes);
             binding.botsScopeStatus.setTextColor(MaterialColors.getColor(binding.botsScopeStatus,
-                    scopeError ? com.google.android.material.R.attr.colorError
+                    scopeError ? androidx.appcompat.R.attr.colorError
                             : com.google.android.material.R.attr.colorOnSurfaceVariant));
         }
         binding.botsProgress.setVisibility(showProgress && current ? View.VISIBLE : View.GONE);
@@ -262,7 +262,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         if (statusRes != 0) {
             binding.botsStatus.setText(statusRes);
             binding.botsStatus.setTextColor(MaterialColors.getColor(binding.botsStatus,
-                    statusError ? com.google.android.material.R.attr.colorError
+                    statusError ? androidx.appcompat.R.attr.colorError
                             : com.google.android.material.R.attr.colorOnSurfaceVariant));
         }
         binding.botsRetry.setVisibility(showRetry && current ? View.VISIBLE : View.GONE);
@@ -558,7 +558,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         usage.setText(command.getUsage());
         usage.setTextAppearance(R.style.TextAppearance_NexaChat_TitleMedium);
         usage.setTextColor(MaterialColors.getColor(usage,
-                com.google.android.material.R.attr.colorPrimary));
+                androidx.appcompat.R.attr.colorPrimary));
         container.addView(usage, matchWrap());
         TextView description = new TextView(context);
         description.setText(command.getDescription());
@@ -567,7 +567,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
                 com.google.android.material.R.attr.colorOnSurfaceVariant));
         container.addView(description, matchWrap());
         MaterialButton use = new MaterialButton(context, null,
-                com.google.android.material.R.attr.borderlessButtonStyle);
+                androidx.appcompat.R.attr.borderlessButtonStyle);
         use.setText(R.string.bot_use_command);
         use.setContentDescription(context.getString(R.string.bot_use_named,
                 candidate.getQualifiedCommand()));

@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +43,26 @@ class LocalStorageServiceTest {
                 hex("89504E470D0A1A0A0000000D49484452"));
 
         assertThat(stored.storageKey()).matches("attachments/[0-9a-f-]{36}\\.png");
+    }
+
+    @Test
+    void copyStoredObjectToWritesServerOwnedKeyIndependentOfWritableSource() throws IOException {
+        byte[] png = hex("89504E470D0A1A0A0000000D49484452");
+        StorageService service = newService();
+        StorageService.StoredFile staging = service.store("attachments", "a.png", "image/png", png);
+        String finalKey = StorageContentPolicy.newStorageKey("attachments", "image/png");
+
+        StorageService.StoredFile copied =
+                service.copyStoredObjectTo(staging.storageKey(), finalKey, "image/png");
+
+        assertThat(copied.storageKey()).isEqualTo(finalKey);
+        assertThat(service.read(finalKey)).isEqualTo(png);
+        // Mutating the presign-owned staging object must not affect the copy.
+        Files.write(tempDir.resolve(staging.storageKey()), hex("89504E470D0A1A0A0000000D494844520000"));
+        assertThat(service.read(finalKey)).isEqualTo(png);
+        assertThat(catchThrowableOfType(ApiException.class, () ->
+                service.copyStoredObjectTo(staging.storageKey(), "../escape.png", "image/png"))
+                .getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -261,9 +282,10 @@ class LocalStorageServiceTest {
         Files.createDirectories(file.getParent());
         Files.write(file, new byte[] {1, 2, 3});
 
-        assertThat(newService().deleteIfExists(key)).isTrue();
+        newService().deleteIfExists(key);
         assertThat(file).doesNotExist();
-        assertThat(newService().deleteIfExists(key)).isFalse();
+        newService().deleteIfExists(key);
+        assertThat(file).doesNotExist();
     }
 
     @Test

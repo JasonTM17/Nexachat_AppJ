@@ -61,6 +61,18 @@ public final class CallActivityLaunchPolicy {
                 && callIdBeforeLaunch.equals(session.getCallId());
     }
 
+    /**
+     * Once the activity has observed a non-IDLE call session, a transition back to IDLE
+     * reflects session teardown (for instance ENDED -> IDLE on logout) and must close
+     * rather than reverting to pre-call UI.
+     */
+    public static boolean shouldFinishOnIdle(CallSession previousSession, CallSession nextSession) {
+        return nextSession != null
+                && nextSession.getState() == CallState.IDLE
+                && previousSession != null
+                && previousSession.getState() != CallState.IDLE;
+    }
+
     public static boolean isLive(CallSession session) {
         if (session == null) return false;
         CallState state = session.getState();

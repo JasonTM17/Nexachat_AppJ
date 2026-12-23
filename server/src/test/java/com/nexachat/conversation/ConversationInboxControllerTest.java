@@ -1,6 +1,8 @@
 package com.nexachat.conversation;
 
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.InboxEntry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,8 +15,10 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -39,17 +43,17 @@ class ConversationInboxControllerTest {
     }
 
     @Test
-    void noPaginationParamsKeepExistingListBodyAndNoCursorHeader() {
+    void noPaginationParamsUseBoundedDefaultPageWithLegacyArrayBody() {
         List<InboxEntry> body = entries();
-        when(inboxService.listInbox(userId, null)).thenReturn(body);
+        when(inboxService.listInbox(userId, null, null, null))
+                .thenReturn(new InboxService.InboxPage(body, null));
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, null);
 
         assertThat(response.getBody()).isSameAs(body);
         assertThat(response.getHeaders().getFirst("X-Next-Cursor")).isNull();
-        verify(inboxService).listInbox(userId, null);
-        verify(inboxService, never()).listInbox(userId, null, null, null);
+        verify(inboxService).listInbox(userId, null, null, null);
     }
 
     @Test
@@ -69,13 +73,14 @@ class ConversationInboxControllerTest {
     @Test
     void archivedFilterIsForwardedWhenNoPagingParamsArePresent() {
         List<InboxEntry> body = entries();
-        when(inboxService.listInbox(userId, true)).thenReturn(body);
+        when(inboxService.listInbox(userId, null, null, true))
+                .thenReturn(new InboxService.InboxPage(body, null));
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, true);
 
         assertThat(response.getBody()).isSameAs(body);
-        verify(inboxService).listInbox(userId, true);
+        verify(inboxService).listInbox(userId, null, null, true);
     }
 
     @Test
@@ -88,6 +93,46 @@ class ConversationInboxControllerTest {
                 new JwtPrincipal(userId), 20, null, false);
 
         assertThat(response.getBody()).isSameAs(body);
+        assertThat(response.getHeaders().getFirst("X-Next-Cursor")).isNull();
         verify(inboxService).listInbox(userId, 20, null, false);
+    }
+
+    @Test
+    void labelWithoutPaginationKeepsListShapeAndArchiveFilter() {
+        UUID label = UUID.randomUUID();
+        List<InboxEntry> body = entries();
+        when(inboxService.listInbox(userId, null, null, true, label))
+                .thenReturn(new InboxService.InboxPage(body, null));
+
+        ResponseEntity<List<InboxEntry>> response = controller.inbox(
+                new JwtPrincipal(userId), null, null, true, label);
+
+        assertThat(response.getBody()).isSameAs(body);
+        assertThat(response.getHeaders().containsHeader("X-Next-Cursor")).isFalse();
+        verify(inboxService).listInbox(userId, null, null, true, label);
+    }
+
+    @Test
+    void labelWithCursorOnlyStaysOnLabeledPagedPath() {
+        UUID label = UUID.randomUUID();
+        List<InboxEntry> body = entries();
+        when(inboxService.listInbox(userId, null, "next-in", true, label))
+                .thenReturn(new InboxService.InboxPage(body, "next-out"));
+
+        ResponseEntity<List<InboxEntry>> response = controller.inbox(
+                new JwtPrincipal(userId), null, "next-in", true, label);
+
+        assertThat(response.getBody()).isSameAs(body);
+        assertThat(response.getHeaders().getFirst("X-Next-Cursor")).isEqualTo("next-out");
+        verify(inboxService).listInbox(userId, null, "next-in", true, label);
+    }
+
+    @Test
+    void callerIsRequiredBeforeDispatchingInboxRead() {
+        ApiException failure = catchThrowableOfType(() ->
+                controller.inbox(null, 5, "cursor", true, UUID.randomUUID()), ApiException.class);
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.UNAUTHORIZED);
+        verifyNoInteractions(inboxService);
     }
 }

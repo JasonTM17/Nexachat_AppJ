@@ -27,4 +27,13 @@ public final class InboxFilterChipLayoutRulesTest {
         assertFalse(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.0f, 360));
         assertFalse(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.0f, 411));
     }
+
+    @Test
+    public void shortScreensKeepOneRowAtNormalTextSoTheListStaysReachable() {
+        assertFalse(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.0f, 320, 640));
+        assertFalse(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.29f, 320, 699));
+        assertTrue(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.0f, 320, 700));
+        assertTrue(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(1.3f, 320, 640));
+        assertTrue(InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(2.0f, 411, 640));
+    }
 }

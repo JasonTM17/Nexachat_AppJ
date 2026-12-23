@@ -14,8 +14,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -198,8 +198,8 @@ class AskOptOutUncitedCacheIT {
     }
 
     private void addMember(UUID userId) {
-        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, last_read_seq)"
-                + " VALUES (?, ?, 0)", conversationId, userId);
+        jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, joined_at, last_read_seq)"
+                + " VALUES (?, ?, now() - interval '5 minutes', 0)", conversationId, userId);
     }
 
     private void addMessage(UUID senderId, String content) {

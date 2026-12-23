@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_pick_conversation">Chọn cuộc trò chuyện</string>
+    <string name="inbox_search_messages_in">Tìm tin nhắn trong chat</string>
+    <string name="inbox_search_help">Tìm theo tên, nhóm hoặc số điện thoại. Để tìm tin nhắn, nhập ít nhất hai ký tự rồi chọn cuộc trò chuyện.</string>
+    <string name="inbox_block_options">Chặn hoặc bỏ chặn</string>
+    <string name="inbox_unblock_dialog">Bỏ chặn %1$s?</string>
+</resources>

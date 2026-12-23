@@ -44,5 +44,6 @@ public interface SafetyApi {
     @GET("api/v1/messages/starred")
     Call<StarredPageDto> listStarred(
             @Query("limit") int limit,
-            @Query("cursor") String cursor);
+            @Query("cursor") String cursor,
+            @Query("conversationId") String conversationId);
 }

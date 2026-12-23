@@ -129,9 +129,8 @@ public class AvatarOrphanSweepTask {
         if (!dryRun) {
             for (StorageService.StoredFileInfo candidate : candidates) {
                 try {
-                    if (storageService.deleteIfExists(candidate.storageKey())) {
-                        deleted++;
-                    }
+                    storageService.deleteIfExists(candidate.storageKey());
+                    deleted++;
                 } catch (RuntimeException failure) {
                     errors++;
                     log.warn("Avatar sweep skipped one file ({})",

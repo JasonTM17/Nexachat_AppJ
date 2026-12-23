@@ -6,6 +6,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -134,6 +135,7 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
         HeaderHolder(@NonNull View itemView) {
             super(itemView);
             letter = itemView.findViewById(R.id.sectionLetter);
+            ViewCompat.setAccessibilityHeading(letter, true);
         }
     }
 
@@ -157,10 +159,10 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
             name.setText(label);
             float fontScale = itemView.getResources().getConfiguration().fontScale;
             boolean largeType = fontScale >= 1.3f;
-            name.setMaxLines(largeType ? 2 : 1);
+            name.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
             name.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
             if (phone != null) {
-                phone.setMaxLines(largeType ? 2 : 1);
+                phone.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
                 phone.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
                 String subtitle = secondaryLine(contact);
                 if (subtitle != null && !subtitle.isBlank()) {
@@ -199,14 +201,22 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
         /**
          * Secondary line from data the model already carries and the detail
          * sheet already shows: the phone when present, else the verified email.
+         * While an alias replaces the real name as the row title, the real name
+         * leads the secondary line so the contact stays recognizable.
          */
         @Nullable
         private static String secondaryLine(@NonNull Contact contact) {
             String contactPhone = contact.getPhone();
-            if (contactPhone != null && !contactPhone.isBlank()) {
-                return contactPhone.trim();
+            String detail = contactPhone != null && !contactPhone.isBlank()
+                    ? contactPhone.trim() : PersonContactSubtitle.subtitle(contact);
+            String alias = contact.getAliasName();
+            String displayName = contact.getDisplayName().trim();
+            boolean aliasShown = alias != null && !alias.isBlank()
+                    && !alias.trim().equals(displayName);
+            if (!aliasShown) {
+                return detail;
             }
-            return PersonContactSubtitle.subtitle(contact);
+            return detail == null || detail.isBlank() ? displayName : displayName + " · " + detail;
         }
     }
 }

@@ -171,7 +171,7 @@ public final class RetrofitSafetyRepositoryTest {
             return unstarCall;
         }
 
-        @Override public Call<StarredPageDto> listStarred(int limit, String cursor) {
+        @Override public Call<StarredPageDto> listStarred(int limit, String cursor, String conversationId) {
             return FakeCall.success(new StarredPageDto());
         }
     }

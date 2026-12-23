@@ -1,8 +1,6 @@
 package com.nexachat.retention;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.common.error.ApiErrorCode;
-import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.GroupService;
 import com.nexachat.conversation.dto.PatchGroupRequest;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -45,7 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
@@ -113,6 +111,7 @@ class RetentionJobsIT {
     void removeSyntheticRowsAndFiles() throws Exception {
         reset(storageService);
         for (String key : storageKeys) {
+            jdbcTemplate.update("DELETE FROM pending_storage_deletions WHERE storage_key = ?", key);
             Files.deleteIfExists(storagePath(key));
         }
         if (firstUserId != null && secondUserId != null) {
@@ -238,6 +237,15 @@ class RetentionJobsIT {
         UUID recentReviewed = insertJoinRequest(conversationId, null, "REJECTED",
                 timeAgo(Duration.ofDays(29)));
         UUID pending = insertJoinRequest(activeConversation, active, "PENDING", null);
+        UUID pendingConversation = insertConversation(firstUserId);
+        UUID expiredPendingLink = insertInviteLink(pendingConversation,
+                timeAgo(Duration.ofDays(31)), null, 0, "now() - interval '40 days'", null);
+        UUID pendingOnExpired = insertJoinRequest(pendingConversation, expiredPendingLink, "PENDING", null);
+        UUID pendingBan = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO group_invite_bans (id, conversation_id, user_id, invite_link_id, created_at)
+                VALUES (?, ?, ?, ?, now() - interval '35 days')
+                """, pendingBan, pendingConversation, secondUserId, expiredPendingLink);
         UUID oldLinkBan = UUID.randomUUID();
         jdbcTemplate.update("""
                 INSERT INTO group_invite_bans (id, conversation_id, user_id, invite_link_id, created_at)
@@ -260,6 +268,15 @@ class RetentionJobsIT {
         assertThat(rowExists("group_join_requests", "id", recentReviewed)).isTrue();
         assertThat(rowExists("group_join_requests", "id", pending)).isTrue();
         assertThat(rowExists("group_invite_bans", "id", oldLinkBan)).isFalse();
+        assertThat(rowExists("group_join_requests", "id", pendingOnExpired)).isTrue();
+        assertThat(rowExists("group_invite_bans", "id", pendingBan)).isTrue();
+        assertThat(rowExists("group_invite_links", "id", expiredPendingLink)).isTrue();
+        jdbcTemplate.update("""
+                UPDATE group_join_requests SET status='REJECTED', reviewed_at=now(), reviewed_by=? WHERE id=?
+                """, firstUserId, pendingOnExpired);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.INVITE_BANS, false)
+                .rowsAffected()).isEqualTo(1);
+        assertThat(rowExists("group_invite_bans", "id", pendingBan)).isFalse();
         assertThat(rowExists("group_invite_bans", "id", durableBan)).isTrue();
         assertThat(rowExists("group_invite_links", "id", revoked)).isFalse();
         assertThat(rowExists("group_invite_links", "id", expired)).isFalse();
@@ -314,6 +331,14 @@ class RetentionJobsIT {
         insertRateWindow("rag_ask_request_limits", "MINUTE", freshMinute);
         insertRateWindow("rag_ask_request_limits", "DAY", oldDay);
         insertRateWindow("rag_ask_request_limits", "DAY", freshDay);
+        UUID expiredTranslationMessage = insertMessage("translation source expired", null);
+        UUID liveTranslationMessage = insertMessage("translation source live", null);
+        insertTranslation(expiredTranslationMessage, "now() - interval '1 second'");
+        insertTranslation(liveTranslationMessage, "now() + interval '1 day'");
+        insertRateWindow("translate_request_limits", "MINUTE", oldMinute);
+        insertRateWindow("translate_request_limits", "MINUTE", freshMinute);
+        insertRateWindow("translate_request_limits", "DAY", oldDay);
+        insertRateWindow("translate_request_limits", "DAY", freshDay);
 
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.REACTION_EVENTS, false)
                 .rowsAffected()).isEqualTo(1);
@@ -324,6 +349,10 @@ class RetentionJobsIT {
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.RAG_CACHE, false)
                 .rowsAffected()).isEqualTo(1);
         assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.RAG_LIMITS, false)
+                .rowsAffected()).isEqualTo(2);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.TRANSLATION_CACHE, false)
+                .rowsAffected()).isEqualTo(1);
+        assertThat(retentionJobRunner.runNow(RetentionJobRunner.Job.TRANSLATION_LIMITS, false)
                 .rowsAffected()).isEqualTo(2);
 
         assertThat(rowExists("reaction_events", "id", oldReaction)).isFalse();
@@ -338,6 +367,12 @@ class RetentionJobsIT {
                 """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM rag_ask_request_limits WHERE user_id = ?
+                  AND window_start IN (?, ?)
+                """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
+        assertThat(rowExists("message_translations", "message_id", expiredTranslationMessage)).isFalse();
+        assertThat(rowExists("message_translations", "message_id", liveTranslationMessage)).isTrue();
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM translate_request_limits WHERE user_id = ?
                   AND window_start IN (?, ?)
                 """, Integer.class, firstUserId, freshMinute, freshDay)).isEqualTo(2);
     }
@@ -426,13 +461,42 @@ class RetentionJobsIT {
     }
 
     @Test
-    void storageFailureKeepsAttachmentRowAndRetryDeletesIt() throws Exception {
+    void avatarReferenceAppearingAfterRowLockKeepsRowAndObject() throws Exception {
+        String key = insertAttachment(null, "now() - interval '40 days'");
+        // Simulates the race a single locking SELECT cannot see: the avatar claim
+        // becomes visible after the row lock but before the guarded DELETE runs.
+        JdbcTemplate racingJdbc = new JdbcTemplate(dataSource) {
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.contains("DELETE FROM message_attachments")) {
+                    super.update("UPDATE users SET avatar_url = ? WHERE id = ?",
+                            "/api/v1/files/" + key, firstUserId);
+                }
+                return super.update(sql, args);
+            }
+        };
+        RetentionAttachmentCleaner cleaner = new RetentionAttachmentCleaner(
+                racingJdbc, storageService, retentionProperties);
+
+        RetentionJobRunner.JobRunResult result = cleaner.run(
+                new TransactionTemplate(transactionManager), 5_000L);
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isZero();
+        assertThat(attachmentExists(key)).isTrue();
+        assertThat(Files.exists(storagePath(key))).isTrue();
+        verify(storageService, times(0)).deleteIfExists(key);
+    }
+
+    @Test
+    void storageFailureQueuesObjectForRetryAfterRowDeleteCommits() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         AtomicBoolean failOnce = new AtomicBoolean(true);
+        AtomicBoolean rowVisibleDuringObjectDelete = new AtomicBoolean();
         doAnswer(invocation -> {
             String requestedKey = invocation.getArgument(0);
             assertThat(requestedKey).isEqualTo(key);
-            assertThat(attachmentExists(key)).as("row must remain until object deletion succeeds").isTrue();
+            rowVisibleDuringObjectDelete.set(attachmentExists(key));
             if (failOnce.getAndSet(false)) {
                 throw new IllegalStateException("injected storage outage");
             }
@@ -442,18 +506,51 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult failed = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(failed.rowsAffected()).isZero();
+        assertThat(rowVisibleDuringObjectDelete.get())
+                .as("row delete must commit before object deletion so a rollback cannot strand a row")
+                .isFalse();
+        assertThat(failed.rowsAffected()).isEqualTo(1);
+        assertThat(failed.filesDeleted()).isZero();
         assertThat(failed.errors()).isEqualTo(1);
-        assertThat(attachmentExists(key)).isTrue();
+        assertThat(attachmentExists(key)).isFalse();
         assertThat(Files.exists(storagePath(key))).isTrue();
+        assertThat(pendingStorageDeletes(key)).isEqualTo(1);
 
         RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(retried.rowsAffected()).isEqualTo(1);
+        assertThat(retried.rowsAffected()).isZero();
         assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
         assertThat(attachmentExists(key)).isFalse();
         assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
+    }
+
+    @Test
+    void unboundAttachmentClaimedBeforePerRowLockIsNotDeleted() throws Exception {
+        String first = insertAttachment(null, "now() - interval '42 days'");
+        String second = insertAttachment(null, "now() - interval '41 days'");
+        UUID liveMessageId = insertMessage("Live message claiming attachment", null);
+        doAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            if (key.equals(first)) {
+                jdbcTemplate.update("UPDATE message_attachments SET message_id = ? WHERE storage_key = ?",
+                        liveMessageId, second);
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+
+        RetentionJobRunner.JobRunResult result = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.ATTACHMENTS, false);
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isEqualTo(1);
+        assertThat(attachmentExists(first)).isFalse();
+        assertThat(Files.exists(storagePath(first))).isFalse();
+        assertThat(attachmentExists(second)).isTrue();
+        assertThat(Files.exists(storagePath(second))).isTrue();
+        verify(storageService, times(0)).deleteIfExists(second);
     }
 
     @Test
@@ -471,12 +568,14 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult partial = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(partial.rowsAffected()).isEqualTo(1);
+        assertThat(partial.rowsAffected()).isEqualTo(2);
+        assertThat(partial.filesDeleted()).isEqualTo(1);
         assertThat(partial.errors()).isEqualTo(1);
         assertThat(attachmentExists(first)).isFalse();
-        assertThat(attachmentExists(second)).isTrue();
+        assertThat(attachmentExists(second)).isFalse();
         assertThat(Files.exists(storagePath(first))).isFalse();
         assertThat(Files.exists(storagePath(second))).isTrue();
+        assertThat(pendingStorageDeletes(second)).isEqualTo(1);
         verify(storageService, times(1)).deleteIfExists(first);
         verify(storageService, times(1)).deleteIfExists(second);
 
@@ -484,12 +583,189 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult resumed = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(resumed.rowsAffected()).isEqualTo(1);
+        assertThat(resumed.rowsAffected()).isZero();
+        assertThat(resumed.filesDeleted()).isEqualTo(1);
+        assertThat(resumed.errors()).isZero();
         assertThat(attachmentExists(first)).isFalse();
         assertThat(attachmentExists(second)).isFalse();
+        assertThat(pendingStorageDeletes(second)).isZero();
         verify(storageService, times(0)).deleteIfExists(first);
         verify(storageService, times(1)).deleteIfExists(second);
         assertThat(Files.exists(storagePath(second))).isFalse();
+    }
+
+    @Test
+    void storageRetryBackoffLetsNewerPendingDeletesProceedPastPoisonedKeys() throws Exception {
+        String poisonOldest = "attachments/" + UUID.randomUUID() + ".txt";
+        String poisonSecond = "attachments/" + UUID.randomUUID() + ".txt";
+        String newer = "attachments/" + UUID.randomUUID() + ".txt";
+        for (String key : List.of(poisonOldest, poisonSecond, newer)) {
+            createStorageFile(key);
+            storageKeys.add(key);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO pending_storage_deletions (storage_key, created_at)
+                VALUES (?, now() - interval '3 days'), (?, now() - interval '2 days'),
+                       (?, now() - interval '1 day')
+                """, poisonOldest, poisonSecond, newer);
+        doAnswer(invocation -> {
+            String requested = invocation.getArgument(0);
+            if (requested.equals(poisonOldest) || requested.equals(poisonSecond)) {
+                throw new IllegalStateException("injected poisoned object");
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+        RetentionStorageDeleteQueue queue = new RetentionStorageDeleteQueue(
+                jdbcTemplate, storageService);
+
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(1, 0);
+
+        assertThat(pendingStorageDeletes(newer)).isZero();
+        assertThat(Files.exists(storagePath(newer))).isFalse();
+        assertThat(pendingStorageDeletes(poisonOldest)).isEqualTo(1);
+        assertThat(pendingStorageDeletes(poisonSecond)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT attempts FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, poisonOldest)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT next_attempt_at > now() FROM pending_storage_deletions WHERE storage_key = ?
+                """, Boolean.class, poisonOldest)).isTrue();
+
+        jdbcTemplate.update("UPDATE pending_storage_deletions SET next_attempt_at = now() - interval '1 second'");
+        reset(storageService);
+        assertThat(queue.drain("attachments/", 2)).containsExactly(2, 0);
+        assertThat(pendingStorageDeletes(poisonOldest)).isZero();
+        assertThat(pendingStorageDeletes(poisonSecond)).isZero();
+        assertThat(Files.exists(storagePath(poisonOldest))).isFalse();
+        assertThat(Files.exists(storagePath(poisonSecond))).isFalse();
+    }
+
+    @Test
+    void presignedUploadCleanupDeletesRowBeforeObjectAndRetriesFailedObject() throws Exception {
+        String key = "attachments/" + UUID.randomUUID() + ".txt";
+        createStorageFile(key);
+        storageKeys.add(key);
+        UUID uploadId = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", key);
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        AtomicBoolean reservationVisibleDuringObjectDelete = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            String requestedKey = invocation.getArgument(0);
+            assertThat(requestedKey).isEqualTo(key);
+            reservationVisibleDuringObjectDelete.set(presignedUploadExists(uploadId));
+            if (failOnce.getAndSet(false)) {
+                throw new IllegalStateException("injected storage outage");
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+
+        RetentionJobRunner.JobRunResult failed = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(reservationVisibleDuringObjectDelete.get())
+                .as("reservation delete must commit before object deletion so a rollback cannot strand a row")
+                .isFalse();
+        assertThat(failed.rowsAffected()).isEqualTo(1);
+        assertThat(failed.filesDeleted()).isZero();
+        assertThat(failed.errors()).isEqualTo(1);
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isTrue();
+        assertThat(pendingStorageDeletes(key)).isEqualTo(1);
+
+        RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(retried.rowsAffected()).isZero();
+        assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
+    }
+
+    @Test
+    void presignedUploadCleanupRollsBackQueueWhenReservationDeleteFails() throws Exception {
+        String key = "attachments/" + UUID.randomUUID() + ".txt";
+        createStorageFile(key);
+        storageKeys.add(key);
+        UUID uploadId = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", key);
+        jdbcTemplate.execute("""
+                CREATE OR REPLACE FUNCTION fail_retention_presign_delete()
+                RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'forced retention rollback';
+                END
+                $$
+                """);
+        jdbcTemplate.execute("""
+                CREATE TRIGGER fail_retention_presign_delete
+                BEFORE DELETE ON pending_presigned_uploads
+                FOR EACH ROW EXECUTE FUNCTION fail_retention_presign_delete()
+                """);
+
+        try {
+            assertThatThrownBy(() -> retentionJobRunner.runNow(
+                    RetentionJobRunner.Job.PRESIGNED_UPLOADS, false))
+                    .isInstanceOf(RuntimeException.class);
+
+            assertThat(presignedUploadExists(uploadId)).isTrue();
+            assertThat(Files.exists(storagePath(key))).isTrue();
+            assertThat(pendingStorageDeletes(key)).isZero();
+            verify(storageService, times(0)).deleteIfExists(key);
+        } finally {
+            jdbcTemplate.execute(
+                    "DROP TRIGGER IF EXISTS fail_retention_presign_delete ON pending_presigned_uploads");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_retention_presign_delete()");
+        }
+
+        RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(retried.rowsAffected()).isEqualTo(1);
+        assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
+    }
+
+    @Test
+    void presignedUploadCleanupKeepsReferencedObjectsAndDropsReservations() throws Exception {
+        String attachmentKey = "attachments/" + UUID.randomUUID() + ".txt";
+        String feedKey = "feed/" + UUID.randomUUID() + ".png";
+        insertAttachment(attachmentKey, null, "now()");
+        createStorageFile(feedKey);
+        storageKeys.add(feedKey);
+        UUID imageId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO public_images (id, owner_id, storage_key, mime_type, size_bytes)
+                VALUES (?, ?, ?, 'image/png', 16)
+                """, imageId, firstUserId, feedKey);
+        UUID attachmentUpload = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", attachmentKey);
+        UUID feedUpload = insertExpiredPresignedUpload(firstUserId, "FEED", feedKey);
+
+        try {
+            RetentionJobRunner.JobRunResult result = retentionJobRunner.runNow(
+                    RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+            assertThat(result.rowsAffected()).isEqualTo(2);
+            assertThat(result.filesDeleted()).isZero();
+            assertThat(result.errors()).isZero();
+            assertThat(presignedUploadExists(attachmentUpload)).isFalse();
+            assertThat(presignedUploadExists(feedUpload)).isFalse();
+            assertThat(attachmentExists(attachmentKey)).isTrue();
+            assertThat(Files.exists(storagePath(attachmentKey))).isTrue();
+            assertThat(Files.exists(storagePath(feedKey))).isTrue();
+            assertThat(pendingStorageDeletes(attachmentKey)).isZero();
+            assertThat(pendingStorageDeletes(feedKey)).isZero();
+            verify(storageService, times(0)).deleteIfExists(attachmentKey);
+            verify(storageService, times(0)).deleteIfExists(feedKey);
+        } finally {
+            jdbcTemplate.update("DELETE FROM public_images WHERE id = ?", imageId);
+        }
     }
 
     @Test
@@ -570,7 +846,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void groupUpdateRejectsFileAfterAttachmentDeleteRollback() throws Exception {
+    void groupUpdateKeepsFileAfterAttachmentDeleteRollback() throws Exception {
         jdbcTemplate.update("""
                 INSERT INTO conversation_members (conversation_id, user_id, role)
                 VALUES (?, ?, 'ADMIN')
@@ -597,11 +873,12 @@ class RetentionJobsIT {
             assertThat(cleanupResult.rowsAffected()).isZero();
             assertThat(cleanupResult.errors()).isEqualTo(1);
             assertThat(attachmentExists(storageKey)).isTrue();
-            assertThat(Files.exists(storagePath(storageKey))).isFalse();
-            ApiException updateFailure = catchThrowableOfType(ApiException.class,
-                    () -> groupService.updateGroup(firstUserId, conversationId,
-                            new PatchGroupRequest(null, "/api/v1/files/" + storageKey)));
-            assertThat(updateFailure.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+            assertThat(Files.exists(storagePath(storageKey)))
+                    .as("the object must survive when the row delete rolls back")
+                    .isTrue();
+            var update = groupService.updateGroup(firstUserId, conversationId,
+                    new PatchGroupRequest(null, "/api/v1/files/" + storageKey));
+            assertThat(update.avatarUrl()).isEqualTo("/api/v1/files/" + storageKey);
         } finally {
             jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_retention_attachment_delete ON message_attachments");
             jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_retention_attachment_delete()");
@@ -915,8 +1192,19 @@ class RetentionJobsIT {
         return id;
     }
 
+    private void insertTranslation(UUID messageId, String expiresAtSql) {
+        jdbcTemplate.update("""
+                INSERT INTO message_translations
+                    (message_id, change_version, target_lang, glossary_hash, source_lang,
+                     translated_text, model, provider, created_at, expires_at)
+                VALUES (?, 1, 'EN', ?, 'VI', 'fixture translation', 'fixture', 'local',
+                        now() - interval '2 days', %s)
+                """.formatted(expiresAtSql), messageId, "a".repeat(64));
+    }
+
     private void insertRateWindow(String table, String type, OffsetDateTime windowStart) {
-        if (!"summary_request_limits".equals(table) && !"rag_ask_request_limits".equals(table)) {
+        if (!"summary_request_limits".equals(table) && !"rag_ask_request_limits".equals(table)
+                && !"translate_request_limits".equals(table)) {
             throw new IllegalArgumentException("Unsupported test table");
         }
         jdbcTemplate.update("INSERT INTO " + table + " (user_id, window_type, window_start, request_count) "
@@ -934,6 +1222,27 @@ class RetentionJobsIT {
     private String insertAttachment(UUID messageId, String createdAtSql) throws Exception {
         String key = "attachments/" + UUID.randomUUID() + ".txt";
         return insertAttachment(key, messageId, createdAtSql);
+    }
+
+    private void createStorageFile(String key) throws Exception {
+        Path file = storagePath(key);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "synthetic pending object");
+    }
+
+    private UUID insertExpiredPresignedUpload(UUID ownerId, String scope, String storageKey) {
+        UUID uploadId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO pending_presigned_uploads (upload_id, owner_id, scope, storage_key, expires_at)
+                VALUES (?, ?, ?, ?, now() - interval '2 days')
+                """, uploadId, ownerId, scope, storageKey);
+        return uploadId;
+    }
+
+    private boolean presignedUploadExists(UUID uploadId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pending_presigned_uploads WHERE upload_id = ?)",
+                Boolean.class, uploadId));
     }
 
     private String insertAttachment(String key, UUID messageId, String createdAtSql) throws Exception {
@@ -968,7 +1277,8 @@ class RetentionJobsIT {
     private boolean rowExists(String table, String column, Object id) {
         if (!List.of("refresh_tokens", "user_device_tokens", "group_join_requests",
                 "group_invite_bans", "group_invite_links", "conversation_reminders", "poll_options",
-                "call_records", "message_summaries", "rag_ask_cache", "reaction_events").contains(table)) {
+                "call_records", "message_summaries", "rag_ask_cache", "reaction_events",
+                "message_translations").contains(table)) {
             throw new IllegalArgumentException("Unsupported test table");
         }
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
@@ -986,6 +1296,13 @@ class RetentionJobsIT {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM message_attachments WHERE storage_key = ?)
                 """, Boolean.class, key));
+    }
+
+    private int pendingStorageDeletes(String key) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, key);
+        return count == null ? 0 : count;
     }
 
     private boolean messageExists(UUID id) {

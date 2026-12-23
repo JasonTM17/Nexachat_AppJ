@@ -15,7 +15,7 @@ are implemented in the codebase. However, the feature remains **disabled by defa
 realtime transport for presence and typing indicators. Do not install the rules or enable
 `FIREBASE_REALTIME_ENABLED` for real users until every rollout gate below is
 met. `docs/operations/operations.md` owns the environment variables and the Compose
-caveat; this page owns the rules contract, its tests and the known gaps.
+caveat; this page owns the rules contract, its tests and the residual trust boundaries.
 
 ## Data model
 
@@ -149,6 +149,34 @@ Call status projection (`/calls/{callId}`) can passively refine the call-screen 
 - **Client deletion protections**:
   - Client presence deletion is denied (`newData.exists()`). `onDisconnect` writes the zeroed offline payload, while server revocation and the bounded lease sweeper can remove rows.
   - Client typing deletion is denied (`newData.exists()`) because RTDB does not validate deletes and that would reset the three-second throttle. The Android client leaves a five-second TTL record; the server sweeper removes expired leaves.
+
+## Residual trust boundaries
+
+- **Online presence timing fields:** authorized DIRECT peers can read per-bridge
+  `updatedAt` and `leaseUntil` values and the number of active bridge records.
+  Rules expose online/offline state and lease metadata, not a durable last-seen
+  timestamp; offline payloads zero `lastSeen`, `updatedAt` and `leaseUntil`.
+- **Per-bridge expiry is enforced by readers, not presence read rules:** the
+  `/presence/{uid}` read rule validates the viewer's session, privacy version,
+  DIRECT reader edge and membership leases, but cannot iterate each `$bridge`
+  child's `leaseUntil`. An abnormally disconnected client can therefore leave an
+  `online:true` row readable until the sweeper removes it. Android's
+  `EphemeralTimeRules`/`FirebaseEphemeralStateSource` already ignore expired
+  bridges. The default sweeper interval is 60 s; the Render profile uses 30 min
+  to keep background work infrequent on the 0.1 CPU / 512 MB Render Free box
+  (and legacy standalone Neon idle), so a raw/modified peer client can see
+  a stale online row for up to that window. Enable Firebase on Render only with
+  a shorter sweep or after checking this trade-off.
+- **DIRECT reader edges are projection-trusted:** rules require explicit
+  `{cid,type:"DIRECT"}` and active membership leases for both users, but cannot
+  prove that `cid` has exactly two members or is a DIRECT conversation. The
+  projection writer enforces that invariant and has a group regression test; a
+  projection bug or a future writer mislabeling `type:"DIRECT"` would expose
+  group presence. Re-verify this invariant whenever projection code changes.
+- **`control/adminDisabled` fails closed for non-boolean values:** the rule
+  accepts only an absent or boolean `false` marker; `"true"`, `1`, arrays or
+  objects deny clients. The server's control reader rejects non-boolean markers,
+  so an operator should set JSON boolean `true`/`false` (or remove the node).
 
 ## Safe rollout order
 

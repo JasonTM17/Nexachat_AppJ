@@ -2,6 +2,8 @@ package com.nexachat.core.storage;
 
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.io.IOException;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
@@ -26,49 +28,98 @@ import javax.inject.Inject;
  */
 public final class AesGcmTokenCipher implements TokenCipher {
 
+    interface KeyStoreOperations {
+        @Nullable
+        SecretKey loadExistingKey() throws GeneralSecurityException, IOException;
+
+        @NonNull
+        SecretKey generateKey() throws GeneralSecurityException;
+    }
+
     private static final String ANDROID_KEYSTORE = "AndroidKeyStore";
     private static final int KEY_SIZE_BITS = 256;
+    private static final Object KEYSTORE_LOCK = new Object();
 
     public static final String KEY_ALIAS = "NexaChatTokenKey";
     public static final String TRANSFORMATION = "AES/GCM/NoPadding";
     public static final int IV_LENGTH = 12;
     public static final int GCM_TAG_BITS = 128;
 
-    private final KeyStore keyStore;
+    private final KeyStoreOperations keyStoreOperations;
+    private volatile SecretKey cachedKey;
 
     @Inject
     public AesGcmTokenCipher() {
-        try {
-            KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
-            ks.load(null);
-            this.keyStore = ks;
-        } catch (GeneralSecurityException | IOException e) {
-            throw new IllegalStateException(e);
+        this.keyStoreOperations = new AndroidKeyStoreOperations();
+    }
+
+    AesGcmTokenCipher(@NonNull KeyStoreOperations keyStoreOperations) {
+        this.keyStoreOperations = keyStoreOperations;
+    }
+
+    SecretKey secretKey() throws GeneralSecurityException, IOException {
+        SecretKey existing = cachedKey;
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (KEYSTORE_LOCK) {
+            existing = cachedKey;
+            if (existing != null) {
+                return existing;
+            }
+            SecretKey loaded = keyStoreOperations.loadExistingKey();
+            if (loaded != null) {
+                cachedKey = loaded;
+                return loaded;
+            }
+            SecretKey generated = keyStoreOperations.generateKey();
+            cachedKey = generated;
+            return generated;
         }
     }
 
-    private SecretKey secretKey() throws GeneralSecurityException, IOException {
-        KeyStore.Entry entry = keyStore.getEntry(KEY_ALIAS, null);
-        if (entry instanceof KeyStore.SecretKeyEntry) {
-            return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
-        }
-        return generateKey();
-    }
+    private static final class AndroidKeyStoreOperations implements KeyStoreOperations {
+        @Nullable private KeyStore keyStore;
 
-    private SecretKey generateKey() throws GeneralSecurityException {
-        KeyGenerator generator =
-                KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
-        KeyGenParameterSpec spec =
-                new KeyGenParameterSpec.Builder(
-                                KEY_ALIAS,
-                                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                        .setKeySize(KEY_SIZE_BITS)
-                        .setUserAuthenticationRequired(false)
-                        .build();
-        generator.init(spec);
-        return generator.generateKey();
+        @NonNull
+        private synchronized KeyStore keyStore() throws GeneralSecurityException, IOException {
+            KeyStore current = keyStore;
+            if (current == null) {
+                KeyStore loaded = KeyStore.getInstance(ANDROID_KEYSTORE);
+                loaded.load(null);
+                keyStore = loaded;
+                current = loaded;
+            }
+            return current;
+        }
+
+        @Override
+        @Nullable
+        public SecretKey loadExistingKey() throws GeneralSecurityException, IOException {
+            KeyStore.Entry entry = keyStore().getEntry(KEY_ALIAS, null);
+            if (entry instanceof KeyStore.SecretKeyEntry) {
+                return ((KeyStore.SecretKeyEntry) entry).getSecretKey();
+            }
+            return null;
+        }
+
+        @Override
+        @NonNull
+        public SecretKey generateKey() throws GeneralSecurityException {
+            KeyGenerator generator =
+                    KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE);
+            KeyGenParameterSpec spec =
+                    new KeyGenParameterSpec.Builder(
+                                    KEY_ALIAS,
+                                    KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                            .setKeySize(KEY_SIZE_BITS)
+                            .setUserAuthenticationRequired(false)
+                            .build();
+            generator.init(spec);
+            return generator.generateKey();
+        }
     }
 
     @Override

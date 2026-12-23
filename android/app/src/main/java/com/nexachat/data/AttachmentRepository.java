@@ -1,23 +1,34 @@
 package com.nexachat.data;
 
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.config.HardeningFlags;
+import com.nexachat.core.database.OutboxDao;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.media.MediaCacheConfig;
+import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.AttachmentApi;
+import com.nexachat.core.network.PresignDirectUploader;
 import com.nexachat.core.network.ProgressRequestBody;
+import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.dto.AttachmentDto;
+import com.nexachat.core.network.dto.FinalizeUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadResponse;
 import dagger.hilt.android.qualifiers.ApplicationContext;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.BackpressureStrategy;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.FlowableEmitter;
@@ -25,16 +36,25 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
+import java.util.HashSet;
 import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
 
 /**
  * Attachment transport boundary: multipart upload with live progress and
@@ -98,16 +118,44 @@ public final class AttachmentRepository {
     private static final int READ_BUFFER = 64 * 1024;
     private static final String DEFAULT_FILENAME = "attachment";
     private static final int MAX_NAME_LENGTH = 80;
+    private static final long MAX_CIPHERTEXT_BYTES = MAX_DOWNLOAD_BYTES
+            + EncryptedAttachmentStore.IV_LENGTH + EncryptedAttachmentStore.GCM_TAG_BITS / Byte.SIZE;
 
     private final AttachmentApi attachmentApi;
     private final Context context;
     private final ImageCompressor imageCompressor;
+    @Nullable private final VideoCompressor videoCompressor;
+    @Nullable private final PresignDirectUploader presignDirectUploader;
     private final EncryptedAttachmentStore attachmentStore;
+    private final SessionOperationTracker sessionOperations;
+    private final Object workingCopiesLock = new Object();
+    private final Object stagedUploadsLock = new Object();
+    private final Set<File> activeUploadCopies = new HashSet<>();
 
     @Inject
     public AttachmentRepository(
             @NonNull AttachmentApi attachmentApi,
             @ApplicationContext @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull VideoCompressor videoCompressor,
+            @NonNull PresignDirectUploader presignDirectUploader,
+            @NonNull SessionOperationTracker sessionOperations) {
+        this(attachmentApi, context, imageCompressor, new EncryptedAttachmentStore(),
+                sessionOperations, videoCompressor, presignDirectUploader);
+    }
+
+    public AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @ApplicationContext @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull SessionOperationTracker sessionOperations) {
+        this(attachmentApi, context, imageCompressor, new EncryptedAttachmentStore(),
+                sessionOperations, null, null);
+    }
+
+    public AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @NonNull Context context,
             @NonNull ImageCompressor imageCompressor) {
         this(attachmentApi, context, imageCompressor, new EncryptedAttachmentStore());
     }
@@ -117,10 +165,33 @@ public final class AttachmentRepository {
             @ApplicationContext @NonNull Context context,
             @NonNull ImageCompressor imageCompressor,
             @NonNull EncryptedAttachmentStore attachmentStore) {
+        this(attachmentApi, context, imageCompressor, attachmentStore, new SessionOperationTracker());
+    }
+
+    AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull EncryptedAttachmentStore attachmentStore,
+            @NonNull SessionOperationTracker sessionOperations) {
+        this(attachmentApi, context, imageCompressor, attachmentStore, sessionOperations, null, null);
+    }
+
+    AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull EncryptedAttachmentStore attachmentStore,
+            @NonNull SessionOperationTracker sessionOperations,
+            @Nullable VideoCompressor videoCompressor,
+            @Nullable PresignDirectUploader presignDirectUploader) {
         this.attachmentApi = Objects.requireNonNull(attachmentApi, "attachmentApi");
         this.context = Objects.requireNonNull(context, "context");
         this.imageCompressor = Objects.requireNonNull(imageCompressor, "imageCompressor");
         this.attachmentStore = Objects.requireNonNull(attachmentStore, "attachmentStore");
+        this.sessionOperations = Objects.requireNonNull(sessionOperations, "sessionOperations");
+        this.videoCompressor = videoCompressor;
+        this.presignDirectUploader = presignDirectUploader;
     }
 
     public AttachmentRepository(
@@ -152,17 +223,260 @@ public final class AttachmentRepository {
             @NonNull Uri uri,
             @Nullable String mimeHint,
             @Nullable Long durationMs) {
+        return upload(() -> {
+            LocalAttachment metadata = describeOnIo(uri);
+            String resolvedMime = resolveMime(metadata.getMimeType(), mimeHint);
+            if (videoCompressor != null && resolvedMime.startsWith(AttachmentDto.MIME_PREFIX_VIDEO)) {
+                try {
+                    VideoCompressor.Result compressed = videoCompressor.compress(uri, MAX_UPLOAD_BYTES, null);
+                    return UploadData.fromFile(
+                            replaceMp4Extension(metadata.getDisplayName()),
+                            "video/mp4",
+                            compressed.file(),
+                            true,
+                            compressed.durationMs() != null ? compressed.durationMs() : durationMs);
+                } catch (VideoCompressor.OversizeException tooLarge) {
+                    throw new OversizeException();
+                }
+            }
+            return UploadData.fromBytes(metadata.getDisplayName(), metadata.getMimeType(),
+                    readBounded(uri, metadata.getSizeBytes()), durationMs);
+        }, mimeHint, durationMs, null);
+    }
+
+    /** Server-side clones an existing attachment for media forwarding without client byte re-upload. */
+    @NonNull
+    public Single<Result<AttachmentDto>> copyAttachmentForForward(@NonNull String attachmentId) {
+        return ApiResult.safeApiCall(attachmentApi.copyAttachment(attachmentId))
+                .subscribeOn(Schedulers.io())
+                .map(result -> {
+                    if (result instanceof ApiResult.Success<?> success) {
+                        return new Result.Success<>((AttachmentDto) success.getBody());
+                    }
+                    if (result instanceof ApiResult.HttpError<?> httpError) {
+                        return Result.failure(ApiError.from(
+                                httpError.getStatus(), httpError.getErrorCode()));
+                    }
+                    ApiResult.NetworkError<?> networkError = (ApiResult.NetworkError<?>) result;
+                    return Result.failure(new ApiError.Network(networkError.getCause().getMessage()));
+                });
+    }
+
+    /** Copies the selected bytes while the original picker or recording URI is readable. */
+    Completable stageUpload(Uri uri, String ownerUserId, String clientMessageId,
+            Consumer<LocalAttachment> persistOutbox) {
+        return stageUpload(uri, ownerUserId, clientMessageId, persistOutbox, null);
+    }
+
+    Completable stageUpload(Uri uri, String ownerUserId, String clientMessageId,
+            Consumer<LocalAttachment> persistOutbox, @Nullable Consumer<Float> onProgress) {
+        return Completable.fromAction(() -> {
+            LocalAttachment metadata = describeOnIo(uri);
+            String resolvedMime = resolveMime(metadata.getMimeType(), null);
+            boolean isVideo = videoCompressor != null
+                    && resolvedMime.startsWith(AttachmentDto.MIME_PREFIX_VIDEO);
+            File compressedVideo = null;
+            LocalAttachment stagedMetadata = metadata;
+            try {
+                if (isVideo) {
+                    VideoCompressor.Result compressed;
+                    try {
+                        compressed = videoCompressor.compress(uri, MAX_UPLOAD_BYTES,
+                                p -> {
+                                    if (onProgress != null) {
+                                        onProgress.accept(Math.max(0f, Math.min(0.85f, p * 0.85f)));
+                                    }
+                                });
+                    } catch (VideoCompressor.OversizeException tooLarge) {
+                        throw new EncryptedAttachmentStore.OversizeException();
+                    }
+                    compressedVideo = compressed.file();
+                    stagedMetadata = new LocalAttachment(
+                            uri,
+                            replaceMp4Extension(metadata.getDisplayName()),
+                            "video/mp4",
+                            compressed.sizeBytes(),
+                            com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO,
+                            compressed.durationMs());
+                } else if (metadata.getSizeBytes() > MAX_UPLOAD_BYTES) {
+                    throw new EncryptedAttachmentStore.OversizeException();
+                }
+
+                File target = stagedFile(ownerUserId, clientMessageId);
+                File partial;
+                synchronized (stagedUploadsLock) {
+                    Files.createDirectories(target.getParentFile().toPath());
+                    partial = File.createTempFile("upload-", ".partial", target.getParentFile());
+                    activeUploadCopies.add(partial);
+                }
+                try {
+                    try (InputStream stream = compressedVideo != null
+                            ? new FileInputStream(compressedVideo)
+                            : context.getContentResolver().openInputStream(uri)) {
+                        if (stream == null) throw new IOException("cannot open selected attachment");
+                        attachmentStore.writeEncrypted(partial, stream, MAX_UPLOAD_BYTES);
+                    }
+                    try (FileOutputStream output = new FileOutputStream(partial, true)) {
+                        output.getFD().sync();
+                    }
+                    synchronized (stagedUploadsLock) {
+                        Files.move(partial.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE);
+                        try {
+                            persistOutbox.accept(stagedMetadata);
+                        } catch (RuntimeException error) {
+                            Files.deleteIfExists(target.toPath());
+                            throw error;
+                        }
+                    }
+                    if (onProgress != null) {
+                        onProgress.accept(1f);
+                    }
+                } finally {
+                    synchronized (stagedUploadsLock) {
+                        activeUploadCopies.remove(partial);
+                        Files.deleteIfExists(partial.toPath());
+                    }
+                    deleteTransientVoiceCopyIfOwned(uri);
+                }
+            } finally {
+                deleteTemporaryAttachment(compressedVideo);
+            }
+        }).subscribeOn(Schedulers.io());
+    }
+
+    Flowable<AttachmentUploadEvent> uploadStaged(String ownerUserId, String clientMessageId,
+            @Nullable String displayName, @Nullable String mime, @Nullable Long durationMs,
+            SessionBoundRequest session) {
+        return upload(() -> {
+            File encrypted = stagedFile(ownerUserId, clientMessageId);
+            if (presignDirectUploader != null && HardeningFlags.presignedVideoUploadEnabled()) {
+                File dir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+                Files.createDirectories(dir.toPath());
+                File plaintext = File.createTempFile("staged-", ".bin", dir);
+                try {
+                    attachmentStore.decryptTo(encrypted, plaintext);
+                    return UploadData.fromFile(displayName, mime, plaintext, true, durationMs);
+                } catch (IOException | RuntimeException failure) {
+                    deleteTemporaryAttachment(plaintext);
+                    throw new UnreadableStagedUploadException(
+                            failure instanceof IOException io ? io : new IOException(failure));
+                }
+            }
+            try {
+                return UploadData.fromBytes(displayName, mime,
+                        attachmentStore.readEncrypted(encrypted, MAX_UPLOAD_BYTES), durationMs);
+            } catch (IOException unreadable) {
+                throw new UnreadableStagedUploadException(unreadable);
+            }
+        }, null, durationMs, session);
+    }
+
+    void discardStagedUpload(String ownerUserId, String clientMessageId) throws IOException {
+        Files.deleteIfExists(stagedFile(ownerUserId, clientMessageId).toPath());
+    }
+
+    /** Called after a Room deletion or from the worker. Staging locks file and row publication together. */
+    void pruneStagedUploads(OutboxDao outboxDao) {
+        synchronized (stagedUploadsLock) {
+            File[] owners = stagedRoot().listFiles(File::isDirectory);
+            if (owners == null) return;
+            Set<File> referenced = new HashSet<>();
+            for (OutboxDao.StagedUploadRef ref : outboxDao.stagedUploadRefs()) {
+                referenced.add(stagedFile(ref.ownerUserId(), ref.clientMessageId()));
+            }
+            for (File owner : owners) {
+                File[] copies = owner.listFiles(file -> file.getName().endsWith(".partial")
+                        || file.getName().endsWith(".encrypted"));
+                if (copies == null) continue;
+                for (File copy : copies) {
+                    if (!referenced.contains(copy) && !activeUploadCopies.contains(copy)) {
+                        try {
+                            Files.deleteIfExists(copy.toPath());
+                        } catch (IOException failure) {
+                            LOGGER.warning("Could not delete unreferenced staged attachment");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void deleteTransientVoiceCopyIfOwned(@NonNull Uri uri) {
+        String authority = context.getPackageName() + ".fileprovider";
+        String scheme = uri.getScheme();
+        if (!"content".equals(scheme) || !authority.equals(uri.getAuthority())) {
+            return;
+        }
+        String name = uri.getLastPathSegment();
+        if (name == null || !name.startsWith("voice_") || !name.endsWith(".m4a")
+                || name.contains("/") || name.contains("\\") || name.contains("..")) {
+            return;
+        }
+        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+        File candidate = new File(transientDir, name);
+        try {
+            if (candidate.getCanonicalPath().startsWith(transientDir.getCanonicalPath() + File.separator)
+                    && candidate.isFile()) {
+                Files.deleteIfExists(candidate.toPath());
+            }
+        } catch (IOException ignored) {
+            // Startup MediaCacheCleaner sweeps leftovers on next launch.
+        }
+    }
+
+    private File stagedFile(String ownerUserId, String clientMessageId) {
+        File owner = new File(stagedRoot(), UUID.fromString(ownerUserId).toString());
+        return new File(owner, UUID.fromString(clientMessageId) + ".encrypted");
+    }
+
+    private File stagedRoot() {
+        return new File(Objects.requireNonNull(context.getNoBackupFilesDir()), "pending-uploads");
+    }
+
+    private static final class UnreadableStagedUploadException extends IOException {
+        UnreadableStagedUploadException(IOException cause) {
+            super(cause);
+        }
+    }
+
+    @FunctionalInterface
+    private interface UploadSource {
+        UploadData read() throws IOException;
+    }
+
+    private record UploadData(
+            @Nullable String displayName,
+            @Nullable String mime,
+            @Nullable byte[] bytes,
+            @Nullable File file,
+            boolean ownsFile,
+            @Nullable Long durationOverride) {
+
+        static UploadData fromBytes(@Nullable String displayName, @Nullable String mime,
+                byte[] bytes, @Nullable Long durationOverride) {
+            return new UploadData(displayName, mime, bytes, null, false, durationOverride);
+        }
+
+        static UploadData fromFile(@Nullable String displayName, @Nullable String mime,
+                File file, boolean ownsFile, @Nullable Long durationOverride) {
+            return new UploadData(displayName, mime, null, file, ownsFile, durationOverride);
+        }
+    }
+
+    private Flowable<AttachmentUploadEvent> upload(UploadSource source, @Nullable String mimeHint,
+            @Nullable Long durationMs, @Nullable SessionBoundRequest session) {
         return Flowable.<AttachmentUploadEvent>create(rawEmitter -> {
             FlowableEmitter<AttachmentUploadEvent> emitter = rawEmitter.serialize();
             emitter.onNext(new AttachmentUploadEvent.Progress(0f));
 
-            final LocalAttachment metadata;
-            final byte[] bytes;
+            final UploadData data;
             try {
-                metadata = describeOnIo(uri);
-                bytes = readBounded(uri, metadata.getSizeBytes());
-            } catch (OversizeException exception) {
+                data = source.read();
+            } catch (OversizeException | EncryptedAttachmentStore.OversizeException exception) {
                 emitFailure(emitter, new ApiError.Unknown(ERROR_TOO_LARGE));
+                return;
+            } catch (UnreadableStagedUploadException exception) {
+                emitFailure(emitter, new ApiError.Unknown(ERROR_UNREADABLE));
                 return;
             } catch (IOException exception) {
                 emitFailure(emitter, new ApiError.Network(exception.getMessage()));
@@ -173,88 +487,196 @@ public final class AttachmentRepository {
                 return;
             }
 
-            String mime = resolveMime(metadata.getMimeType(), mimeHint);
+            Long effectiveDuration = data.durationOverride() != null ? data.durationOverride() : durationMs;
+            byte[] bytes = data.bytes();
+            String mime = resolveMime(data.mime(), mimeHint);
             ImageCompressor.Result optimized = null;
-            try {
-                optimized = imageCompressor.compress(bytes, mime, metadata.getDisplayName());
-            } catch (ImageCompressor.PrivacyException exception) {
-                LOGGER.warning("Image location metadata could not be removed; upload stopped");
-                emitFailure(emitter, new ApiError.Unknown(ERROR_UNREADABLE));
-                return;
-            } catch (IOException | RuntimeException exception) {
-                // Optimizations are best-effort; the original remains the send fallback.
-                LOGGER.warning("Image optimization failed; using the original without a hash");
+            if (bytes != null) {
+                try {
+                    optimized = imageCompressor.compress(bytes, mime, data.displayName());
+                } catch (ImageCompressor.PrivacyException exception) {
+                    LOGGER.warning("Image location metadata could not be removed; upload stopped");
+                    emitFailure(emitter, new ApiError.Unknown(ERROR_UNREADABLE));
+                    return;
+                } catch (IOException | RuntimeException exception) {
+                    // Optimizations are best-effort; the original remains the send fallback.
+                    LOGGER.warning("Image optimization failed; using the original without a hash");
+                }
             }
 
             String uploadMime = optimized == null ? mime : optimized.mimeType();
             String uploadName = optimized == null
-                    ? metadata.getDisplayName()
+                    ? data.displayName()
                     : optimized.fileName();
+            String localBlurHash = optimized == null ? null : optimized.blurHash();
             MediaType mediaType = MediaType.parse(uploadMime);
-            File temporaryUpload = optimized == null ? null : optimized.file();
-            byte[] uploadBytes = optimized == null
-                    ? bytes
-                    : optimized.bytes() == null ? bytes : optimized.bytes();
-            RequestBody byteBody = temporaryUpload == null
-                    ? RequestBody.create(uploadBytes, mediaType)
-                    : RequestBody.create(temporaryUpload, mediaType);
-            RequestBody blurHashPart = optimized == null || optimized.blurHash() == null
-                    ? null
-                    : RequestBody.create(
-                            optimized.blurHash().getBytes(StandardCharsets.UTF_8),
-                            MediaType.parse("text/plain"));
-            RequestBody durationPart = durationMs == null
-                    || durationMs < 0L
-                    || durationMs > Integer.MAX_VALUE
-                    ? null
-                    : RequestBody.create(
-                            String.valueOf(durationMs), MediaType.parse("text/plain"));
-            ProgressRequestBody requestBody = new ProgressRequestBody(
-                    byteBody,
-                    (written, total) -> {
-                        if (total > 0L) {
-                            float fraction = Math.max(0f, Math.min(1f,
-                                    (float) written / (float) total));
-                            emitter.onNext(new AttachmentUploadEvent.Progress(fraction));
-                        }
-                    });
-            MultipartBody.Part part = MultipartBody.Part.createFormData(
-                    PART_FILE,
-                    uploadName == null
-                            ? DEFAULT_FILENAME
-                            : uploadName,
-                    requestBody);
+            File temporaryUpload = optimized != null
+                    ? optimized.file()
+                    : (data.ownsFile() ? data.file() : null);
+            File backingFile = optimized != null
+                    ? optimized.file()
+                    : data.file();
+            byte[] uploadBytes = optimized != null
+                    ? (optimized.bytes() == null ? bytes : optimized.bytes())
+                    : bytes;
 
-            DisposableCall.subscribe(
-                    ApiResult.safeApiCall(attachmentApi.upload(part, durationPart, blurHashPart))
-                            .subscribeOn(Schedulers.io()),
-                    emitter,
-                    temporaryUpload,
-                    optimized == null ? null : optimized.blurHash());
+            Integer boxedDuration = effectiveDuration != null
+                    && effectiveDuration >= 0L
+                    && effectiveDuration <= Integer.MAX_VALUE
+                    ? effectiveDuration.intValue() : null;
+
+            long payloadSize = backingFile != null
+                    ? backingFile.length()
+                    : (uploadBytes == null ? 0L : uploadBytes.length);
+
+            if (backingFile != null
+                    && presignDirectUploader != null
+                    && HardeningFlags.presignedVideoUploadEnabled()) {
+                Single<ApiResult<AttachmentDto>> directFlow = ApiResult.safeApiCall(
+                        attachmentApi.presign(PresignUploadRequest.forAttachment(
+                                uploadName, uploadMime, payloadSize, null, null,
+                                boxedDuration, localBlurHash)))
+                        .subscribeOn(Schedulers.io())
+                        .flatMap(presignResult -> {
+                            if (presignResult instanceof ApiResult.Success<?> presignOk) {
+                                PresignUploadResponse presign = (PresignUploadResponse) presignOk.getBody();
+                                if (presign.isDirectUploadSupported()
+                                        && presign.getUploadId() != null
+                                        && presign.getUploadUrl() != null
+                                        && presign.getUploadToken() != null) {
+                                    return Single.fromCallable(() -> {
+                                                presignDirectUploader.putFile(
+                                                        presign.getUploadUrl(),
+                                                        presign.getRequiredHeaders(),
+                                                        backingFile,
+                                                        uploadMime,
+                                                        (written, total) -> {
+                                                            if (total > 0L) {
+                                                                float fraction = Math.max(0f, Math.min(0.98f,
+                                                                        (float) written / (float) total));
+                                                                emitter.onNext(new AttachmentUploadEvent.Progress(fraction));
+                                                            }
+                                                        });
+                                                return presign;
+                                            })
+                                            .subscribeOn(Schedulers.io())
+                                            .flatMap(p -> ApiResult.safeApiCall(
+                                                    attachmentApi.finalizeUpload(
+                                                            p.getUploadId(),
+                                                            new FinalizeUploadRequest(p.getUploadToken()))))
+                                            .onErrorResumeNext(error -> {
+                                                if (error instanceof PresignDirectUploader.DirectPutHttpException putErr) {
+                                                    return Single.just(new ApiResult.HttpError<AttachmentDto>(
+                                                            putErr.getHttpStatus(), null));
+                                                }
+                                                return Single.just(new ApiResult.NetworkError<AttachmentDto>(
+                                                        error instanceof IOException io ? io : new IOException(error)));
+                                            });
+                                }
+                            } else if (presignResult instanceof ApiResult.HttpError<?> httpErr) {
+                                return Single.just(new ApiResult.HttpError<AttachmentDto>(
+                                        httpErr.getStatus(), httpErr.getErrorCode()));
+                            }
+                            return uploadViaMultipartSingle(
+                                    emitter, backingFile, uploadBytes, mediaType, uploadName,
+                                    effectiveDuration, localBlurHash, session);
+                        });
+                DisposableCall.subscribe(directFlow, emitter, temporaryUpload, localBlurHash);
+                return;
+            }
+
+            Single<ApiResult<AttachmentDto>> call = uploadViaMultipartSingle(
+                    emitter, backingFile, uploadBytes, mediaType, uploadName,
+                    effectiveDuration, localBlurHash, session);
+            DisposableCall.subscribe(call, emitter, temporaryUpload, localBlurHash);
         }, BackpressureStrategy.BUFFER).subscribeOn(Schedulers.io());
+    }
+
+    private Single<ApiResult<AttachmentDto>> uploadViaMultipartSingle(
+            @NonNull FlowableEmitter<AttachmentUploadEvent> emitter,
+            @Nullable File backingFile,
+            @Nullable byte[] uploadBytes,
+            @Nullable MediaType mediaType,
+            @Nullable String uploadName,
+            @Nullable Long durationMs,
+            @Nullable String blurHash,
+            @Nullable SessionBoundRequest session) {
+        RequestBody byteBody = backingFile != null
+                ? RequestBody.create(backingFile, mediaType)
+                : RequestBody.create(uploadBytes == null ? new byte[0] : uploadBytes, mediaType);
+        RequestBody blurHashPart = blurHash == null
+                ? null
+                : RequestBody.create(
+                        blurHash.getBytes(StandardCharsets.UTF_8),
+                        MediaType.parse("text/plain"));
+        RequestBody durationPart = durationMs == null
+                || durationMs < 0L
+                || durationMs > Integer.MAX_VALUE
+                ? null
+                : RequestBody.create(
+                        String.valueOf(durationMs), MediaType.parse("text/plain"));
+        ProgressRequestBody requestBody = new ProgressRequestBody(
+                byteBody,
+                (written, total) -> {
+                    if (total > 0L) {
+                        float fraction = Math.max(0f, Math.min(1f,
+                                (float) written / (float) total));
+                        emitter.onNext(new AttachmentUploadEvent.Progress(fraction));
+                    }
+                });
+        MultipartBody.Part part = MultipartBody.Part.createFormData(
+                PART_FILE,
+                uploadName == null ? DEFAULT_FILENAME : uploadName,
+                requestBody);
+        return ApiResult.safeApiCall(session == null
+                ? attachmentApi.upload(part, durationPart, blurHashPart)
+                : attachmentApi.upload(part, durationPart, blurHashPart, session))
+                .subscribeOn(Schedulers.io());
+    }
+
+    @Nullable
+    private static String replaceMp4Extension(@Nullable String name) {
+        if (name == null || name.isBlank()) {
+            return "video.mp4";
+        }
+        int dot = name.lastIndexOf('.');
+        return dot > 0 ? name.substring(0, dot) + ".mp4" : name + ".mp4";
     }
 
     @NonNull
     public Single<Result<File>> downloadToCache(
             @NonNull String attachmentId,
             @Nullable String displayName) {
-        return Single.defer(() -> ApiResult.safeApiCall(attachmentApi.content(attachmentId))
-                    .map(result -> {
-                        if (result instanceof ApiResult.Success<?> success) {
-                            return saveBodyToCache((okhttp3.ResponseBody) success.getBody(),
-                                    attachmentId, displayName);
-                        }
-                        if (result instanceof ApiResult.NetworkError<?>) {
-                            // Offline or server unreachable: fall back to the local
-                            // encrypted store so re-viewing an attachment still works.
-                            Result<File> local = readLocalCopy(attachmentId, displayName);
-                            if (local != null) {
-                                return local;
-                            }
-                        }
-                        return attachmentFailure(result);
-                    }))
-                .subscribeOn(Schedulers.io());
+        long generation = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (!sessionOperations.isCurrent(generation)) {
+                return Single.just(changedSession());
+            }
+            File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir()),
+                    cacheFileName(attachmentId, displayName));
+            if (HardeningFlags.cacheFirstAttachmentDownloadEnabled()
+                    && encrypted.isFile() && encrypted.length() > 0L) {
+                Result<File> cached = decryptWorkingCopy(encrypted, generation);
+                if (cached instanceof Result.Success<?>) {
+                    return Single.just(cached);
+                }
+            }
+            return ApiResult.safeApiCall(attachmentApi.content(attachmentId)).<Result<File>>map(result -> {
+                if (result instanceof ApiResult.Success<?> success) {
+                    return success.getBody() instanceof ResponseBody body
+                            ? saveBodyToCache(body, encrypted, generation)
+                            : Result.failure(new ApiError.Network());
+                }
+                if (!sessionOperations.isCurrent(generation)) {
+                    return changedSession();
+                }
+                if (result instanceof ApiResult.NetworkError<?> && encrypted.isFile()) {
+                    // Re-view the locally encrypted copy when the network is unavailable.
+                    return decryptWorkingCopy(encrypted, generation);
+                }
+                return attachmentFailure(result);
+            });
+        }).subscribeOn(Schedulers.io());
     }
 
     private void emitFailure(
@@ -268,68 +690,108 @@ public final class AttachmentRepository {
      * Persists the response body as an AES/GCM-encrypted file under
      * {@code cacheDir/attachments} (keystore key, {@link EncryptedAttachmentStore})
      * and returns a decrypted working copy under {@code cacheDir/attachments-open}
-     * for viewers and share intents. The working copy is transient — wiped on app
-     * start and on account deletion — so cold at-rest storage holds ciphertext only.
+     * for viewers and share intents. The working copy is cleared at account boundaries
+     * and startup. The ciphertext remains available for offline viewing.
      *
      * <p>The download is capped at {@link #MAX_DOWNLOAD_BYTES}: a body that exceeds
      * it (declared up front or observed mid-stream) aborts, deletes the partial
-     * file, and fails with {@link #ERROR_TOO_LARGE}.
+     * file, and fails with {@link #ERROR_TOO_LARGE}. Network and ciphertext writes
+     * stay outside the lock used to publish and clear working copies.
      */
     @NonNull
     private Result<File> saveBodyToCache(
-            @NonNull okhttp3.ResponseBody body,
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        if (body.contentLength() > MAX_DOWNLOAD_BYTES) {
-            return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
-        }
-        File storeDir = MediaCacheConfig.attachmentDirectory(cacheDir());
-        storeDir.mkdirs();
-        File encrypted = new File(storeDir, cacheFileName(attachmentId, displayName));
-        try (InputStream input = body.byteStream()) {
-            attachmentStore.writeEncrypted(encrypted, input, MAX_DOWNLOAD_BYTES);
+            @NonNull ResponseBody body, @NonNull File encrypted, long generation) {
+        File partial = null;
+        try (body) {
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            if (body.contentLength() > MAX_DOWNLOAD_BYTES) {
+                return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
+            }
+            File storeDir = MediaCacheConfig.attachmentDirectory(cacheDir());
+            storeDir.mkdirs();
+            partial = File.createTempFile("download-", ".part", storeDir);
+            attachmentStore.writeEncrypted(partial, body.byteStream(), MAX_DOWNLOAD_BYTES);
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            Files.move(partial.toPath(), encrypted.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (EncryptedAttachmentStore.OversizeException exception) {
-            //noinspection ResultOfMethodCallIgnored
-            encrypted.delete();
             return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
         } catch (IOException | RuntimeException exception) {
-            // Never leave a truncated file that media viewers could open.
-            //noinspection ResultOfMethodCallIgnored
-            encrypted.delete();
-            return Result.failure(new ApiError.Network(exception.getMessage()));
+            return Result.failure(new ApiError.Network());
+        } finally {
+            deleteTemporaryAttachment(partial);
         }
-        return decryptWorkingCopy(encrypted, attachmentId, displayName);
-    }
-
-    /** Decrypts the local encrypted copy, or {@code null} when none exists. */
-    @Nullable
-    private Result<File> readLocalCopy(
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir()),
-                cacheFileName(attachmentId, displayName));
-        if (!encrypted.isFile()) {
-            return null;
-        }
-        return decryptWorkingCopy(encrypted, attachmentId, displayName);
+        return decryptWorkingCopy(encrypted, generation);
     }
 
     @NonNull
-    private Result<File> decryptWorkingCopy(
-            @NonNull File encrypted,
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
-        transientDir.mkdirs();
-        File working = new File(transientDir, cacheFileName(attachmentId, displayName));
-        try {
-            attachmentStore.decryptTo(encrypted, working);
-            return new Result.Success<>(working);
-        } catch (IOException | RuntimeException exception) {
-            //noinspection ResultOfMethodCallIgnored
-            working.delete();
-            return Result.failure(new ApiError.Network(exception.getMessage()));
+    private Result<File> decryptWorkingCopy(@NonNull File encrypted, long generation) {
+        synchronized (workingCopiesLock) {
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            File partial = null;
+            try {
+                // The only bulk I/O under this lock is one local decrypt of at most 25 MiB.
+                if (Files.size(encrypted.toPath()) > MAX_CIPHERTEXT_BYTES) {
+                    return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
+                }
+                File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+                transientDir.mkdirs();
+                partial = File.createTempFile("open-", ".part", transientDir);
+                attachmentStore.decryptTo(encrypted, partial);
+                if (!sessionOperations.isCurrent(generation)) {
+                    return changedSession();
+                }
+                File working = new File(transientDir, encrypted.getName());
+                Files.move(partial.toPath(), working.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return sessionOperations.isCurrent(generation)
+                        ? new Result.Success<>(working) : changedSession();
+            } catch (IOException | RuntimeException exception) {
+                return Result.failure(new ApiError.Network());
+            } finally {
+                deleteTemporaryAttachment(partial);
+            }
         }
+    }
+
+    /** Called after the old session is invalidated and before the next one can publish. */
+    void clearWorkingCopies() {
+        synchronized (workingCopiesLock) {
+            File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+            File[] copies = transientDir.listFiles();
+            if (copies != null) {
+                for (File copy : copies) {
+                    try {
+                        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", copy);
+                        context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (RuntimeException exception) {
+                        LOGGER.fine("Could not revoke a working attachment grant");
+                    }
+                    deleteTemporaryAttachment(copy);
+                }
+            }
+            deleteTemporaryAttachment(transientDir);
+        }
+    }
+
+    private static void deleteTemporaryAttachment(@Nullable File file) {
+        if (file == null) return;
+        try {
+            Files.deleteIfExists(file.toPath());
+        } catch (IOException | SecurityException exception) {
+            LOGGER.warning("Could not remove a temporary attachment");
+        }
+    }
+
+    @NonNull
+    private static Result<File> changedSession() {
+        return Result.failure(new ApiError.Unknown("ATTACHMENT_SESSION_CHANGED"));
     }
 
     @NonNull
@@ -381,6 +843,12 @@ public final class AttachmentRepository {
             mime = context.getContentResolver().getType(uri);
         } catch (Throwable ignored) {
             // Some document providers cannot report a MIME type.
+        }
+        if (isGenericMime(mime)) {
+            String inferred = AttachmentDto.inferMimeFromNameOrUri(name, uri.toString());
+            if (inferred != null) {
+                mime = inferred;
+            }
         }
 
         return new LocalAttachment(

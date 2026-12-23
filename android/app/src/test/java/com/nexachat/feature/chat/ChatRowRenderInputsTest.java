@@ -90,6 +90,34 @@ public final class ChatRowRenderInputsTest {
     }
 
     @Test
+    public void encryptionAndDecryptFlagFlipsAreValueChanges() {
+        long base = Instant.parse("2025-05-01T12:00:00Z").toEpochMilli();
+        ChatMessage plain = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, false, false);
+        ChatMessage failed = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, true, false);
+        ChatMessage replyEncrypted = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, false, true);
+        assertFalse("decryptFailed flip must differ", plain.equals(failed));
+        assertFalse("replyToEncrypted flip must differ", plain.equals(replyEncrypted));
+        ChatRowRenderInputs memo = new ChatRowRenderInputs();
+        assertTrue(memo.requiresRebuild(List.of(plain), false, 0L, 0L, null, -1, 0, Set.of(), base));
+        assertTrue("decryptFailed flip must rebuild rows",
+                memo.requiresRebuild(List.of(failed), false, 0L, 0L, null, -1, 0, Set.of(), base));
+        assertTrue("replyToEncrypted flip must rebuild rows",
+                memo.requiresRebuild(List.of(replyEncrypted), false, 0L, 0L, null, -1, 0, Set.of(), base));
+    }
+
+    @Test
     public void midnightRolloverRebuildsSeparatorLabels() {
         ChatRowRenderInputs memo = new ChatRowRenderInputs();
         List<ChatMessage> messages = messages("a");
@@ -115,5 +143,38 @@ public final class ChatRowRenderInputsTest {
         memo.invalidate();
         assertTrue("adapter content replaced elsewhere must be rebuilt",
                 memo.requiresRebuild(messages, false, 0L, 0L, null, -1, 0, Set.of(), now));
+    }
+
+    @Test
+    public void receiptRosterSignatureChangeRebuildsOnlyWhenSignatureChanges() {
+        ChatRowRenderInputs memo = new ChatRowRenderInputs();
+        List<ChatMessage> messages = messages("a");
+        long now = Instant.parse("2025-05-01T12:00:00Z").toEpochMilli();
+
+        assertTrue(memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                Set.of(), now, "1|me|u-an=An:5"));
+        assertFalse("an identical roster emission must not rebuild",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "1|me|u-an=An:5"));
+        assertTrue("a watermark advance must rebuild the receipt row",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "1|me|u-an=An:8"));
+        assertTrue("a showSeen flip must rebuild",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "0|me|u-an=An:8"));
+        assertFalse(memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                Set.of(), now, "0|me|u-an=An:8"));
+    }
+
+    @Test
+    public void localDayStartMatchesSameDayAndDiffersAcrossMidnight() {
+        long morning = Instant.parse("2025-05-01T00:00:01Z").toEpochMilli();
+        long night = Instant.parse("2025-05-01T23:59:59Z").toEpochMilli();
+        long nextDay = Instant.parse("2025-05-02T00:00:00Z").toEpochMilli();
+
+        assertTrue(ChatRowRenderInputs.localDayStartEpochMs(morning)
+                == ChatRowRenderInputs.localDayStartEpochMs(night));
+        assertTrue(ChatRowRenderInputs.localDayStartEpochMs(morning)
+                != ChatRowRenderInputs.localDayStartEpochMs(nextDay));
     }
 }

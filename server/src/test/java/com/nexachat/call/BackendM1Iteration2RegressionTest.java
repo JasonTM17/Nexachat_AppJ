@@ -50,6 +50,7 @@ import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -57,6 +58,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Milestone M1 Iteration 2 Remediation Regression Tests")
 public class BackendM1Iteration2RegressionTest {
+
+    private record DeletionChangeFixture(UUID getMessageId, Instant getDeletedAt) implements MessageDeletionChange {}
 
     // =========================================================================
     // FIX 1: Async Token Deletion Transaction & Unregister Invocation
@@ -301,7 +304,7 @@ public class BackendM1Iteration2RegressionTest {
                 watermarks.add(new SyncRequest.ConversationWatermark(cId, (long) i));
                 lenient().when(messageRepository.findSyncRowsAfter(eq(userId), eq(cId), eq((long) i), any(Pageable.class)))
                         .thenReturn(List.of());
-                lenient().when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn((long) i);
+                lenient().when(messageRepository.findMaxSeqByConversationId(eq(cId), any())).thenReturn((long) i);
             }
 
             SyncRequest request = new SyncRequest(watermarks, 50, null);
@@ -318,7 +321,6 @@ public class BackendM1Iteration2RegressionTest {
             Instant since = Instant.now().minusSeconds(60);
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(cId, false, null, false, false, null)));
-            when(messageRepository.findSyncRowsAfter(eq(userId), eq(cId), eq(10L), any(Pageable.class))).thenReturn(List.of());
 
             List<MessageRow> manyEdited = new ArrayList<>();
             List<UUID> manyDeleted = new ArrayList<>();
@@ -328,13 +330,13 @@ public class BackendM1Iteration2RegressionTest {
                         com.nexachat.message.Message.Type.TEXT, "txt", null, null, since, since, null));
                 UUID deletedId = UUID.randomUUID();
                 manyDeleted.add(deletedId);
-                deletedChanges.add(new MessageDeletionChange(deletedId, since));
+                deletedChanges.add(new DeletionChangeFixture(deletedId, since));
             }
 
-            when(messageRepository.findSyncEditedRowsSince(eq(userId), eq(cId), eq(10L), eq(since))).thenReturn(manyEdited);
-            when(messageRepository.findSyncDeletedMessageIdsSince(eq(userId), eq(cId), eq(10L), eq(since))).thenReturn(manyDeleted);
-            when(messageRepository.findSyncDeletedChangesSince(eq(userId), eq(cId), eq(10L), eq(since))).thenReturn(deletedChanges);
-            when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn(10L);
+            when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50)))
+                    .thenReturn(manyEdited.stream().map(row -> projection(row)).toList());
+            when(messageRepository.findSyncDeletedChangesPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50))).thenReturn(deletedChanges);
+            when(messageRepository.findMaxSeqByConversationId(eq(cId), any())).thenReturn(10L);
 
             SyncRequest request = new SyncRequest(List.of(new SyncRequest.ConversationWatermark(cId, 10L)), 50, since);
             SyncResponse response = messageService.syncDelta(userId, request);
@@ -361,7 +363,7 @@ public class BackendM1Iteration2RegressionTest {
             for (int i = 1; i <= 55; i++) {
                 Instant changed = start.plusSeconds(i);
                 distinctEdits.add(editedRow(distinct, i, changed));
-                distinctDeletes.add(new MessageDeletionChange(UUID.randomUUID(), changed));
+                distinctDeletes.add(new DeletionChangeFixture(UUID.randomUUID(), changed));
             }
             stubLegacyChanges(distinct, lastSeq, distinctEdits, distinctDeletes);
             assertPagedWithoutLoss(distinct, lastSeq, now, start, distinctEdits, distinctDeletes,
@@ -374,10 +376,10 @@ public class BackendM1Iteration2RegressionTest {
             List<MessageDeletionChange> tiedDeletes = new ArrayList<>();
             for (int i = 1; i <= 51; i++) {
                 tiedEdits.add(editedRow(tied, i, tie));
-                tiedDeletes.add(new MessageDeletionChange(UUID.randomUUID(), tie));
+                tiedDeletes.add(new DeletionChangeFixture(UUID.randomUUID(), tie));
             }
             tiedEdits.add(editedRow(tied, 52, later));
-            tiedDeletes.add(new MessageDeletionChange(UUID.randomUUID(), later));
+            tiedDeletes.add(new DeletionChangeFixture(UUID.randomUUID(), later));
             stubLegacyChanges(tied, lastSeq, tiedEdits, tiedDeletes);
             assertPagedWithoutLoss(tied, lastSeq, now, start, tiedEdits, tiedDeletes, tie, 51, 51);
 
@@ -387,7 +389,7 @@ public class BackendM1Iteration2RegressionTest {
             List<MessageDeletionChange> sharedDeletes = new ArrayList<>();
             for (int i = 1; i <= 60; i++) {
                 sharedEdits.add(editedRow(oneTimestamp, i, shared));
-                sharedDeletes.add(new MessageDeletionChange(UUID.randomUUID(), shared));
+                sharedDeletes.add(new DeletionChangeFixture(UUID.randomUUID(), shared));
             }
             stubLegacyChanges(oneTimestamp, lastSeq, sharedEdits, sharedDeletes);
             assertPagedWithoutLoss(oneTimestamp, lastSeq, now, start, sharedEdits, sharedDeletes,
@@ -405,25 +407,19 @@ public class BackendM1Iteration2RegressionTest {
             reset(memberRepository, messageRepository);
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(conversationId, false, null, false, false, null)));
-            when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(lastSeq), any(Pageable.class)))
-                    .thenReturn(List.of());
-            when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(lastSeq);
-            when(messageRepository.findSyncEditedRowsSince(eq(userId), eq(conversationId), eq(lastSeq), any())).thenAnswer(invocation -> {
-                Instant since = invocation.getArgument(3);
-                return edits.stream().filter(row -> row.editedAt().isAfter(since)).toList();
-            });
-            when(messageRepository.findSyncDeletedMessageIdsSince(eq(userId), eq(conversationId), eq(lastSeq), any()))
+            when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(lastSeq);
+            when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
                     .thenAnswer(invocation -> {
                         Instant since = invocation.getArgument(3);
-                        return deletes.stream()
-                                .filter(row -> row.deletedAt().isAfter(since))
-                                .map(MessageDeletionChange::messageId)
-                                .toList();
+                        return edits.stream().filter(row -> row.editedAt().isAfter(since))
+                                .map(row -> projection(row)).toList();
                     });
-            when(messageRepository.findSyncDeletedChangesSince(eq(userId), eq(conversationId), eq(lastSeq), any()))
+            when(messageRepository.findSyncDeletedChangesPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
                     .thenAnswer(invocation -> {
                         Instant since = invocation.getArgument(3);
-                        return deletes.stream().filter(row -> row.deletedAt().isAfter(since)).toList();
+                        // The production repository's tie/witness budget is covered by V1RecallPagingIT.
+                        // Keep this unit fixture focused on the cursor's response behavior.
+                        return deletes.stream().filter(row -> row.getDeletedAt().isAfter(since)).toList();
                     });
         }
 
@@ -470,7 +466,7 @@ public class BackendM1Iteration2RegressionTest {
             assertThat(seenEdits).containsExactlyInAnyOrderElementsOf(
                     edits.stream().map(MessageRow::id).toList());
             assertThat(seenDeletes).containsExactlyInAnyOrderElementsOf(
-                    deletes.stream().map(MessageDeletionChange::messageId).toList());
+                    deletes.stream().map(MessageDeletionChange::getMessageId).toList());
         }
     }
 

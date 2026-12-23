@@ -18,15 +18,18 @@ import static org.junit.Assert.assertTrue;
 /** Layout contracts for the chat bubble, date chip and message action sheet. */
 public final class ChatActionSheetLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String APP = "http://schemas.android.com/apk/res-auto";
 
     @Test
-    public void incomingBubbleHasNoStroke() throws Exception {
+    public void incomingBubbleIsTonalWithASubtleOutline() throws Exception {
         Document bubble = parse("src/main/res/drawable/bg_message_bubble_incoming.xml");
-        assertEquals("incoming bubble must be a tonal fill without an outline",
-                0, bubble.getElementsByTagName("stroke").getLength());
         Element solid = (Element) bubble.getElementsByTagName("solid").item(0);
         assertNotNull(solid);
         assertEquals("@color/bubble_other", solid.getAttributeNS(ANDROID, "color"));
+        Element stroke = (Element) bubble.getElementsByTagName("stroke").item(0);
+        assertNotNull("incoming bubble carries the 1dp outline token", stroke);
+        assertEquals("@dimen/control_stroke_width", stroke.getAttributeNS(ANDROID, "width"));
+        assertEquals("?attr/colorOutlineVariant", stroke.getAttributeNS(ANDROID, "color"));
     }
 
     @Test
@@ -37,7 +40,7 @@ public final class ChatActionSheetLayoutContractTest {
         assertNotNull(corners);
         assertNotNull(solid);
         assertEquals("@dimen/corner_full", corners.getAttributeNS(ANDROID, "radius"));
-        assertEquals("@color/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
+        assertEquals("?attr/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
     }
 
     @Test
@@ -113,26 +116,42 @@ public final class ChatActionSheetLayoutContractTest {
     }
 
     @Test
-    public void bubbleReactionChipsAreTonalFillsWithoutOutlines() throws Exception {
+    public void bubbleReactionChipsArePillsWithSubtleStrokeAndElevation() throws Exception {
         String source = readSource("feature/chat/adapter/MessageBubbleBinder.java");
         int start = source.indexOf("private void bindReactions(");
         int end = source.indexOf("private static void hideAll(", start);
         assertTrue("reaction binder must exist", start >= 0 && end > start);
         String body = source.substring(start, end);
-        assertTrue("resting chips fill with the high surface container",
-                body.contains("R.color.colorSurfaceContainerHigh"));
+        assertTrue("resting chips use the crisp lowest surface container",
+                body.contains("R.color.colorSurfaceContainerLowest"));
         assertTrue("selected chips use the secondary container pair",
                 body.contains("R.color.colorSecondaryContainer")
                         && body.contains("colorOnSecondaryContainer"));
         assertTrue("chips are pills",
                 body.contains("R.dimen.corner_full"));
-        assertTrue("chips draw no hairline outline",
-                body.contains("setChipStrokeWidth(0f)")
-                        && !body.contains("setChipStrokeColor")
-                        && !body.contains("colorOutline"));
+        assertTrue("chips draw a subtle 1dp outline instead of a heavy border",
+                body.contains("setChipStrokeWidth(root.getResources().getDisplayMetrics().density * 1.0f)")
+                        && body.contains("setChipStrokeColor(")
+                        && body.contains("R.attr.colorOutlineVariant"));
+        assertTrue("selected chips accent their outline with primary",
+                body.contains("R.attr.colorPrimary"));
+        assertTrue("chips lift gently off the bubble edge",
+                body.contains("setElevation(root.getResources().getDisplayMetrics().density * 2.0f)"));
+        assertFalse("no hairline-less flat chips remain", body.contains("setChipStrokeWidth(0f)"));
         assertTrue("reaction chips keep the minimum touch target",
                 body.contains("R.dimen.chip_min_height")
                         && body.contains("setEnsureMinTouchTargetSize(true)"));
+    }
+
+    @Test
+    public void ownMessageActionSheetDropsReportWhilePeerKeepsIt() throws Exception {
+        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        int guard = source.indexOf("if (ChatBubbleRules.shouldOfferReport(message))");
+        int entry = source.indexOf("MessageActionKind.REPORT");
+        assertTrue("report entry must be guarded by the pure own-message rule",
+                guard >= 0 && entry > guard);
+        assertEquals("report must be added by exactly one guarded entry",
+                1, source.split("MessageActionKind\\.REPORT", -1).length - 1);
     }
 
     @Test
@@ -163,11 +182,11 @@ public final class ChatActionSheetLayoutContractTest {
     }
 
     @Test
-    public void actionRowsBindATitleAndOneLineCaption() throws Exception {
+    public void actionRowsBindATitleAndWrappingCaption() throws Exception {
         Document row = parse("src/main/res/layout/item_message_action_row.xml");
         Element caption = findById(row, "actionCaption");
-        assertEquals("1", caption.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", caption.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("", caption.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", caption.getAttributeNS(ANDROID, "ellipsize"));
 
         String source = readSource("feature/chat/MessageActionSheetFragment.java");
         int start = source.indexOf("private static void bindMessageActionRow(");
@@ -185,6 +204,8 @@ public final class ChatActionSheetLayoutContractTest {
         String source = readSource("feature/chat/AttachmentPickerSheet.java");
         assertTrue("attachment picker must use the shared bottom-sheet scaffold",
                 source.contains("extends NexaBottomSheetFragment"));
+        assertTrue("attachment picker must lift its rows above the navigation bar",
+                source.contains("applySheetInsets(view)"));
         assertTrue("attachment picker must inflate the designed sheet",
                 source.contains("SheetAttachmentPickerBinding.inflate"));
         assertTrue("attachment rows must be clickable targets",
@@ -211,6 +232,24 @@ public final class ChatActionSheetLayoutContractTest {
             String elevation = picker.getAttributeNS(ANDROID, "elevation");
             assertTrue(directory + " mentionPicker must not lift above the list",
                     elevation.isEmpty() || "0dp".equals(elevation));
+        }
+    }
+
+    @Test
+    public void mentionPickerCapsItsVisibleRowsInBothOrientations() throws Exception {
+        // A busy group can suggest five rows at 48dp; without a cap the picker
+        // grows over the thread and the toolbar. Four rows stay visible, the
+        // rest scrolls inside the capped list.
+        for (String directory : new String[]{"layout", "layout-land"}) {
+            Document chat = parse("src/main/res/" + directory + "/fragment_chat.xml");
+            Element picker = findById(chat, "mentionPicker");
+            assertEquals(directory + " mentionPicker must allow a max-height constraint",
+                    "true", picker.getAttributeNS(APP, "layout_constrainedHeight"));
+            assertEquals(directory + " mentionPicker must cap four 48dp rows",
+                    "192dp", picker.getAttributeNS(APP, "layout_constraintHeight_max"));
+            assertEquals(directory + " mentionPicker must keep its anchor above the composer",
+                    "@id/pendingAttachments",
+                    picker.getAttributeNS(APP, "layout_constraintBottom_toTopOf"));
         }
     }
 

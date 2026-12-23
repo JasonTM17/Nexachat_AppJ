@@ -1,11 +1,14 @@
 package com.nexachat.attachment;
 
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.feed.FeedImageService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.GroupService;
 import com.zaxxer.hikari.HikariDataSource;
+import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +58,7 @@ class StorageOutsideTransactionIT {
     enum PathKind { ATTACHMENT, PERSONAL_AVATAR, GROUP_AVATAR }
 
     private static final Path ROOT = temporaryRoot();
-    private static final byte[] PNG = java.util.HexFormat.of().parseHex("89504e470d0a1a0a0000000d49484452");
+    private static final byte[] PNG = FeedImageFixtures.png();
 
     private static Path temporaryRoot() {
         try { return Files.createTempDirectory("nexachat-s2-"); }
@@ -79,6 +82,7 @@ class StorageOutsideTransactionIT {
     }
 
     @Autowired AttachmentService attachments;
+    @Autowired FeedImageService feedImages;
     @Autowired AvatarController avatars;
     @Autowired GroupService groups;
     @Autowired JdbcTemplate jdbc;
@@ -114,12 +118,60 @@ class StorageOutsideTransactionIT {
         jdbc.execute("DROP TRIGGER IF EXISTS s2_bind_reject ON conversations");
         jdbc.execute("DROP TRIGGER IF EXISTS s2_bind_reject ON message_attachments");
         jdbc.execute("DROP FUNCTION IF EXISTS s2_bind_reject_fn()");
+        jdbc.update("DELETE FROM public_images WHERE owner_id=?", owner);
         jdbc.update("DELETE FROM message_attachments WHERE owner_id=?", owner);
         jdbc.update("DELETE FROM conversations WHERE id=?", group);
         jdbc.update("DELETE FROM users WHERE id=?", owner);
-        for (String dir : List.of("attachments", "avatars")) {
+        for (String dir : List.of("attachments", "avatars", "feed")) {
             for (StorageService.StoredFileInfo file : storage.list(dir)) storage.deleteIfExists(file.storageKey());
         }
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void lateCleanupCannotDeleteRetriedUpload(boolean feed) {
+        String scope = feed ? "feed" : "attachments";
+        String stage = storage.store(scope, "retry.png", "image/png", PNG).storageKey();
+        doReturn(true).when(storage).supportsDirectPresignedPut();
+        doReturn(new StorageService.PresignedPutUrl(stage, "https://example.invalid/upload",
+                "PUT", java.util.Map.of(), java.time.Instant.now().plusSeconds(300)))
+                .when(storage).createPresignedPutUrl(eq(scope), eq("image/png"), eq((long) PNG.length), any());
+        var upload = feed
+                ? feedImages.presignMedia(owner, new PresignUploadDto.PresignFeedMediaRequest(
+                        "image/png", PNG.length, 1, 1), true)
+                : attachments.presignUpload(owner, new PresignUploadDto.PresignAttachmentRequest(
+                        "retry.png", "image/png", PNG.length, 1, 1, null, null));
+        var request = new PresignUploadDto.FinalizeUploadRequest(upload.uploadToken());
+        java.util.function.Supplier<UUID> finalizeUpload = () -> feed
+                ? feedImages.finalizePresignedMedia(owner, upload.uploadId(), request, true).mediaId()
+                : attachments.finalizeUpload(owner, upload.uploadId(), request).id();
+
+        // First COPY succeeded remotely but its response was lost. Delay the
+        // corresponding rollback DELETE until after a successful client retry.
+        var first = new AtomicReference<String>();
+        doAnswer(invocation -> {
+            var copy = (StorageService.StoredFile) invocation.callRealMethod();
+            if (first.compareAndSet(null, copy.storageKey())) {
+                throw new IllegalStateException("lost COPY response");
+            }
+            return copy;
+        }).when(storage).copyStoredObjectTo(eq(stage), anyString(), eq("image/png"));
+        doAnswer(invocation -> {
+            if (!invocation.getArgument(0).equals(first.get())) invocation.callRealMethod();
+            return null;
+        }).when(storage).deleteIfExists(anyString());
+        assertThatThrownBy(finalizeUpload::get).hasMessage("lost COPY response");
+        verify(storage).deleteIfExists(first.get());
+        UUID bound = finalizeUpload.get();
+        doCallRealMethod().when(storage).deleteIfExists(first.get());
+        storage.deleteIfExists(first.get());
+        assertThat(finalizeUpload.get()).isEqualTo(bound);
+        String key = jdbc.queryForObject(feed
+                ? "SELECT storage_key FROM public_images WHERE presign_upload_id=? AND owner_id=?"
+                : "SELECT storage_key FROM message_attachments WHERE presign_upload_id=? AND owner_id=?",
+                String.class, upload.uploadId(), owner);
+        assertThat(key).isNotEqualTo(first.get()).isNotEqualTo(stage);
+        assertThat(storage.headObject(key).contentLength()).isEqualTo(PNG.length);
     }
 
     private Object upload(PathKind kind) throws Exception {

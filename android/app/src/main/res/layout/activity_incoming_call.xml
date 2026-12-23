@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/incoming_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/bg_call_gradient"
-    android:fillViewport="true"
-    android:fitsSystemWindows="true">
+    android:clipToPadding="false"
+    android:fillViewport="true">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -43,9 +44,13 @@
                 android:background="@drawable/bg_call_avatar"
                 android:gravity="center"
                 android:importantForAccessibility="no"
+                android:padding="8dp"
                 android:textAppearance="?attr/textAppearanceDisplaySmall"
                 android:textColor="@color/call_avatar_foreground"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="36sp"
+                app:autoSizeMinTextSize="16sp"
+                app:autoSizeTextType="uniform" />
         </FrameLayout>
 
         <!-- Peer Name -->
@@ -79,6 +84,7 @@
 
         <!-- Incoming Controls: Decline (red) / Accept (emerald) -->
         <LinearLayout
+            android:baselineAligned="false"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="32dp"
@@ -109,7 +115,8 @@
                     app:iconGravity="textStart"
                     app:iconPadding="0dp"
                     app:iconSize="32dp"
-                    app:iconTint="@color/call_icon_on_control" />
+                    app:iconTint="@color/call_icon_on_control"
+                    app:shapeAppearance="@style/ShapeAppearance.NexaChat.Full" />
 
                 <TextView
                     android:id="@+id/incoming_decline_label"
@@ -146,7 +153,8 @@
                     app:iconGravity="textStart"
                     app:iconPadding="0dp"
                     app:iconSize="32dp"
-                    app:iconTint="@color/call_icon_on_control" />
+                    app:iconTint="@color/call_icon_on_control"
+                    app:shapeAppearance="@style/ShapeAppearance.NexaChat.Full" />
 
                 <TextView
                     android:id="@+id/incoming_accept_label"

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_audio">Gọi</string>
+    <string name="group_info_video">Gọi video</string>
+    <string name="group_info_add">Thêm</string>
+    <string name="group_info_search">Tìm</string>
+    <string name="group_info_description">Mô tả nhóm</string>
+    <string name="group_info_describe">Thêm mô tả nhóm</string>
+    <string name="group_info_media">Ảnh, liên kết và tệp</string>
+    <string name="group_info_theme">Chủ đề trò chuyện</string>
+    <string name="group_info_save">Lưu vào thư viện</string>
+    <string name="group_info_off">Đã tắt</string>
+    <string name="group_info_always">Luôn lưu</string>
+    <string name="group_info_never">Không lưu</string>
+    <string name="group_info_save_detail">Chỉ lưu ảnh mới nhận khi đang mở cuộc trò chuyện này. Mặc định tắt. Ảnh trong tin nhắn mã hóa và tự biến mất sẽ không được lưu.</string>
+    <string name="group_info_legacy">Cần Android 10 trở lên để tự động lưu ảnh. Bạn vẫn có thể lưu từng ảnh thủ công.</string>
+    <string name="group_info_admin">Chỉ quản trị viên nhóm mới có thể thay đổi tùy chọn này.</string>
+    <plurals name="group_info_join">
+        <item quantity="other">Tham gia cuộc gọi · %1$d người</item>
+    </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="other">Tham gia thoại · %1$d người</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="other">Tham gia video · %1$d người</item>
+    </plurals>
+    <string name="group_info_error">Không tải được cài đặt nhóm. Nhấn để thử lại.</string>
+    <string name="group_info_update_error">Không lưu được thay đổi. Vui lòng thử lại.</string>
+    <string name="group_member_search">Tìm thành viên</string>
+    <string name="group_member_missing">Không tìm thấy thành viên</string>
+    <string name="group_pins_label">Tin nhắn đã ghim</string>
+</resources>

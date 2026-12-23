@@ -11,7 +11,9 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.disappearing.dto.DisappearingRequest;
 import com.nexachat.message.MessageService;
 import com.nexachat.user.User;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -50,6 +52,7 @@ public class DisappearingMessagesService {
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
     private final MessageService messageService;
     private final ApplicationEventPublisher eventPublisher;
 
@@ -58,9 +61,21 @@ public class DisappearingMessagesService {
                                        UserRepository userRepository,
                                        MessageService messageService,
                                        ApplicationEventPublisher eventPublisher) {
+        this(conversationRepository, memberRepository, userRepository, null,
+                messageService, eventPublisher);
+    }
+
+    @Autowired
+    public DisappearingMessagesService(ConversationRepository conversationRepository,
+                                       ConversationMemberRepository memberRepository,
+                                       UserRepository userRepository,
+                                       UserBlockRepository blockRepository,
+                                       MessageService messageService,
+                                       ApplicationEventPublisher eventPublisher) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
     }
@@ -78,6 +93,7 @@ public class DisappearingMessagesService {
     @Transactional
     public ConversationUpdatePayload setTimer(UUID userId, UUID conversationId,
                                               DisappearingRequest request) {
+        userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
@@ -90,6 +106,7 @@ public class DisappearingMessagesService {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN,
                     "Only a group admin can change disappearing messages");
         }
+        enforceDirectBlockPolicy(conversation, userId);
         int seconds = normalize(request == null ? null : request.seconds());
         int current = conversation.getDisappearingSeconds() == null
                 ? 0 : conversation.getDisappearingSeconds();
@@ -108,6 +125,24 @@ public class DisappearingMessagesService {
                 + DURATION_LABELS.get(seconds);
         messageService.postSystemMessage(userId, conversationId, text);
         return publishUpdate(conversation);
+    }
+
+    private void enforceDirectBlockPolicy(Conversation conversation, UUID userId) {
+        if (blockRepository == null || conversation.getType() != Conversation.Type.DIRECT) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversation.getId(), userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot change disappearing messages in this conversation");
+        }
     }
 
     private static int normalize(Integer seconds) {
@@ -131,6 +166,8 @@ public class DisappearingMessagesService {
                 change, memberRepository.findMembers(conversation.getId()),
                 conversation.isE2eeEnabled(),
                 conversation.getDisappearingSeconds() == null
-                        ? 0 : conversation.getDisappearingSeconds());
+                        ? 0 : conversation.getDisappearingSeconds(),
+                conversation.getWallpaperKey(),
+                conversation.getWallpaperDim());
     }
 }

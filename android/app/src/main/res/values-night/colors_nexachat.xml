@@ -32,7 +32,6 @@
     <color name="on_error_container_light">#FFFFDAD6</color>
     <color name="stitch_online_dot">#FF45BD62</color>
     <color name="stitch_offline_dot">#FF9C959E</color>
-    <color name="stitch_fab_fill">#FF67355D</color>
     <color name="stitch_ai_badge_bg">@color/brand_indigo_container</color>
     <color name="stitch_ai_badge_stroke">@color/brand_indigo</color>
     <color name="stitch_ai_badge_text">@color/brand_on_indigo_container</color>
@@ -87,4 +86,6 @@
     <color name="streak_flame">#FFFFB867</color>
     <color name="streak_container">#FF5B3600</color>
     <color name="streak_on_container">#FFFFDDB8</color>
+    <color name="auth_mode_active_bg">#FF383337</color>
+    <color name="nexa_logo_mark">@color/brand_indigo</color>
 </resources>

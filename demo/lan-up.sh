@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ============================================================================
-# NexaChat LAN demo bootstrap — PRIMARY script (Git Bash on Windows, also works
-# on macOS/Linux). PowerShell fallback: demo/lan-up.ps1
+# NexaChat LAN demo bootstrap — Git Bash on Windows, Bash on macOS/Linux.
+#
 #
 # What it does:
 #   1. Detects this machine's LAN IP.
@@ -22,7 +22,7 @@ Usage: demo/lan-up.sh
 Start or reuse the NexaChat Compose demo, apply the idempotent demo seed, and
 print the exact HTTP/WebSocket URLs to enter in a phone build.
 The script refuses host ports 8080 or 5433 when a non-NexaChat listener owns
-them. PowerShell twin: demo/lan-up.ps1.
+them.
 USAGE
   exit 0
 fi
@@ -120,7 +120,9 @@ fi
 
 if [ "${APP_IMAGE_BUILT}" -eq 1 ]; then
   echo "==> Starting db + app (image nexachat-app:1.0.0 found)"
-  docker compose up -d db app
+  # Compose defaults the app port to loopback; the LAN demo needs phones on the
+  # network to reach it. Set APP_BIND_ADDR to override the interface explicitly.
+  APP_BIND_ADDR="${APP_BIND_ADDR:-0.0.0.0}" docker compose up -d db app
 else
   echo "==> Starting db only — app image not built yet."
   echo "    Build once with:  docker compose build app   (then re-run this script)"

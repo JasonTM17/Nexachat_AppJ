@@ -18,7 +18,8 @@ public final class TokenRefreshRules {
                     || "TOKEN_EXPIRED".equals(errorCode)
                     || "UNAUTHORIZED".equals(errorCode);
         }
-        return status == 403 && "FORBIDDEN".equals(errorCode);
+        return status == 403
+                && ("FORBIDDEN".equals(errorCode) || "ACCOUNT_SUSPENDED".equals(errorCode));
     }
 
     /** Known matching retry after the server recovery window; never logs the user out. */

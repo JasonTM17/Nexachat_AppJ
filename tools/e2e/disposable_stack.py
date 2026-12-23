@@ -21,7 +21,9 @@ Safety rules:
 - Never adopts or drops the shared development database 'nexachat'.
 - dropdb drops only the database recorded in the run dir's state file.
 - Refuses any target host that is not local (e.g. localhost, 127.0.0.1, ::1).
-- stop() terminates only the PID recorded in its own PID file.
+- stop() terminates only the process tree rooted at the PID recorded in its
+  own PID file (never by name; the tree sweep is what actually releases the
+  run port on Windows, where the recorded PID can be a shim around java).
 
 Usage:
     python tools/e2e/disposable_stack.py provision <run_dir> [--db-name N] [--port P]
@@ -36,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import json
 import os
 import re
@@ -61,6 +64,7 @@ RANDOM_DB_NAME_ATTEMPTS = 5
 
 DEFAULT_PORT_RANGE = (18000, 18999)  # device-E2E backend scan range (18xxx)
 SERVER_BIND_HOST = "127.0.0.1"  # loopback bind; adb reverse maps device localhost here
+PORT_START_ATTEMPTS = 3
 
 DEFAULT_READINESS_TIMEOUT = 90.0
 DEFAULT_READINESS_POLL_INTERVAL = 0.5
@@ -261,10 +265,19 @@ def save_state(run_dir: str, state: Dict[str, Any]) -> None:
     """Atomically writes the state file so dropdb always sees a full record."""
     path = state_file_path(run_dir)
     tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(state, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    _write_private(tmp_path, json.dumps(state, indent=2, sort_keys=True) + "\n", 0o600)
     os.replace(tmp_path, path)
+
+
+def _write_private(path: str, text: str, mode: int = 0o600) -> None:
+    """Writes a generated-secret-bearing file with owner-only permissions."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def load_state(run_dir: str) -> Optional[Dict[str, Any]]:
@@ -298,8 +311,7 @@ def read_pid_file(run_dir: str) -> Optional[int]:
 
 
 def write_pid_file(run_dir: str, pid: int) -> None:
-    with open(pid_file_path(run_dir), "w", encoding="ascii") as handle:
-        handle.write(f"{int(pid)}\n")
+    _write_private(pid_file_path(run_dir), f"{int(pid)}\n", 0o600)
 
 
 def remove_pid_file(run_dir: str) -> None:
@@ -378,8 +390,7 @@ def render_env_sh(state: Dict[str, Any]) -> str:
 
 def write_env_file(state: Dict[str, Any]) -> None:
     path = state.get("env_file") or env_file_path(state["run_dir"])
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(render_env_sh(state))
+    _write_private(path, render_env_sh(state), 0o600)
 
 
 # --- Port picking (18xxx scan). ---
@@ -400,12 +411,15 @@ def find_free_port(
     host: str = SERVER_BIND_HOST,
     probe: Optional[Callable[[str, int], bool]] = None,
 ) -> int:
-    """Scans the range for a bindable port; injectable probe for tests."""
+    """Scans the range from a random offset for a bindable port."""
     start, end = port_range
     if not isinstance(start, int) or not isinstance(end, int) or end < start:
         raise ValueError(f"invalid port range {port_range!r}")
     probe = probe or socket_bind_probe
-    for port in range(start, end + 1):
+    size = end - start + 1
+    offset = secrets.randbelow(size)
+    for step in range(size):
+        port = start + (offset + step) % size
         if probe(host, port):
             return port
     raise PortUnavailableError(f"no free TCP port in {start}-{end} on {host}")
@@ -603,15 +617,36 @@ def _is_raw_pid_alive(pid: int) -> bool:
     return True
 
 
+def _windows_taskkill_argv(pid: int, *, force: bool) -> List[str]:
+    """/T: the recorded PID may be a shell shim whose java child would
+    otherwise survive stop(), keep the run port open, and block every later
+    provision on that port."""
+    argv = ["taskkill", "/PID", str(pid), "/T"]
+    if force:
+        argv.append("/F")
+    return argv
+
+
 def _terminate_raw_pid(pid: int, grace_seconds: float) -> None:
-    """Terminates exactly this PID (never a name or the whole tree)."""
+    """Terminates the recorded PID together with the tree it spawned."""
     if os.name == "nt":
         subprocess.run(
-            ["taskkill", "/PID", str(pid), "/F"],
+            _windows_taskkill_argv(pid, force=False),
             capture_output=True,
             timeout=30,
             check=False,
         )
+        deadline = time.monotonic() + max(0.0, grace_seconds)
+        while _is_raw_pid_alive(pid):
+            if time.monotonic() >= deadline:
+                subprocess.run(
+                    _windows_taskkill_argv(pid, force=True),
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+                return
+            time.sleep(0.2)
         return
     try:
         os.kill(pid, signal.SIGTERM)
@@ -635,7 +670,12 @@ class SubprocessController:
         self._handles: Dict[int, subprocess.Popen] = {}
 
     def spawn(self, command: Sequence[str], env: Dict[str, str], log_file: str) -> int:
-        log_handle = open(log_file, "ab")
+        fd = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.chmod(log_file, 0o600)
+        except OSError:
+            pass
+        log_handle = os.fdopen(fd, "ab")
         try:
             process = subprocess.Popen(
                 list(command),
@@ -666,6 +706,15 @@ class SubprocessController:
             except subprocess.TimeoutExpired:
                 handle.kill()
                 handle.wait(timeout=5.0)
+            if os.name == "nt":
+                # The recorded PID may have been a shell shim; sweep any child
+                # (e.g. java) it spawned so the run port is actually released.
+                subprocess.run(
+                    _windows_taskkill_argv(pid, force=True),
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
             return
         _terminate_raw_pid(int(pid), max(0.0, grace_seconds))
 
@@ -946,7 +995,8 @@ class DisposableStack:
                 f"no free database name found after {attempts} random attempts"
             )
 
-        if app_port is None:
+        auto_app_port = app_port is None
+        if auto_app_port:
             app_port = self.port_picker()
         else:
             app_port = int(app_port)
@@ -974,6 +1024,7 @@ class DisposableStack:
             "db_port": self.db_port,
             "jdbc_url": jdbc_url_for(chosen, host=self.db_host, port=self.db_port),
             "app_port": app_port,
+            "auto_app_port": auto_app_port,
             "base_url": base_url_for(app_port),
             "readiness_url": readiness_url_for(app_port),
             "jwt_secret": generate_jwt_secret(),
@@ -1023,11 +1074,13 @@ class DisposableStack:
             *state.get("extra_java_args", []),
         ]
 
-    def _wait_ready(self, url: str, timeout: float, poll_interval: float) -> None:
+    def _wait_ready(self, url: str, timeout: float, poll_interval: float, pid: int) -> None:
         """Polls /actuator/health/readiness until it reports status UP."""
         deadline = time.monotonic() + max(0.0, timeout)
         last_error = "no probe attempted"
         while True:
+            if not self.process_controller.is_alive(pid):
+                raise ProcessError(f"backend pid {pid} exited before reporting readiness")
             try:
                 status, payload = self.health_probe(url, timeout=HEALTH_PROBE_TIMEOUT)
             except HealthProbeError as err:
@@ -1066,7 +1119,7 @@ class DisposableStack:
         readiness_timeout: float = DEFAULT_READINESS_TIMEOUT,
         poll_interval: float = DEFAULT_READINESS_POLL_INTERVAL,
     ) -> Dict[str, Any]:
-        """Spawns `java -jar` for this stack and waits for readiness."""
+        """Starts the backend and returns the ready state, with a new auto port after a collision."""
         state = self.load_state_required()
         pid = read_pid_file(self.run_dir)
         if pid is not None and self.process_controller.is_alive(pid):
@@ -1077,20 +1130,54 @@ class DisposableStack:
             raise ProvisionError(f"jar not found: {jar_path}")
         state["jar_path"] = os.path.abspath(jar_path)
 
+        # Ports explicitly chosen by the caller may already be wired to a device.
+        attempts = PORT_START_ATTEMPTS if state.get("auto_app_port") else 1
+        for _ in range(attempts - 1):
+            try:
+                return self._start_on_port(state, readiness_timeout, poll_interval)
+            except PortUnavailableError:
+                port = self.port_picker()
+                state.update(
+                    app_port=port, base_url=base_url_for(port), readiness_url=readiness_url_for(port)
+                )
+                write_env_file(state)
+                save_state(self.run_dir, state)
+        return self._start_on_port(state, readiness_timeout, poll_interval)
+
+    def _start_on_port(
+        self, state: Dict[str, Any], readiness_timeout: float, poll_interval: float
+    ) -> Dict[str, Any]:
+        port = state["app_port"]
+        if not socket_bind_probe(SERVER_BIND_HOST, port):
+            raise PortUnavailableError(f"cannot bind TCP port {port} on {SERVER_BIND_HOST}")
+
+        log_file = state["log_file"]
+        log_offset = os.path.getsize(log_file) if os.path.isfile(log_file) else 0
         env = dict(os.environ)
         env.update(build_env(state))
         command = ["java", "-jar", state["jar_path"], *self._java_args(state)]
 
-        pid = self.process_controller.spawn(command, env, state["log_file"])
+        try:
+            pid = self.process_controller.spawn(command, env, log_file)
+        except OSError as error:
+            if error.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)):
+                raise PortUnavailableError(f"TCP port {port} is already in use") from error
+            raise
         write_pid_file(self.run_dir, pid)
         state["pid"] = pid
         state["started_at"] = utc_now_iso()
         save_state(self.run_dir, state)
         try:
-            self._wait_ready(state["readiness_url"], readiness_timeout, poll_interval)
-        except BaseException:
+            self._wait_ready(state["readiness_url"], readiness_timeout, poll_interval, pid)
+        except BaseException as error:
             # Never leave an orphaned process behind a failed start.
             self._terminate_pid(state, pid)
+            if isinstance(error, ProcessError) and os.path.isfile(log_file):
+                # Tomcat binds in the child after Popen, so check this attempt's diagnostic.
+                with open(log_file, "rb") as log:
+                    log.seek(log_offset)
+                    if f"Port {port} was already in use.".encode("ascii") in log.read():
+                        raise PortUnavailableError(f"TCP port {port} is already in use") from error
             raise
         state["ready_at"] = utc_now_iso()
         save_state(self.run_dir, state)

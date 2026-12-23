@@ -15,7 +15,7 @@ class LlmFallbackPropertiesTest {
         assertThat(properties.hasApiKey()).isFalse();
         assertThat(properties.isUsable()).isFalse();
         assertThat(properties.getBaseUrl()).isEqualTo("https://api.deepseek.com");
-        assertThat(properties.getModel()).isEqualTo("deepseek-flash");
+        assertThat(properties.getModel()).isEqualTo("deepseek-chat");
     }
 
     @Test

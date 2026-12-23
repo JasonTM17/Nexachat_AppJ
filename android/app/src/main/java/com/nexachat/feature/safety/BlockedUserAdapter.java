@@ -5,31 +5,47 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Blocked-user rows with an inline unblock action. */
-public final class BlockedUserAdapter extends RecyclerView.Adapter<BlockedUserAdapter.Holder> {
+public final class BlockedUserAdapter extends ListAdapter<SafetyRepository.BlockedUser, BlockedUserAdapter.Holder> {
 
     public interface Listener {
         void onUnblock(@NonNull SafetyRepository.BlockedUser user);
     }
 
+    private static final DiffUtil.ItemCallback<SafetyRepository.BlockedUser> DIFF =
+            new DiffUtil.ItemCallback<>() {
+                @Override
+                public boolean areItemsTheSame(
+                        @NonNull SafetyRepository.BlockedUser before,
+                        @NonNull SafetyRepository.BlockedUser after) {
+                    return java.util.Objects.equals(before.userId(), after.userId());
+                }
+
+                @Override
+                public boolean areContentsTheSame(
+                        @NonNull SafetyRepository.BlockedUser before,
+                        @NonNull SafetyRepository.BlockedUser after) {
+                    return before.equals(after);
+                }
+            };
+
     private final Listener listener;
-    private final List<SafetyRepository.BlockedUser> items = new ArrayList<>();
 
     public BlockedUserAdapter(@NonNull Listener listener) {
+        super(DIFF);
         this.listener = listener;
     }
 
     public void submit(@NonNull List<SafetyRepository.BlockedUser> rows) {
-        items.clear();
-        items.addAll(rows);
-        notifyDataSetChanged();
+        submitList(List.copyOf(rows));
     }
 
     @NonNull
@@ -42,7 +58,7 @@ public final class BlockedUserAdapter extends RecyclerView.Adapter<BlockedUserAd
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        SafetyRepository.BlockedUser user = items.get(position);
+        SafetyRepository.BlockedUser user = getItem(position);
         String name = user.displayName() == null || user.displayName().isBlank()
                 ? (user.phone() == null ? "" : user.phone())
                 : user.displayName();
@@ -50,6 +66,9 @@ public final class BlockedUserAdapter extends RecyclerView.Adapter<BlockedUserAd
         holder.avatar.setName(name);
         holder.avatar.setAvatarUrl(user.avatarUrl());
         holder.avatar.setOnlineStatus(null);
+        // The row is one tap target: the avatar's own label would repeat the
+        // name already carried by the row content description.
+        holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         boolean showPhone = user.phone() != null
                 && !user.phone().isBlank()
                 && !user.phone().equals(name);
@@ -64,10 +83,6 @@ public final class BlockedUserAdapter extends RecyclerView.Adapter<BlockedUserAd
         holder.unblock.setContentDescription(holder.itemView.getContext()
                 .getString(R.string.cd_unblock_user_named, name));
         holder.unblock.setOnClickListener(ignored -> listener.onUnblock(user));
-    }
-
-    @Override public int getItemCount() {
-        return items.size();
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

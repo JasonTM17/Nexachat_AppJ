@@ -105,7 +105,7 @@ public final class FirebaseAuthQueueTest {
         List<String> authMutations = Collections.synchronizedList(new ArrayList<>());
         CompletableSubject pendingOldSignIn = CompletableSubject.create();
         AtomicReference<Throwable> oldSignInError = new AtomicReference<>();
-        queue.enqueueSessionOperation(
+        var oldSignIn = queue.enqueueSessionOperation(
                         tokenRefresher,
                         7L,
                         () -> tokenRefresher.isSessionCurrent(7L),
@@ -150,6 +150,7 @@ public final class FirebaseAuthQueueTest {
 
         newSignIn.assertComplete();
         assertNotNull(oldSignInError.get());
+        org.junit.Assert.assertTrue(oldSignIn.isDisposed());
         assertEquals("new-account", runtimeUsers.get(newRuntime));
         assertFalse(runtimeUsers.containsKey(oldRuntime));
         assertEquals(List.of(

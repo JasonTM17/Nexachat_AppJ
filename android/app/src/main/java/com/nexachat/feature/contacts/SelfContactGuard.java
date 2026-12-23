@@ -26,4 +26,12 @@ public final class SelfContactGuard {
         }
         return candidate.trim().equalsIgnoreCase(ownEmail.trim());
     }
+
+    /** Exact id match; both sides are server-issued UUID strings. */
+    public static boolean isOwnId(String candidate, String ownId) {
+        if (candidate == null || ownId == null) {
+            return false;
+        }
+        return candidate.trim().equalsIgnoreCase(ownId.trim());
+    }
 }

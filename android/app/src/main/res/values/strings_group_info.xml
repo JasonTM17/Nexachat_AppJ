@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_info_audio">Audio</string>
+    <string name="group_info_video">Video call</string>
+    <string name="group_info_add">Add</string>
+    <string name="group_info_search">Search</string>
+    <string name="group_info_description">Group description</string>
+    <string name="group_info_describe">Add group description</string>
+    <string name="group_info_media">Media, links and docs</string>
+    <string name="group_info_theme">Chat theme</string>
+    <string name="group_info_save">Save to photos</string>
+    <string name="group_info_off">Muted</string>
+    <string name="group_info_always">Always</string>
+    <string name="group_info_never">Never</string>
+    <string name="group_info_save_detail">Only new photos received while this chat is open will be saved. Default is off. Encrypted and disappearing messages are excluded.</string>
+    <string name="group_info_legacy">Automatic saving requires Android 10 or later. You can still save photos manually.</string>
+    <string name="group_info_admin">Only group admins can change this setting.</string>
+    <plurals name="group_info_join">
+        <item quantity="one">Join call · %1$d participant</item>
+        <item quantity="other">Join call · %1$d participants</item>
+    </plurals>
+    <plurals name="group_info_join_voice">
+        <item quantity="one">Join voice call · %1$d participant</item>
+        <item quantity="other">Join voice call · %1$d participants</item>
+    </plurals>
+    <plurals name="group_info_join_video">
+        <item quantity="one">Join video call · %1$d participant</item>
+        <item quantity="other">Join video call · %1$d participants</item>
+    </plurals>
+    <string name="group_info_error">Could not load group settings. Tap to retry.</string>
+    <string name="group_info_update_error">Could not save changes. Please try again.</string>
+    <string name="group_member_search">Find a member</string>
+    <string name="group_member_missing">No matching members</string>
+    <string name="group_pins_label">Pinned messages</string>
+</resources>

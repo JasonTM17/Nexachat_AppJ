@@ -3,11 +3,14 @@ package com.nexachat.call.ui;
 import android.annotation.SuppressLint;
 import android.Manifest;
 import androidx.activity.ComponentActivity;
+import androidx.appcompat.app.AlertDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -21,8 +24,14 @@ import android.widget.Toast;
 import androidx.annotation.Nullable;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
+import com.nexachat.call.core.CallCameraPolicy;
 import com.nexachat.call.core.CallError;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallMediaType;
@@ -63,6 +72,7 @@ public class IncomingCallActivity extends ComponentActivity {
     private static final Logger LOGGER = Logger.getLogger("IncomingCallActivity");
 
     @Inject CallManager callManager;
+    @Nullable private AlertDialog activeDialog;
     @Inject IncomingCallPushAdmission incomingCallPushAdmission;
 
     private TextView initials;
@@ -95,7 +105,33 @@ public class IncomingCallActivity extends ComponentActivity {
         acceptAsVoiceOnly = savedInstanceState != null
                 && savedInstanceState.getBoolean(STATE_ACCEPT_AS_VOICE, false);
         setShowOnLockScreen();
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        WindowInsetsControllerCompat bars =
+                WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(false);
+        bars.setAppearanceLightNavigationBars(false);
         setContentView(R.layout.activity_incoming_call);
+        View incomingRoot = findViewById(R.id.incoming_root);
+        if (incomingRoot != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(incomingRoot, (view, windowInsets) -> {
+                Insets safe = windowInsets.getInsets(
+                        WindowInsetsCompat.Type.systemBars()
+                                | WindowInsetsCompat.Type.displayCutout());
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+                return windowInsets;
+            });
+            ViewCompat.requestApplyInsets(incomingRoot);
+        }
+        getOnBackPressedDispatcher().addCallback(this,
+                new androidx.activity.OnBackPressedCallback(true) {
+                    @Override public void handleOnBackPressed() {
+                        if (IncomingCallGate.consumesBackWhileRinging(currentSession)) {
+                            return;
+                        }
+                        setEnabled(false);
+                        getOnBackPressedDispatcher().onBackPressed();
+                    }
+                });
         initials = findViewById(R.id.incoming_initials);
         peerName = findViewById(R.id.incoming_peer_name);
         status = findViewById(R.id.incoming_status);
@@ -162,6 +198,9 @@ public class IncomingCallActivity extends ComponentActivity {
                         mainHandler.postDelayed(finishEndedScreen, ENDED_SCREEN_MS);
                     }
                 } else {
+                    // The ringing screen is replacing the notification; cancel any
+                    // notification re-posted by a session update so only one ring runs.
+                    CallNotifications.clearIncoming(IncomingCallActivity.this);
                     ringtone().start();
                 }
             }
@@ -206,7 +245,8 @@ public class IncomingCallActivity extends ComponentActivity {
                     || currentSession.getState() == CallState.PENDING_INCOMING)) {
             stopRingtone();
             if (isCurrentPushSession(currentSession)) {
-                CallNotifications.showIncoming(this, currentSession);
+                CallNotifications.showIncoming(this, currentSession,
+                        callManager.currentIncomingPushData(currentSession.getCallId()));
             } else {
                 CallNotifications.clearIncoming(this);
             }
@@ -230,6 +270,9 @@ public class IncomingCallActivity extends ComponentActivity {
             finishThroughGate(gate);
             return;
         }
+        if (gate == IncomingCallGate.Decision.ALL_CLEAR) {
+            CallNotifications.clearIncoming(this);
+        }
         render(currentSession);
         if (CallNotificationActionRouter.ACTION_ACCEPT.equals(intent.getAction())) {
             requestAccept();
@@ -240,6 +283,11 @@ public class IncomingCallActivity extends ComponentActivity {
 
     @Override protected void onDestroy() {
         mainHandler.removeCallbacks(finishEndedScreen);
+        if (activeDialog != null) {
+            activeDialog.setOnDismissListener(null);
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         if (fallbackAdmission != null) {
             fallbackAdmission.dispose();
             fallbackAdmission = null;
@@ -357,13 +405,15 @@ public class IncomingCallActivity extends ComponentActivity {
         if (decision == CallPermissionHelper.Decision.GRANTED) {
             requestCameraThenNotifications();
         } else if (decision == CallPermissionHelper.Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            mainHandler.removeCallbacks(finishEndedScreen);
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_mic_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> requestMicrophonePermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyAccept())
-                    .show();
+                    .setOnCancelListener(dialog -> denyAccept())
+                    .show());
         } else {
             requestMicrophonePermission();
         }
@@ -378,8 +428,12 @@ public class IncomingCallActivity extends ComponentActivity {
     private void requestCameraThenNotifications() {
         boolean videoOffer = currentSession != null
                 && currentSession.getMediaType() == CallMediaType.VIDEO;
-        boolean hasCamera = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
-        if (!videoOffer || !hasCamera) {
+        boolean hasCamera = detectCameraHardware();
+        if (CallCameraPolicy.shouldOfferVoiceOnly(videoOffer, hasCamera)) {
+            showNoCameraFallbackDialog();
+            return;
+        }
+        if (!CallCameraPolicy.shouldRequestCamera(videoOffer, hasCamera)) {
             requestNotificationPermissionThenContinue();
             return;
         }
@@ -392,13 +446,15 @@ public class IncomingCallActivity extends ComponentActivity {
         if (decision == CallPermissionHelper.Decision.GRANTED) {
             requestNotificationPermissionThenContinue();
         } else if (decision == CallPermissionHelper.Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            mainHandler.removeCallbacks(finishEndedScreen);
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_camera_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> requestCameraPermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyAccept())
-                    .show();
+                    .setOnCancelListener(dialog -> denyAccept())
+                    .show());
         } else if (decision == CallPermissionHelper.Decision.OPEN_SETTINGS) {
             showCameraFallbackDialog(true);
         } else {
@@ -412,8 +468,43 @@ public class IncomingCallActivity extends ComponentActivity {
                 this, new String[] {Manifest.permission.CAMERA}, REQUEST_CAMERA);
     }
 
+    /** A camera-less device can still answer a video offer as a voice call. */
+    private void showNoCameraFallbackDialog() {
+        if (isFinishing()) return;
+        mainHandler.removeCallbacks(finishEndedScreen);
+        trackDialog(new MaterialAlertDialogBuilder(this)
+                .setMessage(R.string.call_camera_unavailable_voice)
+                .setPositiveButton(R.string.call_answer_as_voice, (dialog, which) -> {
+                    acceptAsVoiceOnly = true;
+                    requestNotificationPermissionThenContinue();
+                })
+                .setNegativeButton(R.string.call_permission_cancel,
+                        (dialog, which) -> declineNoCameraAnswer())
+                .setOnCancelListener(dialog -> declineNoCameraAnswer())
+                .show());
+    }
+
+    private void declineNoCameraAnswer() {
+        pendingAccept = false;
+        decline();
+    }
+
+    private boolean detectCameraHardware() {
+        boolean feature = getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        try {
+            CameraManager manager = getSystemService(CameraManager.class);
+            if (manager != null) {
+                return CallCameraPolicy.hasCamera(feature, manager.getCameraIdList().length);
+            }
+        } catch (CameraAccessException | RuntimeException ignored) {
+            // Fall back to the manifest feature when the camera service cannot answer.
+        }
+        return feature;
+    }
+
     private void showCameraFallbackDialog(boolean permanentDeny) {
         if (isFinishing()) return;
+        mainHandler.removeCallbacks(finishEndedScreen);
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.call_camera_permission_needed)
                 .setPositiveButton(R.string.call_answer_as_voice, (dialog, which) -> {
@@ -421,12 +512,15 @@ public class IncomingCallActivity extends ComponentActivity {
                     requestNotificationPermissionThenContinue();
                 })
                 .setNegativeButton(R.string.call_permission_cancel,
-                        (dialog, which) -> denyAccept());
+                        (dialog, which) -> denyAccept())
+                .setOnCancelListener(dialog -> denyAccept());
         if (permanentDeny) {
-            builder.setNeutralButton(R.string.call_open_settings,
-                    (dialog, which) -> openAppSettings());
+            builder.setNeutralButton(R.string.call_open_settings, (dialog, which) -> {
+                pendingAccept = false;
+                openAppSettings();
+            });
         }
-        builder.show();
+        trackDialog(builder.show());
     }
 
     private boolean cameraRequestedBefore() {
@@ -462,7 +556,8 @@ public class IncomingCallActivity extends ComponentActivity {
             ActivityCompat.requestPermissions(
                     this, new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
         } else if (decision == CallPermissionHelper.Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            mainHandler.removeCallbacks(finishEndedScreen);
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_notifications_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> ActivityCompat.requestPermissions(
@@ -473,7 +568,12 @@ public class IncomingCallActivity extends ComponentActivity {
                                 Toast.LENGTH_LONG).show();
                         continueAccept();
                     })
-                    .show();
+                    .setOnCancelListener(dialog -> {
+                        Toast.makeText(this, R.string.call_notifications_permission_needed,
+                                Toast.LENGTH_LONG).show();
+                        continueAccept();
+                    })
+                    .show());
         } else {
             continueAccept();
         }
@@ -535,34 +635,64 @@ public class IncomingCallActivity extends ComponentActivity {
             return;
         }
         callErrorDialogShown = true;
+        mainHandler.removeCallbacks(finishEndedScreen);
         CallFailureDialogCopy copy = CallFailureDialogCopy.forCode(
                 error == null ? null : error.getCode());
         String phone = getIntent().getStringExtra(CallLauncher.EXTRA_PEER_PHONE);
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(this)
                 .setTitle(copy.getTitleResource())
                 .setMessage(copy.getReasonResource())
-                .setNegativeButton(android.R.string.cancel, (dialog, which) -> finish());
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> finish());
         if (CallPermissionHelper.hasPhoneFallback(phone)) {
             builder.setPositiveButton(R.string.call_via_phone,
                     (dialog, which) -> dialPhone(phone));
         }
-        builder.setOnDismissListener(dialog -> {
-            if (!isFinishing()) {
+        AlertDialog shown = trackDialog(builder.show());
+        shown.setOnDismissListener(dialog -> {
+            if (activeDialog == shown) {
+                activeDialog = null;
+            }
+            if (!isChangingConfigurations() && !isFinishing() && !isDestroyed()) {
                 finish();
             }
         });
-        builder.show();
     }
 
     private void showPermissionFallback() {
+        if (isFinishing()) {
+            return;
+        }
+        mainHandler.removeCallbacks(finishEndedScreen);
         String phone = getIntent().getStringExtra(CallLauncher.EXTRA_PEER_PHONE);
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(this)
                 .setMessage(R.string.call_mic_permission_needed)
-                .setNegativeButton(android.R.string.ok, (ignored, which) -> finish());
+                .setNegativeButton(R.string.action_ok, (ignored, which) -> finish());
         if (CallPermissionHelper.hasPhoneFallback(phone)) {
             dialog.setPositiveButton(R.string.call_via_phone, (ignored, which) -> dialPhone(phone));
         }
-        dialog.show();
+        AlertDialog shown = trackDialog(dialog.show());
+        shown.setOnDismissListener(ignored -> {
+            if (activeDialog == shown) {
+                activeDialog = null;
+            }
+            if (!isChangingConfigurations() && !isFinishing() && !isDestroyed()) {
+                finish();
+            }
+        });
+    }
+
+    private AlertDialog trackDialog(AlertDialog opened) {
+        if (activeDialog != null) {
+            activeDialog.setOnDismissListener(null);
+            activeDialog.dismiss();
+        }
+        activeDialog = opened;
+        opened.setOnDismissListener(ignored -> {
+            if (activeDialog == opened) {
+                activeDialog = null;
+            }
+        });
+        return opened;
     }
 
     private void dialPhone(String phoneNumber) {
@@ -578,13 +708,15 @@ public class IncomingCallActivity extends ComponentActivity {
     }
 
     private void setShowOnLockScreen() {
+        // Keep the ringing screen awake for the server ring window; setTurnScreenOn
+        // wakes a sleeping display once but does not hold it on by itself.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
         } else {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                    | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         }
     }
 
@@ -667,6 +799,9 @@ public class IncomingCallActivity extends ComponentActivity {
                         currentSession = session;
                         resolving = false;
                         render(session);
+                        // The activity is now the ringing surface; dismiss the
+                        // persisted notification so sound/insistent flags do not duplicate.
+                        CallNotifications.clearIncoming(IncomingCallActivity.this);
                         if (!isFinishing()) ringtone().start();
                         restored.set(true);
                     });

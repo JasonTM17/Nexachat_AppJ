@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="dock_height">64dp</dimen>
+    <dimen name="dock_max_width">408dp</dimen>
+    <dimen name="dock_icon">28dp</dimen>
+    <dimen name="dock_avatar">30dp</dimen>
+</resources>

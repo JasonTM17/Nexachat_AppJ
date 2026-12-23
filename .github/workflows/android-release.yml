@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing semantic version tag to build and publish (for example v1.2.3)
+        description: Existing semantic version tag selected as the workflow ref (for example v1.2.3)
         required: true
         type: string
 
 concurrency:
-  group: android-apk-release-${{ github.event.inputs.tag || github.ref }}
+  group: android-apk-release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -20,20 +20,45 @@ permissions:
 
 jobs:
   release:
-    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
+    if: >-
+      startsWith(github.ref, 'refs/tags/') &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.tag == github.ref_name))
     runs-on: ubuntu-latest
     environment: android-release
-    permissions:
-      contents: write
     steps:
-      - name: Check out the release tag
+      - name: Check out the release commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref }}
+          ref: ${{ github.sha }}
+
+      - name: Verify the tag, event commit and main ancestry
+        env:
+          INPUT_RELEASE_TAG: ${{ github.event.inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/tags/* ]]; then
+            echo '::error::Select a release tag as the workflow ref.'
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$INPUT_RELEASE_TAG" != "$GITHUB_REF_NAME" ]]; then
+            echo '::error::The dispatch input must exactly match the selected tag.'
+            exit 1
+          fi
+          event_commit="$(git rev-parse --verify "$GITHUB_SHA^{commit}")"
+          tag_commit="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+          if [[ "$(git rev-parse HEAD)" != "$event_commit" || "$tag_commit" != "$event_commit" ]]; then
+            echo '::error::The selected tag and checkout must point to the workflow event commit.'
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$event_commit" refs/remotes/origin/main; then
+            echo '::error::The release commit must be on main.'
+            exit 1
+          fi
 
       - name: Set up Java
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -45,23 +70,17 @@ jobs:
             android/app/build.gradle
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
           # The action splits this input on spaces, not newlines.
-          packages: platform-tools platforms;android-36
+          packages: platform-tools platforms;android-37.0
 
       - name: Derive Android version from tag
         id: release_version
-        env:
-          INPUT_RELEASE_TAG: ${{ github.event.inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            release_tag="$INPUT_RELEASE_TAG"
-          else
-            release_tag="$GITHUB_REF_NAME"
-          fi
+          release_tag="$GITHUB_REF_NAME"
           if [[ "$release_tag" != v* ]]; then
             echo '::error::Release tags must start with v and use MAJOR.MINOR.PATCH.'
             exit 1
@@ -126,7 +145,48 @@ jobs:
           fi
           echo 'Release API URL passed the HTTPS guard.'
 
-      - name: Build signed release APK
+      - name: Decode google-services.json for the release build
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOOGLE_SERVICES_JSON" ]]; then
+            echo '::error::Required repository secret GOOGLE_SERVICES_JSON is missing: a release APK must ship FCM push.'
+            exit 1
+          fi
+          umask 077
+          services_path="android/app/google-services.json"
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > "$services_path"; then
+            echo '::error::GOOGLE_SERVICES_JSON could not be base64-decoded.'
+            exit 1
+          fi
+          if ! python - "$services_path" <<'PY'
+          import json, sys
+          path = sys.argv[1]
+          with open(path, encoding='utf-8') as handle:
+              doc = json.load(handle)
+          project_id = (doc.get('project_info') or {}).get('project_id') if isinstance(doc, dict) else None
+          if not project_id and isinstance(doc, dict):
+              project_id = doc.get('project_id')
+          if not isinstance(doc, dict) or not project_id:
+              print('::error::google-services.json is missing the project_id field.')
+              sys.exit(1)
+          packages = [
+              (client.get('client_info') or {}).get('android_client_info', {}).get('package_name')
+              for client in doc.get('client', [])
+          ]
+          if 'com.nexachat' not in packages:
+              print("::error::google-services.json has no client for the release application id 'com.nexachat'.")
+              sys.exit(1)
+          PY
+          then
+            echo '::error::GOOGLE_SERVICES_JSON did not decode to a valid google-services.json for this app.'
+            exit 1
+          fi
+          echo 'google-services.json decoded and validated for the release build.'
+
+      - name: Build signed release APK and AAB
         working-directory: android
         env:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
@@ -144,7 +204,7 @@ jobs:
           else
             echo '::warning::RELEASE_GOOGLE_WEB_CLIENT_ID is not set: this APK hides every Google entry point.'
           fi
-          ./gradlew :app:assembleRelease \
+          ./gradlew :app:assembleDirectRelease :app:assemblePlayRelease :app:bundlePlayRelease \
             --no-daemon --no-build-cache --no-configuration-cache --no-parallel --max-workers=2 \
             "-PapiBaseUrl=$RELEASE_API_BASE_URL" \
             "-PreleaseVersionName=${{ steps.release_version.outputs.version_name }}" \
@@ -153,18 +213,22 @@ jobs:
 
       - name: Check R8 mapping
         shell: bash
-        run: python tools/checks/check-release-r8-mapping.py
+        run: |
+          python tools/checks/check-release-r8-mapping.py --flavor direct
+          python tools/checks/check-release-r8-mapping.py --flavor play
 
       - name: Verify signature and create checksum
         id: release_assets
         env:
           RELEASE_TAG: ${{ steps.release_version.outputs.tag }}
+          RELEASE_VERSION_NAME: ${{ steps.release_version.outputs.version_name }}
+          RELEASE_VERSION_CODE: ${{ steps.release_version.outputs.version_code }}
         shell: bash
         run: |
           set -euo pipefail
-          apk='android/app/build/outputs/apk/release/app-release.apk'
+          apk='android/app/build/outputs/apk/direct/release/app-direct-release.apk'
           if [[ ! -f "$apk" ]]; then
-            echo '::error::The signed release APK was not produced.'
+            echo '::error::The signed direct release APK was not produced.'
             exit 1
           fi
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -175,6 +239,13 @@ jobs:
           apksigner="$(find "$sdk_root/build-tools" -type f -name apksigner -print | sort -V | tail -n 1)"
           if [[ -z "$apksigner" || ! -x "$apksigner" ]]; then
             echo '::error::apksigner was not found in the Android SDK build-tools.'
+            exit 1
+          fi
+          aapt="$(dirname "$apksigner")/aapt"
+          package_info="$("$aapt" dump badging "$apk")"
+          expected_package="package: name='com.nexachat' versionCode='$RELEASE_VERSION_CODE' versionName='$RELEASE_VERSION_NAME'"
+          if [[ "${package_info%%$'\n'*}" != "$expected_package"* ]]; then
+            echo '::error::The APK package or version does not match the release tag.'
             exit 1
           fi
           certs="$("$apksigner" verify --print-certs "$apk")"
@@ -191,30 +262,38 @@ jobs:
           asset_name="nexachat-${RELEASE_TAG}.apk"
           cp "$apk" "$asset_dir/$asset_name"
           (cd "$asset_dir" && sha256sum "$asset_name" > "$asset_name.sha256")
+          stable_asset_name='nexachat-latest.apk'
+          cp "$apk" "$asset_dir/$stable_asset_name"
+          (cd "$asset_dir" && sha256sum "$stable_asset_name" > "$stable_asset_name.sha256")
+          # The Play upload bundle must carry the same signer as the APK.
+          aab='android/app/build/outputs/bundle/playRelease/app-play-release.aab'
+          if [[ ! -f "$aab" && -f 'android/app/build/outputs/bundle/play/release/app-play-release.aab' ]]; then
+            aab='android/app/build/outputs/bundle/play/release/app-play-release.aab'
+          fi
+          if [[ ! -f "$aab" ]]; then
+            echo '::error::The signed Play release AAB was not produced.'
+            exit 1
+          fi
+          if ! jarsigner -verify "$aab" >/dev/null; then
+            echo '::error::The release AAB signature did not verify.'
+            exit 1
+          fi
+          aab_actual="$(keytool -printcert -jarfile "$aab" | sed -nE 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':' | tr 'A-F' 'a-f')"
+          if [[ -z "$aab_actual" || "$aab_actual" != "$expected" ]]; then
+            echo '::error::The AAB signer does not match the approved fingerprint in site/.well-known/assetlinks.json.'
+            exit 1
+          fi
+          aab_name="nexachat-${RELEASE_TAG}.aab"
+          cp "$aab" "$asset_dir/$aab_name"
+          (cd "$asset_dir" && sha256sum "$aab_name" > "$aab_name.sha256")
 
-      - name: Publish APK and checksum to GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ steps.release_version.outputs.tag }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          asset_dir="$RUNNER_TEMP/nexachat-release-assets"
-          apk="$asset_dir/nexachat-${RELEASE_TAG}.apk"
-          checksum="$apk.sha256"
-          notes_file="docs/release-notes/${RELEASE_TAG}.md"
-          if [[ -f "$notes_file" ]]; then
-            echo "Using release notes from $notes_file."
-            notes_arg=(--notes-file "$notes_file")
-          else
-            echo "Notice: Release notes file $notes_file not found; falling back to --generate-notes."
-            notes_arg=(--generate-notes)
-          fi
-          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$apk" "$checksum" --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$RELEASE_TAG" "$apk" "$checksum" "${notes_arg[@]}" --repo "$GITHUB_REPOSITORY"
-          fi
+      - name: Upload signed Android release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nexachat-${{ steps.release_version.outputs.tag }}-signed
+          path: ${{ runner.temp }}/nexachat-release-assets/
+          if-no-files-found: error
+          compression-level: 0
 
       - name: Remove temporary keystore
         if: always()

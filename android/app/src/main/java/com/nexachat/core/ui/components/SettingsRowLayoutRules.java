@@ -33,6 +33,12 @@ public final class SettingsRowLayoutRules {
             boolean chevronVisible,
             boolean leadingIconVisible,
             float titleTextWidthPx) {
+        return shouldStackTrailingValue(density, rowWidthPx, valueVisible, chevronVisible,
+                leadingIconVisible, titleTextWidthPx, 0f);
+    }
+
+    static boolean shouldStackTrailingValue(float density, int rowWidthPx, boolean valueVisible,
+            boolean chevronVisible, boolean leadingIconVisible, float titleTextWidthPx, float subtitleWidthPx) {
         if (!valueVisible || rowWidthPx <= 0) {
             return false;
         }
@@ -43,6 +49,6 @@ public final class SettingsRowLayoutRules {
             trailing += Math.round(CHEVRON_BLOCK_DP * density);
         }
         int titleSpace = inner - leading - trailing;
-        return titleSpace < Math.round(MIN_TITLE_WIDTH_DP * density) || titleTextWidthPx > titleSpace;
+        return titleSpace < Math.round(MIN_TITLE_WIDTH_DP * density) || Math.max(titleTextWidthPx, subtitleWidthPx) > titleSpace;
     }
 }

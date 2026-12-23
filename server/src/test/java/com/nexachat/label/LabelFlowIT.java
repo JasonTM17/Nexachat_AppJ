@@ -8,8 +8,8 @@ import com.nexachat.testutil.TestWaits;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -380,9 +380,10 @@ class LabelFlowIT {
     }
 
     private UUID createGroup(TestUser admin, TestUser invited) throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult result = postJson("/api/v1/conversations/group", admin.accessToken(),
                 Map.of("title", "Label test " + UUID.randomUUID(),
-                        "memberIds", List.of(invited.id().toString())))
+                        "memberIds", List.of(invited.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())

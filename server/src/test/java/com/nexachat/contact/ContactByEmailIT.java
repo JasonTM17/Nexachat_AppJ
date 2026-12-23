@@ -10,7 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.api.TestMethodOrder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -169,9 +169,23 @@ class ContactByEmailIT {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "email", "  " + bobVerifiedEmail.toUpperCase() + "  "))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.contactUserId").value(bob.id().toString()));
+                .andExpect(jsonPath("$.contactUserId").value(bob.id().toString()))
+                .andExpect(jsonPath("$.phone").doesNotExist());
 
-        // Once Bob is a contact, the same email lookup may disclose his phone.
+        mockMvc.perform(get("/api/v1/users/search")
+                        .param("email", bobVerifiedEmail)
+                        .header("Authorization", "Bearer " + alice.accessToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(bob.id().toString()))
+                .andExpect(jsonPath("$[0].phone").doesNotExist());
+
+        // Email lookup discloses the phone only after Bob adds Alice too.
+        mockMvc.perform(post("/api/v1/contacts")
+                        .header("Authorization", "Bearer " + bob.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("userId", alice.id()))))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.phone").value(alice.phone()));
         mockMvc.perform(get("/api/v1/users/search")
                         .param("email", bobVerifiedEmail)
                         .header("Authorization", "Bearer " + alice.accessToken()))
@@ -200,7 +214,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(4)
-    void unknownEmail_addContact_matchesUnknownPhoneEnvelope() throws Exception {
+    void unknownEmail_addContact_usesEmailSpecificNotFoundMessage() throws Exception {
         String unknownEmail = "ghost-" + UUID.randomUUID() + "@example.com";
         MvcResult byEmail = mockMvc.perform(post("/api/v1/contacts")
                         .header("Authorization", "Bearer " + alice.accessToken())
@@ -219,7 +233,12 @@ class ContactByEmailIT {
 
         JsonNode emailError = objectMapper.readTree(byEmail.getResponse().getContentAsString());
         JsonNode phoneError = objectMapper.readTree(byPhone.getResponse().getContentAsString());
-        assertThat(emailError).isEqualTo(phoneError);
+        assertThat(emailError.path("error").path("code").asText()).isEqualTo("USER_NOT_FOUND");
+        assertThat(emailError.path("error").path("message").asText())
+                .isEqualTo("No user registered with that email address");
+        assertThat(emailError.path("error").path("details")).isEqualTo(phoneError.path("error").path("details"));
+        assertThat(phoneError.path("error").path("message").asText())
+                .isEqualTo("No user registered with that phone number");
     }
 
     @Test

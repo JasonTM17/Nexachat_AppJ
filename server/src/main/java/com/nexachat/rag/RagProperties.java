@@ -13,10 +13,13 @@ import org.springframework.stereotype.Component;
 public class RagProperties {
 
     private boolean enabled = true;
+    /** LLM-assisted lexical query expansion for long cross-lingual or low-overlap asks. */
+    private boolean queryExpansionEnabled = true;
     private final Embedding embedding = new Embedding();
     private final Retrieval retrieval = new Retrieval();
     private final Index index = new Index();
     private final Ask ask = new Ask();
+    private final Llm llm = new Llm();
 
     public boolean isEnabled() {
         return enabled;
@@ -24,6 +27,14 @@ public class RagProperties {
 
     public void setEnabled(boolean enabled) {
         this.enabled = enabled;
+    }
+
+    public boolean isQueryExpansionEnabled() {
+        return queryExpansionEnabled;
+    }
+
+    public void setQueryExpansionEnabled(boolean queryExpansionEnabled) {
+        this.queryExpansionEnabled = queryExpansionEnabled;
     }
 
     public Embedding getEmbedding() {
@@ -40,6 +51,10 @@ public class RagProperties {
 
     public Ask getAsk() {
         return ask;
+    }
+
+    public Llm getLlm() {
+        return llm;
     }
 
     public static class Embedding {
@@ -126,11 +141,14 @@ public class RagProperties {
         private int vectorCandidateLimit = 200;
         private int neighborRadius = 2;
         private int maxContextChars = 3_000;
+        private int broadMaxContextChars = 12_000;
         private int mmrLimit = 12;
         private double mmrLambda = 0.72;
         private int rrfK = 60;
         private double notFoundThreshold = 0.18;
         private double extractiveThreshold = 0.62;
+        private double lexicalAnswerMinCoverage = 1.0;
+        private double vectorAnswerThreshold = 0.60;
         private double semanticCacheThreshold = 0.92;
         private int maxSnippetChars = 280;
 
@@ -182,6 +200,14 @@ public class RagProperties {
             this.maxContextChars = maxContextChars;
         }
 
+        public int getBroadMaxContextChars() {
+            return broadMaxContextChars;
+        }
+
+        public void setBroadMaxContextChars(int broadMaxContextChars) {
+            this.broadMaxContextChars = broadMaxContextChars;
+        }
+
         public int getMmrLimit() {
             return mmrLimit;
         }
@@ -222,6 +248,22 @@ public class RagProperties {
             this.extractiveThreshold = extractiveThreshold;
         }
 
+        public double getLexicalAnswerMinCoverage() {
+            return lexicalAnswerMinCoverage;
+        }
+
+        public void setLexicalAnswerMinCoverage(double lexicalAnswerMinCoverage) {
+            this.lexicalAnswerMinCoverage = lexicalAnswerMinCoverage;
+        }
+
+        public double getVectorAnswerThreshold() {
+            return vectorAnswerThreshold;
+        }
+
+        public void setVectorAnswerThreshold(double vectorAnswerThreshold) {
+            this.vectorAnswerThreshold = vectorAnswerThreshold;
+        }
+
         public double getSemanticCacheThreshold() {
             return semanticCacheThreshold;
         }
@@ -241,10 +283,16 @@ public class RagProperties {
 
     public static class Index {
         private int lazyLimit = 500;
+        private int externalLazyLimit = 32;
         private int backfillRatePerMinute = 200;
         private int cacheMaxVectors = 4_096;
         private boolean backfillEnabled = true;
         private long backfillIntervalMs = 60_000;
+        /**
+         * How often the resumable full sweep wraps around to catch edits,
+         * opt-out changes, and older rows that incremental scans cannot see.
+         */
+        private long backfillSweepIntervalMs = 3_600_000L;
 
         public int getLazyLimit() {
             return lazyLimit;
@@ -252,6 +300,17 @@ public class RagProperties {
 
         public void setLazyLimit(int lazyLimit) {
             this.lazyLimit = lazyLimit;
+        }
+
+        public int getExternalLazyLimit() {
+            return externalLazyLimit;
+        }
+
+        public void setExternalLazyLimit(int externalLazyLimit) {
+            if (externalLazyLimit < 0 || externalLazyLimit > 500) {
+                throw new IllegalArgumentException("externalLazyLimit must be between 0 and 500");
+            }
+            this.externalLazyLimit = externalLazyLimit;
         }
 
         public int getBackfillRatePerMinute() {
@@ -285,12 +344,92 @@ public class RagProperties {
         public void setBackfillIntervalMs(long backfillIntervalMs) {
             this.backfillIntervalMs = backfillIntervalMs;
         }
+
+        public long getBackfillSweepIntervalMs() {
+            return backfillSweepIntervalMs;
+        }
+
+        public void setBackfillSweepIntervalMs(long backfillSweepIntervalMs) {
+            if (backfillSweepIntervalMs < 0) {
+                throw new IllegalArgumentException("backfillSweepIntervalMs must not be negative");
+            }
+            this.backfillSweepIntervalMs = backfillSweepIntervalMs;
+        }
+    }
+
+    public static class Llm {
+        /** Maximum simultaneous answer-generation calls across all users in this JVM. */
+        private int maxConcurrent = 8;
+        /** Maximum time a request waits for an answer-generation permit before degrading. */
+        private long bulkheadWaitMs = 500;
+
+        public int getMaxConcurrent() {
+            return maxConcurrent;
+        }
+
+        public void setMaxConcurrent(int maxConcurrent) {
+            this.maxConcurrent = Math.clamp(maxConcurrent, 1, 256);
+        }
+
+        public long getBulkheadWaitMs() {
+            return bulkheadWaitMs;
+        }
+
+        public void setBulkheadWaitMs(long bulkheadWaitMs) {
+            this.bulkheadWaitMs = Math.clamp(bulkheadWaitMs, 0L, 10_000L);
+        }
     }
 
     public static class Ask {
         private int rateLimitPerMinute = 20;
         private int rateLimitPerDay = 200;
         private int cacheTtlHours = 24;
+        /**
+         * Short TTL for cached unanswerable outcomes (NO_EVIDENCE / LOW_SCORE).
+         * Negative rows are also capped by the context expiry and invalidated by
+         * the same context revision/sequence checks as positive answers.
+         */
+        private int negativeCacheTtlMinutes = 10;
+        private long singleFlightWaitMs = 100_000L;
+        /** End-to-end server budget for one ask, deliberately below Android's 130-second read timeout. */
+        private long deadlineMs = 110_000L;
+        /** Maximum missing message vectors computed synchronously for one retrieval. */
+        private int maxInlineEmbeddingComputations = 500;
+        /** Consented asks answer straight from bounded retrieved context via the provider. */
+        private boolean providerFirstEnabled = false;
+
+        public boolean isProviderFirstEnabled() {
+            return providerFirstEnabled;
+        }
+
+        public void setProviderFirstEnabled(boolean providerFirstEnabled) {
+            this.providerFirstEnabled = providerFirstEnabled;
+        }
+
+        public long getSingleFlightWaitMs() {
+            return singleFlightWaitMs;
+        }
+
+        public void setSingleFlightWaitMs(long singleFlightWaitMs) {
+            // Leave headroom under Android's 130-second AI read timeout.
+            this.singleFlightWaitMs = Math.clamp(singleFlightWaitMs, 1L, 110_000L);
+        }
+
+        public long getDeadlineMs() {
+            return deadlineMs;
+        }
+
+        public void setDeadlineMs(long deadlineMs) {
+            this.deadlineMs = Math.clamp(deadlineMs, 1L, 120_000L);
+        }
+
+        public int getMaxInlineEmbeddingComputations() {
+            return maxInlineEmbeddingComputations;
+        }
+
+        public void setMaxInlineEmbeddingComputations(int maxInlineEmbeddingComputations) {
+            this.maxInlineEmbeddingComputations = Math.clamp(maxInlineEmbeddingComputations, 0, 500);
+        }
 
         public int getRateLimitPerMinute() {
             return rateLimitPerMinute;
@@ -314,6 +453,14 @@ public class RagProperties {
 
         public void setCacheTtlHours(int cacheTtlHours) {
             this.cacheTtlHours = cacheTtlHours;
+        }
+
+        public int getNegativeCacheTtlMinutes() {
+            return negativeCacheTtlMinutes;
+        }
+
+        public void setNegativeCacheTtlMinutes(int negativeCacheTtlMinutes) {
+            this.negativeCacheTtlMinutes = Math.clamp(negativeCacheTtlMinutes, 1, 60);
         }
     }
 }

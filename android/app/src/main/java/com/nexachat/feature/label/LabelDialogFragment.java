@@ -42,10 +42,15 @@ public final class LabelDialogFragment extends DialogFragment {
     private Button retryButton;
     private Button modeButton;
     private Button createButton;
+    @Nullable private androidx.appcompat.app.AlertDialog deleteConfirmDialog;
     private long renderedErrorVersion = -1;
     private Observer<LabelUiState> uiStateObserver;
     private boolean uiStateObserverRegistered;
     @VisibleForTesting private int renderPassCountForTests;
+    private final java.util.Map<String, LinearLayout> assignmentRowsByLabel =
+            new java.util.LinkedHashMap<>();
+    @Nullable private LinearLayout assignmentRowsOwner;
+    private boolean bindingAssignmentRows;
 
     @Override
     public void onAttach(@NonNull Context context) {
@@ -75,7 +80,11 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     public static void show(@NonNull FragmentActivity activity, @Nullable String conversationId) {
-        create(conversationId).show(activity.getSupportFragmentManager(), "conversation-labels");
+        androidx.fragment.app.FragmentManager fm = activity.getSupportFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag("conversation-labels") != null) {
+            return;
+        }
+        create(conversationId).show(fm, "conversation-labels");
     }
 
     @NonNull
@@ -134,26 +143,35 @@ public final class LabelDialogFragment extends DialogFragment {
         content.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        LinearLayout actionsRow = new LinearLayout(requireContext());
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setBaselineAligned(false);
+        LinearLayout.LayoutParams actionsLp = matchWrap();
+        actionsLp.topMargin = dimenPx(R.dimen.space_sm);
+
+        int actionMinHeight = dimenPx(R.dimen.min_touch_target);
         modeButton = new MaterialButton(
                 requireContext(),
                 null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        modeButton.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+        modeButton.setMinHeight(actionMinHeight);
         modeButton.setOnClickListener(v -> {
             manageMode = !manageMode;
             render(viewModel.getUiState().getValue());
         });
-        LinearLayout.LayoutParams modeLp = matchWrap();
-        modeLp.topMargin = dimenPx(R.dimen.space_sm);
-        content.addView(modeButton, modeLp);
+        LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        actionsRow.addView(modeButton, modeLp);
 
         createButton = new MaterialButton(requireContext());
         createButton.setText(R.string.label_create);
-        createButton.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+        createButton.setMinHeight(actionMinHeight);
         createButton.setOnClickListener(v -> openEditor(null));
-        LinearLayout.LayoutParams createLp = matchWrap();
-        createLp.topMargin = dimenPx(R.dimen.space_sm);
-        content.addView(createButton, createLp);
+        LinearLayout.LayoutParams createLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        createLp.setMarginStart(dimenPx(R.dimen.space_sm));
+        actionsRow.addView(createButton, createLp);
+        content.addView(actionsRow, actionsLp);
 
         int title = manageMode ? R.string.label_manage_title : R.string.label_assign_title;
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
@@ -204,6 +222,10 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void discardDialogContent() {
+        if (deleteConfirmDialog != null) {
+            deleteConfirmDialog.dismiss();
+            deleteConfirmDialog = null;
+        }
         content = null;
         rows = null;
         status = null;
@@ -224,18 +246,29 @@ public final class LabelDialogFragment extends DialogFragment {
                 ? View.VISIBLE : View.GONE);
         retryButton.setVisibility(state.getError() != LabelUiState.Error.NONE
                 && !state.isLabelsLoaded() ? View.VISIBLE : View.GONE);
-        modeButton.setVisibility(conversationId == null ? View.GONE : View.VISIBLE);
+        boolean showMode = conversationId != null;
+        boolean showCreate = manageMode;
+        modeButton.setVisibility(showMode ? View.VISIBLE : View.GONE);
         modeButton.setText(manageMode ? R.string.label_back_to_assignment : R.string.label_manage);
         modeButton.setEnabled(!state.isLabelsMutating() && !state.isAssignmentSaving());
-        createButton.setVisibility(manageMode ? View.VISIBLE : View.GONE);
+        createButton.setVisibility(showCreate ? View.VISIBLE : View.GONE);
         createButton.setEnabled(state.isLabelsLoaded() && !state.isLabelsLoading()
                 && !state.isLabelsMutating() && !state.isAssignmentSaving());
-        rows.removeAllViews();
+        if (createButton.getLayoutParams() instanceof LinearLayout.LayoutParams createLp) {
+            createLp.setMarginStart(showMode && showCreate ? dimenPx(R.dimen.space_sm) : 0);
+        }
+        if (modeButton.getParent() instanceof View actionsRow) {
+            actionsRow.setVisibility(showMode || showCreate ? View.VISIBLE : View.GONE);
+        }
+        if (rows != assignmentRowsOwner) {
+            assignmentRowsByLabel.clear();
+            assignmentRowsOwner = rows;
+        }
 
         if (state.getError() != LabelUiState.Error.NONE) {
             status.setText(LabelText.errorMessage(state.getError()));
             status.setTextColor(resolveThemeColor(requireContext(),
-                    com.google.android.material.R.attr.colorError));
+                    androidx.appcompat.R.attr.colorError));
             status.setVisibility(View.VISIBLE);
         } else if (state.isLabelsLoaded() && state.getLabels().isEmpty()) {
             status.setText(manageMode ? R.string.label_empty_manage : R.string.label_empty_assignment);
@@ -257,6 +290,8 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void renderManageRows(@NonNull LabelUiState state) {
+        rows.removeAllViews();
+        assignmentRowsByLabel.clear();
         for (ConversationLabel label : state.getLabels()) {
             LinearLayout row = new LinearLayout(requireContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -318,36 +353,74 @@ public final class LabelDialogFragment extends DialogFragment {
         return button;
     }
 
-    private void renderAssignmentRows(@NonNull LabelUiState state) {
+    void renderAssignmentRows(@NonNull LabelUiState state) {
+        if (rows != assignmentRowsOwner) {
+            assignmentRowsByLabel.clear();
+            assignmentRowsOwner = rows;
+        }
         boolean enabled = !state.isAssignmentLoading() && !state.isAssignmentSaving()
                 && !state.isLabelsMutating();
+        java.util.Set<String> currentIds = new java.util.HashSet<>();
         for (ConversationLabel label : state.getLabels()) {
-            LinearLayout row = new LinearLayout(requireContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setMinimumHeight(dimenPx(R.dimen.row_min_height_dialog));
-
-            CheckBox checkBox = new CheckBox(requireContext());
-            checkBox.setText(label.getName());
-            checkBox.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
-            checkBox.setButtonTintList(ColorStateList.valueOf(label.getColor().getBackgroundColor()));
-            checkBox.setChecked(state.getAssignmentIds().contains(label.getId()));
-            checkBox.setEnabled(enabled && !label.isPending());
-            checkBox.setContentDescription(getString(R.string.label_assign_checkbox, label.getName()));
-            checkBox.setOnCheckedChangeListener((button, checked) -> {
-                if (conversationId != null) {
-                    viewModel.toggleAssignment(conversationId, label.getId(), checked);
+            currentIds.add(label.getId());
+        }
+        for (String knownId : new java.util.ArrayList<>(assignmentRowsByLabel.keySet())) {
+            if (!currentIds.contains(knownId)) {
+                LinearLayout removed = assignmentRowsByLabel.remove(knownId);
+                if (removed != null) {
+                    rows.removeView(removed);
                 }
-            });
-            row.addView(checkBox, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            rows.addView(row, matchWrap());
+            }
+        }
+
+        bindingAssignmentRows = true;
+        try {
+            for (int index = 0; index < state.getLabels().size(); index++) {
+                ConversationLabel label = state.getLabels().get(index);
+                LinearLayout row = assignmentRowsByLabel.get(label.getId());
+                if (row == null) {
+                    row = new LinearLayout(requireContext());
+                    row.setOrientation(LinearLayout.HORIZONTAL);
+                    row.setGravity(Gravity.CENTER_VERTICAL);
+                    row.setMinimumHeight(dimenPx(R.dimen.row_min_height_dialog));
+
+                    CheckBox checkBox = new CheckBox(requireContext());
+                    checkBox.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+                    checkBox.setOnCheckedChangeListener((button, checked) -> {
+                        if (!bindingAssignmentRows && conversationId != null) {
+                            viewModel.toggleAssignment(conversationId, label.getId(), checked);
+                        }
+                    });
+                    row.addView(checkBox, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    assignmentRowsByLabel.put(label.getId(), row);
+                    rows.addView(row, Math.min(index, rows.getChildCount()), matchWrap());
+                } else if (rows.indexOfChild(row) != index) {
+                    rows.removeView(row);
+                    rows.addView(row, Math.min(index, rows.getChildCount()));
+                }
+                View child = row.getChildAt(0);
+                if (!(child instanceof CheckBox checkBox)) {
+                    continue;
+                }
+                checkBox.setText(label.getName());
+                checkBox.setButtonTintList(
+                        ColorStateList.valueOf(label.getColor().getBackgroundColor()));
+                checkBox.setChecked(state.getAssignmentIds().contains(label.getId()));
+                checkBox.setEnabled(enabled && !label.isPending());
+                checkBox.setContentDescription(
+                        getString(R.string.label_assign_checkbox, label.getName()));
+            }
+        } finally {
+            bindingAssignmentRows = false;
         }
     }
 
     private void openEditor(@Nullable ConversationLabel existing) {
         LabelUiState state = viewModel.getUiState().getValue();
         if (existing == null && state != null && state.getLabels().size() >= LabelRules.MAX_LABELS) {
+            status.setTextColor(resolveThemeColor(requireContext(),
+                    androidx.appcompat.R.attr.colorError));
             status.setText(R.string.label_error_label_limit);
             status.setVisibility(View.VISIBLE);
             status.announceForAccessibility(status.getText());
@@ -359,13 +432,23 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void confirmDelete(@NonNull ConversationLabel label) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        if (deleteConfirmDialog != null) {
+            deleteConfirmDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog confirm = FormDialogs.markDestructive(
+                new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.label_delete_title)
                 .setMessage(getString(R.string.label_delete_message, label.getName()))
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_delete,
                         (dialog, which) -> viewModel.deleteLabel(label.getId()))
                 .show());
+        deleteConfirmDialog = confirm;
+        confirm.setOnDismissListener(d -> {
+            if (deleteConfirmDialog == confirm) {
+                deleteConfirmDialog = null;
+            }
+        });
     }
 
     private int dimenPx(@DimenRes int dimenRes) {

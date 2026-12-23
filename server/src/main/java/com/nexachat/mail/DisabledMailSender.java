@@ -11,4 +11,14 @@ public final class DisabledMailSender implements MailSender {
     public void sendOtp(OtpEmail email) {
         throw new IllegalStateException("Mail delivery is disabled");
     }
+
+    @Override
+    public void sendWelcome(WelcomeEmail email) {
+        throw new IllegalStateException("Mail delivery is disabled");
+    }
+
+    @Override
+    public void sendAnnouncement(AnnouncementEmail email) {
+        throw new IllegalStateException("Mail delivery is disabled");
+    }
 }

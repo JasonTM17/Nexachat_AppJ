@@ -1,8 +1,8 @@
 package com.nexachat.core.network.dto;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
 import com.squareup.moshi.JsonAdapter;
@@ -12,7 +12,7 @@ import org.junit.Test;
 public final class AttachmentDtoJsonAdapterTest {
 
     @Test
-    public void readsBlurHashIntoMemoryButOmitsItFromRoomJson() throws Exception {
+    public void readsBlurHashIntoMemoryAndPersistsItInRoomJson() throws Exception {
         JsonAdapter<AttachmentDto> adapter = new Moshi.Builder()
                 .add(new AttachmentDtoJsonAdapterFactory())
                 .build()
@@ -25,8 +25,8 @@ public final class AttachmentDtoJsonAdapterTest {
         assertEquals("000000", serverDto.getBlurHash());
         assertEquals("000000", AttachmentBlurHashRegistry.get("att-memory-only"));
         String roomJson = adapter.toJson(serverDto);
-        assertFalse(roomJson.contains("blurHash"));
-        assertNull(adapter.fromJson(roomJson).getBlurHash());
+        assertTrue(roomJson.contains("blurHash"));
+        assertEquals("000000", adapter.fromJson(roomJson).getBlurHash());
     }
 
     @Test

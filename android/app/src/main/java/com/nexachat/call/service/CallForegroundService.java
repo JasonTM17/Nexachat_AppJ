@@ -1,9 +1,11 @@
 package com.nexachat.call.service;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -33,6 +35,7 @@ public class CallForegroundService extends Service {
     @Inject IncomingCallPushAdmission incomingCallPushAdmission;
 
     private boolean foregroundStarted;
+    private int pendingDeclines;
     private CallManager.CallListener listener;
     private final CompositeDisposable pendingIntents = new CompositeDisposable();
 
@@ -45,6 +48,10 @@ public class CallForegroundService extends Service {
      * before the session exists, so the caller states whether the camera will be used.
      */
     public static void startForCall(Context context, boolean video) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         Intent intent = new Intent(context, CallForegroundService.class)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_VIDEO, video);
@@ -74,12 +81,12 @@ public class CallForegroundService extends Service {
         if (CallNotificationActionRouter.ACTION_HANG_UP.equals(action)) {
             String requestedCallId = intent.getStringExtra(
                     com.nexachat.call.ui.IncomingCallActivity.EXTRA_CALL_ID);
-            CallSession session = callManager.session().getValue();
+            CallSession session = callManager.currentSessionSnapshot();
             if (session != null && session.getCallId() != null
                     && session.getCallId().equals(requestedCallId)) {
-                callManager.hangUp();
+                callManager.hangUp(requestedCallId);
             } else {
-                retainLiveCallOrStop(startId);
+                retainLiveCallOrStop(startId, session);
             }
             return START_NOT_STICKY;
         }
@@ -89,30 +96,35 @@ public class CallForegroundService extends Service {
             IncomingCallPushData pushData = IncomingCallIntentCodec.readPushData(intent);
             if (pushData != null) {
                 if (!pushData.getCallId().equals(requestedCallId)) {
-                    discardIncomingDecline(startId);
+                    discardIncomingDecline(startId, requestedCallId);
                     return START_NOT_STICKY;
                 }
+                pendingDeclines++;
                 pendingIntents.add(incomingCallPushAdmission.admitAndRunIfCurrent(
                         pushData, () -> declineAdmittedCall(requestedCallId))
                         .observeOn(AndroidSchedulers.mainThread())
+                        .doFinally(() -> {
+                            pendingDeclines = Math.max(0, pendingDeclines - 1);
+                            CallSession current = callManager.currentSessionSnapshot();
+                            if (!foregroundStarted && pendingDeclines == 0 && !isLiveCall(current)) {
+                                stopSelf(startId);
+                            }
+                        })
                         .subscribe(declined -> {
                             if (!declined) {
-                                discardIncomingDecline(startId);
+                                discardIncomingDecline(startId, requestedCallId);
                             }
-                        }, ignored -> discardIncomingDecline(startId),
-                                () -> discardIncomingDecline(startId)));
+                        }, ignored -> discardIncomingDecline(startId, requestedCallId),
+                                () -> discardIncomingDecline(startId, requestedCallId)));
                 return START_NOT_STICKY;
             }
             CallSession session = callManager.currentSessionSnapshot();
-            if (session != null && requestedCallId != null
-                    && requestedCallId.equals(session.getCallId())
-                    && session.getDirection() == CallSession.Direction.INCOMING
-                    && (session.getState() == CallState.INCOMING_RINGING
-                        || session.getState() == CallState.PENDING_INCOMING)) {
+            if (isIncomingRinging(session) && requestedCallId != null
+                    && requestedCallId.equals(session.getCallId())) {
                 CallNotifications.clearIncoming(this);
                 callManager.reject(requestedCallId);
             } else {
-                discardIncomingDecline(startId);
+                discardIncomingDecline(startId, requestedCallId);
             }
             return START_NOT_STICKY;
         }
@@ -124,7 +136,11 @@ public class CallForegroundService extends Service {
 
         startForegroundForCurrentCall(intent != null && intent.getBooleanExtra(EXTRA_VIDEO, false));
         CallSession session = callManager.session().getValue();
-        if (session != null) onSessionChanged(session);
+        // startForCall runs before startOutgoing updates IDLE or replaces a prior ENDED session;
+        // lifecycle teardowns arrive asynchronously via CallListener.onCallChanged.
+        if (foregroundStarted && isLiveCall(session)) {
+            CallNotifications.showOngoing(this, session);
+        }
         return START_NOT_STICKY;
     }
 
@@ -145,30 +161,67 @@ public class CallForegroundService extends Service {
     @SuppressLint("InlinedApi")
     private void startForegroundForCurrentCall(boolean video) {
         if (foregroundStarted) return;
+        boolean hasMic = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean videoWithCamera = video && ContextCompat.checkSelfPermission(
+                this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
         CallSession session = callManager.session().getValue();
         android.app.Notification notification = CallNotifications.buildOngoing(this, session);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            int foregroundType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-            // API 34 throws when the camera type is declared without CAMERA granted;
-            // a voice fallback still keeps the microphone type.
-            boolean videoWithCamera = video
-                    && ContextCompat.checkSelfPermission(
-                            this, android.Manifest.permission.CAMERA)
-                            == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if (videoWithCamera) {
-                foregroundType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+        if (!hasMic) {
+            // Enter and exit foreground cleanly when started without mic permission so
+            // Android 12+ does not throw ForegroundServiceDidNotStartInTimeException.
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (videoWithCamera) {
+                        startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
+                                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification, 0);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } else {
+                    startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
+            } catch (RuntimeException ignored) {
             }
-            startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
-                    foregroundType);
-        } else {
-            startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+            stopSelf();
+            return;
         }
-        foregroundStarted = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                int foregroundType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                // API 34 throws when the camera type is declared without CAMERA granted;
+                // a voice fallback still keeps the microphone type.
+                if (videoWithCamera) {
+                    foregroundType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+                }
+                startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
+                        foregroundType);
+            } else {
+                startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+            }
+            foregroundStarted = true;
+        } catch (RuntimeException failure) {
+            stopSelf();
+        }
     }
 
     private void onSessionChanged(CallSession session) {
         if (session == null) return;
-        if (session.getState() == CallState.IDLE) return;
+        if (session.getState() == CallState.IDLE) {
+            CallNotifications.clearIncoming(this);
+            CallNotifications.clearOngoing(this);
+            if (foregroundStarted) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                foregroundStarted = false;
+                stopSelf();
+            } else if (pendingDeclines == 0) {
+                stopSelf();
+            }
+            return;
+        }
         if (session.getState() == CallState.ENDED) {
             CallNotifications.clearIncoming(this);
             CallNotifications.clearOngoing(this);
@@ -182,23 +235,44 @@ public class CallForegroundService extends Service {
         if (foregroundStarted) CallNotifications.showOngoing(this, session);
     }
 
-    private void retainLiveCallOrStop(int startId) {
-        CallSession session = callManager.session().getValue();
-        if (foregroundStarted && session != null
-                && session.getState() != CallState.IDLE && session.getState() != CallState.ENDED) {
+    private void retainLiveCallOrStop(int startId, @Nullable CallSession session) {
+        if (foregroundStarted && isLiveCall(session)) {
             CallNotifications.showOngoing(this, session);
         } else {
             stopSelf(startId);
         }
     }
 
+    private static boolean isLiveCall(@Nullable CallSession session) {
+        return session != null
+                && session.getState() != CallState.IDLE
+                && session.getState() != CallState.ENDED;
+    }
+
     private void declineAdmittedCall(String callId) {
         CallNotifications.clearIncoming(this);
         callManager.reject(callId);
+        CallSession current = callManager.currentSessionSnapshot();
+        if (!foregroundStarted && !isLiveCall(current)) {
+            stopSelf();
+        }
     }
 
-    private void discardIncomingDecline(int startId) {
-        CallNotifications.clearIncoming(this);
-        stopSelf(startId);
+    private void discardIncomingDecline(int startId, @Nullable String requestedCallId) {
+        // Re-admission can fail after another call has already started. The incoming
+        // notification ID is shared, so only clear it when no current call is ringing
+        // and the posted notification still belongs to the retired call: a newer
+        // push can post its ring before CallManager publishes the new session.
+        CallSession session = callManager.currentSessionSnapshot();
+        if (!isIncomingRinging(session)) {
+            CallNotifications.clearIncomingIfBelongsTo(this, requestedCallId);
+        }
+        retainLiveCallOrStop(startId, session);
+    }
+
+    private static boolean isIncomingRinging(@Nullable CallSession session) {
+        return session != null && session.getDirection() == CallSession.Direction.INCOMING
+                && (session.getState() == CallState.INCOMING_RINGING
+                    || session.getState() == CallState.PENDING_INCOMING);
     }
 }

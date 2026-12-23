@@ -13,8 +13,7 @@ import kotlin.Metadata;
 /**
  * Guards the googleid pin in {@code gradle/libs.versions.toml}.
  *
- * <p>AGP 8.9.3's lint embeds the Kotlin 2.1.0 compiler and the resolved Kotlin
- * runtime is 2.1.20; both reject class metadata newer than their own compiler.
+ * <p>Both lint and the resolved Kotlin runtime must support the library's metadata.
  * googleid 1.2.1 is built with Kotlin 2.4 metadata and produced the
  * "Module was compiled with an incompatible version of Kotlin" error on every
  * lint analysis. This test fails if the dependency is bumped past the metadata

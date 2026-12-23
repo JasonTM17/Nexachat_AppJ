@@ -154,6 +154,20 @@ public final class MilestoneTrackerTest {
         assertNull(tracker.next());
     }
 
+    @Test public void discardPendingUnblocksShowingFlagWhenSheetWasNeverShown() {
+        tracker.offer("conversation-1", streak(7, 7, "2026-03-01"));
+        MilestoneTracker.Celebration handedOut = tracker.next();
+        assertEquals(7, handedOut.getMilestone());
+
+        // User left screen before the celebration observer delivered shown/dismissed.
+        tracker.discardPending("conversation-1");
+
+        tracker.offer("checkin", streak(3, 3, "2026-03-01"));
+        MilestoneTracker.Celebration next = tracker.next();
+        assertEquals("checkin", next.getScope());
+        assertEquals(3, next.getMilestone());
+    }
+
     @Test public void clearForgetsQueuedAndShowingState() {
         tracker.offer("checkin", streak(7, 7, "2026-03-01"));
         tracker.shown(tracker.next());

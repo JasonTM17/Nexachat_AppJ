@@ -1,51 +1,59 @@
 package com.nexachat.feature.contacts;
 
+import android.content.Context;
+import android.graphics.Rect;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.ContextThemeWrapper;
 import android.view.Gravity;
+import android.view.LayoutInflater;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
-import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
-import com.google.android.material.textfield.TextInputEditText;
-import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.PersonContactSubtitle;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.dto.UserDto;
-import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.data.Contact;
+import com.nexachat.databinding.DialogContactDetailBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import java.util.Objects;
 
 /**
  * One contact-detail dialog shared by the contacts list and user search.
- * The screens differ only in how the selected user reaches the ViewModel;
- * the dialog content, actions, and alias refresh behavior are identical.
+ *
+ * <p>The dialog is bound once and updated in place: typing, saving, or failing
+ * to save an alias never tears down the text field, so the soft keyboard stays
+ * attached and draft text is never lost. Saving keeps the field editable (only
+ * the Save button locks) and reports success or failure inline under the field.
  */
 final class ContactDetailBinder {
 
-    private static final String DETAIL_ROOT_TAG = "detail_root";
-
     private final Fragment fragment;
     private final ContactsViewModel viewModel;
-    @Nullable private androidx.appcompat.app.AlertDialog dialog;
-    @Nullable private LinearLayout root;
-    @Nullable private TextInputEditText aliasInput;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
+    @Nullable private AlertDialog dialog;
+    @Nullable private DialogContactDetailBinding binding;
+    @Nullable private CircularProgressIndicator progress;
     @Nullable private String boundUserId;
-    @Nullable private String boundTitle;
     private boolean boundIsContact;
     private boolean renderingAlias;
+    private boolean aliasSaveInFlight;
+    private boolean aliasErrorShowing;
+    private boolean aliasStatusSuccess;
+    @Nullable private Content lastContent;
 
     ContactDetailBinder(@NonNull Fragment fragment, @NonNull ContactsViewModel viewModel) {
         this.fragment = fragment;
@@ -54,48 +62,27 @@ final class ContactDetailBinder {
 
     /** Shows, refreshes, or dismisses the dialog for the selected detail user. */
     void render(@NonNull ContactsViewModel.UiState state) {
-        if (state.getDetailUser() == null) {
+        Content content = contentFor(state);
+        if (content == null) {
             dismiss();
             return;
         }
-        if (dialog == null) {
-            LinearLayout newRoot = new LinearLayout(fragment.requireContext());
-            newRoot.setOrientation(LinearLayout.VERTICAL);
-            newRoot.setTag(DETAIL_ROOT_TAG);
-            int pad = fragment.getResources().getDimensionPixelSize(R.dimen.space_lg);
-            newRoot.setPadding(pad, pad, pad, pad);
-            bindContent(newRoot, state);
-            ScrollView scroll = new ScrollView(fragment.requireContext());
-            scroll.addView(newRoot, new ScrollView.LayoutParams(
-                    ScrollView.LayoutParams.MATCH_PARENT,
-                    ScrollView.LayoutParams.WRAP_CONTENT));
-            root = newRoot;
-            dialog = new MaterialAlertDialogBuilder(fragment.requireContext())
-                    .setView(scroll)
-                    .setOnDismissListener(d -> {
-                        viewModel.closeDetail();
-                        dialog = null;
-                        root = null;
-                        aliasInput = null;
-                        boundUserId = null;
-                        boundTitle = null;
-                    })
-                    .show();
-        } else if (root != null) {
-            bindContent(root, state);
+        if (dialog == null || binding == null) {
+            showDialog();
         }
+        bind(content);
     }
 
     /** Dismisses the dialog and forgets the bound content. */
     void dismiss() {
+        dialogTracker.dismissAll();
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
         }
-        root = null;
-        aliasInput = null;
-        boundUserId = null;
-        boundTitle = null;
+        binding = null;
+        progress = null;
+        resetBindingState();
     }
 
     /**
@@ -103,169 +90,263 @@ final class ContactDetailBinder {
      * on rotation) without clearing the selected contact in the ViewModel.
      */
     void releaseForViewDestroy() {
+        dialogTracker.dismissAll();
         if (dialog != null) {
             dialog.setOnDismissListener(null);
             dialog.dismiss();
         }
         dialog = null;
-        root = null;
-        aliasInput = null;
-        boundUserId = null;
-        boundTitle = null;
+        binding = null;
+        progress = null;
+        resetBindingState();
     }
 
-    private void bindContent(@NonNull LinearLayout root, @NonNull ContactsViewModel.UiState state) {
-        Content content = contentFor(state);
-        if (content == null) {
-            return;
-        }
-        if (canReuseAliasField(boundUserId, boundIsContact, boundTitle, content, aliasInput != null)) {
-            renderingAlias = true;
-            if (!aliasInput.getText().toString().equals(content.getAliasValue())) {
-                aliasInput.setText(content.getAliasValue());
-            }
-            renderingAlias = false;
-            return;
-        }
-        boundUserId = content.getUserId();
-        boundIsContact = content.isContact();
-        boundTitle = content.getTitle();
-        aliasInput = null;
-        root.removeAllViews();
-        int spaceSm = fragment.getResources().getDimensionPixelSize(R.dimen.space_sm);
-        int spaceMd = fragment.getResources().getDimensionPixelSize(R.dimen.space_md);
+    private void resetBindingState() {
+        boundUserId = null;
+        boundIsContact = false;
+        aliasSaveInFlight = false;
+        aliasErrorShowing = false;
+        aliasStatusSuccess = false;
+        lastContent = null;
+    }
 
-        AvatarView avatar = new AvatarView(fragment.requireContext());
-        avatar.setName(content.getTitle());
-        avatar.setAvatarUrl(content.getAvatarUrl());
-        int avatarSize = Math.round(64 * fragment.getResources().getDisplayMetrics().density);
-        LinearLayout.LayoutParams avatarLp = new LinearLayout.LayoutParams(avatarSize, avatarSize);
-        avatarLp.gravity = Gravity.CENTER_HORIZONTAL;
-        avatarLp.bottomMargin = spaceSm;
-        root.addView(avatar, avatarLp);
-
-        TextView name = new TextView(fragment.requireContext());
-        name.setTextAppearance(R.style.TextAppearance_NexaChat_TitleLarge);
-        name.setGravity(Gravity.CENTER_HORIZONTAL);
-        name.setText(content.getTitle());
-        root.addView(name, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-
-        String identityLine = content.getIdentityLine();
-        if (identityLine != null && !identityLine.isBlank()) {
-            TextView phone = new TextView(fragment.requireContext());
-            phone.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
-            phone.setGravity(Gravity.CENTER_HORIZONTAL);
-            phone.setText(identityLine);
-            LinearLayout.LayoutParams phoneLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            phoneLp.bottomMargin = spaceMd;
-            root.addView(phone, phoneLp);
-        }
-
-        if (content.showsError()) {
-            TextView err = new TextView(fragment.requireContext());
-            err.setText(content.getErrorMessageId());
-            err.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
-            err.setTextColor(MaterialColors.getColor(
-                    err, com.google.android.material.R.attr.colorError));
-            err.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-            LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            errLp.bottomMargin = spaceSm;
-            root.addView(err, errLp);
-        }
-
-        if (content.showsAliasEditor()) {
-            TextInputLayout aliasLayout = new TextInputLayout(fragment.requireContext());
-            aliasLayout.setHint(fragment.getString(R.string.contact_alias_label));
-            TextInputEditText alias = new TextInputEditText(aliasLayout.getContext());
-            alias.setSingleLine(true);
-            alias.setImeOptions(EditorInfo.IME_ACTION_DONE);
-            alias.setOnEditorActionListener((v, actionId, event) -> {
-                if (actionId == EditorInfo.IME_ACTION_DONE) {
-                    viewModel.saveAlias();
-                    return true;
-                }
-                return false;
-            });
-            renderingAlias = true;
-            alias.setText(content.getAliasValue());
-            renderingAlias = false;
-            alias.addTextChangedListener(new TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    if (!renderingAlias && !s.toString().equals(content.getAliasValue())) {
-                        viewModel.onAliasChange(s.toString());
-                    }
-                }
-                @Override public void afterTextChanged(Editable s) {}
-            });
-            aliasInput = alias;
-            aliasLayout.addView(alias);
-            LinearLayout.LayoutParams aliasLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            aliasLp.bottomMargin = spaceSm;
-            root.addView(aliasLayout, aliasLp);
-
-            MaterialButton saveAlias = new MaterialButton(
-                    new ContextThemeWrapper(
-                            fragment.requireContext(), R.style.ThemeOverlay_NexaChat_Button_Tonal));
-            saveAlias.setText(R.string.action_save);
-            saveAlias.setOnClickListener(v -> viewModel.saveAlias());
-            LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            saveLp.bottomMargin = spaceSm;
-            root.addView(saveAlias, saveLp);
-        }
-
-        MaterialButton message = new MaterialButton(fragment.requireContext());
-        message.setText(R.string.action_message);
-        message.setEnabled(content.isMessageEnabled());
-        message.setOnClickListener(v -> viewModel.messageSelected());
-        LinearLayout.LayoutParams messageLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+    private void showDialog() {
+        Context themed = FormDialogs.dialogContext(fragment.requireContext());
+        DialogContactDetailBinding created = DialogContactDetailBinding.inflate(
+                LayoutInflater.from(themed));
+        binding = created;
+        bindListeners(created);
+        CircularProgressIndicator spinner = new CircularProgressIndicator(themed);
+        spinner.setIndeterminate(true);
+        spinner.setContentDescription(themed.getString(R.string.loading_status));
+        spinner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams spinnerLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        messageLp.bottomMargin = spaceSm;
-        root.addView(message, messageLp);
+        spinnerLp.gravity = Gravity.CENTER_HORIZONTAL;
+        spinnerLp.topMargin = fragment.getResources().getDimensionPixelSize(R.dimen.space_sm);
+        created.getRoot().addView(spinner, spinnerLp);
+        progress = spinner;
 
-        MaterialButton secondary = new MaterialButton(
-                new ContextThemeWrapper(
-                        fragment.requireContext(),
-                        content.isContact()
-                                ? R.style.ThemeOverlay_NexaChat_Button_Destructive
-                                : R.style.ThemeOverlay_NexaChat_Button_Tonal));
-        secondary.setEnabled(content.isActionEnabled());
-        secondary.setText(content.getSecondaryActionTextRes());
-        if (content.isContact()) {
-            secondary.setOnClickListener(v -> FormDialogs.markDestructive(
-                    new MaterialAlertDialogBuilder(fragment.requireContext())
-                            .setMessage(R.string.confirm_remove_contact)
-                            .setNegativeButton(R.string.action_cancel, null)
-                            .setPositiveButton(
-                                    R.string.action_remove_contact,
-                                    (d, w) -> viewModel.removeSelectedContact())
-                            .show()));
-        } else {
-            secondary.setOnClickListener(v -> viewModel.addDetailContact());
+        ScrollView scroll = new ScrollView(fragment.requireContext());
+        scroll.setFillViewport(true);
+        scroll.addView(created.getRoot(), new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT,
+                ScrollView.LayoutParams.WRAP_CONTENT));
+
+        dialog = new MaterialAlertDialogBuilder(fragment.requireContext())
+                .setView(scroll)
+                .setOnDismissListener(d -> {
+                    dialog = null;
+                    binding = null;
+                    progress = null;
+                    resetBindingState();
+                    viewModel.closeDetail();
+                })
+                .show();
+        FormDialogs.resizeAboveIme(dialog);
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED);
         }
-        root.addView(secondary, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT));
+        FormDialogs.fitScrollableContent(dialog, scroll);
+    }
 
-        if (content.showsProgress()) {
-            CircularProgressIndicator bar = new CircularProgressIndicator(fragment.requireContext());
-            LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            barLp.gravity = Gravity.CENTER_HORIZONTAL;
-            barLp.topMargin = spaceSm;
-            root.addView(bar, barLp);
+    private void bindListeners(@NonNull DialogContactDetailBinding ui) {
+        ui.detailName.setTextAppearance(R.style.TextAppearance_NexaChat_TitleLarge);
+        ui.detailIdentity.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
+        ui.detailMessage.setText(R.string.action_message);
+        // Do not replace the EditText focus listener: TextInputLayout owns it
+        // to drive the floating label and the clear-text end icon.
+        ui.detailAliasInput.setOnClickListener(v -> v.post(this::showKeyboard));
+        ui.detailAliasInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (renderingAlias || binding == null) {
+                    return;
+                }
+                aliasStatusSuccess = false;
+                binding.detailAliasStatus.setVisibility(View.GONE);
+                viewModel.onAliasChange(s.toString());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        ui.detailAliasInput.setOnEditorActionListener((v, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE) {
+                if (ui.detailAliasSave.isEnabled()) {
+                    saveAlias();
+                } else {
+                    hideKeyboard();
+                }
+                return true;
+            }
+            return false;
+        });
+        ui.detailAliasSave.setOnClickListener(v -> saveAlias());
+        ui.detailFriendAction.setOnClickListener(v -> viewModel.requestSelectedFriend());
+        ui.detailAddContact.setOnClickListener(v -> viewModel.addDetailContact());
+        ui.detailMessage.setOnClickListener(v -> viewModel.messageSelected());
+        ui.detailRemoveContact.setOnClickListener(v -> dialogTracker.track(
+                FormDialogs.markDestructive(new MaterialAlertDialogBuilder(fragment.requireContext())
+                        .setMessage(R.string.confirm_remove_contact)
+                        .setNegativeButton(R.string.action_cancel, null)
+                        .setPositiveButton(
+                                R.string.action_remove_contact,
+                                (d, w) -> viewModel.removeSelectedContact())
+                        .show())));
+    }
+
+    private void saveAlias() {
+        Content current = lastContent;
+        if (binding == null || current == null || current.isBusy()
+                || !current.isAliasChanged() || !current.showsAliasEditor()) {
+            return;
+        }
+        aliasSaveInFlight = true;
+        aliasErrorShowing = false;
+        aliasStatusSuccess = false;
+        viewModel.saveAlias();
+    }
+
+    private void showKeyboard() {
+        if (binding == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) binding.getRoot().getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.showSoftInput(binding.detailAliasInput, InputMethodManager.SHOW_IMPLICIT);
+        }
+    }
+
+    private void hideKeyboard() {
+        if (binding == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) binding.getRoot().getContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(binding.detailAliasInput.getWindowToken(), 0);
+        }
+    }
+
+    private void bind(@NonNull Content content) {
+        if (binding == null) {
+            return;
+        }
+        DialogContactDetailBinding ui = binding;
+        boolean newSubject = boundUserId == null
+                || !content.getUserId().equals(boundUserId)
+                || content.isContact() != boundIsContact;
+        if (newSubject) {
+            boundUserId = content.getUserId();
+            boundIsContact = content.isContact();
+            aliasSaveInFlight = false;
+            aliasErrorShowing = false;
+            aliasStatusSuccess = false;
+        }
+        if (content.isBusy() || content.showsError()) {
+            aliasStatusSuccess = false;
+        }
+        if (content.isContact() && aliasSaveInFlight && !content.isBusy()) {
+            aliasSaveInFlight = false;
+            if (content.showsError()) {
+                aliasErrorShowing = true;
+            } else if (!content.isAliasChanged()) {
+                aliasStatusSuccess = true;
+                hideKeyboard();
+                ui.detailAliasInput.clearFocus();
+            }
+        }
+        if (!content.showsError()) {
+            aliasErrorShowing = false;
+        }
+        lastContent = content;
+
+        ui.detailAvatar.setName(content.getDisplayName());
+        ui.detailAvatar.setAvatarUrl(content.getAvatarUrl());
+        ui.detailName.setText(content.getDisplayName());
+
+        String identity = content.getIdentityLine();
+        boolean hasIdentity = identity != null && !identity.isBlank();
+        ui.detailIdentity.setText(hasIdentity ? identity : "");
+        ui.detailIdentity.setVisibility(hasIdentity ? View.VISIBLE : View.GONE);
+
+        int errorRes = content.showsError() ? content.getErrorMessageId() : 0;
+        boolean aliasError = content.isContact() && aliasErrorShowing && content.showsError();
+        ui.detailError.setVisibility(
+                content.showsError() && !aliasError ? View.VISIBLE : View.GONE);
+        if (content.showsError() && !aliasError) {
+            ui.detailError.setText(errorRes);
+        }
+        ui.detailAliasLayout.setError(aliasError ? fragment.getString(errorRes) : null);
+        if (aliasError) {
+            ui.detailAliasLayout.post(() -> {
+                if (binding == null || binding.detailAliasLayout.getWidth() == 0) {
+                    return;
+                }
+                binding.detailAliasLayout.requestRectangleOnScreen(new Rect(
+                        0, 0, binding.detailAliasLayout.getWidth(),
+                        binding.detailAliasLayout.getHeight()), true);
+            });
+        }
+
+        if (content.isContact()) {
+            ui.detailAliasSection.setVisibility(View.VISIBLE);
+            String aliasValue = content.getAliasValue();
+            if (!ui.detailAliasInput.getText().toString().equals(aliasValue)) {
+                renderingAlias = true;
+                ui.detailAliasInput.setText(aliasValue);
+                ui.detailAliasInput.setSelection(aliasValue.length());
+                renderingAlias = false;
+            }
+            boolean aliasBusy = content.isBusy() && aliasSaveInFlight;
+            ui.detailAliasSave.setText(aliasBusy
+                    ? R.string.contact_alias_saving : R.string.action_save);
+            boolean canSave = !content.isBusy() && content.isAliasChanged();
+            ui.detailAliasSave.setEnabled(canSave);
+            ui.detailAliasSave.setAlpha(canSave ? 1f : 0.45f);
+            ui.detailAliasStatus.setVisibility(
+                    aliasStatusSuccess && !content.isBusy() && !content.showsError()
+                            ? View.VISIBLE : View.GONE);
+            ui.detailFriendAction.setVisibility(View.GONE);
+            ui.detailFriendNotice.setVisibility(View.GONE);
+            ui.detailAddContact.setVisibility(View.GONE);
+            ui.detailMessage.setVisibility(View.VISIBLE);
+            ui.detailMessage.setEnabled(content.isMessageEnabled());
+            ui.detailRemoveContact.setVisibility(View.VISIBLE);
+            ui.detailRemoveContact.setEnabled(content.isActionEnabled());
+            if (progress != null) {
+                progress.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        ui.detailAliasSection.setVisibility(View.GONE);
+        ui.detailAliasStatus.setVisibility(View.GONE);
+        ui.detailAliasLayout.setError(null);
+        ui.detailRemoveContact.setVisibility(View.GONE);
+        ui.detailAddContact.setVisibility(View.VISIBLE);
+        ui.detailAddContact.setEnabled(content.isActionEnabled());
+        ui.detailMessage.setVisibility(View.VISIBLE);
+        ui.detailMessage.setEnabled(content.isMessageEnabled());
+        ui.detailFriendAction.setVisibility(
+                content.isFriendActionVisible() ? View.VISIBLE : View.GONE);
+        ui.detailFriendAction.setEnabled(content.isFriendActionEnabled());
+        ui.detailFriendAction.setText(content.getFriendActionTextRes());
+        int noticeRes = content.getFriendNoticeRes();
+        ui.detailFriendNotice.setVisibility(noticeRes == 0 ? View.GONE : View.VISIBLE);
+        if (noticeRes != 0) {
+            ui.detailFriendNotice.setText(noticeRes);
+            ui.detailFriendNotice.setTextColor(MaterialColors.getColor(ui.detailFriendNotice,
+                    content.isFriendNoticeError()
+                            ? androidx.appcompat.R.attr.colorError
+                            : androidx.appcompat.R.attr.colorPrimary));
+        }
+        if (progress != null) {
+            progress.setVisibility(content.showsProgress() ? View.VISIBLE : View.GONE);
         }
     }
 
@@ -281,17 +362,29 @@ final class ContactDetailBinder {
         }
         Contact contact = state.getDetailContact();
         String title = contact != null ? contact.getPrimaryLabel() : user.getDisplayName();
+        String displayName = contact != null ? contact.getDisplayName() : user.getDisplayName();
         String avatarUrl = contact != null ? contact.getAvatarUrl() : user.getAvatarUrl();
+        String identityLine = PersonContactSubtitle.subtitle(user);
+        if ((identityLine == null || identityLine.isBlank())
+                && contact != null && contact.getPhone() != null
+                && !contact.getPhone().isBlank()) {
+            identityLine = contact.getPhone();
+        }
+        String savedAlias = contact == null ? "" : normalizeAlias(contact.getAliasName());
         return new Content(
                 user.getId(),
                 contact != null,
                 title,
+                displayName,
                 avatarUrl,
                 user.getPhone(),
-                PersonContactSubtitle.subtitle(user),
+                identityLine,
                 state.getAliasInput(),
+                savedAlias,
                 state.isDetailBusy(),
-                state.getDetailError());
+                state.getDetailError(),
+                state.getDetailFriendState(),
+                state.getDetailFriendErrorRes());
     }
 
     static boolean canReuseAliasField(
@@ -303,10 +396,11 @@ final class ContactDetailBinder {
         return hasAliasField
                 && content.showsAliasEditor()
                 && content.getUserId().equals(boundUserId)
-                && content.isContact() == boundIsContact
-                && Objects.equals(boundTitle, content.getTitle())
-                && !content.showsError()
-                && !content.isBusy();
+                && content.isContact() == boundIsContact;
+    }
+
+    private static String normalizeAlias(@Nullable String raw) {
+        return raw == null ? "" : raw.trim();
     }
 
     static final class Content {
@@ -314,32 +408,44 @@ final class ContactDetailBinder {
         private final String userId;
         private final boolean contact;
         private final String title;
+        private final String displayName;
         @Nullable private final String avatarUrl;
         private final String phone;
         @Nullable private final String identityLine;
         private final String aliasValue;
+        private final String savedAlias;
         private final boolean busy;
         @Nullable private final ApiError error;
+        private final ContactsViewModel.DetailFriendState friendState;
+        private final int friendErrorRes;
 
         Content(
                 String userId,
                 boolean contact,
                 String title,
+                String displayName,
                 @Nullable String avatarUrl,
                 String phone,
                 @Nullable String identityLine,
                 String aliasValue,
+                String savedAlias,
                 boolean busy,
-                @Nullable ApiError error) {
+                @Nullable ApiError error,
+                ContactsViewModel.DetailFriendState friendState,
+                int friendErrorRes) {
             this.userId = userId;
             this.contact = contact;
             this.title = title;
+            this.displayName = displayName;
             this.avatarUrl = avatarUrl;
             this.phone = phone;
             this.identityLine = identityLine;
             this.aliasValue = aliasValue;
+            this.savedAlias = savedAlias;
             this.busy = busy;
             this.error = error;
+            this.friendState = Objects.requireNonNull(friendState);
+            this.friendErrorRes = friendErrorRes;
         }
 
         String getUserId() {
@@ -350,8 +456,14 @@ final class ContactDetailBinder {
             return contact;
         }
 
+        /** Primary list label: the owner alias when set, otherwise the profile name. */
         String getTitle() {
             return title;
+        }
+
+        /** Stable profile name for the dialog heading; never changes when an alias is saved. */
+        String getDisplayName() {
+            return displayName;
         }
 
         @Nullable
@@ -370,6 +482,14 @@ final class ContactDetailBinder {
 
         String getAliasValue() {
             return aliasValue;
+        }
+
+        String getSavedAlias() {
+            return savedAlias;
+        }
+
+        boolean isAliasChanged() {
+            return !aliasValue.trim().equals(savedAlias);
         }
 
         boolean isBusy() {
@@ -405,6 +525,50 @@ final class ContactDetailBinder {
 
         boolean isActionEnabled() {
             return !busy;
+        }
+
+        boolean isFriendRequested() {
+            return friendState == ContactsViewModel.DetailFriendState.OUTGOING;
+        }
+
+        ContactsViewModel.DetailFriendState getFriendState() {
+            return friendState;
+        }
+
+        boolean isFriendActionVisible() {
+            return !contact
+                    && friendState != ContactsViewModel.DetailFriendState.INCOMING
+                    && friendState != ContactsViewModel.DetailFriendState.FRIENDS;
+        }
+
+        boolean isFriendActionEnabled() {
+            return !contact && !busy && friendState == ContactsViewModel.DetailFriendState.NONE;
+        }
+
+        @StringRes
+        int getFriendActionTextRes() {
+            return isFriendRequested()
+                    ? R.string.people_action_request_sent : R.string.people_action_request;
+        }
+
+        int getFriendErrorRes() {
+            return friendErrorRes;
+        }
+
+        boolean isFriendNoticeError() {
+            return friendErrorRes != 0;
+        }
+
+        int getFriendNoticeRes() {
+            if (friendErrorRes != 0) {
+                return friendErrorRes;
+            }
+            return switch (friendState) {
+                case OUTGOING -> R.string.people_done_request;
+                case INCOMING -> R.string.contact_detail_friend_incoming;
+                case FRIENDS -> R.string.contact_detail_friend_already;
+                case NONE -> 0;
+            };
         }
 
         boolean showsProgress() {

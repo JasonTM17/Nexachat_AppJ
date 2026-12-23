@@ -3,7 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/selectableItemBackground"
+    android:foreground="?attr/selectableItemBackground"
     android:clickable="true"
     android:focusable="true"
     android:minHeight="@dimen/inbox_row_min_height"
@@ -26,12 +26,18 @@
         android:layout_marginStart="@dimen/space_inset"
         android:layout_marginEnd="@dimen/space_sm"
         android:ellipsize="end"
-        android:maxLines="1"
         android:textAppearance="@style/TextAppearance.NexaChat.InboxTitle"
         android:textColor="?attr/colorOnSurface"
-        app:layout_constraintEnd_toStartOf="@id/time"
+        app:layout_constraintEnd_toStartOf="@id/titleEndBarrier"
         app:layout_constraintStart_toEndOf="@id/avatar"
         app:layout_constraintTop_toTopOf="@id/avatar" />
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/titleEndBarrier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="start"
+        app:constraint_referenced_ids="time,trailingBadges" />
 
     <TextView
         android:id="@+id/time"
@@ -47,6 +53,7 @@
         android:id="@+id/previewTypeIcon"
         android:layout_width="18dp"
         android:layout_height="18dp"
+        android:layout_marginEnd="@dimen/space_xs"
         android:importantForAccessibility="no"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/preview"
@@ -58,30 +65,45 @@
         android:id="@+id/preview"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_xs"
         android:layout_marginTop="4dp"
+        android:layout_marginEnd="@dimen/space_xs"
         android:ellipsize="end"
-        android:maxLines="1"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
         app:layout_constraintEnd_toStartOf="@id/trailingBadges"
         app:layout_constraintStart_toEndOf="@id/previewTypeIcon"
-        app:layout_constraintTop_toBottomOf="@id/title" />
+        app:layout_constraintTop_toBottomOf="@id/title"
+        app:layout_goneMarginStart="0dp" />
 
     <LinearLayout
         android:id="@+id/trailingBadges"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical|end"
         android:orientation="horizontal"
-        app:layout_constraintBottom_toBottomOf="@id/preview"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="@id/preview">
+        app:layout_constraintTop_toBottomOf="@id/time">
 
         <com.nexachat.feature.streak.StreakBadge
             android:id="@+id/streakBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginEnd="6dp" />
+
+        <TextView
+            android:id="@+id/groupCallBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/bg_unread_badge"
+            android:gravity="center"
+            android:minHeight="24dp"
+            android:paddingHorizontal="@dimen/space_sm"
+            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textColor="@color/brand_on_fill"
+            android:visibility="gone" />
 
         <ImageView
             android:id="@+id/pinIndicator"
@@ -130,18 +152,19 @@
         app:layout_constraintTop_toBottomOf="@id/preview"
         app:singleLine="false" />
 
-    <!-- The divider sits one gap below the tallest of avatar, preview and chips, at any font scale. -->
+    <!-- Include the header when the row has no preview, and when the title wraps. -->
     <androidx.constraintlayout.widget.Barrier
         android:id="@+id/rowContentBottom"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         app:barrierDirection="bottom"
-        app:constraint_referenced_ids="avatar,preview,labelChips,trailingBadges" />
+        app:constraint_referenced_ids="avatar,title,time,preview,labelChips,trailingBadges" />
 
     <View
         android:layout_width="0dp"
         android:layout_height="1dp"
         android:layout_marginTop="@dimen/space_sm"
+        android:alpha="0.56"
         android:background="?attr/colorSurfaceContainerHighest"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintTop_toBottomOf="@id/rowContentBottom"

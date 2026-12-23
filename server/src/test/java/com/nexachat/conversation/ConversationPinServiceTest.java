@@ -7,7 +7,6 @@ import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
@@ -24,6 +23,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -41,6 +41,8 @@ class ConversationPinServiceTest {
     @Mock
     private ConversationMemberRepository memberRepository;
     @Mock
+    private ConversationPinWriteRepository pinRepository;
+    @Mock
     private UserRepository userRepository;
 
     private ConversationPinService service;
@@ -51,20 +53,13 @@ class ConversationPinServiceTest {
     @BeforeEach
     void setUp() {
         service = new ConversationPinService(conversationRepository, memberRepository,
-                userRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+                pinRepository, userRepository, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private User user() {
         User user = User.create("+84901112233", "hash", "Me");
         ReflectionTestUtils.setField(user, "id", userId);
         return user;
-    }
-
-    private ConversationMember member() {
-        User user = user();
-        Conversation conversation = Conversation.direct(user, "a:b");
-        ReflectionTestUtils.setField(conversation, "id", conversationId);
-        return ConversationMember.join(conversation, user, ConversationMember.Role.MEMBER);
     }
 
     private void givenConversationExists() {
@@ -75,47 +70,44 @@ class ConversationPinServiceTest {
         when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user()));
     }
 
-    private void givenMember(ConversationMember member) {
+    private void givenMember(boolean pinned) {
         givenConversationExists();
         givenLockedUser();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(member));
+        when(pinRepository.findPinned(conversationId, userId)).thenReturn(Optional.of(pinned));
     }
 
-    /** Unpin does not need the pin-ceiling lock. */
-    private void givenMemberWithoutLock(ConversationMember member) {
-        givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(member));
+    private void givenSuccessfulPinWrite(boolean pinned, Instant pinnedAt) {
+        when(pinRepository.updatePin(conversationId, userId, pinned, pinnedAt)).thenReturn(1);
     }
 
     // ------------------------------------------------------------------- pin
 
     @Test
-    void pin_setsPinnedAtFromTheClockAndSavesTheCallersOwnRow() {
-        ConversationMember member = member();
-        givenMember(member);
+    void pin_setsPinnedAtFromTheClockAndWritesOnlyTheCallersPin() {
+        givenMember(false);
+        givenSuccessfulPinWrite(true, NOW);
         when(memberRepository.countPinnedByUserId(userId)).thenReturn(0L);
 
         service.pin(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(saved ->
-                saved.isPinned() && NOW.equals(saved.getPinnedAt())));
+        verify(pinRepository).updatePin(conversationId, userId, true, NOW);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
     void pin_fourExistingPinsAllowsTheFifth() {
-        givenMember(member());
+        givenMember(false);
+        givenSuccessfulPinWrite(true, NOW);
         when(memberRepository.countPinnedByUserId(userId)).thenReturn(4L);
 
         service.pin(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(ConversationMember::isPinned));
+        verify(pinRepository).updatePin(conversationId, userId, true, NOW);
     }
 
     @Test
     void pin_atFiveExistingPins_isRejectedWithConversationPinLimit() {
-        givenMember(member());
+        givenMember(false);
         when(memberRepository.countPinnedByUserId(userId)).thenReturn(5L);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -124,19 +116,18 @@ class ConversationPinServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_PIN_LIMIT);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT.value());
         verify(memberRepository, never()).save(any());
+        verify(pinRepository, never()).updatePin(conversationId, userId, true, NOW);
     }
 
     @Test
     void pin_alreadyPinned_isAnIdempotentNoOpEvenAtTheCeiling() {
-        ConversationMember member = member();
-        member.pin(NOW.minusSeconds(60));
-        givenMember(member);
+        givenMember(true);
 
         service.pin(userId, conversationId);
 
         verify(memberRepository, never()).countPinnedByUserId(userId);
         verify(memberRepository, never()).save(any());
-        assertThat(member.getPinnedAt()).isEqualTo(NOW.minusSeconds(60));
+        verify(pinRepository, never()).updatePin(conversationId, userId, true, NOW);
     }
 
     @Test
@@ -149,14 +140,14 @@ class ConversationPinServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
         verify(userRepository, never()).findByIdForUpdate(any());
         verify(memberRepository, never()).save(any());
+        verifyNoInteractions(pinRepository);
     }
 
     @Test
     void pin_nonMember_is403WithoutCountingOrSaving() {
         givenConversationExists();
         givenLockedUser();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(pinRepository.findPinned(conversationId, userId)).thenReturn(Optional.empty());
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.pin(userId, conversationId));
@@ -164,6 +155,7 @@ class ConversationPinServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
         verify(memberRepository, never()).countPinnedByUserId(userId);
         verify(memberRepository, never()).save(any());
+        verify(pinRepository, never()).updatePin(conversationId, userId, true, NOW);
     }
 
     @Test
@@ -176,30 +168,44 @@ class ConversationPinServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         verify(memberRepository, never()).save(any());
+        verifyNoInteractions(pinRepository);
+    }
+
+    @Test
+    void pin_membershipDisappearedBeforeWrite_is403() {
+        givenMember(false);
+        when(memberRepository.countPinnedByUserId(userId)).thenReturn(0L);
+        when(pinRepository.updatePin(conversationId, userId, true, NOW)).thenReturn(0);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.pin(userId, conversationId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        verify(memberRepository, never()).save(any());
     }
 
     // ----------------------------------------------------------------- unpin
 
     @Test
-    void unpin_clearsPinnedAndPinnedAtAndSaves() {
-        ConversationMember member = member();
-        member.pin(NOW);
-        givenMemberWithoutLock(member);
+    void unpin_clearsPairedPinColumns() {
+        givenConversationExists();
+        givenSuccessfulPinWrite(false, null);
 
         service.unpin(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(saved ->
-                !saved.isPinned() && saved.getPinnedAt() == null));
+        verify(pinRepository).updatePin(conversationId, userId, false, null);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
     void unpin_neverPinned_isIdempotent() {
-        givenMemberWithoutLock(member());
+        givenConversationExists();
+        givenSuccessfulPinWrite(false, null);
 
         service.unpin(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(saved ->
-                !saved.isPinned() && saved.getPinnedAt() == null));
+        verify(pinRepository).updatePin(conversationId, userId, false, null);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
@@ -211,13 +217,13 @@ class ConversationPinServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
         verify(memberRepository, never()).save(any());
+        verifyNoInteractions(pinRepository);
     }
 
     @Test
     void unpin_nonMember_is403() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(pinRepository.updatePin(conversationId, userId, false, null)).thenReturn(0);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.unpin(userId, conversationId));

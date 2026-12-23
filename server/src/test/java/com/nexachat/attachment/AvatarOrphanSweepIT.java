@@ -110,7 +110,7 @@ class AvatarOrphanSweepIT {
 
     @AfterEach
     void removeSyntheticRowsAndFiles() throws Exception {
-        jdbcTemplate.update("UPDATE users SET avatar_url = NULL WHERE id IN (?, ?)",
+        jdbcTemplate.update("UPDATE users SET avatar_url = NULL, cover_url = NULL WHERE id IN (?, ?)",
                 firstUserId, secondUserId);
         jdbcTemplate.update("UPDATE conversations SET avatar_url = NULL WHERE id = ?",
                 conversationId);
@@ -128,6 +128,16 @@ class AvatarOrphanSweepIT {
 
         assertThat(sweepTask.runOnce()).isEmpty();
         assertThat(storagePath(orphan)).exists();
+    }
+
+    @Test
+    void sweepPreservesProfileCovers() throws Exception {
+        properties.setEnabled(true);
+        properties.setDryRun(false);
+        String cover = storeOldAvatar("cover.png", Duration.ofDays(2));
+        jdbcTemplate.update("UPDATE users SET cover_url = ? WHERE id = ?", "/api/v1/files/" + cover, firstUserId);
+        sweepTask.runOnce().orElseThrow();
+        assertThat(storageService.exists(cover)).isTrue();
     }
 
     @Test

@@ -32,6 +32,9 @@ class RecoveryEmailRateLimitInterceptorTest {
 
         assertLimited(interceptor, "PUT", "/api/v1/users/me/email");
         assertLimited(interceptor, "POST", "/api/v1/users/me/email/verify");
+        assertLimited(interceptor, "DELETE", "/api/v1/users/me/email");
+        assertLimited(interceptor, "PUT", "/api/v1/users/me/phone");
+        assertLimited(interceptor, "DELETE", "/api/v1/users/me/phone");
         assertLimited(interceptor, "POST", "/api/v1/users/me/deletion-code");
     }
 

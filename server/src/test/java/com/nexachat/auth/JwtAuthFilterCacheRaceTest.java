@@ -1,12 +1,14 @@
 package com.nexachat.auth;
 
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.user.User;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.time.Instant;
@@ -22,6 +24,8 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class JwtAuthFilterCacheRaceTest {
@@ -78,10 +82,53 @@ class JwtAuthFilterCacheRaceTest {
         }
     }
 
+    @Test
+    void adminRoutesBypassTheValidityCacheSoRoleChangesAreImmediateAcrossNodes() {
+        UUID userId = UUID.randomUUID();
+        Instant issuedAt = Instant.now().minusSeconds(120);
+        JwtService jwtService = mock(JwtService.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        AccessTokenValidityCache cache = new AccessTokenValidityCache(JWT_PROPERTIES, 60, 10);
+        JwtAuthFilter filter = new JwtAuthFilter(jwtService, userRepository, cache);
+        when(jwtService.parseAccessTokenClaims("admin-token"))
+                .thenReturn(new JwtService.AccessTokenClaims(userId, issuedAt));
+        // A cached ADMIN entry must not authorize an admin request after the
+        // account was demoted or suspended in the database.
+        cache.put(userId, new AccessTokenValidityCache.Validity(true, null, "ADMIN", false));
+        when(userRepository.findAuthValidityById(userId))
+                .thenReturn(Optional.of(new UserAuthValidity(
+                        userId, null, User.Role.USER, false, 0L)))
+                .thenReturn(Optional.of(new UserAuthValidity(
+                        userId, null, User.Role.ADMIN, true, 0L)));
+
+        AtomicReference<Authentication> demoted = new AtomicReference<>();
+        filterRequest(filter, demoted, "admin-token", "/api/v1/admin/audit/export");
+        assertThat(demoted.get()).isNotNull();
+        assertThat(demoted.get().getAuthorities())
+                .extracting(GrantedAuthority::getAuthority)
+                .containsExactly("ROLE_USER");
+
+        AtomicReference<Authentication> suspended = new AtomicReference<>();
+        MockHttpServletRequest suspendedRequest = filterRequest(
+                filter, suspended, "admin-token", "/api/v1/admin/audit/export");
+        assertThat(suspended.get()).isNull();
+        assertThat(suspendedRequest.getAttribute(JwtAuthFilter.AUTH_ERROR_ATTRIBUTE))
+                .isEqualTo(ApiErrorCode.ACCOUNT_SUSPENDED);
+        verify(userRepository, times(2)).findAuthValidityById(userId);
+    }
+
     private static MockHttpServletRequest filterRequest(
             JwtAuthFilter filter, AtomicReference<Authentication> authentication) {
-        MockHttpServletRequest request = new MockHttpServletRequest();
-        request.addHeader("Authorization", "Bearer old-token");
+        return filterRequest(filter, authentication, "old-token", "");
+    }
+
+    private static MockHttpServletRequest filterRequest(
+            JwtAuthFilter filter, AtomicReference<Authentication> authentication,
+            String token, String path) {
+        MockHttpServletRequest request = path.isEmpty()
+                ? new MockHttpServletRequest()
+                : new MockHttpServletRequest("GET", path);
+        request.addHeader("Authorization", "Bearer " + token);
         MockHttpServletResponse response = new MockHttpServletResponse();
         try {
             filter.doFilterInternal(request, response, (ignoredRequest, ignoredResponse) ->

@@ -28,22 +28,24 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
         Registered owner = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551791"));
         Registered member = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551792"));
         Registered requester = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551793"));
+        Registered spectator = register(ItPhoneRanges.nextPhone(AuthorizationFieldAllowlistIT.class));
         String memberPhone = ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551792");
 
         JsonNode profile = objectMapper.readTree(getWithAuth("/api/v1/users/me", owner.accessToken())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertKeys(profile, Set.of("id", "phone", "displayName", "avatarUrl", "email", "emailVerified",
+        assertKeys(profile, Set.of("id", "phone", "displayName", "bio", "avatarUrl", "coverUrl", "email", "emailVerified",
                 "passwordSet"));
 
         MvcResult groupResult = postJson("/api/v1/conversations/group",
-                        Map.of("title", "Field allowlist group", "memberIds", List.of(member.userId().toString())),
+                        Map.of("title", "Field allowlist group", "memberIds", List.of(member.userId().toString(), spectator.userId().toString())),
                         owner.accessToken())
                 .andExpect(status().isCreated()).andReturn();
         JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());
         assertKeys(group, Set.of("id", "type", "members", "createdAt", "aiOptOut", "e2eeEnabled",
                 "disappearingSeconds"));
         for (JsonNode groupMember : group.path("members")) {
-            assertKeys(groupMember, Set.of("userId", "displayName", "phone", "deleted"));
+            assertKeys(groupMember, Set.of("userId", "displayName", "deleted"));
+            assertThat(groupMember.has("phone")).as("conversation members never expose phone").isFalse();
         }
         UUID groupId = UUID.fromString(group.path("id").asText());
 
@@ -63,11 +65,26 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         JsonNode inboxGroup = findById(inbox, groupId);
         assertKeys(inboxGroup, Set.of("id", "type", "title", "avatarUrl", "members", "lastMessage",
-                "unreadCount", "lastReadSeq", "peerPresence", "muted", "mutedUntil", "archived",
-                "aiOptOut", "pinned", "pinnedAt", "labels", "e2eeEnabled", "lastMessageEncrypted",
-                "disappearingSeconds", "streakCount", "streakAtRisk"));
+                "unreadCount", "lastReadSeq", "peerReadSeq", "peerDeliveredSeq", "peerPresence",
+                "muted", "mutedUntil", "archived", "aiOptOut", "pinned", "pinnedAt", "labels",
+                "e2eeEnabled", "lastMessageEncrypted", "disappearingSeconds", "streakCount",
+                "streakAtRisk", "wallpaperKey", "wallpaperDim",
+                "activeCallParticipants", "activeCallVideo"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
-            assertKeys(inboxMember, Set.of("userId", "displayName", "phone", "avatarUrl", "role"));
+            assertKeys(inboxMember, Set.of("userId", "displayName", "avatarUrl", "role",
+                    "lastReadSeq", "lastDeliveredSeq"));
+            assertThat(inboxMember.has("phone")).as("inbox members never expose phone").isFalse();
+            if (owner.userId().toString().equals(inboxMember.path("userId").asText())) {
+                assertThat(inboxMember.has("lastReadSeq"))
+                        .as("caller's own inbox member never exposes read watermark").isFalse();
+                assertThat(inboxMember.has("lastDeliveredSeq"))
+                        .as("caller's own inbox member never exposes delivery watermark").isFalse();
+            } else {
+                assertThat(inboxMember.path("lastReadSeq").isNumber()).isTrue();
+                assertThat(inboxMember.path("lastReadSeq").asLong()).isZero();
+                assertThat(inboxMember.path("lastDeliveredSeq").isNumber()).isTrue();
+                assertThat(inboxMember.path("lastDeliveredSeq").asLong()).isZero();
+            }
         }
         assertNoSensitiveOtherUserFields(inboxGroup);
 
@@ -144,7 +161,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
     }
 
     private static void assertNoSensitiveOtherUserFields(JsonNode node) {
-        Set<String> forbidden = Set.of("email", "password", "passwordHash", "deviceToken", "deviceTokens",
+        Set<String> forbidden = Set.of("email", "phone", "password", "passwordHash", "deviceToken", "deviceTokens",
                 "tokenHash", "inviteTokenHash", "refreshToken", "readReceipts");
         if (node.isObject()) {
             Iterator<String> fields = node.fieldNames();

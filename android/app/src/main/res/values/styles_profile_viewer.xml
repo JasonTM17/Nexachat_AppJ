@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Always-dark fullscreen chrome for the profile cover/avatar photo viewer
+         so the dialog follows the same letterboxed backdrop as the media viewer. -->
+    <style name="Theme.NexaChat.ProfilePhotoViewer" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/nexa_media_meta_surface</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/nexa_media_meta_surface</item>
+        <item name="android:navigationBarColor">@color/nexa_media_meta_surface</item>
+    </style>
+</resources>

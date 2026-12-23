@@ -9,11 +9,13 @@ import com.nexachat.core.crypto.E2eeCrypto.DevicePublicKey;
 import com.nexachat.core.crypto.E2eeCrypto.EncryptedMessage;
 import com.nexachat.core.crypto.E2eeCrypto.Envelope;
 import com.nexachat.core.crypto.E2eeCrypto.KeyPair;
+import com.nexachat.core.crypto.E2eeCrypto.SigningKeyPair;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.Test;
 
@@ -62,6 +64,69 @@ public final class E2eeCryptoTest {
                 CLIENT_MESSAGE_ID, List.of(device("alice-phone", alice)));
         assertEquals("hi", crypto.decrypt(single.content(), single.envelopes(), "alice-phone",
                 alice.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID).orElseThrow());
+    }
+
+    @Test
+    public void v2RoundTripVerifiesSignatureAndPinnedSigningKey() throws Exception {
+        KeyPair alice = pair(1);
+        KeyPair bob1 = pair(2);
+        KeyPair bob2 = pair(3);
+        SigningKeyPair aliceSigning = E2eeCrypto.generateSigningKeyPair();
+        String alicePhone = "44444444-4444-4444-4444-444444444444";
+        String bobPhone = "55555555-5555-5555-5555-555555555555";
+        String bobTab = "66666666-6666-6666-6666-666666666666";
+        List<DevicePublicKey> recipients = List.of(
+                device(alicePhone, alice), device(bobPhone, bob1),
+                device(bobTab, bob2));
+        EncryptedMessage out = crypto.encryptV2("hello signed", CONVERSATION, SENDER,
+                alicePhone, aliceSigning.privateKey(), CLIENT_MESSAGE_ID, recipients);
+        assertEquals(E2eeCrypto.ENCRYPTION_V2, out.encryption());
+        assertTrue(out.content().startsWith(E2eeCrypto.CONTENT_PREFIX_V2));
+        assertEquals(3, out.envelopes().size());
+        assertTrue(E2eeCrypto.isEncryptedWireContent(out.content()));
+
+        for (int i = 0; i < recipients.size(); i++) {
+            KeyPair key = List.of(alice, bob1, bob2).get(i);
+            assertEquals("hello signed", crypto.decryptV2(out.content(), out.envelopes(),
+                    recipients.get(i).deviceId(), key.privateKey(), CONVERSATION,
+                    SENDER, CLIENT_MESSAGE_ID, null).orElseThrow());
+        }
+        Map<String, byte[]> trusted = Map.of(alicePhone, aliceSigning.publicKey());
+        assertEquals("hello signed", crypto.decryptV2(out.content(), out.envelopes(),
+                bobPhone, bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID,
+                trusted).orElseThrow());
+        // A different pinned signing key, a missing pinned device, tampered
+        // ciphertext, tampered envelope, or wrong sender/context all fail closed.
+        SigningKeyPair otherSigning = E2eeCrypto.generateSigningKeyPair();
+        assertFalse(crypto.decryptV2(out.content(), out.envelopes(), bobPhone,
+                bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID,
+                Map.of(alicePhone, otherSigning.publicKey())).isPresent());
+        assertFalse(crypto.decryptV2(out.content(), out.envelopes(), bobPhone,
+                bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID,
+                Map.of(bobPhone, aliceSigning.publicKey())).isPresent());
+        // Changing the final Base64url character can change only unused padding bits.
+        // Mutate the first ciphertext byte and the last signature byte independently.
+        byte[] wire = E2eeCrypto.b64urlDecode(
+                out.content().substring(E2eeCrypto.CONTENT_PREFIX_V2.length()));
+        for (int index : new int[] {E2eeCrypto.KEY_BYTES + E2eeCrypto.NONCE_BYTES, wire.length - 1}) {
+            byte[] changed = wire.clone();
+            changed[index] ^= 0x01;
+            String encoded = E2eeCrypto.b64url(changed);
+            assertFalse(Arrays.equals(wire, E2eeCrypto.b64urlDecode(encoded)));
+            String tampered = E2eeCrypto.CONTENT_PREFIX_V2 + encoded;
+            assertFalse(crypto.decryptV2(tampered, out.envelopes(), bobPhone,
+                    bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID, null).isPresent());
+        }
+        List<Envelope> badEnvelopes = new ArrayList<>(out.envelopes());
+        badEnvelopes.set(0, new Envelope(alicePhone, "dGFtcGVyZWQ"));
+        assertFalse(crypto.decryptV2(out.content(), badEnvelopes, bobPhone,
+                bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID, null).isPresent());
+        assertFalse(crypto.decryptV2(out.content(), out.envelopes(), bobPhone,
+                bob1.privateKey(), CONVERSATION, "99999999-9999-9999-9999-999999999999",
+                CLIENT_MESSAGE_ID, null).isPresent());
+        // The v1 decrypt path does not accept an e2ee2: wire.
+        assertFalse(crypto.decrypt(out.content(), out.envelopes(), bobPhone,
+                bob1.privateKey(), CONVERSATION, SENDER, CLIENT_MESSAGE_ID).isPresent());
     }
 
     @Test

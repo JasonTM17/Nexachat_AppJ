@@ -7,18 +7,24 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.Unit;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.SettingsRepository;
+import com.nexachat.feature.auth.CompleteProfileDisplayNameRules;
 import com.nexachat.feature.auth.AuthFieldValidators;
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
+import io.reactivex.rxjava3.observers.DisposableSingleObserver;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javax.inject.Inject;
 
 /**
@@ -28,15 +34,21 @@ import javax.inject.Inject;
 @HiltViewModel
 public final class ProfileViewModel extends ViewModel {
 
+    static final int MAX_BIO_LENGTH = 280;
+
     private final ContactsRepository contactsRepository;
     private final AuthRepository authRepository;
     private final SettingsRepository settingsRepository;
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final SerialDisposable profileLoadRequest = new SerialDisposable();
     private final MutableLiveData<UiState> mutableUiState = new MutableLiveData<>(new UiState());
     private final MutableLiveData<Boolean> showPresence = new MutableLiveData<>(true);
     private final MutableLiveData<Boolean> showSeen = new MutableLiveData<>(true);
+    private final PrivacySave presenceSave = new PrivacySave();
+    private final PrivacySave seenSave = new PrivacySave();
     private UiState currentState = mutableUiState.getValue();
     private long sessionGeneration;
+    private long profileLoadGeneration;
 
     @Inject
     public ProfileViewModel(
@@ -71,6 +83,7 @@ public final class ProfileViewModel extends ViewModel {
         disposables.add(settingsRepository.getShowSeen()
                 .subscribeOn(Schedulers.io())
                 .subscribe(showSeen::postValue, error -> { }));
+        disposables.add(profileLoadRequest);
         load();
     }
 
@@ -88,20 +101,117 @@ public final class ProfileViewModel extends ViewModel {
         return showSeen;
     }
 
+    public LiveData<PrivacySaveState> getPresenceSave() {
+        return presenceSave.updates;
+    }
+
+    public LiveData<PrivacySaveState> getSeenSave() {
+        return seenSave.updates;
+    }
+
+    /**
+     * Consumes one shared POST_NOTIFICATIONS runtime-prompt slot: records the
+     * prompt in the SettingsRepository cooldown ledger only when it is due.
+     */
+    public boolean consumeNotificationPermissionPrompt() {
+        if (!settingsRepository.shouldPromptNotificationPermission()) {
+            return false;
+        }
+        settingsRepository.recordNotificationPermissionPrompt();
+        return true;
+    }
+
     public void load() {
+        DisposableSingleObserver<Result<UserDto>> request;
+        synchronized (this) {
+            long session = sessionGeneration;
+            long generation = ++profileLoadGeneration;
+            request = new DisposableSingleObserver<>() {
+                @Override public void onSuccess(Result<UserDto> result) {
+                    completeProfileLoad(session, generation, state ->
+                            result instanceof Result.Success<?> success
+                                    ? state.withLoading(false).withUser((UserDto) success.getValue())
+                                    : state.withLoading(false).withError(
+                                            ((Result.Failure<?>) result).getError()));
+                }
+
+                @Override public void onError(Throwable error) {
+                    completeProfileLoad(session, generation, state -> state.withLoading(false)
+                            .withError(new ApiError.Network(error.getMessage())));
+                }
+            };
+            // Install before posting state or subscribing: a newer refresh, sign-out,
+            // or onCleared can cancel this request even before its IO task starts.
+            if (!profileLoadRequest.set(request)) return;
+            updateState(state -> state.withLoading(true).withError(null));
+        }
+        Single.defer(contactsRepository::getMe)
+                .subscribeOn(Schedulers.io())
+                .subscribe(request);
+    }
+
+    private synchronized void completeProfileLoad(
+            long session, long generation, UnaryOperator<UiState> reducer) {
+        if (session == sessionGeneration && generation == profileLoadGeneration) {
+            updateState(reducer);
+        }
+    }
+
+    public void startEditBio() {
+        UiState state = currentState();
+        UserDto user = state.getUser();
+        String bio = user == null || user.getBio() == null ? "" : user.getBio();
+        updateState(current -> current
+                .withEditingBio(true)
+                .withBioInput(bio)
+                .withSaveError(null));
+    }
+
+    public void onBioInputChange(String value) {
+        Objects.requireNonNull(value, "value");
+        updateState(state -> state
+                .withBioInput(value)
+                .withSaveError(null));
+    }
+
+    public void cancelEditBio() {
+        updateState(state -> state
+                .withEditingBio(false)
+                .withBioInput("")
+                .withSaveError(null));
+    }
+
+    /** A blank bio clears the text server-side; the display name is untouched. */
+    public void saveBio() {
+        UiState state = currentState();
+        if (state.isSaving()) {
+            return;
+        }
+        String bio = trimWhitespace(state.getBioInput());
+        if (bio.length() > MAX_BIO_LENGTH) {
+            updateState(current -> current.withSaveError(new ApiError.Unknown("BIO_TOO_LONG")));
+            return;
+        }
         long generation = currentSessionGeneration();
         updateStateIfCurrent(generation,
-                state -> state.withLoading(true).withError(null));
-        disposables.add(contactsRepository.getMe()
+                current -> current.withSaving(true).withSaveError(null));
+        disposables.add(contactsRepository.updateBio(bio)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateStateIfCurrent(generation, state ->
+                        result -> updateStateIfCurrent(generation, current ->
                                 result instanceof Result.Success<?> success
-                                        ? state.withLoading(false).withUser((UserDto) success.getValue())
-                                        : state.withLoading(false).withError(
+                                        ? current.withSaving(false).withEditingBio(false)
+                                                .withUser(mergeSavedBio(current.getUser(),
+                                                        (UserDto) success.getValue()))
+                                        : current.withSaving(false).withSaveError(
                                                 ((Result.Failure<?>) result).getError())),
-                        error -> updateStateIfCurrent(generation, state -> state.withLoading(false)
-                                .withError(new ApiError.Network(error.getMessage())))));
+                        error -> updateStateIfCurrent(generation, current -> current.withSaving(false)
+                                .withSaveError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /** A late bio-save response must not revert a newer name or avatar. */
+    private static UserDto mergeSavedBio(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved : current.withBio(saved.getBio());
     }
 
     public void startEditName() {
@@ -128,10 +238,24 @@ public final class ProfileViewModel extends ViewModel {
                 .withSaveError(null));
     }
 
+    /** A late name-save response must not revert a newer avatar, and vice versa. */
+    private static UserDto mergeSavedName(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved : current.withDisplayName(saved.getDisplayName());
+    }
+
+    private static UserDto mergeSavedAvatar(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved : current.withAvatarUrl(saved.getAvatarUrl());
+    }
+
     public void saveDisplayName() {
         UiState state = currentState();
         String name = trimWhitespace(state.getNameInput());
         if (name.isEmpty() || state.isSaving()) {
+            return;
+        }
+        if (CompleteProfileDisplayNameRules.problem(state.getNameInput())
+                == CompleteProfileDisplayNameRules.Problem.TOO_LONG) {
+            updateState(current -> current.withSaveError(new ApiError.Unknown("DISPLAY_NAME_TOO_LONG")));
             return;
         }
         long generation = currentSessionGeneration();
@@ -143,7 +267,8 @@ public final class ProfileViewModel extends ViewModel {
                         result -> updateStateIfCurrent(generation, current ->
                                 result instanceof Result.Success<?> success
                                         ? current.withSaving(false).withEditingName(false)
-                                                .withUser((UserDto) success.getValue())
+                                                .withUser(mergeSavedName(current.getUser(),
+                                                        (UserDto) success.getValue()))
                                         : current.withSaving(false).withSaveError(
                                                 ((Result.Failure<?>) result).getError())),
                         error -> updateStateIfCurrent(generation, current -> current.withSaving(false)
@@ -291,6 +416,11 @@ public final class ProfileViewModel extends ViewModel {
 
     /** Removes the stored phone after the fragment-level confirmation. */
     public void removePhone() {
+        removePhone(null);
+    }
+
+    /** Removes the stored phone with optional current-password confirmation. */
+    public void removePhone(@Nullable String password) {
         UiState state = currentState();
         if (state.isPhoneSaving()) {
             return;
@@ -298,7 +428,7 @@ public final class ProfileViewModel extends ViewModel {
         long generation = currentSessionGeneration();
         updateStateIfCurrent(generation,
                 current -> current.withPhoneSaving(true).withPhoneError(null));
-        disposables.add(contactsRepository.removePhone()
+        disposables.add(contactsRepository.removePhone(password)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateStateIfCurrent(generation, current ->
@@ -325,18 +455,20 @@ public final class ProfileViewModel extends ViewModel {
         boolean oldBad = oldPassword.isEmpty();
         boolean newBad = newPassword.length() < 8;
         boolean mismatch = !newPassword.equals(state.getConfirmPassword());
+        long generation = currentSessionGeneration();
         if (oldBad || newBad || mismatch) {
-            updateState(current -> current
+            updateStateIfCurrent(generation, current -> current
                     .withOldPasswordError(oldBad)
                     .withNewPasswordError(newBad)
                     .withConfirmMismatch(mismatch));
             return;
         }
-        updateState(current -> current.withPasswordSaving(true).withPasswordError(null));
+        updateStateIfCurrent(generation,
+                current -> current.withPasswordSaving(true).withPasswordError(null));
         disposables.add(authRepository.changePassword(oldPassword, newPassword)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> result instanceof Result.Success<?>
+                        result -> updateStateIfCurrent(generation, current -> result instanceof Result.Success<?>
                                 ? current.withPasswordSaving(false).withShowPasswordDialog(false)
                                         .withOldPassword("")
                                         .withNewPassword("")
@@ -344,14 +476,14 @@ public final class ProfileViewModel extends ViewModel {
                                         .withPasswordChanged(true)
                                 : current.withPasswordSaving(false).withPasswordError(
                                         ((Result.Failure<?>) result).getError())),
-                        error -> updateState(current -> current.withPasswordSaving(false)
+                        error -> updateStateIfCurrent(generation, current -> current.withPasswordSaving(false)
                                 .withPasswordError(new ApiError.Network(error.getMessage())))));
     }
 
     /** Uploads the selected avatar and stores the server-refreshed user record. */
     public void uploadAvatar(Uri uri) {
         Objects.requireNonNull(uri, "uri");
-        if (currentState().isAvatarUploading()) {
+        if (currentState().isAvatarUploading() || currentState().isCoverSaving()) {
             return;
         }
         long generation = currentSessionGeneration();
@@ -363,11 +495,41 @@ public final class ProfileViewModel extends ViewModel {
                         result -> updateStateIfCurrent(generation, state ->
                                 result instanceof Result.Success<?> success
                                         ? state.withAvatarUploading(false)
-                                                .withUser((UserDto) success.getValue())
+                                                .withUser(mergeSavedAvatar(state.getUser(),
+                                                        (UserDto) success.getValue()))
                                         : state.withAvatarUploading(false).withAvatarError(
                                                 ((Result.Failure<?>) result).getError())),
                         error -> updateStateIfCurrent(generation, state -> state.withAvatarUploading(false)
                                 .withAvatarError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /** Keep one photo mutation in flight and merge only its own field. */
+    public void saveCover(String ownerId, @Nullable byte[] jpeg) {
+        UiState before = currentState();
+        if (before.isAvatarUploading() || before.isCoverSaving() || before.getUser() == null
+                || !ownerId.equals(before.getUser().getId())) return;
+        long generation = currentSessionGeneration();
+        updateStateIfCurrent(generation, state -> state.withCoverSaving(true).withAvatarError(null));
+        Single<? extends Result<?>> request = jpeg == null
+                ? contactsRepository.removeCover() : contactsRepository.uploadCover(jpeg);
+        disposables.add(request.subscribeOn(Schedulers.io()).subscribe(
+                result -> updateStateIfCurrent(generation, state -> {
+                    UiState done = state.withCoverSaving(false);
+                    UserDto user = done.getUser();
+                    if (user == null || !ownerId.equals(user.getId())) return done;
+                    if (result instanceof Result.Failure<?> failure) {
+                        return done.withAvatarError(failure.getError());
+                    }
+                    if (jpeg == null) return done.withUser(user.withCoverUrl(null));
+                    Object value = ((Result.Success<?>) result).getValue();
+                    if (!(value instanceof com.nexachat.core.network.dto.CoverResponse response)
+                            || response.getCoverUrl() == null || response.getCoverUrl().isBlank()) {
+                        return done.withAvatarError(new ApiError.Unknown("INVALID_COVER"));
+                    }
+                    return done.withUser(user.withCoverUrl(response.getCoverUrl()));
+                }),
+                error -> updateStateIfCurrent(generation, state -> state.withCoverSaving(false)
+                        .withAvatarError(new ApiError.Network(error.getMessage())))));
     }
 
     public void consumeAvatarError() {
@@ -376,26 +538,49 @@ public final class ProfileViewModel extends ViewModel {
 
     /** The repository applies the presence change optimistically and reverts on failure. */
     public void setShowPresence(boolean value) {
-        disposables.add(settingsRepository.setShowPresence(value)
-                .subscribeOn(Schedulers.io())
-                .subscribe(
-                        result -> updateState(state -> result instanceof Result.Success<?>
-                                ? state.withSaveError(null)
-                                : state.withSaveError(((Result.Failure<?>) result).getError())),
-                        error -> updateState(state -> state.withSaveError(
-                                new ApiError.Network(error.getMessage())))));
+        savePrivacy(presenceSave, value, settingsRepository::setShowPresence);
     }
 
     /** The repository applies the seen change optimistically and reverts on failure. */
     public void setShowSeen(boolean value) {
-        disposables.add(settingsRepository.setShowSeen(value)
+        savePrivacy(seenSave, value, settingsRepository::setShowSeen);
+    }
+
+    private synchronized void savePrivacy(
+            PrivacySave save, boolean value, Function<Boolean, Single<Result<Unit>>> update) {
+        if (save.current.saving()) {
+            return;
+        }
+        long generation = sessionGeneration;
+        save.publish(new PrivacySaveState(true, null, null));
+        disposables.add(update.apply(value)
                 .subscribeOn(Schedulers.io())
-                .subscribe(
-                        result -> updateState(state -> result instanceof Result.Success<?>
-                                ? state.withSaveError(null)
-                                : state.withSaveError(((Result.Failure<?>) result).getError())),
-                        error -> updateState(state -> state.withSaveError(
-                                new ApiError.Network(error.getMessage())))));
+                // Logout can cancel from inside the tracker lock. Deliver results outside that lock.
+                .observeOn(Schedulers.io())
+                .subscribe(result -> finishPrivacySave(save, generation, value,
+                                result instanceof Result.Failure<?> failure ? failure.getError() : null),
+                        error -> finishPrivacySave(save, generation, value, new ApiError.Network(error.getMessage()))));
+    }
+
+    private synchronized void finishPrivacySave(
+            PrivacySave save, long generation, boolean value, @Nullable ApiError error) {
+        if (generation == sessionGeneration) {
+            save.publish(error == null ? PrivacySaveState.IDLE : new PrivacySaveState(false, value, error));
+        }
+    }
+
+    public record PrivacySaveState(boolean saving, @Nullable Boolean retryValue, @Nullable ApiError error) {
+        private static final PrivacySaveState IDLE = new PrivacySaveState(false, null, null);
+    }
+
+    private static final class PrivacySave {
+        private PrivacySaveState current = PrivacySaveState.IDLE;
+        private final MutableLiveData<PrivacySaveState> updates = new MutableLiveData<>(current);
+
+        private void publish(PrivacySaveState state) {
+            current = state;
+            updates.postValue(state);
+        }
     }
 
     /** Drops the previous account's cached state when the session ends. */
@@ -404,6 +589,9 @@ public final class ProfileViewModel extends ViewModel {
         // slip between the reset and the generation check that drops stale writes.
         synchronized (this) {
             sessionGeneration++;
+            profileLoadRequest.set(null);
+            presenceSave.publish(PrivacySaveState.IDLE);
+            seenSave.publish(PrivacySaveState.IDLE);
             updateState(state -> new UiState().withLoading(false));
         }
     }
@@ -415,7 +603,7 @@ public final class ProfileViewModel extends ViewModel {
                 .subscribe(ignored -> { }, error -> { }));
     }
 
-    /** Revokes every refresh token, then clears the local session. */
+    /** Revokes every refresh token, then clears the local session; a failed revoke surfaces on the next login. */
     public void logoutAll() {
         disposables.add(authRepository.logoutAll()
                 .subscribeOn(Schedulers.io())
@@ -451,7 +639,6 @@ public final class ProfileViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         disposables.clear();
-        super.onCleared();
     }
 
     private static String trimWhitespace(String value) {
@@ -478,6 +665,8 @@ public final class ProfileViewModel extends ViewModel {
         @Nullable private final ApiError error;
         private final boolean editingName;
         private final String nameInput;
+        private final boolean editingBio;
+        private final String bioInput;
         private final boolean saving;
         @Nullable private final ApiError saveError;
         private final boolean showPasswordDialog;
@@ -492,6 +681,7 @@ public final class ProfileViewModel extends ViewModel {
         private final boolean passwordChanged;
         private final boolean avatarUploading;
         @Nullable private final ApiError avatarError;
+        private final boolean coverSaving;
         private final boolean showPhoneDialog;
         private final String phoneInput;
         private final String phonePassword;
@@ -510,6 +700,8 @@ public final class ProfileViewModel extends ViewModel {
             error = builder.error;
             editingName = builder.editingName;
             nameInput = Objects.requireNonNull(builder.nameInput, "nameInput");
+            editingBio = builder.editingBio;
+            bioInput = Objects.requireNonNull(builder.bioInput, "bioInput");
             saving = builder.saving;
             saveError = builder.saveError;
             showPasswordDialog = builder.showPasswordDialog;
@@ -524,6 +716,7 @@ public final class ProfileViewModel extends ViewModel {
             passwordChanged = builder.passwordChanged;
             avatarUploading = builder.avatarUploading;
             avatarError = builder.avatarError;
+            coverSaving = builder.coverSaving;
             showPhoneDialog = builder.showPhoneDialog;
             phoneInput = Objects.requireNonNull(builder.phoneInput, "phoneInput");
             phonePassword = Objects.requireNonNull(builder.phonePassword, "phonePassword");
@@ -547,6 +740,9 @@ public final class ProfileViewModel extends ViewModel {
         public boolean isEditingName() { return editingName; }
         public boolean getEditingName() { return editingName; }
         public String getNameInput() { return nameInput; }
+        public boolean isEditingBio() { return editingBio; }
+        public boolean getEditingBio() { return editingBio; }
+        public String getBioInput() { return bioInput; }
         public boolean isSaving() { return saving; }
         public boolean getSaving() { return saving; }
         @Nullable public ApiError getSaveError() { return saveError; }
@@ -569,6 +765,9 @@ public final class ProfileViewModel extends ViewModel {
         public boolean isAvatarUploading() { return avatarUploading; }
         public boolean getAvatarUploading() { return avatarUploading; }
         @Nullable public ApiError getAvatarError() { return avatarError; }
+        public boolean isCoverSaving() { return coverSaving; }
+        /** True while the single in-flight profile photo mutation (avatar or cover) runs. */
+        public boolean isPhotoSaving() { return avatarUploading || coverSaving; }
         public boolean isShowPhoneDialog() { return showPhoneDialog; }
         public boolean getShowPhoneDialog() { return showPhoneDialog; }
         public String getPhoneInput() { return phoneInput; }
@@ -619,6 +818,14 @@ public final class ProfileViewModel extends ViewModel {
 
         public UiState withNameInput(String value) {
             return change(builder -> builder.nameInput = value);
+        }
+
+        public UiState withEditingBio(boolean value) {
+            return change(builder -> builder.editingBio = value);
+        }
+
+        public UiState withBioInput(String value) {
+            return change(builder -> builder.bioInput = value);
         }
 
         public UiState withSaving(boolean value) {
@@ -677,6 +884,10 @@ public final class ProfileViewModel extends ViewModel {
             return change(builder -> builder.avatarError = value);
         }
 
+        public UiState withCoverSaving(boolean value) {
+            return change(builder -> builder.coverSaving = value);
+        }
+
         public UiState withShowPhoneDialog(boolean value) {
             return change(builder -> builder.showPhoneDialog = value);
         }
@@ -720,6 +931,7 @@ public final class ProfileViewModel extends ViewModel {
                     && passwordSaving == that.passwordSaving
                     && passwordChanged == that.passwordChanged
                     && avatarUploading == that.avatarUploading
+                    && coverSaving == that.coverSaving
                     && showPhoneDialog == that.showPhoneDialog
                     && phoneInvalid == that.phoneInvalid
                     && phonePasswordMissing == that.phonePasswordMissing
@@ -760,6 +972,7 @@ public final class ProfileViewModel extends ViewModel {
                     passwordChanged,
                     avatarUploading,
                     avatarError,
+                    coverSaving,
                     showPhoneDialog,
                     phoneInput,
                     phonePassword,
@@ -790,6 +1003,7 @@ public final class ProfileViewModel extends ViewModel {
                     + ", passwordChanged=" + passwordChanged
                     + ", avatarUploading=" + avatarUploading
                     + ", avatarError=" + avatarError
+                    + ", coverSaving=" + coverSaving
                     + ", showPhoneDialog=" + showPhoneDialog
                     + ", phoneInput=" + phoneInput
                     + ", phonePassword=<redacted>"
@@ -805,6 +1019,8 @@ public final class ProfileViewModel extends ViewModel {
             @Nullable private ApiError error;
             private boolean editingName;
             private String nameInput = "";
+            private boolean editingBio;
+            private String bioInput = "";
             private boolean saving;
             @Nullable private ApiError saveError;
             private boolean showPasswordDialog;
@@ -819,6 +1035,7 @@ public final class ProfileViewModel extends ViewModel {
             private boolean passwordChanged;
             private boolean avatarUploading;
             @Nullable private ApiError avatarError;
+            private boolean coverSaving;
             private boolean showPhoneDialog;
             private String phoneInput = "";
             private String phonePassword = "";
@@ -835,6 +1052,8 @@ public final class ProfileViewModel extends ViewModel {
                 error = source.error;
                 editingName = source.editingName;
                 nameInput = source.nameInput;
+                editingBio = source.editingBio;
+                bioInput = source.bioInput;
                 saving = source.saving;
                 saveError = source.saveError;
                 showPasswordDialog = source.showPasswordDialog;
@@ -849,6 +1068,7 @@ public final class ProfileViewModel extends ViewModel {
                 passwordChanged = source.passwordChanged;
                 avatarUploading = source.avatarUploading;
                 avatarError = source.avatarError;
+                coverSaving = source.coverSaving;
                 showPhoneDialog = source.showPhoneDialog;
                 phoneInput = source.phoneInput;
                 phonePassword = source.phonePassword;

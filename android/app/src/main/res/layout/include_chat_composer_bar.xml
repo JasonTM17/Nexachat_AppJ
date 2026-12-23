@@ -7,104 +7,146 @@
     android:background="@drawable/bg_chat_composer"
     android:gravity="bottom"
     android:minHeight="@dimen/composer_min_height"
-    android:orientation="horizontal"
+    android:orientation="vertical"
     android:paddingHorizontal="@dimen/space_sm"
     android:paddingVertical="@dimen/space_xs">
 
-    <ImageButton
-        android:id="@+id/attachButton"
-        android:layout_width="@dimen/min_touch_target"
-        android:layout_height="@dimen/min_touch_target"
-        android:background="?attr/selectableItemBackground"
-        android:contentDescription="@string/cd_attach"
-        android:padding="@dimen/list_item_padding_vertical"
-        android:src="@drawable/ic_add"
-        app:tint="?attr/colorOnSurfaceVariant" />
-
-    <com.google.android.material.textfield.TextInputEditText
-        android:id="@+id/messageInput"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/space_xs"
-        android:layout_weight="1"
-        android:background="@drawable/bg_composer_field"
-        android:hint="@string/chat_input_hint"
-        android:inputType="textCapSentences|textMultiLine"
-        android:imeOptions="actionNone|flagNoExtractUi"
-        android:gravity="start|center_vertical"
-        android:maxLines="6"
-        android:minHeight="@dimen/min_touch_target"
-        android:paddingHorizontal="@dimen/bubble_content_inset"
-        android:paddingVertical="@dimen/space_sm"
-        android:textColor="?attr/colorOnSurface"
-        android:textColorHint="?attr/colorOnSurfaceVariant" />
-
     <LinearLayout
-        android:id="@+id/recordingOverlay"
-        android:layout_width="0dp"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="@dimen/space_xs"
-        android:layout_weight="1"
-        android:background="@drawable/bg_composer_pill"
-        android:gravity="center_vertical"
-        android:minHeight="@dimen/min_touch_target"
-        android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/bubble_content_inset"
-        android:paddingVertical="@dimen/space_sm"
-        android:visibility="gone">
+        android:gravity="bottom"
+        android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/recordingDot"
-            android:layout_width="12dp"
-            android:layout_height="12dp"
-            android:importantForAccessibility="no"
-            android:src="@drawable/bg_recording_dot" />
+        <ImageButton
+            android:id="@+id/attachButton"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/cd_attach"
+            android:padding="@dimen/list_item_padding_vertical"
+            android:src="@drawable/ic_add"
+            app:tint="?attr/colorPrimary" />
 
-        <TextView
-            android:id="@+id/recordingDuration"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
-            android:text="@string/voice_recording_duration_zero"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/colorError" />
+        <ImageButton
+            android:id="@+id/cameraButton"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/cd_camera_capture"
+            android:padding="@dimen/list_item_padding_vertical"
+            android:src="@drawable/ic_camera_alt"
+            app:tint="?attr/colorPrimary" />
 
-        <TextView
-            android:id="@+id/recordingCancelLabel"
+        <ImageButton
+            android:id="@+id/stickerButton"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="?attr/selectableItemBackground"
+            android:contentDescription="@string/cd_sticker_button"
+            android:padding="@dimen/list_item_padding_vertical"
+            android:src="@drawable/ic_sticker_24"
+            app:tint="?attr/colorPrimary" />
+
+        <com.google.android.material.textfield.TextInputEditText
+            android:id="@+id/messageInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/space_xs"
             android:layout_weight="1"
-            android:gravity="end"
-            android:text="@string/voice_slide_to_cancel"
-            android:textAppearance="?attr/textAppearanceBodySmall"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            android:background="@drawable/bg_composer_pill"
+            android:hint="@string/chat_input_hint"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:scrollbars="vertical"
+            android:inputType="textCapSentences|textMultiLine"
+            android:imeOptions="actionNone|flagNoExtractUi"
+            android:gravity="start|center_vertical"
+            android:maxLines="6"
+            android:minHeight="@dimen/min_touch_target"
+            android:paddingHorizontal="@dimen/bubble_content_inset"
+            android:paddingVertical="@dimen/space_sm"
+            android:textColor="?attr/colorOnSurface"
+            android:textColorHint="?attr/colorOnSurfaceVariant" />
+
+        <LinearLayout
+            android:id="@+id/recordingOverlay"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/space_xs"
+            android:layout_weight="1"
+            android:background="@drawable/bg_composer_pill"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/min_touch_target"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/bubble_content_inset"
+            android:paddingVertical="@dimen/space_sm"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/recordingDot"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/bg_recording_dot" />
+
+            <TextView
+                android:id="@+id/recordingDuration"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_sm"
+                android:text="@string/voice_recording_duration_zero"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorError" />
+
+            <TextView
+                android:id="@+id/recordingCancelLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_sm"
+                android:layout_weight="1"
+                android:gravity="end"
+                android:text="@string/voice_slide_to_cancel"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
+
+        <FrameLayout
+            android:id="@+id/composerActionSlot"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target">
+
+            <com.nexachat.feature.chat.adapter.ChatActionImageButton
+                android:id="@+id/sendButton"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_send_button"
+                android:contentDescription="@string/cd_send"
+                android:padding="@dimen/list_item_padding_vertical"
+                android:src="@drawable/ic_send"
+                android:visibility="gone"
+                app:tint="@color/brand_on_fill" />
+
+            <com.nexachat.feature.chat.adapter.ChatActionImageButton
+                android:id="@+id/micButton"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_mic_button"
+                android:contentDescription="@string/cd_record_voice"
+                android:padding="@dimen/list_item_padding_vertical"
+                android:src="@drawable/ic_mic"
+                android:visibility="visible"
+                app:tint="?attr/colorOnPrimaryContainer" />
+        </FrameLayout>
     </LinearLayout>
 
-    <FrameLayout
-        android:id="@+id/composerActionSlot"
-        android:layout_width="@dimen/min_touch_target"
-        android:layout_height="@dimen/min_touch_target">
-
-        <com.nexachat.feature.chat.adapter.ChatActionImageButton
-            android:id="@+id/sendButton"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_send_button"
-            android:contentDescription="@string/cd_send"
-            android:padding="@dimen/list_item_padding_vertical"
-            android:src="@drawable/ic_send"
-            android:visibility="gone"
-            app:tint="@color/brand_on_fill" />
-
-        <com.nexachat.feature.chat.adapter.ChatActionImageButton
-            android:id="@+id/micButton"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="@drawable/bg_mic_button"
-            android:contentDescription="@string/cd_record_voice"
-            android:padding="@dimen/list_item_padding_vertical"
-            android:src="@drawable/ic_mic"
-            android:visibility="visible"
-            app:tint="?attr/colorOnPrimaryContainer" />
-    </FrameLayout>
+    <TextView
+        android:id="@+id/safetyWarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:background="?attr/colorErrorContainer"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/space_sm"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?attr/colorOnErrorContainer"
+        android:visibility="gone" />
 </LinearLayout>

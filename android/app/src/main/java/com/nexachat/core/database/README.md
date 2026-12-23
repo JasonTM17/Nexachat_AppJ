@@ -4,11 +4,13 @@ Contents:
 
 - `AppDatabase` — Room database, the app's local source of truth (offline-first:
   UI renders Room streams; restart loses nothing); `DatabaseModule` provides it through Hilt
-- `DatabaseEncryption` / `DatabasePassphraseStore` — SQLCipher at-rest encryption (audit
-  F-01): the DB is opened via `SupportFactory` with a random 32-byte raw key sealed by the
-  existing AndroidKeyStore AES/GCM `TokenCipher`; a legacy plaintext `nexachat.db` is
-  exported into an encrypted copy (row counts verified) before the plaintext file is
-  replaced. Room schema version is unchanged — a cipher change is not a schema change.
+- `DatabaseEncryption` and `DatabasePassphraseStore` open Room through SQLCipher.
+  AndroidKeyStore protects the random 32-byte key. New databases use the raw key.
+  Some development builds used the same sealed bytes as a SQLCipher passphrase.
+  A read-only check selects the compatible format before Room opens an existing
+  encrypted file. If neither format works, opening stops and the file is preserved.
+  Legacy plaintext databases are exported to an encrypted copy. The app checks row
+  counts before replacing the plaintext file. These paths keep Room schema v24.
 - Entities — `ConversationEntity`, `MessageEntity`, `MessageReactionEntity`,
   `PinnedMessageEntity`, `UserEntity`, `CallLogEntity`, `OutboxEntity`,
   `OfflineOutboxEntity`, `SyncCursorEntity`

@@ -11,16 +11,17 @@ import org.springframework.stereotype.Service;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Filesystem-backed {@link StorageService}: writes below
@@ -69,9 +70,7 @@ public class LocalStorageService implements StorageService {
         if (sniffed == null) {
             throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
         }
-        String safeDirectory = StorageContentPolicy.safeSubdir(subdir);
-        String storageKey = safeDirectory + "/" + UUID.randomUUID()
-                + StorageContentPolicy.extensionFor(sniffed);
+        String storageKey = StorageContentPolicy.newStorageKey(subdir, sniffed);
         Path target = root.resolve(storageKey).normalize();
         if (!target.startsWith(root)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
@@ -83,6 +82,45 @@ public class LocalStorageService implements StorageService {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
         }
         return new StoredFile(storageKey, bytes.length, sniffed);
+    }
+
+    @Override
+    public StoredFile storeStillImage(String subdir, Path source) {
+        var image = StorageContentPolicy.inspectStillImage(source);
+        return storeVerifiedFile(subdir, image.mimeType(), image.sizeBytes(), source);
+    }
+
+    @Override
+    public StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        return storeVerifiedFile(subdir, "video/mp4", video.sizeBytes(), source);
+    }
+
+    private StoredFile storeVerifiedFile(String subdir, String mimeType, long sizeBytes, Path source) {
+        String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
+        Path target = root.resolve(key).normalize();
+        if (!target.startsWith(root)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        boolean created = false;
+        try {
+            Files.createDirectories(target.getParent());
+            try (OutputStream output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
+                    StandardOpenOption.WRITE)) {
+                created = true;
+                Files.copy(source, output);
+            }
+        } catch (IOException failure) {
+            if (created) {
+                try {
+                    Files.deleteIfExists(target);
+                } catch (IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+        return new StoredFile(key, sizeBytes, mimeType);
     }
 
     @Override
@@ -202,15 +240,14 @@ public class LocalStorageService implements StorageService {
     }
 
     @Override
-    public boolean deleteIfExists(String storageKey) {
+    public void deleteIfExists(String storageKey) {
         Path target = resolveDeletionPath(storageKey);
         if (target == null) {
-            return false;
+            return;
         }
         try {
-            return Files.deleteIfExists(target);
+            Files.deleteIfExists(target);
         } catch (NoSuchFileException ex) {
-            return false;
         } catch (IOException ex) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to delete stored file");
         }
@@ -324,6 +361,57 @@ public class LocalStorageService implements StorageService {
     @Override
     public String resolveUrl(String storageKey) {
         return "/api/v1/files/" + storageKey;
+    }
+
+    @Override
+    public ObjectMetadata headObject(String storageKey) {
+        Path target = resolveExactPath(storageKey);
+        try {
+            return new ObjectMetadata(Files.size(target), null);
+        } catch (NoSuchFileException ex) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        } catch (IOException ex) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to inspect stored file");
+        }
+    }
+
+    @Override
+    public StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
+        return copyStoredObjectTo(sourceStorageKey,
+                StorageContentPolicy.newStorageKey(subdir, mime), expectedMimeType);
+    }
+
+    @Override
+    public StoredFile copyStoredObjectTo(String sourceStorageKey, String destinationStorageKey,
+                                         String expectedMimeType) {
+        Path source = resolveExactPath(sourceStorageKey);
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
+        if (!StorageContentPolicy.isCanonicalStorageKey(destinationStorageKey)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        String destKey = destinationStorageKey;
+        Path target = root.resolve(destKey).normalize();
+        if (!target.startsWith(root)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        try {
+            long size = Files.size(source);
+            if (size > MAX_FILE_SIZE_BYTES) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target);
+            return new StoredFile(destKey, size, mime);
+        } catch (NoSuchFileException ex) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        } catch (IOException ex) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to copy stored file");
+        }
     }
 
     private static void requirePositive(int value, String name) {

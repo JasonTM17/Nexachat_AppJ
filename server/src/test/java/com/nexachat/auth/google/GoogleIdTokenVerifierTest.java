@@ -4,6 +4,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
@@ -146,6 +147,21 @@ class GoogleIdTokenVerifierTest {
     }
 
     @Test
+    void requiresAnExpirationClaim() {
+        Jwt claims = Jwt.withTokenValue("local validation fixture")
+                .header("alg", "RS256")
+                .issuer("https://accounts.google.com")
+                .audience(List.of(GoogleTestKeys.AUDIENCE))
+                .subject(GoogleTestKeys.SUBJECT)
+                .issuedAt(Instant.now().minusSeconds(5))
+                .build();
+
+        var result = GoogleIdTokenValidators.forAudience(GoogleTestKeys.AUDIENCE).validate(claims);
+
+        assertThat(result.hasErrors()).isTrue();
+    }
+
+    @Test
     void rejectsATokenSignedByAnUnknownKey() {
         String token = GoogleTestKeys.token(claims -> {
             claims.nonce = NONCE;
@@ -189,6 +205,20 @@ class GoogleIdTokenVerifierTest {
         assertFailed("x".repeat(9000), NONCE);
         assertFailed("not-a-jwt", NONCE);
         assertFailed(null, NONCE);
+    }
+
+    @Test
+    void truncatesLongDisplayNamesWithoutSplittingUtf16SurrogatePairs() {
+        String rawName = "a".repeat(59) + "\uD83D\uDE00";
+        String token = GoogleTestKeys.token(claims -> {
+            claims.nonce = NONCE;
+            claims.mutate = builder -> builder.claim("name", rawName);
+        });
+
+        GoogleIdTokenClaims verified = verifier.verify(token, NONCE);
+
+        assertThat(verified.name()).isEqualTo("a".repeat(59));
+        assertThat(Character.isHighSurrogate(verified.name().charAt(verified.name().length() - 1))).isFalse();
     }
 
     private void assertFailed(String token, String nonce) {

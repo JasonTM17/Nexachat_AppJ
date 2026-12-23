@@ -103,6 +103,35 @@ public final class SharedStateViewsLayoutContractTest {
     }
 
     @Test
+    public void emptyStateScrollsWhenContentOutgrowsViewport() throws Exception {
+        Document doc = parse(new File(resDir, "layout/view_empty_state.xml"));
+        Element root = doc.getDocumentElement();
+        assertEquals("large-font empty states must remain reachable in short viewports",
+                "androidx.core.widget.NestedScrollView", root.getTagName());
+        assertEquals("the centered content should fill tall viewports",
+                "true", root.getAttributeNS(NS_ANDROID, "fillViewport"));
+
+        Element column = null;
+        NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i).getNodeType() == Node.ELEMENT_NODE) {
+                column = (Element) children.item(i);
+                break;
+            }
+        }
+        assertNotNull("empty state content column", column);
+        assertEquals("LinearLayout", column.getTagName());
+        assertEquals("vertical", column.getAttributeNS(NS_ANDROID, "orientation"));
+        assertEquals("center", column.getAttributeNS(NS_ANDROID, "gravity"));
+        assertEquals("wrap_content", column.getAttributeNS(NS_ANDROID, "layout_height"));
+
+        for (String id : new String[] {"emptyTitle", "emptyMessage", "emptyAction"}) {
+            assertNotNull("scroll container must still expose #" + id,
+                    findElementById(root, id));
+        }
+    }
+
+    @Test
     public void emptyIconStaysHiddenUntilAnIconIsSet() throws Exception {
         Document doc = parse(new File(resDir, "layout/view_empty_state.xml"));
         Element icon = findElementById(doc.getDocumentElement(), "emptyIcon");
@@ -172,6 +201,18 @@ public final class SharedStateViewsLayoutContractTest {
         assertInflates("EmptyStateView.java", "R.layout.view_empty_state", "R.id.emptyMessage");
         assertInflates("EmptyStateView.java", "R.layout.view_empty_state", "R.id.emptyTitle");
         assertInflates("ErrorStateView.java", "R.layout.view_error_state", "R.id.errorMessage");
+    }
+
+    @Test
+    public void emptyStateExposesCompactModeForTightCollapsingHeaders() throws Exception {
+        Document doc = parse(new File(resDir, "layout/view_empty_state.xml"));
+        Element column = findElementById(doc.getDocumentElement(), "emptyContentColumn");
+        assertNotNull("view_empty_state.xml must expose #emptyContentColumn", column);
+        String source = readJava("EmptyStateView.java");
+        assertTrue("EmptyStateView must expose setCompact(boolean)",
+                source.contains("public void setCompact(boolean compact)"));
+        assertTrue("EmptyStateView must toggle #emptyContentColumn gravity in compact mode",
+                source.contains("R.id.emptyContentColumn") && source.contains("Gravity.TOP"));
     }
 
     private void assertInflates(String classFile, String layoutRef, String idRef) throws Exception {

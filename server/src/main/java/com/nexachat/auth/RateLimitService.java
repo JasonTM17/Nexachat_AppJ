@@ -39,6 +39,7 @@ public class RateLimitService {
     private final long idleTtlNanos;
     private final TimeMeter timeMeter;
     private final Object bucketLock = new Object();
+    private final java.util.List<Runnable> resetHooks = new java.util.concurrent.CopyOnWriteArrayList<>();
     private long operations;
 
     /**
@@ -151,6 +152,17 @@ public class RateLimitService {
         synchronized (bucketLock) {
             buckets.clear();
         }
+        resetHooks.forEach(Runnable::run);
+    }
+
+    public void addResetHook(Runnable hook) {
+        if (hook != null) {
+            resetHooks.add(hook);
+        }
+    }
+
+    TimeMeter timeMeter() {
+        return timeMeter;
     }
 
     /**

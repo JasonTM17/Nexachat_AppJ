@@ -33,6 +33,7 @@ public final class AuthFieldValidatorsTest {
     @Test
     public void normalizeE164_completesVietnameseNationalNumbers() {
         assertEquals("+84901234567", AuthFieldValidators.normalizeE164("0901234567"));
+        assertEquals("+84140123456", AuthFieldValidators.normalizeLoginIdentifier("0140 123 456"));
         assertEquals("+84905123456", AuthFieldValidators.normalizeE164(" 0905 123.456 "));
         assertTrue(AuthFieldValidators.isLoginIdentifier(AuthFieldValidators.normalizeLoginIdentifier("0901234567")));
     }

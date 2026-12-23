@@ -60,6 +60,15 @@ public final class IncomingCallGateTest {
     }
 
     @Test
+    public void backIsConsumedOnlyWhileIncomingCallIsStillRinging() {
+        assertTrue(IncomingCallGate.consumesBackWhileRinging(ringing()));
+        assertTrue(IncomingCallGate.consumesBackWhileRinging(pending()));
+        assertFalse(IncomingCallGate.consumesBackWhileRinging(connecting()));
+        assertFalse(IncomingCallGate.consumesBackWhileRinging(idle()));
+        assertFalse(IncomingCallGate.consumesBackWhileRinging(null));
+    }
+
+    @Test
     public void onStartGateKeepsEveryGateExceptTheRingingRecheck() {
         assertEquals(IncomingCallGate.Decision.ALL_CLEAR,
                 IncomingCallGate.decideOnStart(connecting(), true, false, true, true));

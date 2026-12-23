@@ -87,6 +87,24 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
+    void callExpirySweepAcceptsOnlyTheIndexedRootAndBoundedBatch() {
+        assertThatCode(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 100))
+                .doesNotThrowAnyException();
+        assertThatCode(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 500))
+                .doesNotThrowAnyException();
+        assertThatThrownBy(() -> FirebaseRtdbRestClient.validateSweep("calls/" + USER_ID, "expiresAt", 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FirebaseRtdbRestClient.validateSweep("calls/", "expiresAt", 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FirebaseRtdbRestClient.validateSweep("calls", "updatedAt", 100))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 501))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void callStatusProjectionRequiresOnlyBoundedParticipantFields() {
         Map<String, Object> call = new LinkedHashMap<>();
         call.put("cid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");

@@ -11,7 +11,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException;
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 
 /**
@@ -70,14 +73,67 @@ public final class DatabaseEncryption {
      */
     public static SupportSQLiteOpenHelper.Factory encryptedFactory(
             @NonNull Context context, @NonNull byte[] passphrase) {
-        SupportOpenHelperFactory delegate = new SupportOpenHelperFactory(rawKey(passphrase));
-        return configuration -> {
-            if (DB_NAME.equals(configuration.name)) {
-                loadNativeLibs(context);
+        return configuration -> createEncryptedHelper(context, configuration, passphrase);
+    }
+
+    /**
+     * Lazy variant for production: the passphrase supplier, SQLCipher native load,
+     * existing-file key check and plaintext migration run when Room first opens the
+     * database on its query executor, never during Application/Activity injection.
+     */
+    public static SupportSQLiteOpenHelper.Factory lazyEncryptedFactory(
+            @NonNull Context context, @NonNull Supplier<byte[]> passphraseSupplier) {
+        Context appContext = Objects.requireNonNull(context, "context")
+                .getApplicationContext();
+        Context resolved = appContext == null ? context : appContext;
+        Objects.requireNonNull(passphraseSupplier, "passphraseSupplier");
+        return configuration -> new LazySupportSQLiteOpenHelper(
+                Objects.requireNonNull(configuration.name, "configuration.name"),
+                () -> createEncryptedHelper(resolved, configuration, passphraseSupplier.get()));
+    }
+
+    private static SupportSQLiteOpenHelper createEncryptedHelper(
+            @NonNull Context context,
+            @NonNull SupportSQLiteOpenHelper.Configuration configuration,
+            @NonNull byte[] passphrase) {
+        byte[] key = rawKey(passphrase);
+        if (DB_NAME.equals(configuration.name)) {
+            loadNativeLibs(context);
+            File file = context.getDatabasePath(DB_NAME);
+            if (file.isFile() && file.length() > 0 && !hasPlaintextSqliteHeader(file)) {
+                key = existingDatabaseKey(file, passphrase, key);
+            } else {
                 migratePlaintextDatabaseIfNeeded(context, passphrase);
             }
-            return delegate.create(configuration);
-        };
+        }
+        return new SupportOpenHelperFactory(key).create(configuration);
+    }
+
+    /**
+     * Early development installs used SQLCipher's passphrase derivation with the
+     * same sealed bytes. Select the encoding before Room can run migrations.
+     * Never rekey, recreate or invoke a destructive corruption handler here.
+     */
+    private static byte[] existingDatabaseKey(File file, byte[] passphrase, byte[] raw) {
+        try {
+            verifyReadable(file, raw);
+            return raw;
+        } catch (SQLiteNotADatabaseException incompatibleKey) {
+            verifyReadable(file, passphrase);
+            return passphrase.clone();
+        }
+    }
+
+    private static void verifyReadable(File file, byte[] key) {
+        SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), key.clone(),
+                null, SQLiteDatabase.OPEN_READONLY, (database, error) -> {
+                    throw error;
+                }, null);
+        try {
+            queryLong(db, "SELECT COUNT(*) FROM sqlite_master");
+        } finally {
+            db.close();
+        }
     }
 
     /**

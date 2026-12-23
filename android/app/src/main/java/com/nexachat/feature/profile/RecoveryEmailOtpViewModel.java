@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailResponse;
+import com.nexachat.data.RecoveryEmailReauthStore;
 import com.nexachat.data.RecoveryEmailRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -29,6 +30,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
     public static final int RESEND_COOLDOWN_SECONDS = 60;
 
     private final RecoveryEmailRepository repository;
+    private final RecoveryEmailReauthStore reauthStore;
     private final SavedStateHandle savedState;
     private final Clock clock;
     private final Scheduler tickerScheduler;
@@ -40,23 +42,27 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
     @Inject
     public RecoveryEmailOtpViewModel(
             RecoveryEmailRepository repository,
-            SavedStateHandle savedState) {
-        this(repository, savedState, Clock.systemUTC(), Schedulers.computation());
+            SavedStateHandle savedState,
+            RecoveryEmailReauthStore reauthStore) {
+        this(repository, savedState, reauthStore, Clock.systemUTC(), Schedulers.computation());
     }
 
     RecoveryEmailOtpViewModel(
             RecoveryEmailRepository repository,
             SavedStateHandle savedState,
+            RecoveryEmailReauthStore reauthStore,
             Clock clock) {
-        this(repository, savedState, clock, Schedulers.computation());
+        this(repository, savedState, reauthStore, clock, Schedulers.computation());
     }
 
     RecoveryEmailOtpViewModel(
             RecoveryEmailRepository repository,
             SavedStateHandle savedState,
+            RecoveryEmailReauthStore reauthStore,
             Clock clock,
             Scheduler tickerScheduler) {
         this.repository = Objects.requireNonNull(repository);
+        this.reauthStore = Objects.requireNonNull(reauthStore);
         this.savedState = Objects.requireNonNull(savedState);
         this.clock = Objects.requireNonNull(clock);
         this.tickerScheduler = Objects.requireNonNull(tickerScheduler);
@@ -78,6 +84,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
         updateState(state -> state
                 .withOtp(sanitized)
                 .withCodeError(false)
+                .withReauthPasswordMissing(false)
                 .withError(null));
     }
 
@@ -96,6 +103,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
                             if (result instanceof Result.Success<?> success) {
                                 VerifyRecoveryEmailResponse body =
                                         (VerifyRecoveryEmailResponse) success.getValue();
+                                reauthStore.clear();
                                 return current.withVerifying(false)
                                         .withVerifiedEmail(body.getEmail())
                                         .withOtp("")
@@ -120,8 +128,20 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
         if (email.isEmpty()) {
             return;
         }
-        updateState(current -> current.withResending(true).withError(null).withCodeError(false));
-        disposables.add(repository.requestVerificationCode(email)
+        String password = reauthStore.currentPassword();
+        if (password == null || password.isEmpty()) {
+            updateState(current -> current
+                    .withResending(false)
+                    .withError(null)
+                    .withReauthPasswordMissing(true));
+            return;
+        }
+        updateState(current -> current
+                .withResending(true)
+                .withError(null)
+                .withCodeError(false)
+                .withReauthPasswordMissing(false));
+        disposables.add(repository.requestVerificationCode(email, password)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
@@ -210,7 +230,6 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
     protected void onCleared() {
         stopTicker();
         disposables.clear();
-        super.onCleared();
     }
 
     public static final class UiState {
@@ -223,6 +242,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
         @Nullable private final ApiError error;
         private final boolean verified;
         @Nullable private final String verifiedEmail;
+        private final boolean reauthPasswordMissing;
 
         public UiState() {
             email = "";
@@ -234,6 +254,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
             error = null;
             verified = false;
             verifiedEmail = null;
+            reauthPasswordMissing = false;
         }
 
         private UiState(
@@ -245,7 +266,8 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
                 boolean codeError,
                 @Nullable ApiError error,
                 boolean verified,
-                @Nullable String verifiedEmail) {
+                @Nullable String verifiedEmail,
+                boolean reauthPasswordMissing) {
             this.email = email;
             this.otp = otp;
             this.resendSecondsRemaining = resendSecondsRemaining;
@@ -255,6 +277,7 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
             this.error = error;
             this.verified = verified;
             this.verifiedEmail = verifiedEmail;
+            this.reauthPasswordMissing = reauthPasswordMissing;
         }
 
         public String getEmail() {
@@ -295,57 +318,69 @@ public final class RecoveryEmailOtpViewModel extends ViewModel {
             return verifiedEmail;
         }
 
+        /** The process forgot the current password before an OTP resend. */
+        public boolean isReauthPasswordMissing() {
+            return reauthPasswordMissing;
+        }
+
         public UiState withEmail(String value) {
             return new UiState(
                     value, otp, resendSecondsRemaining, verifying, resending,
-                    codeError, error, verified, verifiedEmail);
+                    codeError, error, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withOtp(String value) {
             return new UiState(
                     email, value, resendSecondsRemaining, verifying, resending,
-                    codeError, error, verified, verifiedEmail);
+                    codeError, error, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withResendSecondsRemaining(int value) {
             return new UiState(
-                    email, otp, value, verifying, resending, codeError, error, verified, verifiedEmail);
+                    email, otp, value, verifying, resending, codeError, error, verified, verifiedEmail,
+                    reauthPasswordMissing);
         }
 
         public UiState withVerifying(boolean value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, value, resending,
-                    codeError, error, verified, verifiedEmail);
+                    codeError, error, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withResending(boolean value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, verifying, value,
-                    codeError, error, verified, verifiedEmail);
+                    codeError, error, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withCodeError(boolean value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, verifying, resending,
-                    value, error, verified, verifiedEmail);
+                    value, error, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withError(@Nullable ApiError value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, verifying, resending,
-                    codeError, value, verified, verifiedEmail);
+                    codeError, value, verified, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withVerified(boolean value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, verifying, resending,
-                    codeError, error, value, verifiedEmail);
+                    codeError, error, value, verifiedEmail, reauthPasswordMissing);
         }
 
         public UiState withVerifiedEmail(@Nullable String value) {
             return new UiState(
                     email, otp, resendSecondsRemaining, verifying, resending,
-                    codeError, error, verified, value);
+                    codeError, error, verified, value, reauthPasswordMissing);
+        }
+
+        public UiState withReauthPasswordMissing(boolean value) {
+            return new UiState(
+                    email, otp, resendSecondsRemaining, verifying, resending,
+                    codeError, error, verified, verifiedEmail, value);
         }
     }
 }

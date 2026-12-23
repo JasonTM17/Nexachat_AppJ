@@ -3,8 +3,7 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
     <com.google.android.material.appbar.AppBarLayout
         android:id="@+id/appBar"
@@ -16,8 +15,9 @@
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="wrap_content"
             android:background="?attr/colorSurface"
+            android:minHeight="@dimen/app_bar_min_height"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:navigationContentDescription="@string/cd_back"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
@@ -37,6 +37,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:background="@drawable/bg_search_pill"
                 android:clickable="true"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:contentDescription="@string/inbox_search_hint"
                 android:focusable="true"
@@ -66,12 +67,35 @@
             </LinearLayout>
 
             <com.nexachat.core.ui.components.SettingsRowView
+                android:id="@+id/friendsEntry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_md"
+                android:layout_marginTop="@dimen/space_sm"
+                android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground" />
+
+            <com.nexachat.core.ui.components.SettingsRowView
                 android:id="@+id/addContactEntry"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:layout_marginTop="@dimen/space_sm"
                 android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground" />
+
+            <com.nexachat.core.ui.components.SettingsRowView
+                android:id="@+id/scanQrEntry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_md"
+                android:layout_marginTop="@dimen/space_sm"
+                android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:foreground="?attr/selectableItemBackground" />
 
@@ -82,6 +106,7 @@
                 android:layout_marginHorizontal="@dimen/space_md"
                 android:layout_marginTop="@dimen/space_sm"
                 android:background="@drawable/bg_grouped_list_band"
+                tools:targetApi="s"
                 android:clipToOutline="true"
                 android:foreground="?attr/selectableItemBackground" />
         </LinearLayout>
@@ -92,7 +117,7 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_marginHorizontal="@dimen/space_md"
-        android:clipToPadding="false"
+        android:clipToPadding="true"
         android:paddingBottom="@dimen/space_lg"
         app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 

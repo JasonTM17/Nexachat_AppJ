@@ -33,7 +33,7 @@ class RagStatsAuthorizationIT extends SecurityITBase {
 
     @Test
     void ragStatsIsAllowedForTheConfiguredAdmin() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
 
         mockMvc.perform(get("/api/v1/rag/stats").header("Authorization", "Bearer " + admin.accessToken()))
                 .andExpect(status().isOk())

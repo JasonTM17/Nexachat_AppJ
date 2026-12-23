@@ -14,6 +14,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,11 +29,13 @@ class RagEmbeddingServiceBackfillTest {
     private InMemoryRagMessageIndex index;
     private RagEmbeddingService embeddings;
     private final AtomicReference<String> lastRequestBody = new AtomicReference<>();
+    private final AtomicInteger requestCount = new AtomicInteger();
 
     @BeforeEach
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/embeddings", exchange -> {
+            requestCount.incrementAndGet();
             lastRequestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             byte[] payload = responsePayload();
             exchange.getResponseHeaders().add("Content-Type", "application/json");
@@ -77,6 +80,7 @@ class RagEmbeddingServiceBackfillTest {
         int indexed = embeddings.backfill();
 
         assertThat(indexed).isPositive();
+        assertThat(requestCount.get()).isZero();
         assertThat(lastRequestBody.get()).isNull();
         assertThat(index.loadVectors(LocalLexicalEmbedding.ID, List.of(messageId))).containsKey(messageId);
         assertThat(index.loadVectors(providersExternalId(), List.of(messageId))).isEmpty();

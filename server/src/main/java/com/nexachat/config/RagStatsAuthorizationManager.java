@@ -64,15 +64,25 @@ public class RagStatsAuthorizationManager implements AuthorizationManager<Reques
     }
 
     @Override
-    public AuthorizationDecision check(Supplier<Authentication> authentication,
+    public AuthorizationDecision authorize(Supplier<? extends Authentication> authentication,
                                        RequestAuthorizationContext context) {
         Authentication auth = authentication.get();
         if (auth == null || !(auth.getPrincipal() instanceof JwtPrincipal principal)) {
             return new AuthorizationDecision(false);
         }
         boolean admin = userRepository.findById(principal.userId())
-                .map(user -> (user.getPhone() != null && adminPhones.contains(user.getPhone()))
-                        || (user.hasVerifiedEmail() && adminEmails.contains(user.getEmail())))
+                .map(user -> {
+                    // A configured phone is never OTP-verified at registration. Require
+                    // an actual staff role (promoted by AdminRoleBootstrap at startup
+                    // for operator-seeded phones, or by verified-email sign-in) so a
+                    // newly self-registered account cannot read operator telemetry
+                    // merely by claiming a configured number.
+                    if (user.getRole() == null || user.getRole() == User.Role.USER) {
+                        return false;
+                    }
+                    return (user.getPhone() != null && adminPhones.contains(user.getPhone()))
+                            || (user.hasVerifiedEmail() && adminEmails.contains(user.getEmail()));
+                })
                 .orElse(false);
         if (!admin) {
             log.warn("Denied an operator endpoint to a non-admin caller");

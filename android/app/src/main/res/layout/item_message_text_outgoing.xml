@@ -27,22 +27,77 @@
         app:layout_constraintWidth_max="@dimen/bubble_max_width"
         android:orientation="vertical"
         android:paddingHorizontal="@dimen/bubble_content_inset"
-        android:paddingVertical="@dimen/space_sm"
+        android:minHeight="@dimen/min_touch_target"
+        android:paddingVertical="@dimen/bubble_vertical_inset"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="1"
         app:layout_constraintStart_toEndOf="@id/bubbleStartLimit"
         app:layout_constraintTop_toTopOf="parent">
         <TextView android:id="@+id/senderName" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceLabelSmall" android:textColor="?attr/colorPrimary" android:textStyle="bold" android:visibility="gone"/>
-        <include android:id="@+id/replyQuote" layout="@layout/include_message_reply_quote" android:visibility="gone"/>
-        <TextView android:id="@+id/messageBody" android:layout_width="wrap_content" android:layout_height="wrap_content" android:lineSpacingExtra="2dp" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="@color/chat_bubble_outgoing_text" android:visibility="visible"/>
-        <include android:id="@+id/sharedLocationCard" layout="@layout/include_shared_location_card" android:visibility="gone"/>
-        <include android:id="@+id/sharedContactCard" layout="@layout/include_shared_contact_card" android:visibility="gone"/>
-        <ImageView android:id="@+id/messageImage" android:layout_width="220dp" android:layout_height="160dp" android:contentDescription="@string/cd_open_attachment" android:scaleType="centerCrop" android:visibility="gone"/>
+        <include
+            android:id="@+id/replyQuote"
+            layout="@layout/include_message_reply_quote"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_xs"
+            android:visibility="gone" />
+        <TextView android:id="@+id/messageBody" android:layout_width="wrap_content" android:layout_height="wrap_content" android:lineSpacingExtra="2dp" android:textAppearance="?attr/textAppearanceBodyLarge" android:textColor="@color/chat_bubble_outgoing_text" android:visibility="visible"/>
+        <TextView
+            android:id="@+id/messageSafetyWarning"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:textAppearance="?attr/textAppearanceBodySmall"
+            android:textColor="@color/chat_bubble_outgoing_text"
+            android:textStyle="bold"
+            android:visibility="gone" />
+        <ViewStub
+            android:id="@+id/sharedLocationStub"
+            android:inflatedId="@+id/sharedLocationCard"
+            android:layout="@layout/include_shared_location_card"
+            android:layout_width="@dimen/shared_card_width"
+            android:layout_height="wrap_content" />
+        <ViewStub
+            android:id="@+id/sharedContactStub"
+            android:inflatedId="@+id/sharedContactCard"
+            android:layout="@layout/include_shared_contact_card"
+            android:layout_width="@dimen/shared_card_width"
+            android:layout_height="wrap_content" />
+        <ViewStub
+            android:id="@+id/sharedStickerStub"
+            android:inflatedId="@+id/stickerImage"
+            android:layout="@layout/item_sticker"
+            android:layout_width="160dp"
+            android:layout_height="160dp" />
+        <ImageView android:id="@+id/messageImage" android:layout_width="220dp" android:layout_height="160dp" android:background="@drawable/bg_message_image" android:contentDescription="@string/cd_open_attachment" android:scaleType="centerCrop" android:visibility="gone"/>
         <ImageButton android:id="@+id/playButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/cd_open_attachment" android:src="@drawable/ic_play_arrow" android:visibility="gone"/>
         <TextView android:id="@+id/fileName" android:layout_width="wrap_content" android:layout_height="wrap_content" app:drawableStartCompat="@drawable/ic_description" android:gravity="center_vertical" android:visibility="gone"/>
         <TextView android:id="@+id/systemLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone"/>
-        <include android:id="@+id/translationBlock" layout="@layout/include_message_translation"/>
+        <ViewStub
+            android:id="@+id/translationStub"
+            android:inflatedId="@+id/translationBlock"
+            android:layout="@layout/include_message_translation"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm" />
+        <ViewStub
+            android:id="@+id/linkPreviewStub"
+            android:inflatedId="@+id/linkPreviewCard"
+            android:layout="@layout/include_link_preview_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
         <include android:id="@+id/bubbleMeta" layout="@layout/include_message_bubble_meta"/>
-        <include android:id="@+id/reactionsRow" layout="@layout/include_message_reactions_row"/>
     </LinearLayout>
+    <include
+        android:id="@+id/reactionsRow"
+        layout="@layout/include_message_reactions_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="-20dp"
+        android:layout_marginEnd="@dimen/space_xs"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintHorizontal_bias="1"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintEnd_toEndOf="@id/bubbleContainer"
+        app:layout_constraintTop_toBottomOf="@id/bubbleContainer" />
 </androidx.constraintlayout.widget.ConstraintLayout>

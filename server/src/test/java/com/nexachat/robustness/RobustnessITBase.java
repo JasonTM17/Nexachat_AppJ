@@ -3,10 +3,11 @@ package com.nexachat.robustness;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.testutil.DatabaseResetSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -150,7 +151,7 @@ abstract class RobustnessITBase {
             throw new IllegalStateException(
                     "The robustness IT suites truncate the shared IT database and must run sequentially");
         }
-        jdbcTemplate.update("TRUNCATE users CASCADE");
+        DatabaseResetSupport.truncateUsersCascade(jdbcTemplate);
     }
 
     protected long messageCount(UUID conversationId) {

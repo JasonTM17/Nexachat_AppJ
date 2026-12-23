@@ -6,9 +6,12 @@ import com.nexachat.user.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -36,14 +39,25 @@ import java.util.UUID;
 public class AdminUserController {
 
     private final AdminUserService service;
+    private final AdminBulkUserService bulkService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
 
-    public AdminUserController(AdminUserService service, ClientIpResolver clientIpResolver) {
+    public AdminUserController(AdminUserService service, AdminBulkUserService bulkService,
+                               AdminStepUpService stepUpService,
+                               ClientIpResolver clientIpResolver) {
         this.service = service;
+        this.bulkService = bulkService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
     }
 
-    public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {
+    public record ReasonRequest(@Size(max = 500) String reason) {
+    }
+
+    public record BulkRequest(@NotBlank @Size(max = 32) String action,
+                              @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> userIds,
+                              @Size(max = 500) String reason) {
     }
 
     public record RoleRequest(@NotBlank String role, @NotBlank @Size(max = 500) String reason) {
@@ -78,12 +92,41 @@ public class AdminUserController {
         return service.detail(userId);
     }
 
+    /** Moderation notices sent to this account, with delivery/read state. */
+    @GetMapping("/{userId}/notices")
+    public ResponseEntity<AdminAuditService.Page<AdminUserService.Notice>> notices(
+            @PathVariable UUID userId,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        AdminGuard.requireStaff();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.notices(userId, page, size));
+    }
+
+    /** Bulk moderation (1..50 unique targets, per-target result + audit rows). */
+    @PostMapping("/bulk")
+    public AdminBulkUserService.BulkResult bulk(@Valid @RequestBody BulkRequest body,
+                                                HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        return bulkService.bulk(body.action(), body.userIds(), body.reason(),
+                actor.userId(), AdminGuard.role(), clientIp(request));
+    }
+
     @PostMapping("/{userId}/suspend")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void suspend(@PathVariable UUID userId,
                         @Valid @RequestBody ReasonRequest body,
                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        // Suspending any staff account is a dangerous action requiring fresh
+        // step-up from the ADMIN actor; plain-account suspensions keep their
+        // existing moderation flow. Self-suspension falls through to the
+        // service's explicit self-guard (403).
+        if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
+            stepUpService.requireIfTargetIsStaff(request, actor, userId,
+                    AdminStepUpService.PURPOSE_USER_SUSPEND);
+        }
         service.suspend(userId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
@@ -112,6 +155,12 @@ public class AdminUserController {
                                                 @Valid @RequestBody RoleRequest body,
                                                 HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        // Only an ADMIN can change roles; require step-up before the mutation.
+        // Non-admin callers fall through to the service's NOT_ADMIN denial and
+        // self-changes fall through to its self-guard.
+        if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_ROLE_CHANGE);
+        }
         service.changeRole(userId, parseRole(body.role()), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
         return service.detail(userId);

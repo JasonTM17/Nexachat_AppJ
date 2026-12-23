@@ -3,7 +3,12 @@ package com.nexachat.ws;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.HardeningP3Properties;
 import com.nexachat.user.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.NonNull;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
@@ -30,6 +35,8 @@ import java.util.regex.Pattern;
 @Component
 public class StompSeenPrivacyOutboundInterceptor implements ChannelInterceptor {
 
+    private static final Logger log = LoggerFactory.getLogger(StompSeenPrivacyOutboundInterceptor.class);
+
     private static final String UUID_PATTERN =
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     private static final Pattern CONVERSATION_TOPIC =
@@ -39,13 +46,36 @@ public class StompSeenPrivacyOutboundInterceptor implements ChannelInterceptor {
     private final UserRepository userRepository;
     private final StompSessionRegistry sessionRegistry;
     private final ObjectMapper objectMapper;
+    private final StompFrameAuthContext frameAuthContext;
+    private final HardeningP3Properties p3Properties;
 
     public StompSeenPrivacyOutboundInterceptor(UserRepository userRepository,
                                                StompSessionRegistry sessionRegistry,
                                                ObjectMapper objectMapper) {
+        this(userRepository, sessionRegistry, objectMapper, (StompFrameAuthContext) null, null);
+    }
+
+    @Autowired
+    public StompSeenPrivacyOutboundInterceptor(UserRepository userRepository,
+                                               StompSessionRegistry sessionRegistry,
+                                               ObjectMapper objectMapper,
+                                               ObjectProvider<StompFrameAuthContext> frameAuthContextProvider,
+                                               ObjectProvider<HardeningP3Properties> p3PropertiesProvider) {
+        this(userRepository, sessionRegistry, objectMapper,
+                frameAuthContextProvider != null ? frameAuthContextProvider.getIfAvailable() : null,
+                p3PropertiesProvider != null ? p3PropertiesProvider.getIfAvailable(HardeningP3Properties::new) : null);
+    }
+
+    StompSeenPrivacyOutboundInterceptor(UserRepository userRepository,
+                                        StompSessionRegistry sessionRegistry,
+                                        ObjectMapper objectMapper,
+                                        @Nullable StompFrameAuthContext frameAuthContext,
+                                        @Nullable HardeningP3Properties p3Properties) {
         this.userRepository = userRepository;
         this.sessionRegistry = sessionRegistry;
         this.objectMapper = objectMapper;
+        this.frameAuthContext = frameAuthContext;
+        this.p3Properties = p3Properties != null ? p3Properties : new HardeningP3Properties();
     }
 
     @Override
@@ -63,7 +93,25 @@ public class StompSeenPrivacyOutboundInterceptor implements ChannelInterceptor {
             // interceptor; without a recipient there is no privacy decision.
             return message;
         }
-        return userRepository.findShowSeenById(userId).orElse(true) ? message : null;
+        HardeningP3Properties.Mode mode = p3Properties.getStompBatch().getMode();
+        if (frameAuthContext != null
+                && mode == HardeningP3Properties.Mode.ENFORCE
+                && message.getPayload() instanceof byte[] bytes) {
+            UUID conversationId = UUID.fromString(topic.group(1));
+            return frameAuthContext.isShowSeen(conversationId, userId, bytes) ? message : null;
+        }
+        boolean legacyShowSeen = userRepository.findShowSeenById(userId).orElse(true);
+        if (frameAuthContext != null
+                && mode == HardeningP3Properties.Mode.DRY_RUN
+                && message.getPayload() instanceof byte[] bytes) {
+            UUID conversationId = UUID.fromString(topic.group(1));
+            boolean batchedShowSeen = frameAuthContext.isShowSeen(conversationId, userId, bytes);
+            if (legacyShowSeen != batchedShowSeen) {
+                log.warn("STOMP seen-privacy dry-run mismatch for conversation {} user {}: legacy={}, batched={}",
+                        conversationId, userId, legacyShowSeen, batchedShowSeen);
+            }
+        }
+        return legacyShowSeen ? message : null;
     }
 
     /**

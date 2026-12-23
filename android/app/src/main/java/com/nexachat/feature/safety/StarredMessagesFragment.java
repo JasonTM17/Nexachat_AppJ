@@ -45,13 +45,11 @@ public final class StarredMessagesFragment extends Fragment {
             Bundle args = new Bundle();
             args.putString("conversationId", conversationId);
             args.putString("archiveJumpMessageId", messageId);
-            try {
-                NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
-            } catch (RuntimeException ignored) {
-                if (binding != null) {
-                    Snackbar.make(binding.getRoot(), R.string.error_generic,
-                            Snackbar.LENGTH_SHORT).show();
-                }
+            if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                    this, R.id.starredMessagesFragment, R.id.chatFragment, args)
+                    && binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_generic,
+                        Snackbar.LENGTH_SHORT).show();
             }
         });
         binding.starredList.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -97,7 +95,11 @@ public final class StarredMessagesFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        binding = null;
+        if (binding != null) {
+            binding.starredList.setAdapter(null);
+            binding = null;
+        }
+        adapter = null;
         super.onDestroyView();
     }
 }

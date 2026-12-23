@@ -13,6 +13,10 @@ public record CreateCommentRequest(
         String body,
 
         @NotNull(message = "clientCommentId is required")
-        UUID clientCommentId
+        UUID clientCommentId,
+        UUID parentCommentId
 ) {
+    public CreateCommentRequest(String body, UUID clientCommentId) {
+        this(body, clientCommentId, null);
+    }
 }

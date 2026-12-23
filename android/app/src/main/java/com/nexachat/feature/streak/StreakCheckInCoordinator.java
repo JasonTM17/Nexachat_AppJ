@@ -25,6 +25,8 @@ public final class StreakCheckInCoordinator {
     private final StreakStore store;
     private final MilestoneTracker milestoneTracker;
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final io.reactivex.rxjava3.disposables.SerialDisposable foregroundCheck =
+            new io.reactivex.rxjava3.disposables.SerialDisposable();
     private ApiCalls.Cancellable inFlight;
 
     @Inject
@@ -35,11 +37,18 @@ public final class StreakCheckInCoordinator {
             @NonNull MilestoneTracker milestoneTracker,
             @NonNull SessionEvents sessionEvents) {
         this(repository, tokenStore::hasStoredRefreshCredential, store, milestoneTracker);
-        disposables.add(sessionEvents.getEvents().subscribe(event -> {
-            if (event instanceof SessionEvents.Event.LoggedOut) {
+        disposables.add(foregroundCheck);
+        io.reactivex.rxjava3.functions.Consumer<SessionEvents.Event> handler = event -> {
+            if (event instanceof SessionEvents.Event.LoggedOut
+                    || event instanceof SessionEvents.Event.ReauthenticationRequired
+                    || event instanceof SessionEvents.Event.SessionClosing) {
                 onSessionEnded();
             }
-        }, ignored -> { }));
+        };
+        disposables.add(sessionEvents.getEvents().subscribe(handler, ignored -> { }));
+        if (sessionEvents.getLifecycleEvents() != null) {
+            disposables.add(sessionEvents.getLifecycleEvents().subscribe(handler, ignored -> { }));
+        }
     }
 
     @VisibleForTesting
@@ -56,7 +65,7 @@ public final class StreakCheckInCoordinator {
 
     /** Call when the app reaches the foreground and whenever a signed-in home screen opens. */
     public void onAppForeground() {
-        disposables.add(signedIn.get().subscribe(isSignedIn -> {
+        foregroundCheck.set(signedIn.get().subscribe(isSignedIn -> {
             if (Boolean.TRUE.equals(isSignedIn)) {
                 send();
             }

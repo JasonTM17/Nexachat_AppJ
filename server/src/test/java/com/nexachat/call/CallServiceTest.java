@@ -54,6 +54,7 @@ class CallServiceTest {
     private CallRegistry registry;
     private CallService service;
     private Conversation conversation;
+    private com.nexachat.user.UserBlockRepository blockRepository;
 
     @BeforeEach
     void setUp() {
@@ -65,6 +66,7 @@ class CallServiceTest {
         rateLimitService = mock(RateLimitService.class);
         systemMessageWriter = mock(CallSystemMessageWriter.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
+        blockRepository = mock(com.nexachat.user.UserBlockRepository.class);
         conversation = mock(Conversation.class);
         when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
         when(conversation.getType()).thenReturn(Conversation.Type.DIRECT);
@@ -76,7 +78,8 @@ class CallServiceTest {
                 memberRepository, rateLimitService, systemMessageWriter,
                 userRepository, eventPublisher,
                 "stun:stun.l.google.com:19302",
-                mock(com.nexachat.user.UserBlockRepository.class));
+                "", "", "", "",
+                blockRepository);
     }
 
     private void stubActiveParticipants(UUID firstUserId, UUID secondUserId) {
@@ -165,6 +168,35 @@ class CallServiceTest {
         assertThat(delivery.getValue().recipientId()).isEqualTo(calleeId);
         assertThat(delivery.getValue().event().eventType()).isEqualTo("CALL_INVITE");
         assertThat(delivery.getValue().event().payload().mediaType()).isEqualTo("VIDEO");
+        assertThat(delivery.getValue().event().e2eeEnabled()).isFalse();
+        assertThat(delivery.getValue().event().callerDisplayName()).isEqualTo("active");
+        assertThat(delivery.getValue().event().callerAvatarUrl()).isNull();
+    }
+
+    @Test
+    void inviteAddsCallerIdentityAndE2eeFlagForWebClientsWithoutBlockingTheCall() {
+        when(conversation.isE2eeEnabled()).thenReturn(true);
+        User caller = activeUser(callerId);
+        caller.changeDisplayName("Quyen Ngoc");
+        caller.changeAvatarUrl("/uploads/quyen.png");
+        when(userRepository.findActiveUsersByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(List.of(caller, activeUser(calleeId)));
+        UUID callId = UUID.randomUUID();
+
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, callId, null, null, CallMediaType.VIDEO));
+
+        org.mockito.ArgumentCaptor<CallDelivery> delivery =
+                org.mockito.ArgumentCaptor.forClass(CallDelivery.class);
+        verify(eventPublisher).publishEvent(delivery.capture());
+        CallEvent invite = delivery.getValue().event();
+        assertThat(delivery.getValue().recipientId()).isEqualTo(calleeId);
+        assertThat(invite.eventType()).isEqualTo("CALL_INVITE");
+        assertThat(invite.e2eeEnabled()).isTrue();
+        assertThat(invite.callerDisplayName()).isEqualTo("Quyen Ngoc");
+        assertThat(invite.callerAvatarUrl()).isEqualTo("/uploads/quyen.png");
+        assertThat(invite.payload().mediaType()).isEqualTo("VIDEO");
+        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
     }
 
     @Test
@@ -401,6 +433,7 @@ class CallServiceTest {
                 memberRepository, rateLimitService, systemMessageWriter,
                 userRepository, eventPublisher,
                 "stun:stun.l.google.com:19302",
+                "", "", "", "",
                 mock(com.nexachat.user.UserBlockRepository.class));
         UUID callId = UUID.randomUUID();
         service.signal(conversationId, callerId,
@@ -681,5 +714,59 @@ class CallServiceTest {
             start.countDown();
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void acceptAndGetOfferRejectMidRingBlockAndTerminateCall() {
+        UUID callId = UUID.randomUUID();
+        CallSignal.Sdp offer = new CallSignal.Sdp("offer", "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n");
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, callId, offer, null));
+        org.mockito.Mockito.clearInvocations(eventPublisher, systemMessageWriter, recordRepository);
+
+        when(blockRepository.existsBetweenEitherDirection(callerId, calleeId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.getOffer(calleeId, callId))
+                .isInstanceOf(CallException.class)
+                .extracting("code").isEqualTo(CallException.Code.NOT_MEMBER);
+
+        assertThatThrownBy(() -> service.signal(conversationId, calleeId,
+                new CallSignal(CallSignal.Type.ACCEPT, callId, null, null)))
+                .isInstanceOf(CallException.class)
+                .extracting("code").isEqualTo(CallException.Code.NOT_MEMBER);
+
+        CallSession ended = registry.find(callId).orElseThrow();
+        assertThat(ended.state()).isEqualTo(CallState.ENDED);
+        assertThat(ended.endReason()).isEqualTo(CallEndReason.FAILED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+        assertThat(registry.findOffer(callId)).isEmpty();
+        verify(systemMessageWriter).write(ended);
+    }
+
+    @Test
+    void accountCleanupEndsOnlyTheCallCapturedAtCommit() {
+        UUID suspendCallId = UUID.randomUUID();
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, suspendCallId, null, null));
+        service.signal(conversationId, calleeId,
+                new CallSignal(CallSignal.Type.ACCEPT, suspendCallId, null, null));
+
+        service.disconnectIfCurrent(callerId, suspendCallId);
+
+        assertThat(registry.find(suspendCallId).orElseThrow().state()).isEqualTo(CallState.ENDED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+
+        UUID deleteCallId = UUID.randomUUID();
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, deleteCallId, null, null));
+        service.disconnectIfCurrent(callerId, suspendCallId);
+        assertThat(registry.activeCallForUser(calleeId).orElseThrow().callId()).isEqualTo(deleteCallId);
+        service.disconnectIfCurrent(calleeId, deleteCallId);
+
+        assertThat(registry.find(deleteCallId).orElseThrow().state()).isEqualTo(CallState.ENDED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
     }
 }

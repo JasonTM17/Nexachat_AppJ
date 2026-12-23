@@ -330,9 +330,10 @@ class SyncCursorRollbackIT {
     }
 
     private static UUID createGroup(RuntimeServer runtime, TestUser admin, TestUser member) throws Exception {
+        TestUser spectator = register(runtime, "Rollback minimum-roster fixture");
         JsonNode response = requestJson(runtime, "POST", "/api/v1/conversations/group", admin,
                 Map.of("title", "sync-rollback-" + UUID.randomUUID(),
-                        "memberIds", List.of(member.id().toString())), 201);
+                        "memberIds", List.of(member.id().toString(), spectator.id().toString())), 201);
         return UUID.fromString(response.get("id").asText());
     }
 

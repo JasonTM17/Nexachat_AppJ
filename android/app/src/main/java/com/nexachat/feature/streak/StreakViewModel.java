@@ -154,6 +154,5 @@ public final class StreakViewModel extends ViewModel {
         cancel(conversationCall);
         cancel(mineCall);
         onScreenHidden();
-        super.onCleared();
     }
 }

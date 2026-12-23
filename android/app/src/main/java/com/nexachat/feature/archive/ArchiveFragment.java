@@ -48,6 +48,8 @@ public final class ArchiveFragment extends Fragment {
     @Inject AttachmentRepository attachmentRepository;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private FragmentArchiveBinding binding;
     @Nullable private ArchiveViewModel viewModel;
     @Nullable private ArchiveUiState state;
@@ -80,6 +82,7 @@ public final class ArchiveFragment extends Fragment {
         configureAdapters();
         configureFilters();
         configurePaging();
+        reattachDatePickerListener();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.loadCurrentPage();
     }
@@ -156,6 +159,12 @@ public final class ArchiveFragment extends Fragment {
         // Label-free list surface: archive rows are the focus targets (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.archiveList);
+        binding.archiveList.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) {
+                updateMediaSpanCount(right - left);
+            }
+        });
         binding.archiveList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
@@ -186,19 +195,20 @@ public final class ArchiveFragment extends Fragment {
                 checked = index + 1;
             }
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.archive_filter_sender)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     currentViewModel.selectSender(which == 0 ? null : senders.get(which - 1).getId());
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .show());
     }
 
     private void showDateFilter() {
         ArchiveUiState current = state;
-        if (current == null) {
+        androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+        if (current == null || fm.isStateSaved() || fm.findFragmentByTag(DATE_PICKER_TAG) != null) {
             return;
         }
         MaterialDatePicker.Builder<Pair<Long, Long>> builder =
@@ -210,6 +220,20 @@ public final class ArchiveFragment extends Fragment {
             builder.setSelection(new Pair<>(start, end));
         }
         MaterialDatePicker<Pair<Long, Long>> picker = builder.build();
+        attachDatePickerListener(picker);
+        picker.show(fm, DATE_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachDatePickerListener() {
+        Fragment existing = getChildFragmentManager().findFragmentByTag(DATE_PICKER_TAG);
+        if (existing instanceof MaterialDatePicker<?> picker) {
+            attachDatePickerListener((MaterialDatePicker<Pair<Long, Long>>) picker);
+        }
+    }
+
+    private void attachDatePickerListener(@NonNull MaterialDatePicker<Pair<Long, Long>> picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(selection -> {
             if (viewModel != null && selection != null
                     && selection.first != null && selection.second != null) {
@@ -218,7 +242,6 @@ public final class ArchiveFragment extends Fragment {
                         ArchiveDateRange.endOfDay(selection.second));
             }
         });
-        picker.show(getParentFragmentManager(), DATE_PICKER_TAG);
     }
 
     private void render(@NonNull ArchiveUiState nextState) {
@@ -318,12 +341,55 @@ public final class ArchiveFragment extends Fragment {
         }
         adapterType = type;
         if (type == ArchiveType.MEDIA) {
-            ui.archiveList.setLayoutManager(new GridLayoutManager(requireContext(), 2));
+            ui.archiveList.setLayoutManager(new GridLayoutManager(
+                    requireContext(), initialMediaSpanCount(ui)));
             ui.archiveList.setAdapter(mediaAdapter);
         } else {
             ui.archiveList.setLayoutManager(new LinearLayoutManager(requireContext()));
             ui.archiveList.setAdapter(type == ArchiveType.FILE ? fileAdapter : linkAdapter);
         }
+    }
+
+    private int initialMediaSpanCount(@NonNull FragmentArchiveBinding ui) {
+        int widthPx = ui.archiveList.getWidth();
+        if (widthPx > 0) {
+            return ArchiveGridRules.spanCountForWidthPx(
+                    widthPx, getResources().getDisplayMetrics().density);
+        }
+        return ArchiveGridRules.spanCount(getResources().getConfiguration().screenWidthDp);
+    }
+
+    /** Keeps the media grid width-aware across rotation, tablets and split-screen resizes. */
+    private void updateMediaSpanCount(int widthPx) {
+        FragmentArchiveBinding ui = binding;
+        if (ui == null || adapterType != ArchiveType.MEDIA || widthPx <= 0) {
+            return;
+        }
+        if (!(ui.archiveList.getLayoutManager() instanceof GridLayoutManager grid)) {
+            return;
+        }
+        int spans = ArchiveGridRules.spanCountForWidthPx(
+                widthPx, getResources().getDisplayMetrics().density);
+        if (grid.getSpanCount() != spans) {
+            grid.setSpanCount(spans);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (binding == null) {
+            return;
+        }
+        int widthDp = newConfig.screenWidthDp;
+        if (widthDp > 0 && adapterType == ArchiveType.MEDIA
+                && binding.archiveList.getLayoutManager() instanceof GridLayoutManager grid) {
+            int spans = ArchiveGridRules.spanCount(widthDp);
+            if (grid.getSpanCount() != spans) {
+                grid.setSpanCount(spans);
+            }
+        }
+        binding.archiveList.requestLayout();
     }
 
     private void showItemActions(@NonNull ArchivePage.Item item, @NonNull View anchor) {
@@ -364,9 +430,8 @@ public final class ArchiveFragment extends Fragment {
             args.putString("attachmentId", attachment.getId());
             args.putString("name", attachment.getFileName());
             args.putString("mime", mimeType(attachment, item.getKind()));
-            try {
-                NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
-            } catch (RuntimeException ignored) {
+            if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                    this, R.id.archiveFragment, R.id.mediaViewerFragment, args)) {
                 showOpenFailure();
             }
             return;
@@ -526,7 +591,14 @@ public final class ArchiveFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         disposables.clear();
+        if (binding != null) {
+            binding.archiveList.setAdapter(null);
+        }
+        mediaAdapter = null;
+        fileAdapter = null;
+        linkAdapter = null;
         state = null;
         adapterType = null;
         binding = null;

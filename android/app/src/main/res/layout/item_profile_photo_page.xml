@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One zoomable photo page with loading and retryable error fallbacks. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <com.nexachat.feature.media.ZoomableMediaImageView
+        android:id="@+id/profilePhotoImage"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@string/cd_media_photo_zoom"
+        android:visibility="invisible" />
+
+    <ProgressBar
+        android:id="@+id/profilePhotoProgress"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:contentDescription="@string/loading_status"
+        android:indeterminateTint="@color/nexa_on_media_meta" />
+
+    <LinearLayout
+        android:id="@+id/profilePhotoError"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/profilePhotoErrorMessage"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:gravity="center"
+            android:text="@string/profile_photo_load_error"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="@color/nexa_on_media_meta" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/profilePhotoRetry"
+            style="@style/Widget.NexaChat.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_md"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/action_retry"
+            android:textColor="@color/nexa_on_media_meta"
+            app:strokeColor="@color/nexa_on_media_meta" />
+    </LinearLayout>
+</FrameLayout>

@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
         env:
           POSTGRES_DB: nexachat
           POSTGRES_USER: nexachat
@@ -33,7 +33,7 @@ jobs:
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -42,7 +42,7 @@ jobs:
         # Several integration tests start their own PostgreSQL 16 container.
         run: |
           for _ in 1 2 3; do
-            docker pull postgres:16-alpine && exit 0
+            docker pull postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6 && exit 0
             sleep 5
           done
           exit 1
@@ -70,7 +70,7 @@ jobs:
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
@@ -80,12 +80,18 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
             android/build.gradle
             android/app/build.gradle
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # The action splits this input on spaces, not newlines.
+          packages: platform-tools platforms;android-37.0
+
       - name: Android tests, lint and debug assembly
         working-directory: android
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+        run: ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest lintDirectDebug lintPlayDebug assembleDirectDebug assemblePlayDebug :app:assembleDirectDebugAndroidTest :app:assemblePlayDebugAndroidTest :app:checkPlayFlavorOmitsInstallPackages --no-daemon
       - name: Android release E2EE activation policy
         working-directory: android
-        run: ./gradlew :app:testReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' -Pe2eeV1ActivationEnabled=true --no-daemon
+        run: ./gradlew :app:testDirectReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' :app:testPlayReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' -Pe2eeV1ActivationEnabled=true -PapiBaseUrl=https://nexachat.invalid/ --no-daemon
       - name: Upload Android test reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -104,29 +110,65 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Reject AI attribution trailers in branch commits
-        if: github.event_name == 'pull_request'
-        run: |
-          # Squash-merge bodies are assembled from branch commit messages, so
-          # trailers in the range land on main regardless of repo settings.
-          if git log "origin/${{ github.base_ref }}..HEAD" --format='%B%nauthor:%an <%ae>%ncommitter:%cn <%ce>%n---' \
-            | grep -Ein 'co-authored-by|generated[ -]with|generated-by|devin-ai-integration|vibe@mistral\.ai|noreply.*\[bot\]'; then
-            echo "::error::Branch commits carry AI/agent attribution trailers or bot identities; rewrite them before merge."
-            exit 1
-          fi
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
+      - name: Enforce commit authorship and reject co-author or attribution trailers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_ASSOC: ${{ github.event.pull_request.author_association }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            if [ -n "$PR_HEAD_SHA" ] && git cat-file -e "${PR_HEAD_SHA}^{commit}" 2>/dev/null; then
+              RANGE="origin/${BASE_REF}..${PR_HEAD_SHA}"
+            else
+              RANGE="origin/${BASE_REF}..HEAD"
+            fi
+          else
+            if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] \
+              && git merge-base --is-ancestor "$BEFORE_SHA" HEAD 2>/dev/null; then
+              RANGE="${BEFORE_SHA}..HEAD"
+            elif git rev-parse --verify -q HEAD~1 >/dev/null 2>&1; then
+              RANGE="HEAD~1..HEAD"
+            else
+              RANGE="HEAD"
+            fi
+          fi
+
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python tools/checks/commit_identity.py "$RANGE" \
+              --repo "$REPO" --pr-author "$PR_AUTHOR" --association "$PR_ASSOC"
+          else
+            python tools/checks/commit_identity.py "$RANGE"
+          fi
       - name: Check applied migrations are immutable
-        if: github.event_name == 'pull_request'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           python tools/checks/check-migrations-immutable.py --self-test
-          python tools/checks/check-migrations-immutable.py --base "origin/${{ github.base_ref }}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python tools/checks/check-migrations-immutable.py --base "origin/${BASE_REF}"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            python tools/checks/check-migrations-immutable.py --base "$BEFORE_SHA"
+          else
+            python tools/checks/check-migrations-immutable.py --base origin/main
+          fi
       - name: Check Markdown links
         run: python tools/checks/check-markdown-links.py
       - name: Check static site
-        run: python site/check.py
+        run: |
+          python tools/safety/sync_guidance.py --check
+          python site/check.py --self-test
+          python site/check.py
       - name: Check Android string resources
         run: |
           python tools/checks/check-android-strings.py --self-test
@@ -135,17 +177,24 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_keep_warm_cron.py tools/checks/test_check_dependency_cves.py
+          python -m unittest tools.release.test_verify_release_assets
           python -B tools/demo/test_seed_demo_chat.py
           bash tools/release/test-release-version.sh
           bash tools/release/test-sign-release-url-guard.sh
           bash tools/release/test-vercel-ignore-command.sh
-      - name: Install the WebSocket client used by the tooling tests
-        run: python -m pip install websocket-client==1.9.2
+      - name: Install dependencies for hermetic tooling tests
+        run: python -m pip install websocket-client==1.9.2 Pillow==13.0.0
       - name: Test additional hermetic Python tooling
+        shell: bash
+        env:
+          PYTHONPATH: tools/e2e/calls:tools/e2e/device
         run: |
-          python -m unittest tools/checks/test_compose_env_contract.py tools/backup/test_backup.py tools/backup/test_restore.py tools/e2e/test_reminder_clock.py tools/e2e/device/test_inject_push.py tools/e2e/device/test_patch_window.py tools/e2e/device/test_stable_journeys.py tools/e2e/new_features/test_features_live.py tools/e2e/p0/test_p0_helpers.py tools/e2e/p0/test_p0_live.py tools/e2e/summary/test_summary_e2e.py tools/gif/test_record.py
-          python -m unittest discover -s tools/e2e/calls -p 'test_*.py'
+          # Only unittest modules match test_*.py. Live and device runners use separate entry points.
+          mapfile -d '' -t e2e_tests < <(find tools/e2e -type f -name 'test_*.py' -print0 | sort -z)
+          python -m unittest tools/checks/test_compose_env_contract.py tools/backup/test_backup.py tools/backup/test_restore.py tools/gif/test_record.py "${e2e_tests[@]}"
+      - name: Test production smoke tooling offline
+        run: bash tools/ops/prod-smoke.sh --self-test
       - name: Check Android layout accessibility
         run: python tools/checks/check-android-a11y.py
       - name: Test API contract checker
@@ -153,9 +202,14 @@ jobs:
       - name: Check API contract routes
         run: python tools/checks/check-api-contract.py
       - name: Validate GitHub Actions workflows
+        shell: bash
         run: |
-          curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash | bash -s -- 1.7.7
-          ./actionlint .github/workflows/*.yml
+          set -euo pipefail
+          curl -sSfL -o /tmp/actionlint.tar.gz \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          printf '023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757  /tmp/actionlint.tar.gz\n' | sha256sum -c -
+          tar -xzf /tmp/actionlint.tar.gz -C /tmp actionlint
+          /tmp/actionlint .github/workflows/*.yml
       - name: Check shell syntax and style
         shell: bash
         run: |
@@ -170,19 +224,32 @@ jobs:
           fi
 
   site-js-test:
-    # Node-only behaviour tests for the static site's scripts. Uses Node's
-    # built-in runner and an in-repo DOM shim: no packages, network, browser or
-    # repository secret required.
-    runs-on: ubuntu-latest
+    # Browser checks use synthetic accounts and intercept HTTP and WebSockets.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Run site script tests
         working-directory: tools/site-tests
         run: npm test
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Verify appearance, comments and native tab restoration in Chrome
+        run: |
+          set -euo pipefail
+          python -m pip install playwright==1.60.0
+          google-chrome --version
+          sandbox="$(mktemp -d "$RUNNER_TEMP/social.XXXXXXXX")"
+          git archive HEAD site tools/site-tests | tar -x -C "$sandbox"
+          cd "$sandbox"
+          python -B tools/site-tests/appearance_browser.py
+          python -B tools/site-tests/tab_resume_browser.py
+          python -B tools/site-tests/chat_native_tabs.py --widths 1536 390 320
 
   firebase-rules:
     # Offline Firebase RTDB rules contract. Uses the demo project and the local
@@ -192,17 +259,17 @@ jobs:
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '21'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: tools/firebase-rules/package-lock.json
       - name: Cache the pinned database emulator
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/firebase/emulators
           key: firebase-emulators-${{ runner.os }}-${{ hashFiles('tools/firebase-rules/package-lock.json') }}
@@ -216,11 +283,12 @@ jobs:
         run: npm test
 
   admin-web:
-    runs-on: ubuntu-latest
+    # Keep Playwright's browser dependencies on the Ubuntu 24.04 package set.
+    runs-on: ubuntu-24.04
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           cache: npm
@@ -261,14 +329,30 @@ jobs:
     steps:
       # Full commit SHA pins are paired with the upstream release tags.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Install pinned gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL -o /tmp/gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          printf '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz\n' | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+      - name: Scan full git history with gitleaks
+        run: /tmp/gitleaks git --no-banner --redact --exit-code 1 .
       - name: Block committed secrets without echoing matched values
         shell: bash
         run: |
           if matches="$(grep -rIlE 'BEGIN.*PRIVATE KEY|api[_-]?key.*=.*[A-Za-z0-9]{20,}|VERCEL_TOKEN=[A-Za-z0-9]{20,}|FCM_SERVICE_ACCOUNT_JSON=\{' \
-              --include='*.java' --include='*.gradle' --include='*.yml' \
+              --include='*.java' --include='*.gradle' --include='*.yml' --include='*.yaml' \
               --include='*.json' --include='*.sh' --include='*.py' \
+              --include='*.js' --include='*.mjs' --include='*.ts' --include='*.tsx' \
+              --include='*.kt' --include='*.kts' --include='*.properties' \
+              --include='*.env' --include='*.pem' --include='*.key' \
               --exclude='ci.yml' --exclude='assetlinks.json' --exclude='google-services.json' \
-              --exclude='.env.example' --exclude-dir='.git' --exclude-dir='node_modules' .)"; then
+              --exclude='.env.example' --exclude-dir='.git' --exclude-dir='node_modules' \
+              --exclude-dir='site/admin' --exclude-dir='build' --exclude-dir='target' .)"; then
             echo "::error::Possible committed secret pattern found in these files (values omitted):"
             printf '%s\n' "$matches"
             exit 1
@@ -281,10 +365,45 @@ jobs:
             echo "No secret patterns found"
           fi
 
+  desktop-test:
+    runs-on: ubuntu-latest
+    steps:
+      # Full commit SHA pins are paired with the upstream release tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Run Electron desktop security unit tests
+        working-directory: desktop
+        run: npm test
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      # Full commit SHA pins are paired with the upstream release tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Audit npm lockfiles for high or critical advisories
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in admin-web desktop tools/firebase-rules; do
+            echo "== npm audit: $dir =="
+            (cd "$dir" && npm audit --audit-level=high)
+          done
+      - name: Audit Maven runtime dependencies against OSV
+        run: python3 tools/checks/check-dependency-cves.py
+
   publish-container:
     # Publishes the server image to GitHub Packages (ghcr.io) after all gates pass on main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JasonTM17/Nexachat_AppJ'
-    needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan]
+    needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan, desktop-test, dependency-audit]
     runs-on: ubuntu-latest
     permissions:
       contents: read

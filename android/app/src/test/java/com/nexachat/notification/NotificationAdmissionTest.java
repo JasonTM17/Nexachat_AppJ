@@ -12,20 +12,26 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.nexachat.core.common.ApiError;
+import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
+import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.SyncEngine;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import javax.inject.Provider;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -103,6 +109,124 @@ public final class NotificationAdmissionTest {
         assertFalse(admission.isCurrent("account-a", CURRENT_EPOCH,
                 "conversation-1").blockingGet());
         verify(conversationDao, never()).byId("conversation-1");
+    }
+
+    @Test
+    public void admitAudienceDoesNotRequireConversationHydration() {
+        NotificationAdmission.NotificationSession session = admission
+                .admitAudience("account-a").blockingGet();
+
+        assertEquals("account-a", session.recipientId());
+        assertEquals(CURRENT_EPOCH, session.sessionEpoch());
+        verify(conversationDao, never()).byId("conversation-1");
+
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("account-b"), System.currentTimeMillis() + 60_000L, "refresh")));
+        assertTrue(admission.admitAudience("account-a").isEmpty().blockingGet());
+    }
+
+    @Test
+    public void staleSessionDuringAdmissionSkipsSyncAndInboxHydration() {
+        when(tokenRefresher.isSessionCurrent(CURRENT_EPOCH)).thenReturn(true, true, true, false);
+
+        assertTrue(admission.admitPush("account-a", "conversation-1").isEmpty().blockingGet());
+
+        verify(syncEngine, never()).sync();
+        verify(conversationDao, never()).byId(any());
+    }
+
+    @Test
+    public void ensureCurrentHydratesAMissingConversationThroughSync() {
+        when(conversationDao.byId("conversation-1")).thenReturn(
+                Maybe.empty(), Maybe.empty(), Maybe.just(mock(ConversationEntity.class)));
+
+        assertTrue(admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .blockingGet());
+        verify(syncEngine).sync();
+    }
+
+    @Test
+    public void ensureCurrentPropagatesTransientHydrationFailureForWorkerRetry() {
+        when(conversationDao.byId("conversation-1")).thenReturn(Maybe.empty());
+        when(syncEngine.sync()).thenReturn(Completable.error(new java.io.IOException("offline")));
+
+        admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .test()
+                .assertError(java.io.IOException.class);
+    }
+
+    @Test
+    public void ensureCurrentRejectsWrongAccountWithoutSyncing() {
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("account-b"), System.currentTimeMillis() + 60_000L, "refresh")));
+        when(conversationDao.byId("conversation-1")).thenReturn(Maybe.empty());
+
+        assertFalse(admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .blockingGet());
+        verify(syncEngine, never()).sync();
+    }
+
+    @Test
+    public void admitPushHydratesANeverCachedConversationFromTheInboxPage() {
+        ConversationEntity hydrated = mock(ConversationEntity.class);
+        when(conversationDao.byId("new-conversation-1"))
+                .thenReturn(Maybe.empty(), Maybe.empty(), Maybe.just(hydrated));
+        ConversationRepository repository = mock(ConversationRepository.class);
+        when(repository.hydrateConversationFromInbox("new-conversation-1", false))
+                .thenReturn(Single.just(new Result.Success<>(true)));
+
+        NotificationAdmission.NotificationSession session = withInboxRepository(repository)
+                .admitPush("account-a", "new-conversation-1").blockingGet();
+
+        assertEquals("account-a", session.recipientId());
+        verify(syncEngine).sync();
+        verify(repository).hydrateConversationFromInbox("new-conversation-1", false);
+    }
+
+    @Test
+    public void ensureCurrentHydratesANewConversationAndAdmitsTheDurableWorker() {
+        ConversationEntity hydrated = mock(ConversationEntity.class);
+        when(conversationDao.byId("new-conversation-2"))
+                .thenReturn(Maybe.empty(), Maybe.empty(), Maybe.just(hydrated));
+        ConversationRepository repository = mock(ConversationRepository.class);
+        when(repository.hydrateConversationFromInbox("new-conversation-2", false))
+                .thenReturn(Single.just(new Result.Success<>(true)));
+
+        assertTrue(withInboxRepository(repository).ensureCurrent(
+                "account-a", CURRENT_EPOCH, "new-conversation-2").blockingGet());
+    }
+
+    @Test
+    public void ensureCurrentRetriesWhenInboxHydrationHitsANetworkFailure() {
+        when(conversationDao.byId("new-conversation-3")).thenReturn(Maybe.empty());
+        ConversationRepository repository = mock(ConversationRepository.class);
+        when(repository.hydrateConversationFromInbox("new-conversation-3", false))
+                .thenReturn(Single.just(Result.failure(new ApiError.Network("offline"))));
+
+        withInboxRepository(repository)
+                .ensureCurrent("account-a", CURRENT_EPOCH, "new-conversation-3")
+                .test()
+                .assertError(IOException.class);
+    }
+
+    @Test
+    public void ensureCurrentFailsClosedWhenTheConversationIsAbsentAfterAuthoritativeRefresh() {
+        when(conversationDao.byId("not-a-member")).thenReturn(Maybe.empty());
+        ConversationRepository repository = mock(ConversationRepository.class);
+        when(repository.hydrateConversationFromInbox("not-a-member", false))
+                .thenReturn(Single.just(new Result.Success<>(false)));
+        when(repository.hydrateConversationFromInbox("not-a-member", true))
+                .thenReturn(Single.just(new Result.Success<>(false)));
+
+        assertFalse(withInboxRepository(repository)
+                .ensureCurrent("account-a", CURRENT_EPOCH, "not-a-member").blockingGet());
+    }
+
+    private NotificationAdmission withInboxRepository(ConversationRepository repository) {
+        Provider<ConversationRepository> provider = () -> repository;
+        return new NotificationAdmission(tokenRefresher, tokenStore, appDatabase,
+                conversationDao, syncEngine, new Moshi.Builder().build(),
+                Schedulers.trampoline(), provider);
     }
 
     @Test

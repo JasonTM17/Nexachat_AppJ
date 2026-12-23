@@ -89,12 +89,12 @@ authoritative even if a client holds an older state.
 
 ## Persistence and transaction contract
 
-V47 seeds stable, suspended, credential-free bot identities and creates
+V96 seeds stable, suspended, credential-free bot identities and creates
 `conversation_bots` keyed by `(conversation_id, bot_id)`. Its narrow user constraints
 permit exactly these non-authenticating identities and forbid assigning them login
-credentials. V48 prevents bot IDs from entering `conversation_members`; public
+credentials. V97 prevents bot IDs from entering `conversation_members`; public
 DIRECT/GROUP/invite relationship validation also rejects bot targets with typed
-errors. V49 generalizes those constraints with immutable `users.account_kind`
+errors. V98 generalizes those constraints with immutable `users.account_kind`
 (`HUMAN`/`BOT`), the dynamic `bots`/`bot_commands` registry, installation and
 membership epochs, the durable update/delivery queues and generic BOT-reference
 triggers; see [botfather-external-bots.md](botfather-external-bots.md#data-model-flyway-v49).
@@ -173,7 +173,7 @@ commands, are in [tools/bot-examples/README.md](../../tools/bot-examples/README.
 2. Add an **additive** migration to seed the suspended credential-free identity
    and extend every explicit identity allow-list: the sign-in-anchor exception,
    no-credentials constraint, `conversation_bots_known_identity` and
-   `conversation_members_no_builtin_bots`. Do not edit applied V47/V48 files.
+   `conversation_members_no_builtin_bots`. Do not edit applied V96/V97 files.
 3. Keep bot identities out of public human relationship writers and login flows.
    Add command boundary, API/credential/roster and actual PostgreSQL retry tests.
 4. Android reads the new metadata automatically; add localized UI copy only when

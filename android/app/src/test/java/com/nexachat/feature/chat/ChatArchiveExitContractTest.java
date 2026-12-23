@@ -13,25 +13,23 @@ public final class ChatArchiveExitContractTest {
 
     @Test
     public void archivedConversationLeavesTheChatForTheInbox() throws Exception {
-        String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/chat/ChatFragment.java"));
+        String source = archiveSources();
         assertTrue("archiving from the overflow must pop back to the inbox",
                 source.contains("Kind.ARCHIVED") && source.contains("popBackStack"));
     }
 
     @Test
     public void archiveUndoGoesThroughTheSurvivingInboxViewModel() throws Exception {
-        String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/chat/ChatFragment.java"));
-        assertTrue("the chat view model is cleared after popBackStack, so undo must run "
-                        + "through the surviving activity-scoped inbox view model",
-                source.contains("sharedInboxViewModel.setConversationArchived"));
+        String source = archiveSources();
+        assertTrue("archive undo must survive chat popBackStack without retaining an orphaned "
+                        + "activity-scoped InboxViewModel",
+                !source.contains("ViewModelProvider(requireActivity()).get(InboxViewModel.class)")
+                        && source.contains(".setConversationArchived("));
     }
 
     @Test
     public void archiveUndoDoesNotConfirmBeforeTheWriteFinishes() throws Exception {
-        String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/chat/ChatFragment.java"));
+        String source = archiveSources();
         assertTrue("the moved-back snackbar must not fire on the action click; "
                         + "a failed write would then read as a success, while the "
                         + "restored row already conveys the outcome",
@@ -40,11 +38,19 @@ public final class ChatArchiveExitContractTest {
 
     @Test
     public void archiveFeedbackAnchorsToTheHostSoItSurvivesNavigation() throws Exception {
-        String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/chat/ChatFragment.java"));
+        String source = archiveSources();
         assertTrue("the snackbar must anchor to the activity content view, "
                         + "not the popped chat root",
                 source.contains("android.R.id.content"));
+    }
+
+    private static String archiveSources() throws Exception {
+        String fragment = readUtf8(locateJavaFile("com/nexachat/feature/chat/ChatFragment.java"));
+        assertTrue(fragment.contains("ChatArchiveExit.leave(this, conversationRepository, conversationId)"));
+        String exit = readUtf8(locateJavaFile("com/nexachat/feature/chat/ChatArchiveExit.java"));
+        assertTrue(exit.contains(".setConversationArchived(archivedId, false)"));
+        assertTrue(exit.contains("NavHostFragment.findNavController(fragment).popBackStack()"));
+        return fragment + exit;
     }
 
     private static File locateJavaFile(String relativePath) {

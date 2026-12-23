@@ -47,6 +47,21 @@ public final class KeysetCheckTest {
         return new Device(id, algorithm, key);
     }
 
+    private static Device signedDev(UUID id, int keyStart, int signingStart) {
+        byte[] signing = new byte[32];
+        for (int i = 0; i < signing.length; i++) signing[i] = (byte) (signingStart + i);
+        return new Device(id, KeysetCheck.ALGORITHM_X25519, dev(id, keyStart).publicKey(),
+                signing);
+    }
+
+    private static List<UserRoster> signedRosters() {
+        return List.of(
+                new UserRoster(ALICE, List.of(
+                        signedDev(ALICE_PHONE, 0x00, 0x70),
+                        signedDev(ALICE_TAB, 0x20, 0x90))),
+                new UserRoster(BOB, List.of(signedDev(BOB_PHONE, 0x40, 0xB0))));
+    }
+
     /** The fixed golden-vector roster: Alice two devices, Bob one. */
     private static List<UserRoster> rosters() {
         return List.of(
@@ -66,6 +81,55 @@ public final class KeysetCheckTest {
         byte[] digest = KeysetCheck.digest(transcript);
         assertEquals(EXPECTED_DIGEST_HEX, E2eeCrypto.hex(digest));
         assertEquals(EXPECTED_NC1, KeysetCheck.displayCode(digest));
+    }
+
+    @Test
+    public void v2TranscriptCommitsSigningKeysAndParsesPerUserKeys() throws Exception {
+        List<UserRoster> signed = signedRosters();
+        byte[] v2 = KeysetCheck.transcriptV2(CONVERSATION, signed);
+        assertEquals(319, v2.length);
+        assertTrue(KeysetCheck.isV2Transcript(v2));
+        assertFalse(KeysetCheck.isV2Transcript(transcript()));
+        assertNotEquals(E2eeCrypto.hex(KeysetCheck.digest(transcript())),
+                E2eeCrypto.hex(KeysetCheck.digest(v2)));
+
+        java.util.Map<String, byte[]> alice =
+                KeysetCheck.v2SigningKeys(v2, ALICE);
+        assertEquals(2, alice.size());
+        assertArrayEquals(signedDev(ALICE_PHONE, 0x00, 0x70).signingPublicKey(),
+                alice.get(ALICE_PHONE.toString()));
+        assertArrayEquals(signedDev(ALICE_TAB, 0x20, 0x90).signingPublicKey(),
+                alice.get(ALICE_TAB.toString()));
+        assertTrue(KeysetCheck.v2SigningKeys(v2, BOB).containsKey(BOB_PHONE.toString()));
+        assertTrue(KeysetCheck.v2SigningKeys(v2, PHANTOM).isEmpty());
+        assertTrue(KeysetCheck.v2SigningKeys(transcript(), ALICE).isEmpty());
+
+        List<UserRoster> reversed = List.of(
+                new UserRoster(BOB, List.of(signedDev(BOB_PHONE, 0x40, 0xB0))),
+                new UserRoster(ALICE, List.of(
+                        signedDev(ALICE_TAB, 0x20, 0x90),
+                        signedDev(ALICE_PHONE, 0x00, 0x70))));
+        assertArrayEquals(v2, KeysetCheck.transcriptV2(CONVERSATION, reversed));
+
+        // A changed signing key changes the v2 digest.
+        List<UserRoster> changedSigning = List.of(
+                new UserRoster(ALICE, List.of(
+                        signedDev(ALICE_PHONE, 0x00, 0x71),
+                        signedDev(ALICE_TAB, 0x20, 0x90))),
+                new UserRoster(BOB, List.of(signedDev(BOB_PHONE, 0x40, 0xB0))));
+        assertNotEquals(E2eeCrypto.hex(KeysetCheck.digest(v2)),
+                E2eeCrypto.hex(KeysetCheck.digest(
+                        KeysetCheck.transcriptV2(CONVERSATION, changedSigning))));
+    }
+
+    @Test
+    public void v2TranscriptRejectsADeviceWithoutSigningKey() throws Exception {
+        List<UserRoster> missing = List.of(
+                new UserRoster(ALICE, List.of(dev(ALICE_PHONE, 0x00))),
+                new UserRoster(BOB, List.of(signedDev(BOB_PHONE, 0x40, 0xB0))));
+        assertThrows(InvalidKeysetException.class,
+                () -> KeysetCheck.transcriptV2(CONVERSATION, missing));
+        assertFalse(KeysetCheck.isV2Transcript(transcript()));
     }
 
     @Test

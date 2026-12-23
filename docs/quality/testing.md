@@ -1,5 +1,76 @@
 # Testing
 
+## UI regression checks
+
+Record the Git revision, browser or device build, locale, theme, viewport, text
+scale, and the fixture or test environment. Capture the failure before changing
+the implementation. Keep the same conditions for the retest, including any
+delayed response or interrupted action that triggered the bug.
+
+| Surface | Cases to exercise | Test entry point |
+| --- | --- | --- |
+| Public site | Compare the download action on Android, iPhone/iPad and desktop. Supply metadata with both macOS architectures, a legacy installer, and an unavailable release response. In account deletion, simulate a delayed code request, a rejected code, rate limiting, and a confirmation timeout. Check both locales, accessible focus, retained input, and the need to confirm again when deletion is unresolved. | [Static site checks](../../site/check.py), [site behavior tests](../../tools/site-tests/package.json) |
+| Social and Messenger | Check sign-in validation and recovery with different account inputs, Back from a thread with a retained draft, and late responses after leaving a view. From both Feed and Messenger, open and close Shorts, then follow a clip to its original post. Verify the resulting URL, visible view and keyboard focus. | [Site behavior tests](../../tools/site-tests/package.json), [Social browser suite](../../tools/e2e/social_suite/tier4_browser_e2e.py) |
+| Admin | Submit invalid credentials with the keyboard in a disposable fixture. Check the error announcement and the next usable focus target. For layout changes, also exercise staff-only routes on a test deployment with a scoped account. | [Admin scripts](../../admin-web/package.json), [Admin Playwright configuration](../../admin-web/playwright.config.ts) |
+| Android | Exercise the Shorts empty, missing and retry states and check the available gesture and accessibility directions. In a custom Inbox label, pull to refresh while membership changes, then check retained rows on a temporary failure and switching labels while the request is pending. Use the device journeys and signed-device release checks for physical camera, mic, rotation and upgrade evidence. | [Android Feed JVM tests](../../android/app/src/test/java/com/nexachat/feature/feed/), [Label JVM tests](../../android/app/src/test/java/com/nexachat/feature/label/), [device journeys](#device-journeys-emulator), [release checklist](../release/release-checklist.md) |
+
+Use both Chromium and WebKit for web changes that affect focus, layout or
+touch behavior. Include Vietnamese and English, light and dark themes, a desktop
+viewport, and a narrow case at 320 CSS px with 200% text. Confirm input labels
+and visible focus, and test that a menu or dialog returns focus when closed.
+
+Check that the message describes what happened and that the next action is
+available where the message appears. For a rejected attachment, keep the
+draft, offer the choice to replace or remove the file, and test those actions
+with the keyboard. For comment publication, distinguish a confirmed write, a
+write whose status is unknown, and a failed read. Retry an unconfirmed submission
+with the original request identifier. For Android contacts, change the lookup
+while it is pending and reopen the dialog before a confirmed add completes.
+Check that only the current result can be selected and the old add cannot
+change the new dialog.
+
+For Web Shorts, use a fixture with a long caption, delayed clip responses and
+a video that fails once. Check that the last displayed title and frame stay
+visible while the next clip loads. Swipe twice quickly, then close while a clip
+is pending and confirm that the late result cannot change the view. At 200%
+text in a short landscape viewport, scroll to the end of the caption, reach
+Retry and dismiss the viewer with the keyboard. Confirm that focus returns to
+the original control and that a larger landscape viewport retains the two
+columns.
+For Android, record width in dp and the applied font scale.
+
+Run the relevant checks from the repository root:
+
+```powershell
+npm --prefix tools/site-tests test
+python -B site/check.py
+python -B tools/checks/check-markdown-links.py
+```
+
+Use throwaway fixture accounts or intercepted requests for deletion, password
+reset, account linking and authenticated actions. Report fixture behavior,
+live public smoke, authenticated end-to-end behavior and physical-device
+evidence with their respective environments. When a production check is in
+scope, verify the deployed revision or served bytes before citing the result.
+Attach sanitized screenshots and the specific assertion or user action for each
+defect to the audit report.
+
+### Physical-device checks
+
+Record each device model and OS, the app version and artifact SHA-256, the
+browser version when applicable, and the test backend revision. Use disposable
+test accounts and clips. Record the install and the in-app journeys separately.
+
+| Journey | Actions and expected result | Evidence |
+| --- | --- | --- |
+| Android installation | Follow the signed-device release checklist. Update a phone that already has the current public version. Open the app, confirm the version, and verify the existing account and its conversations still load. | Version before and after the update, APK digest, and install/open result. [Release checklist](../release/release-checklist.md#4-production-release-sequence) |
+| Android call | Complete a video call between two phones. Check fresh camera frames and intelligible audio in both directions, switch front and rear cameras, rotate one phone, and confirm both views recover after changing networks. Hang up on each end in separate calls. Repeat the call controls with TalkBack. | Device and network pair, permission choices, time to first fresh audio/video on each phone, recovery outcome, and TalkBack announcement and focus order. [Call architecture](../architecture/calls.md) |
+| Android Shorts | Open a fixed clip set. Swipe forward, back, and in quick succession. Leave and reopen the viewer. Repeat on Wi-Fi and mobile data, including a clip that fails once and can be retried. The visible clip, audio, and navigation position stay in sync. Only the visible clip plays. | Clip set, start delays, stalls, dropped or repeated transitions, and UI frame measurements where available. Use the same phone, clips, and network profile when comparing two builds. |
+| Android Inbox | Select a custom label. Change membership from a second session, pull to refresh, and confirm the rows and unread badge reflect that change. Repeat with a temporary connection loss, then switch labels while a refresh is in flight. | Visible rows for each label before and after refresh, error/retry state, and the label and rows left on screen when the pending refresh completes. |
+| Android attachment recovery | Use a disposable conversation and a test server that rejects a staged upload with `FILE_TOO_LARGE` or `MIME_NOT_ALLOWED`. Reopen the conversation. Read the reason and open **Remove unsent file** with TalkBack. Cancel once, confirm once, and send a replacement file. Repeat with a temporary connection failure to exercise retry. | The rejected row survives reopening and cancellation. Confirmation removes only that unsent row. Verify the original file still opens and the replacement sends. |
+| Android Ask and Summary | Return a 429 with a known wait from the test backend. Try the Ask keyboard Send action during the wait and check that the draft and keyboard stay in place. Reopen Summary with a valid cached result, then resume a stale Today result during a wait. | Retry is available after the wait and sends only on a deliberate action. Check the cache, dates, focus and TalkBack announcements before and after expiry. |
+| iPhone Safari | Open the download page and tap **Mở NexaChat Web App**. Verify Social opens in the selected language. Exercise sign-in and recovery, Back from Messenger, and Shorts close with Safari text enlargement and VoiceOver. | iPhone model and iOS version, tap destination, observed focus and VoiceOver announcements, and screenshots for the language and text size tested. |
+
 ## Phase 3: BotFather and external bot delivery
 
 Phase 3 adds the owner BotFather API, the isolated Bot API, authoritative
@@ -195,45 +266,31 @@ across runs. If both Maven processes use this checkout, also pass a different
 `-Dnexachat.test.build-directory=target/<run-name>` to each command so their
 compiled classes and reports stay separate.
 
-### AI query lifecycle and race regressions
+### RAG and Summary evaluation
 
-Use a dedicated disposable PostgreSQL database as described above. The AI
-tests pin provider configuration and use synthetic fake HTTP responses; they
-require no live AI key.
+Run the lexical RAG benchmark and representative development slice with the
+offline Summary gold set. The fixtures use synthetic conversations. Provider
+transport tests use loopback HTTP servers and record outbound attempts.
 
 ```powershell
-mvn -o -B -f server/pom.xml verify `
-  '-Dtest=AskServiceTest,AskServiceStampedeTest,AskServiceFallbackTest,RagRetrievalServiceTest,RagBenchmarkEvaluationTest,RagOutputValidatorTest,RagPromptBuilderTest,RagOptOutTest,RagLlmAnswerServiceFallbackTest,SummaryServiceTest,SummaryCacheWinnerOptOutTest,SummaryCachePayloadTest,SummaryProviderSelectorTest,LlmSummaryProviderTest,LlmSummaryProviderFallbackTest,LlmSummaryOptOutTest,LlmOutputValidatorTest,CitationGuardTest' `
-  '-Dit.test=RagContextRaceIT,AskApiIT,RagCitationHashIT,AskEditUncitedCacheIT,AskRecallUncitedCacheIT,AskOptOutUncitedCacheIT,SummaryApiIT,SummaryScopeApiIT,SummaryOptOutIT,SummaryResponseBoundaryApiIT,ConversationAiOptOutIT,E2eeFlowIT#aiEndpointsRefuseEncryptedConversations' `
-  '-Dnexachat.test.build-directory=target/ai-query-check'
-
-android\gradlew.bat -p android :app:testDebugUnitTest `
-  --tests 'com.nexachat.feature.ask.*' `
-  --tests 'com.nexachat.summary.*' `
-  --tests 'com.nexachat.feature.summary.*'
+mvn -o -B -f server/pom.xml '-Dtest=RagBenchmarkEvaluationTest,RagRepresentativeSliceEvaluationTest,GoldSetEvaluationTest' test
 ```
 
-Remove Maven's `-o` on the first run if dependencies are not cached.
+Record the commit, profile, manifest hashes and the positive and negative
+denominators. Track supported answers, citation validity and whether an
+unanswerable question reaches the simulated provider. Use the separate RAG
+holdout gate once for the frozen candidate, and keep its fixture and thresholds
+unchanged. For quality on a deployed provider, run a separate environment check
+with synthetic input and record the provider, model, elapsed time and fallback
+behavior. [RAG evaluation runner](../../tools/rag-eval/README.md).
 
-| Flow | Evidence |
-|------|----------|
-| Ask success, cache, validation, membership, consent and citations | `AskApiIT`, `AskServiceTest`, `RagCitationHashIT` |
-| No context, extractive answer, provider fallback | `AskServiceFallbackTest`, RAG retrieval and provider tests |
-| Duplicate questions, distinct histories/languages/admissions/context, stalled leader, interruption and recovery | `AskServiceStampedeTest` |
-| Uncited edit/recall/opt-out/expiry racing generation, revision rollback, expiry-bound cache | `RagContextRaceIT` plus completed-cache edit/recall/opt-out suites |
-| Ask source/consent changes after service return and expiry during JSON serialization | `AskApiIT` |
-| Summary success, refresh, cache, provider fallback, consent and concurrent leaders | `SummaryServiceTest`, `SummaryApiIT`, `SummaryCacheWinnerOptOutTest` |
-| Summary scopes, timezone, insufficient messages, member/opt-out rules | `SummaryScopeApiIT`, `ConversationAiOptOutIT` |
-| Summary external filtering, complete uncited exclusion identity, replay consent and response serialization | `SummaryOptOutIT`, `SummaryServiceTest`, `SummaryCacheWinnerOptOutTest`, `SummaryResponseBoundaryApiIT` |
-| External provider routing/fallback, output validation and citations | `SummaryProviderSelectorTest`, `LlmSummaryProviderTest`, `LlmSummaryProviderFallbackTest`, `LlmSummaryOptOutTest`, `LlmOutputValidatorTest`, `CitationGuardTest` |
-| Ask and Summary refuse encrypted conversations | `E2eeFlowIT#aiEndpointsRefuseEncryptedConversations` |
-| Android late callback, clear/cancel/logout, scope/conversation change, refresh ordering, session/cache epochs and queued invalidation | Ask and Summary ViewModel/repository JVM suites |
-| Offline retrieval quality and cost controls | `RagBenchmarkEvaluationTest` (192 lookup questions) |
-
-These checks cover HTTP/service/database and Android JVM boundaries. They do
-not establish live provider quality, deployed multi-node behavior or device UI
-behavior. GSD implementation evidence is recorded under
-`.planning/phases/01-ai-query-lifecycle/`.
+For provider policy changes, use a loopback fixture to change requester consent
+or an included author's conversation opt-out after the first response. Assert
+which requests the fixture actually receives during retry and fallback. Include a
+policy check that uses up the request budget and a real transport timeout, then
+compare their provider-failure counters. For changes to Summary extraction,
+include messages with similar wording and different dates, amounts or room
+numbers. Verify that selected statements retain their original citations.
 
 ### Public feed, streak and summary-scope tests
 
@@ -264,12 +321,15 @@ Android JVM tests for the same features are under
 citation chips also in `feature/summary/`):
 
 ```bash
-cd android && ./gradlew :app:testDebugUnitTest \
+cd android && ./gradlew :app:testDirectDebugUnitTest \
   --tests 'com.nexachat.feature.feed.*' \
   --tests 'com.nexachat.feature.streak.*' \
   --tests 'com.nexachat.summary.*' \
   --tests 'com.nexachat.feature.summary.*'
 ```
+
+Use `:app:testPlayDebugUnitTest` for the Play flavor; both flavors compile the
+same shared unit tests.
 
 The admin console `/feed` moderation page is covered by
 `admin-web/tests/unit/feed.test.tsx` (Vitest):
@@ -293,9 +353,7 @@ $env:V31_SOURCE_SHA = '9216773920fc59684564170eebde13b33ca7fbc1'
 ```
 
 With `NEXACHAT_ROLLBACK_DRILL=1`, a missing or invalid `V31_SERVER_JAR` or
-`V31_SOURCE_SHA` still fails the test (fail-closed). The helper script
-[`server/scripts/rehearse-sync-v2-rollback.ps1`](../../server/scripts/rehearse-sync-v2-rollback.ps1)
-builds the frozen V31 artifact, sets these variables, and runs the drill. Contract
+`V31_SOURCE_SHA` still fails the test (fail-closed). Contract
 context lives in [docs/architecture/api-contract.md](../architecture/api-contract.md) (sync v2 rollback section).
 
 ## Firebase rules tests
@@ -314,8 +372,8 @@ npm test
 ```
 
 A failed assertion makes `firebase emulators:exec` exit non-zero. The isolated
-CI job `firebase-rules` runs the same command. Scope, data model and the two
-MEDIUM known rule gaps are documented in
+CI job `firebase-rules` runs the same command. Scope, data model and the
+residual trust boundaries are documented in
 [docs/architecture/firebase-realtime.md](../architecture/firebase-realtime.md).
 
 ## Live end-to-end scripts
@@ -384,7 +442,7 @@ rows follow the table):
 Blocked rows and their missing drivers: `media` (reusable picker/media
 fixture and byte-hash oracle, in progress), `calls-signaling` (a maintained
 call UI driver), `room-13-14-upgrade` and `v111-rc-upgrade` (the RC build —
-the Android database is Room schema v21 now, so the verified v1.1.0/v1.1.1
+the Android database is Room schema v24 now, so the verified v1.1.0/v1.1.1
 fixtures are not an upgrade pair), and `auth-session-lifecycle`, whose REST
 token lifecycle and barrier-tunnel paused-frame check run while its
 register-UI and password-change-UI scenarios lack drivers (REST slice in
@@ -401,6 +459,22 @@ its first campaign was invalidated by three harness bugs whose fixes wait on
 the `fix/a11y-sweep-tok-callable` merge while the recapture runs; and
 `polls-reminders` classifies `reminder_clock` failures via typed errors
 (#248) with no clean board pass recorded in this refresh.
+
+2026-11-21 follow-up on `offline-sync`: five consecutive runs reached the
+final assertion and failed identically —
+`FAIL_PRODUCT: the reconciled tail edit was not rendered`. Root cause was
+traced to the harness, not the product: after the 95-message recall burst
+the seeded DM's inbox row can render `This message was deleted` as its
+title (the documented transient where a row title shows last-message
+content), which the exact-match row lookup never accepted, so the wait
+loop never re-tapped into the chat. The same loop also only scanned the
+rendered inbox viewport — the DM can sit >100 seeded groups deep after the
+post-restart re-sort. Both gaps were fixed in #285 (tombstone aliases at
+the reopen sites + bounded inbox sweep); a clean board pass on the patched
+harness is pending — the day's remaining runs were consumed by
+uiautomator-daemon wedges on the emulator (`FAIL_HARNESS_OR_ENVIRONMENT`,
+cleared by `pkill -f uiautomator`), so the row's PASS above still refers
+to the earlier full-journey pass, not a post-#285 verification.
 
 API 36 notes: runtime
 notification permission must be granted after each `pm clear`, `cmd
@@ -431,7 +505,7 @@ as a local SMTP sink:
 
 ```bash
 # Run Mailpit in Docker (SMTP on 1025, web UI on 8025)
-docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
 In `.env` (or environment variables for Spring Boot):
@@ -450,11 +524,11 @@ the verification and confirmation flows.
 ## Android testing & Release R8 verification
 
 ```bash
-# JVM unit tests (JUnit 4, Mockito, XML parsing)
-cd android && ./gradlew testDebugUnitTest
+# JVM unit tests (JUnit 4, Mockito, XML parsing) for both distribution flavors
+cd android && ./gradlew testDirectDebugUnitTest testPlayDebugUnitTest
 
-# Lint check
-cd android && ./gradlew lintDebug
+# Lint check for both debug flavors
+cd android && ./gradlew lintDirectDebug lintPlayDebug
 
 # Build unsigned release APK to produce ProGuard/R8 mapping files
 cd android && ./gradlew :app:assembleRelease -PskipSigning
@@ -479,7 +553,7 @@ The JVM suite, including `ContrastUnitTest`, checks resource XML and computed
 contrast. It does not pass a device, TalkBack, 200% font, or light/dark
 capture matrix. Saved HTML screenshots are references, not a native pass.
 Release R8 mapping stays a separate command and is not implied by
-`testDebugUnitTest`.
+`testDirectDebugUnitTest` or `testPlayDebugUnitTest`.
 
 ## Static site validation & JavaScript unit tests
 

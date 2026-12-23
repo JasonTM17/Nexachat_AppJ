@@ -17,6 +17,9 @@ public final class ApiErrorTextTest {
         assertEquals(
                 R.string.error_wrong_password,
                 ApiErrorText.resource(ApiError.WrongPassword.INSTANCE));
+        assertEquals(
+                R.string.error_reauth_required,
+                ApiErrorText.resource(ApiError.ReauthRequired.INSTANCE));
         assertEquals(R.string.error_rate_limited, ApiErrorText.resource(ApiError.RateLimited.INSTANCE));
         assertEquals(R.string.error_network, ApiErrorText.resource(new ApiError.Network()));
         assertEquals(
@@ -53,6 +56,8 @@ public final class ApiErrorTextTest {
                 new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NOT_AVAILABLE)));
         assertEquals(R.string.error_google_developer_error, ApiErrorText.resource(
                 new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_DEVELOPER_ERROR)));
+        assertEquals(R.string.error_account_suspended, ApiErrorText.resource(
+                new ApiError.Unknown("ACCOUNT_SUSPENDED", 403)));
     }
 
     @Test
@@ -66,6 +71,7 @@ public final class ApiErrorTextTest {
         ApiError[] errors = {
             ApiError.InvalidCredentials.INSTANCE,
             ApiError.WrongPassword.INSTANCE,
+            ApiError.ReauthRequired.INSTANCE,
             ApiError.PhoneExists.INSTANCE,
             ApiError.InvalidOrExpiredCode.INSTANCE,
             ApiError.RateLimited.INSTANCE,
@@ -78,6 +84,7 @@ public final class ApiErrorTextTest {
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_UNAVAILABLE),
             new ApiError.Unknown("LAST_SIGN_IN_METHOD"),
             new ApiError.Unknown("NO_PASSWORD_SET"),
+            new ApiError.Unknown("ACCOUNT_SUSPENDED", 403),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NO_ACCOUNT),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_NOT_AVAILABLE),
             new ApiError.Unknown(com.nexachat.core.auth.GoogleSignInFlow.CODE_DEVELOPER_ERROR),

@@ -1,16 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.button.MaterialButton xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/citationButton"
-    style="@style/Widget.NexaChat.Button.Tonal"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginBottom="@dimen/space_xs"
-    android:ellipsize="end"
-    android:gravity="start|center_vertical"
+    android:layout_marginBottom="@dimen/space_sm"
+    android:background="@drawable/bg_ask_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
     android:minHeight="@dimen/min_touch_target"
-    android:paddingHorizontal="@dimen/space_md"
-    android:textAlignment="viewStart"
-    android:textColor="?attr/colorOnSurface"
-    android:maxLines="2"
-    app:backgroundTint="?attr/colorSurfaceContainerLow" />
+    android:orientation="horizontal"
+    android:padding="@dimen/bubble_content_inset">
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/citationDetail"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="?attr/colorPrimary" />
+
+        <TextView
+            android:id="@+id/citationSnippet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/citationOpen"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="@dimen/space_xs"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_keyboard_arrow_right"
+        app:tint="?attr/colorOnSurfaceVariant" />
+</LinearLayout>

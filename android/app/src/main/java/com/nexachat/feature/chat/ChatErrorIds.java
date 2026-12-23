@@ -45,7 +45,7 @@ public final class ChatErrorIds {
                 return R.string.error_conversation_pin_limit;
             }
             if (com.nexachat.data.MessageRepository.ERROR_VALIDATION_FAILED.equals(code)) {
-                return R.string.error_mention_validation;
+                return R.string.error_message_validation;
             }
             if (com.nexachat.data.MessageRepository.ERROR_NOT_ADMIN.equals(code)) {
                 return R.string.error_mention_not_admin;

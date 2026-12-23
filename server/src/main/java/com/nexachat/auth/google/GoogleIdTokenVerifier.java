@@ -1,5 +1,6 @@
 package com.nexachat.auth.google;
 
+import com.nexachat.common.TextTruncation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -61,10 +62,7 @@ public class GoogleIdTokenVerifier {
         Object verified = jwt.getClaim("email_verified");
         boolean emailVerified = Boolean.TRUE.equals(verified)
                 || "true".equals(String.valueOf(verified).toLowerCase(Locale.ROOT));
-        String name = jwt.getClaimAsString("name");
-        if (name != null && name.length() > 60) {
-            name = name.substring(0, 60);
-        }
+        String name = TextTruncation.truncateUtf16Safe(jwt.getClaimAsString("name"), 60);
         return new GoogleIdTokenClaims(subject, email, emailVerified, name);
     }
 

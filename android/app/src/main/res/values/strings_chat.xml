@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat media announcements: each cell names its position so TalkBack can tell cells apart. -->
+    <string name="cd_open_attachment_position">Open attachment %1$d/%2$d</string>
+    <string name="chat_ask_ai">Ask AI</string>
+    <string name="chat_typing_single">%1$s is typing…</string>
+    <string name="chat_typing_pair">%1$s and %2$s are typing…</string>
+    <plurals name="chat_typing_many">
+        <item quantity="one">%1$s and %2$d other are typing…</item>
+        <item quantity="other">%1$s and %2$d others are typing…</item>
+    </plurals>
+    <string name="chat_group_avatar_updated">Group photo updated</string>
+    <string name="chat_wallpaper_shared">Everyone in this chat can see this wallpaper.</string>
+    <string name="chat_color_local">Color for this chat</string>
+    <string name="chat_color_default">Use the default chat color</string>
+    <string name="chat_remove_local">Remove from this inbox</string>
+    <string name="chat_remove_local_detail">Hide “%1$s” on this device until the next message? Everyone keeps their chat history. You can still find this chat in search.</string>
+    <string name="chat_remove_confirm">Remove</string>
+    <string name="chat_restore_local">Show in this inbox again</string>
+    <string name="chat_restored">Chat restored to the list</string>
+</resources>

@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.nexachat.summary.SummaryItem;
+import com.nexachat.summary.SummaryError;
 import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.SummaryResponse;
 import com.nexachat.summary.SummaryScope;
@@ -38,6 +39,26 @@ public class SummaryUiRulesTest {
     public void shouldShowBanner_returnsTrueWhenNewMessagesArrivedAfterDismissal() {
         assertTrue(SummaryUiRules.shouldShowBanner(22, 100L, 101L));
         assertTrue(SummaryUiRules.shouldShowBanner(25, 100L, 120L));
+    }
+
+    @Test
+    public void chatFragmentStoresDismissalWatermarkAcrossInboxEmissionsAndRecreation() throws Exception {
+        java.nio.file.Path path = null;
+        for (String prefix : new String[] {"", "android/app/", "app/"}) {
+            java.nio.file.Path candidate = java.nio.file.Path.of(
+                    prefix + "src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+            if (java.nio.file.Files.isRegularFile(candidate)) {
+                path = candidate;
+                break;
+            }
+        }
+        assertTrue("ChatFragment source located", path != null);
+        String source = new String(java.nio.file.Files.readAllBytes(path),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(source.contains("dismissedUnreadForSeq = lastSeq;"));
+        assertTrue(source.contains("SummaryUiRules.shouldShowBanner(unread, dismissedUnreadForSeq, lastSeq)"));
+        assertTrue(source.contains("outState.putLong(SAVED_UNREAD_DISMISSED_SEQ, dismissedUnreadForSeq)"));
+        assertTrue(source.contains("dismissedUnreadForSeq = savedInstanceState.getLong(SAVED_UNREAD_DISMISSED_SEQ)"));
     }
 
     @Test
@@ -120,9 +141,19 @@ public class SummaryUiRulesTest {
     }
 
     @Test
+    public void footerYieldsSpaceToTheScopePromptButKeepsUsableActions() {
+        assertFalse(SummaryUiRules.footerButtonState(
+                false, SummaryError.TOO_FEW, false, SummaryUiState.Status.ERROR, null).hasActions());
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, SummaryError.NETWORK, false, SummaryUiState.Status.ERROR, null).hasActions());
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, null, true, SummaryUiState.Status.READY, minimalSummary("Ready")).hasActions());
+    }
+
+    @Test
     public void footerButtonState_disablesAllActionsWhileLoading() {
         SummaryUiRules.FooterButtonState state = SummaryUiRules.footerButtonState(
-                true, false, SummaryUiState.Status.READY, minimalSummary("Overview"));
+                true, null, false, SummaryUiState.Status.READY, minimalSummary("Overview"));
         assertFalse(state.regenerateEnabled);
         assertFalse(state.copyEnabled);
         assertFalse(state.shareEnabled);
@@ -131,24 +162,39 @@ public class SummaryUiRulesTest {
     @Test
     public void footerButtonState_keepsCopyAndShareDisabledOnError() {
         SummaryUiRules.FooterButtonState state = SummaryUiRules.footerButtonState(
-                false, true, SummaryUiState.Status.ERROR, null);
+                false, SummaryError.NETWORK, false, SummaryUiState.Status.ERROR, null);
         assertTrue(state.regenerateEnabled);
         assertFalse(state.copyEnabled);
         assertFalse(state.shareEnabled);
     }
 
     @Test
+    public void footerDoesNotRegenerateWhenTheFailureRequiresWaitingOrADifferentAction() {
+        for (SummaryError error : Set.of(SummaryError.TOO_FEW, SummaryError.NOT_MEMBER,
+                SummaryError.E2EE_UNAVAILABLE, SummaryError.LOCAL_MODE_UNAVAILABLE)) {
+            assertFalse(SummaryUiRules.footerButtonState(
+                    false, error, false, SummaryUiState.Status.ERROR, null).regenerateEnabled);
+        }
+        assertFalse(SummaryUiRules.footerButtonState(
+                false, SummaryError.RATE_LIMITED, true,
+                SummaryUiState.Status.ERROR, null).regenerateEnabled);
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, SummaryError.RATE_LIMITED, false,
+                SummaryUiState.Status.ERROR, null).regenerateEnabled);
+    }
+
+    @Test
     public void footerButtonState_enablesCopyAndShareOnlyWhenReadyWithContent() {
         SummaryResponse withOverview = minimalSummary("Overview");
         SummaryUiRules.FooterButtonState ready = SummaryUiRules.footerButtonState(
-                false, false, SummaryUiState.Status.READY, withOverview);
+                false, null, false, SummaryUiState.Status.READY, withOverview);
         assertTrue(ready.regenerateEnabled);
         assertTrue(ready.copyEnabled);
         assertTrue(ready.shareEnabled);
 
         SummaryResponse empty = minimalSummary("   ");
         SummaryUiRules.FooterButtonState emptyReady = SummaryUiRules.footerButtonState(
-                false, false, SummaryUiState.Status.READY, empty);
+                false, null, false, SummaryUiState.Status.READY, empty);
         assertTrue(emptyReady.regenerateEnabled);
         assertFalse(emptyReady.copyEnabled);
         assertFalse(emptyReady.shareEnabled);

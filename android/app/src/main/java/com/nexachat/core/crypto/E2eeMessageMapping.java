@@ -33,6 +33,7 @@ public final class E2eeMessageMapping {
     public static Resolved resolve(@NonNull MessageDto dto, @NonNull String conversationId,
             @Nullable String fallbackSenderId, @Nullable E2eeSession session) {
         boolean encrypted = "E2EE_V1".equals(dto.getEncryption())
+                || "E2EE_V2".equals(dto.getEncryption())
                 || E2eeCrypto.isEncryptedWireContent(dto.getContent());
         if (!encrypted) {
             return new Resolved(dto.getContent(), false, false);

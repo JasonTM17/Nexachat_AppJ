@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailResponse;
+import com.nexachat.data.RecoveryEmailReauthStore;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
@@ -22,6 +23,7 @@ import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -35,6 +37,7 @@ public final class RecoveryEmailOtpViewModelTest {
     @Rule public final InstantTaskExecutorRule task = new InstantTaskExecutorRule();
 
     private com.nexachat.data.RecoveryEmailRepository repository;
+    private RecoveryEmailReauthStore reauthStore;
     private static final Instant FIXED = Instant.parse("2026-11-10T10:00:00Z");
     private MutableClock clock;
     private TestScheduler tickerScheduler;
@@ -44,6 +47,7 @@ public final class RecoveryEmailOtpViewModelTest {
         RxJavaPlugins.setIoSchedulerHandler(ignored -> Schedulers.trampoline());
         RxAndroidPlugins.setInitMainThreadSchedulerHandler(ignored -> Schedulers.trampoline());
         repository = mock(com.nexachat.data.RecoveryEmailRepository.class);
+        reauthStore = new RecoveryEmailReauthStore();
         clock = new MutableClock(FIXED);
         tickerScheduler = new TestScheduler();
     }
@@ -57,7 +61,7 @@ public final class RecoveryEmailOtpViewModelTest {
     private RecoveryEmailOtpViewModel createViewModel() {
         SavedStateHandle handle = new SavedStateHandle();
         handle.set(RecoveryEmailOtpViewModel.ARG_EMAIL, "user@test.com");
-        return new RecoveryEmailOtpViewModel(repository, handle, clock, tickerScheduler);
+        return new RecoveryEmailOtpViewModel(repository, handle, reauthStore, clock, tickerScheduler);
     }
 
     @Test
@@ -73,6 +77,7 @@ public final class RecoveryEmailOtpViewModelTest {
         assertTrue(state.isVerified());
         assertEquals("user@test.com", state.getVerifiedEmail());
         assertEquals("", state.getOtp());
+        assertNull(reauthStore.currentPassword());
     }
 
     @Test
@@ -98,7 +103,7 @@ public final class RecoveryEmailOtpViewModelTest {
 
     @Test
     public void resendBlockedDuringCooldown() {
-        when(repository.requestVerificationCode(anyString()))
+        when(repository.requestVerificationCode(anyString(), anyString()))
                 .thenReturn(Single.just(new Result.Success<>(com.nexachat.core.common.Unit.INSTANCE)));
         RecoveryEmailOtpViewModel viewModel = createViewModel();
         viewModel.noteCodeRequested();
@@ -110,7 +115,8 @@ public final class RecoveryEmailOtpViewModelTest {
     @Test
     public void verifyBlockedWhileResendIsInFlight() {
         SingleSubject<Result<com.nexachat.core.common.Unit>> pending = SingleSubject.create();
-        when(repository.requestVerificationCode(anyString())).thenReturn(pending);
+        when(repository.requestVerificationCode(anyString(), anyString())).thenReturn(pending);
+        reauthStore.remember("current-secret");
         RecoveryEmailOtpViewModel viewModel = createViewModel();
         viewModel.onOtpChanged("123456");
         viewModel.resendCode();
@@ -137,12 +143,39 @@ public final class RecoveryEmailOtpViewModelTest {
         viewModel.resendCode();
 
         assertFalse(viewModel.getUiState().getValue().isResending());
-        verify(repository, never()).requestVerificationCode(anyString());
+        verify(repository, never()).requestVerificationCode(anyString(), anyString());
         verify(repository, times(1)).verifyCode("123456");
 
         pending.onSuccess(new Result.Success<>(
                 new VerifyRecoveryEmailResponse("user@test.com", true)));
         assertTrue(viewModel.getUiState().getValue().isVerified());
+    }
+
+    @Test
+    public void resendUsesRememberedCurrentPassword() {
+        when(repository.requestVerificationCode("user@test.com", "current-secret"))
+                .thenReturn(Single.just(new Result.Success<>(com.nexachat.core.common.Unit.INSTANCE)));
+        reauthStore.remember("current-secret");
+        RecoveryEmailOtpViewModel viewModel = createViewModel();
+        viewModel.resendCode();
+
+        RecoveryEmailOtpViewModel.UiState state = viewModel.getUiState().getValue();
+        assertFalse(state.isResending());
+        assertFalse(state.isReauthPasswordMissing());
+        assertEquals(60, state.getResendSecondsRemaining());
+        verify(repository).requestVerificationCode("user@test.com", "current-secret");
+    }
+
+    @Test
+    public void resendWithoutRememberedPasswordAsksUserToGoBack() {
+        RecoveryEmailOtpViewModel viewModel = createViewModel();
+        viewModel.resendCode();
+
+        RecoveryEmailOtpViewModel.UiState state = viewModel.getUiState().getValue();
+        assertTrue(state.isReauthPasswordMissing());
+        assertFalse(state.isResending());
+        assertEquals(0, state.getResendSecondsRemaining());
+        verify(repository, never()).requestVerificationCode(anyString(), anyString());
     }
 
     private static final class MutableClock extends Clock {

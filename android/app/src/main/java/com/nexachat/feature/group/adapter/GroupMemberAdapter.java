@@ -87,11 +87,18 @@ public final class GroupMemberAdapter extends ListAdapter<GroupMember, GroupMemb
             memberName.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
             avatar.setName(member.getDisplayName());
             avatar.setAvatarUrl(member.getAvatarUrl());
+            // The row is one tap target: the avatar's own label would repeat
+            // the member name already announced from the row text.
+            avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             memberRole.setVisibility(member.isAdmin() ? View.VISIBLE : View.GONE);
             removeMember.setVisibility(showRemove && !member.isAdmin() ? View.VISIBLE : View.GONE);
             removeMember.setContentDescription(itemView.getContext().getString(
                     removeMemberContentDescriptionRes(), member.getDisplayName()));
             removeMember.setOnClickListener(v -> listener.onRemoveMember(member.getUserId()));
+            // The row's ripple now backs a real action: opening the member profile.
+            itemView.setOnClickListener(v -> listener.onMemberClick(member.getUserId()));
+            itemView.setClickable(true);
+            itemView.setFocusable(true);
         }
     }
 }

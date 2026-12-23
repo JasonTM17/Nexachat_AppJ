@@ -29,6 +29,14 @@ public final class AddContactInputDetectorTest {
     @Test
     public void classifiesPhoneInput() {
         assertEquals(AddContactInputDetector.Kind.PHONE, AddContactInputDetector.classify("+84912345678"));
+        assertEquals(AddContactInputDetector.Kind.PHONE, AddContactInputDetector.classify("0912 345 678"));
+        assertEquals(AddContactInputDetector.Kind.PHONE, AddContactInputDetector.classify("+84 (912) 345-678"));
+    }
+
+    @Test
+    public void rejectsNonPhoneInputBeforeLookup() {
+        assertEquals(AddContactInputDetector.Kind.INVALID, AddContactInputDetector.classify("not-a-phone"));
+        assertEquals(AddContactInputDetector.Kind.INVALID, AddContactInputDetector.classify("1234"));
     }
 
     @Test

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <attr name="nexaAccentFill" format="color" />
+    <attr name="nexaAccentPressed" format="color" />
+
+    <style name="ThemeOverlay.NexaChat.Accent.Indigo" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#3949ab</item>
+        <item name="nexaAccentPressed">#283593</item>
+        <item name="colorPrimary">@color/accent_indigo_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_indigo_container</item>
+        <item name="colorPrimaryInverse">@color/accent_indigo_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Blue" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#1565c0</item>
+        <item name="nexaAccentPressed">#0d47a1</item>
+        <item name="colorPrimary">@color/accent_blue_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_blue_container</item>
+        <item name="colorPrimaryInverse">@color/accent_blue_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Teal" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#00796b</item>
+        <item name="nexaAccentPressed">#00574d</item>
+        <item name="colorPrimary">@color/accent_teal_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_teal_container</item>
+        <item name="colorPrimaryInverse">@color/accent_teal_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Green" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#2e7d32</item>
+        <item name="nexaAccentPressed">#1b5e20</item>
+        <item name="colorPrimary">@color/accent_green_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_green_container</item>
+        <item name="colorPrimaryInverse">@color/accent_green_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Amber" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#bf360c</item>
+        <item name="nexaAccentPressed">#8e2808</item>
+        <item name="colorPrimary">@color/accent_amber_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_amber_container</item>
+        <item name="colorPrimaryInverse">@color/accent_amber_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Rose" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#c2185b</item>
+        <item name="nexaAccentPressed">#880e4f</item>
+        <item name="colorPrimary">@color/accent_rose_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_rose_container</item>
+        <item name="colorPrimaryInverse">@color/accent_rose_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent.Slate" parent="ThemeOverlay.NexaChat.Accent">
+        <item name="nexaAccentFill">#546e7a</item>
+        <item name="nexaAccentPressed">#37474f</item>
+        <item name="colorPrimary">@color/accent_slate_primary</item>
+        <item name="colorPrimaryContainer">@color/accent_slate_container</item>
+        <item name="colorPrimaryInverse">@color/accent_slate_inverse</item>
+    </style>
+
+    <style name="ThemeOverlay.NexaChat.Accent" parent="">
+        <item name="colorOnPrimary">@color/accent_on_primary</item>
+        <item name="colorOnPrimaryContainer">@color/accent_on_container</item>
+        <item name="colorSecondary">?attr/colorPrimary</item>
+        <item name="colorOnSecondary">?attr/colorOnPrimary</item>
+        <item name="colorSecondaryContainer">?attr/colorPrimaryContainer</item>
+        <item name="colorOnSecondaryContainer">?attr/colorOnPrimaryContainer</item>
+        <item name="android:colorBackground">@color/accent_background</item>
+        <item name="android:windowBackground">@color/accent_background</item>
+        <item name="colorSurface">@color/accent_background</item>
+        <item name="colorSurfaceVariant">@color/accent_container</item>
+        <item name="colorSurfaceContainerLowest">@color/accent_background</item>
+        <item name="colorSurfaceContainerLow">@color/accent_low</item>
+        <item name="colorSurfaceContainer">@color/accent_container</item>
+        <item name="colorSurfaceContainerHigh">@color/accent_high</item>
+        <item name="colorSurfaceContainerHighest">@color/accent_highest</item>
+        <item name="colorSurfaceDim">@color/accent_highest</item>
+        <item name="colorAccent">?attr/colorPrimary</item>
+    </style>
+</resources>

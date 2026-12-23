@@ -1,0 +1,110 @@
+package com.nexachat.admin;
+
+import com.nexachat.admin.AlertRepository;
+import com.nexachat.admin.AlertRuleRepository;
+import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.QuotaStore;
+import com.nexachat.auth.TokenService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.user.User;
+import com.nexachat.user.UserRepository;
+import com.nexachat.ws.StompRevocationFence;
+import jakarta.validation.Validation;
+import jakarta.validation.Validator;
+import org.junit.jupiter.api.Test;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+
+/** Malformed admin input must fail with 400 before locks, tokens or DB writes. */
+class AdminInputValidationTest {
+
+    @Test
+    void nulBytesAreRejectedAsValidationFailed() {
+        ApiException ex = catchThrowableOfType(
+                () -> AdminText.rejectNul("bad\0reason", "reason"), ApiException.class);
+        assertThat(ex).isNotNull();
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(ex.getHttpStatus()).isEqualTo(400);
+    }
+
+    @Test
+    void optionalReasonRequestAcceptsEmptyJsonBody() {
+        Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
+        assertThat(validator.validate(new AdminUserController.ReasonRequest(null))).isEmpty();
+        assertThat(validator.validate(new com.nexachat.feed.admin.AdminFeedController.ReasonRequest(null))).isEmpty();
+    }
+
+    @Test
+    void alertNoteWithNulByteFailsBeforeRepositoryAccess() {
+        AlertRepository alerts = mock(AlertRepository.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AlertService service = new AlertService(
+                alerts, mock(AlertRuleRepository.class), mock(AdminAuditService.class),
+                mock(AdminUserService.class), mock(ConversationRepository.class), jdbc,
+                mock(AdminProperties.class), mock(AdminAuthorityService.class), mock(QuotaStore.class));
+        ApiException ex = catchThrowableOfType(
+                () -> service.addNote(UUID.randomUUID(), "bad\0note", UUID.randomUUID(),
+                        User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        assertThat(ex).isNotNull();
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(alerts, jdbc);
+    }
+
+    @Test
+    void alertReasonWithNulByteFailsBeforeAlertLookup() {
+        AlertRepository alerts = mock(AlertRepository.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AlertService service = new AlertService(
+                alerts, mock(AlertRuleRepository.class), mock(AdminAuditService.class),
+                mock(AdminUserService.class), mock(ConversationRepository.class), jdbc,
+                mock(AdminProperties.class), mock(AdminAuthorityService.class), mock(QuotaStore.class));
+        UUID alertId = UUID.randomUUID();
+        ApiException update = catchThrowableOfType(
+                () -> service.update(alertId, "RESOLVED", null, "bad\0reason",
+                        UUID.randomUUID(), User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        ApiException dismiss = catchThrowableOfType(
+                () -> service.bulkDismiss(List.of(alertId), "bad\0reason",
+                        UUID.randomUUID(), User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        ApiException action = catchThrowableOfType(
+                () -> service.action(alertId, "ESCALATE", "bad\0reason",
+                        UUID.randomUUID(), User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        assertThat(update.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(dismiss.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(action.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(alerts, jdbc);
+    }
+
+    @Test
+    void optionalUserActionReasonsRejectNulBeforeTargetLookup() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AdminUserService service = new AdminUserService(
+                jdbc, mock(UserRepository.class), mock(TokenService.class),
+                mock(AccessTokenRevocationService.class), mock(StompRevocationFence.class),
+                mock(AdminAuditService.class), mock(ApplicationEventPublisher.class));
+        UUID target = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        ApiException unsuspend = catchThrowableOfType(
+                () -> service.unsuspend(target, "bad\0reason", actor, User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        ApiException revoke = catchThrowableOfType(
+                () -> service.revokeSessions(target, "bad\0reason", actor, User.Role.ADMIN, "127.0.0.1"),
+                ApiException.class);
+        assertThat(unsuspend.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(revoke.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(jdbc);
+    }
+}

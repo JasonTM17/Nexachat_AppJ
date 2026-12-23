@@ -29,7 +29,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
             StarredMessageEntity.class,
             ComposerDraftEntity.class
         },
-        version = 22,
+        version = 24,
         exportSchema = true)
 public abstract class AppDatabase extends RoomDatabase {
     public abstract MessageDao messageDao();
@@ -356,6 +356,27 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    /** Indexes reply targets so reply-thread lookups stop scanning the message table. */
+    public static final Migration MIGRATION_22_23 = new Migration(22, 23) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_replyToId` "
+                    + "ON `messages` (`replyToId`)");
+        }
+    };
+
+    /**
+     * Per-conversation chat wallpaper columns (V57, R3): a synced preset key
+     * and the caller's 0..100 scrim strength. Null key = default theme.
+     */
+    public static final Migration MIGRATION_23_24 = new Migration(23, 24) {
+        @Override public void migrate(SupportSQLiteDatabase db) {
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `wallpaperKey` "
+                    + "TEXT DEFAULT null");
+            db.execSQL("ALTER TABLE `conversations` ADD COLUMN `wallpaperDim` "
+                    + "INTEGER NOT NULL DEFAULT 0");
+        }
+    };
+
     /**
      * The complete migration chain in order — the single source of truth so
      * production ({@code DatabaseModule}) and instrumented tests can never drift
@@ -368,7 +389,7 @@ public abstract class AppDatabase extends RoomDatabase {
             MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13,
             MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16, MIGRATION_16_17,
             MIGRATION_17_18, MIGRATION_18_19, MIGRATION_19_20, MIGRATION_20_21,
-            MIGRATION_21_22,
+            MIGRATION_21_22, MIGRATION_22_23, MIGRATION_23_24,
     };
 
     /** Cache deletion must invalidate even a numerically plausible cursor, including partial loss. */

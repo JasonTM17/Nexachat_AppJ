@@ -61,7 +61,7 @@ final class ReplySwipeCallback extends ItemTouchHelper.SimpleCallback {
             Drawable icon = AppCompatResources.getDrawable(row.getContext(), R.drawable.ic_reply);
             if (icon != null) {
                 icon = icon.mutate();
-                icon.setTint(MaterialColors.getColor(row, com.google.android.material.R.attr.colorPrimary));
+                icon.setTint(MaterialColors.getColor(row, androidx.appcompat.R.attr.colorPrimary));
                 int left = dx > 0 ? row.getLeft() + inset : row.getRight() - inset - size;
                 int top = row.getTop() + (row.getHeight() - size) / 2;
                 icon.setBounds(left, top, left + size, top + size);

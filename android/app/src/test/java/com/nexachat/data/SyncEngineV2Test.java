@@ -31,6 +31,7 @@ public final class SyncEngineV2Test {
     private final Map<String, List<MessageReactionEntity>> reactionRows = new LinkedHashMap<>();
     private final Set<String> queued = new HashSet<>();
     private final Map<String, Integer> unreadCounts = new LinkedHashMap<>();
+    private long conversationLastSeq = 1L;
     private AppDatabase db;
     private MessageDao messages;
     private ConversationDao inbox;
@@ -422,15 +423,51 @@ public final class SyncEngineV2Test {
         assertEquals(1, requests.size());
     }
 
-    @Test public void membershipOmissionDeletesOnlyItsAccountCursorAndCachedScope() {
+    @Test public void requestedConversationAbsentFromASinglePageKeepsItsHistoryAndCursor() {
+        // Regression for the verify-285-final wipe: a conversation requested on
+        // a page but absent from that page's response must keep its local
+        // history and sync cursor. Absence is not an authoritative removal
+        // signal; only an authoritative path (leave, STOMP self-removal,
+        // inbox reconcile) may delete cached scope.
+        seed(1, 1);
+        server = request -> envelope(List.of(), 1);
+        engine.sync().blockingAwait();
+        assertNotNull("absence from one page must not wipe local history", rows.get("m-c0"));
+        assertNotNull("absence from one page must not wipe the account's sync cursor",
+                cursors.get("A:c0"));
+        verify(db.outboxDao(), never()).deleteForConversationInTransaction(anyString(), anyString());
+    }
+
+    @Test public void omittedPageThenReturnedPageResumesFromTheSameCursor() {
+        seed(1, 1);
+        AtomicInteger pages = new AtomicInteger();
+        server = request -> {
+            if (pages.incrementAndGet() == 1) return envelope(List.of(), 1); // omits c0
+            assertEquals("the follow-up page still asks from the committed cursor",
+                    1L, cursor(request.getWatermarks().get(0)));
+            return envelope(List.of(delta("c0", 2, false, message("c0", 2))), 2);
+        };
+        engine.sync().blockingAwait();
+        assertNotNull("the omitted page left the cursor in place", cursors.get("A:c0"));
+        assertEquals(1L, cursors.get("A:c0").changeCursor);
+        assertNotNull("the omitted page left the history in place", rows.get("m-c0"));
+
+        engine.sync().blockingAwait();
+        assertEquals("the returned page applies on top of the surviving row",
+                "v2", rows.get("m-c0").getContent());
+        assertEquals("the cursor advanced from the surviving position", 2L, cursors.get("A:c0").changeCursor);
+    }
+
+    @Test public void membershipOmissionDeletesNoCachedScopeAndNoAccountCursor() {
         seed(1, 1);
         cursors.put("B:other", new SyncCursorEntity("B", "other", 1, 9, null, null, null, true));
         server = request -> envelope(List.of(), 1);
         engine.sync().blockingAwait();
-        assertNull(cursors.get("A:c0"));
+        assertNotNull("omission is not authoritative: history must survive", rows.get("m-c0"));
+        assertNotNull("omission is not authoritative: the caller's cursor must survive",
+                cursors.get("A:c0"));
         assertNotNull(cursors.get("B:other"));
-        assertTrue(rows.isEmpty());
-        verify(db.outboxDao()).deleteForConversationInTransaction("c0", "A");
+        verify(db.outboxDao(), never()).deleteForConversationInTransaction(anyString(), anyString());
     }
 
     @Test public void cacheLossStartsFromZeroEvenWhenInboxSeqIsHigh() {
@@ -637,8 +674,9 @@ public final class SyncEngineV2Test {
                 .map(w -> delta(w.getConversationId(), 1, false, "")).toList(), 1);
         engine.sync().blockingAwait();
 
-        assertEquals("full batch must keep the bounded legacy page",
-                Integer.valueOf(50), requests.get(0).getLimitPerConv());
+        assertEquals("full batch stays within the row budget",
+                Integer.valueOf(SyncV2Consumer.TOTAL_RESPONSE_ROWS_BUDGET / SyncV2Consumer.WATERMARKS_PER_PAGE),
+                requests.get(0).getLimitPerConv());
         SyncRequest tail = requests.stream()
                 .filter(r -> r.getWatermarks().size() == 1).findFirst().orElseThrow();
         assertEquals("the 1-watermark tail batch earns the large page",
@@ -661,18 +699,42 @@ public final class SyncEngineV2Test {
         assertTrue(moshi.adapter(SyncRequest.Watermark.class).toJson(watermark).contains(Long.toString(value)));
     }
 
+    @Test public void initialReplayDoesNotDoubleCountUnreadCoveredByTheInboxSnapshot() {
+        conversationLastSeq = 3L;
+        conversations.add(new ConversationWatermark("c0", 3));
+        unreadCounts.put("c0", 3);
+        String first = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-1\"")
+                .replace("\"seq\":1,", "\"seq\":1,");
+        String second = message("c0", 2).replace("\"id\":\"m-c0\"", "\"id\":\"m-2\"")
+                .replace("\"seq\":1,", "\"seq\":2,");
+        String third = message("c0", 3).replace("\"id\":\"m-c0\"", "\"id\":\"m-3\"")
+                .replace("\"seq\":1,", "\"seq\":3,");
+        server = request -> envelope(List.of(page("c0", 3, 3, false, false, 1,
+                first + "," + second + "," + third)), 3);
+
+        engine.sync().blockingAwait();
+
+        assertEquals("history already reflected by the inbox snapshot must not be counted twice",
+                Integer.valueOf(3), unreadCounts.get("c0"));
+        assertEquals(3, rows.size());
+    }
+
     @Test public void syncedPageCountsANewIncomingMessageAndDropsTheMatchingOutboxRow() {
         conversations.add(new ConversationWatermark("c0", 900));
         cursors.put("A:c0", new SyncCursorEntity("A", "c0", 1, 0,
                 "2026-11-12T00:00:00Z", null, null, false));
         queued.add("A:mine-client");
         queued.add("B:mine-client");
-        String incoming = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"");
+        String incoming = message("c0", 1).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"")
+                .replace("\"seq\":1,", "\"seq\":10,");
         String own = message("c0", 2).replace("\"id\":\"m-c0\"", "\"id\":\"m-own\"")
+                .replace("\"seq\":1,", "\"seq\":11,")
                 .replace("\"senderId\":\"peer\"", "\"senderId\":\"A\",\"clientMessageId\":\"mine-client\"");
         String deleted = message("c0", 3).replace("\"id\":\"m-c0\"", "\"id\":\"m-gone\"")
+                .replace("\"seq\":1,", "\"seq\":12,")
                 .replace("\"content\":\"v3\"", "\"content\":\"x\",\"deletedAt\":\"2026-11-12T00:00:03Z\"");
         String edit = message("c0", 4).replace("\"id\":\"m-c0\"", "\"id\":\"m-in\"")
+                .replace("\"seq\":1,", "\"seq\":10,")
                 .replace("\"content\":\"v4\"", "\"content\":\"edited\"");
         server = request -> {
             long at = cursor(request.getWatermarks().get(0));
@@ -888,8 +950,8 @@ public final class SyncEngineV2Test {
                 refresher, tracker);
     }
 
-    private static ConversationEntity conversation(String id) {
-        return new ConversationEntity(id, "DIRECT", null, 1L, "before", "peer", 0L,
+    private ConversationEntity conversation(String id) {
+        return new ConversationEntity(id, "DIRECT", null, conversationLastSeq, "before", "peer", 0L,
                 0, "peer", null, null, 0L, null, "peer", false,
                 0L, false, null, false, false, false, null);
     }

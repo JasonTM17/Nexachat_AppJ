@@ -19,6 +19,7 @@ import com.nexachat.core.network.dto.TranslationGlossaryDto;
 import com.nexachat.core.network.dto.UpdateTranslatePrefsRequest;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.net.SocketTimeoutException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -39,15 +40,25 @@ public final class TranslationRepository {
     private final TranslateApi api;
     private final MessageTranslationDao translationDao;
     private final MessageDao messageDao;
+    private final SessionOperationTracker operationTracker;
+
+    public TranslationRepository(
+            @NonNull TranslateApi api,
+            @NonNull MessageTranslationDao translationDao,
+            @NonNull MessageDao messageDao) {
+        this(api, translationDao, messageDao, new SessionOperationTracker());
+    }
 
     @Inject
     public TranslationRepository(
             @NonNull TranslateApi api,
             @NonNull MessageTranslationDao translationDao,
-            @NonNull MessageDao messageDao) {
+            @NonNull MessageDao messageDao,
+            @NonNull SessionOperationTracker operationTracker) {
         this.api = api;
         this.translationDao = translationDao;
         this.messageDao = messageDao;
+        this.operationTracker = operationTracker;
     }
 
     /**
@@ -60,15 +71,18 @@ public final class TranslationRepository {
     public Single<Result<TranslateResponseDto>> translate(
             @NonNull String messageId, @NonNull String targetLang) {
         String normalized = normalize(targetLang);
-        return messageDao.byId(messageId)
+        return operationTracker.track(messageDao.byId(messageId)
                 .flatMapSingle(entity -> fetchFor(entity, normalized))
                 .switchIfEmpty(Single.just(Result.failure(
                         new ApiError.Unknown("MESSAGE_NOT_FOUND"))))
-                .subscribeOn(Schedulers.io());
+                .subscribeOn(Schedulers.io()));
     }
 
     private Single<Result<TranslateResponseDto>> fetchFor(
             @NonNull MessageEntity entity, String targetLang) {
+        if (isUnavailableForTranslation(entity)) {
+            return Single.just(Result.failure(new ApiError.Unknown("MESSAGE_NOT_FOUND")));
+        }
         long version = entity.getChangeVersion();
         return translationDao.find(entity.getId(), version, targetLang)
                 .flatMapSingle(row -> Single.<Result<TranslateResponseDto>>just(
@@ -78,9 +92,19 @@ public final class TranslationRepository {
                 .switchIfEmpty(remoteTranslate(entity, version, targetLang));
     }
 
+    private static boolean isUnavailableForTranslation(@NonNull MessageEntity entity) {
+        Long deletedAt = entity.getDeletedAtEpochMs();
+        if (deletedAt != null && deletedAt > 0L) {
+            return true;
+        }
+        Long expiresAt = entity.getExpiresAtEpochMs();
+        return expiresAt != null && expiresAt > 0L && expiresAt <= System.currentTimeMillis();
+    }
+
     private Single<Result<TranslateResponseDto>> remoteTranslate(
             @NonNull MessageEntity entity, long version, String targetLang) {
-        return call(api.translate(entity.getId(), new TranslateRequest(targetLang)))
+        return ApiResult.safeApiCall(api.translate(entity.getId(), new TranslateRequest(targetLang)))
+                .map(TranslationRepository::singleTranslationResult)
                 .flatMap(result -> {
                     TranslateResponseDto dto = successOf(result);
                     if (dto == null || dto.getText() == null) {
@@ -94,6 +118,13 @@ public final class TranslationRepository {
                 });
     }
 
+    private static Result<TranslateResponseDto> singleTranslationResult(ApiResult<TranslateResponseDto> result) {
+        if (result instanceof ApiResult.NetworkError<?> error && error.getCause() instanceof SocketTimeoutException) {
+            return Result.failure(ApiError.Timeout.INSTANCE);
+        }
+        return toDomain(result);
+    }
+
     /**
      * Batch translate for auto-translate. Rows are written with each message's
      * current stored version; unknown ids are skipped server-side.
@@ -104,29 +135,44 @@ public final class TranslationRepository {
             @NonNull List<String> messageIds,
             @NonNull String targetLang) {
         String normalized = normalize(targetLang);
-        return messageDao.byIds(messageIds)
+        return operationTracker.track(messageDao.byIds(messageIds)
                 .flatMap(entities -> {
                     Map<String, Long> versions = new HashMap<>();
+                    java.util.Set<String> blockedIds = new java.util.HashSet<>();
                     for (MessageEntity message : entities) {
-                        versions.put(message.getId(), message.getChangeVersion());
+                        if (isUnavailableForTranslation(message)) {
+                            blockedIds.add(message.getId());
+                        } else {
+                            versions.put(message.getId(), message.getChangeVersion());
+                        }
                     }
-                    return call(api.translateBatch(conversationId,
-                            new TranslateBatchRequest(messageIds, normalized)))
+                    List<String> eligibleIds = new ArrayList<>(messageIds.size());
+                    for (String id : messageIds) {
+                        if (!blockedIds.contains(id)) {
+                            eligibleIds.add(id);
+                        }
+                    }
+                    if (eligibleIds.isEmpty()) {
+                        return Single.just(new Result.Success<>(new TranslateBatchResponse(List.of())));
+                    }
+                    return rawCall(api.translateBatch(conversationId,
+                            new TranslateBatchRequest(eligibleIds, normalized)))
                             .flatMap(result -> persistBatch(result, conversationId, normalized,
-                                    versions));
+                                    versions, blockedIds));
                 })
-                .subscribeOn(Schedulers.io());
+                .subscribeOn(Schedulers.io()));
     }
 
     private Single<Result<TranslateBatchResponse>> persistBatch(
             Result<TranslateBatchResponse> result, String conversationId,
-            String normalized, Map<String, Long> versions) {
+            String normalized, Map<String, Long> versions, java.util.Set<String> blockedIds) {
         TranslateBatchResponse body = successOf(result);
         List<MessageTranslationEntity> rows = new ArrayList<>();
         long now = System.currentTimeMillis();
         if (body != null && body.getResults() != null) {
             for (TranslateBatchResponse.Item item : body.getResults()) {
-                if (item.getMessageId() == null || item.getText() == null) {
+                if (item.getMessageId() == null || item.getText() == null
+                        || blockedIds.contains(item.getMessageId())) {
                     continue;
                 }
                 Long version = versions.get(item.getMessageId());
@@ -204,7 +250,11 @@ public final class TranslationRepository {
         return result instanceof Result.Success<?> success ? (T) success.getValue() : null;
     }
 
-    private static <T> Single<Result<T>> call(@NonNull Call<T> call) {
+    private <T> Single<Result<T>> call(@NonNull Call<T> call) {
+        return operationTracker.track(rawCall(call));
+    }
+
+    private static <T> Single<Result<T>> rawCall(@NonNull Call<T> call) {
         return ApiResult.safeApiCall(call).map(TranslationRepository::toDomain)
                 .subscribeOn(Schedulers.io());
     }

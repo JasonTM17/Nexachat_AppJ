@@ -8,7 +8,7 @@ Validates:
    android/app/build.gradle, and 32 colon-separated uppercase hex byte fingerprints.
 3. Assetlinks serving criteria: Content-Type: application/json, no redirect, no Set-Cookie, status 200.
 4. Required security headers and rewrites exist in vercel.json.
-5. No external URLs (CDNs, fonts, analytics, third-party scripts) in HTML/CSS/JS.
+5. No third-party resources in HTML/CSS/JS beyond approved GitHub release and support URLs.
 6. No inline scripts, styles, or event handlers in HTML.
 7. Token validator matches Android InviteLinkParser rules on valid/invalid test vectors.
 8. Optional live HTTP check against --url <base-url>.
@@ -28,6 +28,7 @@ import threading
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit
 
 SITE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,8 +44,16 @@ EXPECTED_UPLOAD_FINGERPRINT = (
     "AA:A9:6B:96:7C:ED:C6:78:DE:9C:77:35:78:5C:87:8C:B2:5D:AA:43:52:9B:E0:DF:EF:0B:73:93:4D:BE:01:7A"
 )
 EXPECTED_PACKAGE_NAME = "com.nexachat"
-OFFICIAL_RELEASE_APK_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases/latest"
+OFFICIAL_RELEASE_PAGE_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases/latest"
+OFFICIAL_RELEASES_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases"
+OFFICIAL_LATEST_RELEASE_API_URL = "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
+SUPPORT_ISSUES_URL = "https://github.com/JasonTM17/Nexachat_AppJ/issues"
 DOWNLOAD_PAGE = "download.html"
+DOWNLOAD_SCRIPT = "download.js"
+DOWNLOAD_ALLOWED_EXTERNAL_URLS = frozenset({
+    OFFICIAL_RELEASE_PAGE_URL,
+    OFFICIAL_RELEASES_URL,
+})
 ANDROID_API_TO_VERSION = {
     21: "5.0",
     23: "6.0",
@@ -137,7 +146,7 @@ def read_android_min_sdk():
         with open(gradle_path, "r", encoding="utf-8") as f:
             gradle_content = f.read()
 
-        match = re.search(r"minSdk\s+(\d+)", gradle_content)
+        match = re.search(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle_content)
         if not match:
             return None, "Could not find minSdk in android/app/build.gradle"
         return int(match.group(1)), None
@@ -437,6 +446,227 @@ def test_assetlinks_live_url(base_url):
     return failures
 
 
+def validate_social_and_files_proxy(headers_by_source, rewrites):
+    passes = []
+    failures = []
+
+    for route_prefix, label in (
+        ("/api/social/v1/(.*)", "Social API proxy"),
+        ("/api/v1/files/(.*)", "Files API proxy"),
+    ):
+        api_hdrs = headers_by_source.get(route_prefix, {})
+        # The origin sets no-store on JSON and private/immutable on media; the
+        # proxy must not overwrite browser Cache-Control, while edge caches
+        # stay disabled below.
+        if "cache-control" not in api_hdrs:
+            passes.append(f"{label} preserves origin Cache-Control")
+        else:
+            failures.append(f"Unexpected Cache-Control override for {route_prefix}")
+        for cache_key in ("cdn-cache-control", "vercel-cdn-cache-control"):
+            if api_hdrs.get(cache_key) == "no-store":
+                passes.append(f"{label} sets {cache_key}: no-store")
+            else:
+                failures.append(f"Missing {cache_key}: no-store for {route_prefix}")
+
+    rewrite_pairs = {(r.get("source"), r.get("destination")) for r in rewrites}
+    expected_social_rewrites = {
+        ("/api/social/v1/session/login", "https://api.nexachat.io.vn/api/social/v1/session/login"),
+        ("/api/social/v1/session/refresh", "https://api.nexachat.io.vn/api/social/v1/session/refresh"),
+        ("/api/social/v1/session/restore", "https://api.nexachat.io.vn/api/social/v1/session/restore"),
+        ("/api/social/v1/session/logout", "https://api.nexachat.io.vn/api/social/v1/session/logout"),
+        ("/api/social/v1/session/register/email-code", "https://api.nexachat.io.vn/api/v1/auth/register/email-code"),
+        ("/api/social/v1/session/register/email", "https://api.nexachat.io.vn/api/social/v1/session/register/email"),
+        ("/api/social/v1/session/register", "https://api.nexachat.io.vn/api/social/v1/session/register"),
+        ("/api/social/v1/session/password-reset/request", "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"),
+        ("/api/social/v1/session/password-reset/confirm", "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"),
+        ("/api/social/v1/session/google/nonce", "https://api.nexachat.io.vn/api/v1/auth/google/nonce"),
+        ("/api/social/v1/session/google", "https://api.nexachat.io.vn/api/social/v1/session/google"),
+        ("/api/social/v1/account/settings", "https://api.nexachat.io.vn/api/v1/users/me/settings"),
+        ("/api/social/v1/account/me", "https://api.nexachat.io.vn/api/v1/users/me"),
+        ("/api/social/v1/account/avatar", "https://api.nexachat.io.vn/api/v1/users/me/avatar"),
+        ("/api/social/v1/account/cover", "https://api.nexachat.io.vn/api/v1/users/me/cover"),
+        ("/api/social/v1/account/wallpaper", "https://api.nexachat.io.vn/api/v1/users/me/wallpaper"),
+        ("/api/social/v1/account/phone", "https://api.nexachat.io.vn/api/v1/users/me/phone"),
+        ("/api/social/v1/account/email", "https://api.nexachat.io.vn/api/v1/users/me/email"),
+        ("/api/social/v1/account/email/verify", "https://api.nexachat.io.vn/api/v1/users/me/email/verify"),
+        ("/api/social/v1/account/identities", "https://api.nexachat.io.vn/api/v1/auth/identities"),
+        ("/api/social/v1/account/identities/google/nonce", "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"),
+        ("/api/social/v1/account/identities/google", "https://api.nexachat.io.vn/api/v1/auth/identities/google"),
+        ("/api/social/v1/reports", "https://api.nexachat.io.vn/api/v1/reports"),
+        ("/api/social/v1/posts", "https://api.nexachat.io.vn/api/social/v1/posts"),
+        ("/api/social/v1/posts/:path*", "https://api.nexachat.io.vn/api/social/v1/posts/:path*"),
+        ("/api/social/v1/comments/:path*", "https://api.nexachat.io.vn/api/social/v1/comments/:path*"),
+        ("/api/social/v1/images", "https://api.nexachat.io.vn/api/social/v1/images"),
+        ("/api/social/v1/images/:path*", "https://api.nexachat.io.vn/api/social/v1/images/:path*"),
+        ("/api/social/v1/videos", "https://api.nexachat.io.vn/api/social/v1/videos"),
+        ("/api/social/v1/videos/:path*", "https://api.nexachat.io.vn/api/social/v1/videos/:path*"),
+        ("/api/social/v1/config", "https://api.nexachat.io.vn/api/social/v1/config"),
+        ("/api/social/v1/authors/:path*", "https://api.nexachat.io.vn/api/social/v1/authors/:path*"),
+        ("/api/social/v1/notes", "https://api.nexachat.io.vn/api/social/v1/notes"),
+        ("/api/social/v1/notes/:path*", "https://api.nexachat.io.vn/api/social/v1/notes/:path*"),
+        ("/api/social/v1/chat/conversations", "https://api.nexachat.io.vn/api/v1/conversations"),
+        ("/api/social/v1/chat/conversations/:path*", "https://api.nexachat.io.vn/api/v1/conversations/:path*"),
+        ("/api/social/v1/chat/messages/:path*", "https://api.nexachat.io.vn/api/v1/messages/:path*"),
+        ("/api/social/v1/chat/sync", "https://api.nexachat.io.vn/api/v1/sync"),
+        ("/api/social/v1/chat/attachments", "https://api.nexachat.io.vn/api/v1/attachments"),
+        ("/api/social/v1/chat/attachments/:path*", "https://api.nexachat.io.vn/api/v1/attachments/:path*"),
+        ("/api/social/v1/chat/users/:id/block", "https://api.nexachat.io.vn/api/v1/users/:id/block"),
+        ("/api/social/v1/chat/users/search", "https://api.nexachat.io.vn/api/v1/users/search"),
+        ("/api/social/v1/chat/contacts", "https://api.nexachat.io.vn/api/v1/contacts"),
+        ("/api/social/v1/chat/friends/:path*", "https://api.nexachat.io.vn/api/v1/friends/:path*"),
+        ("/api/social/v1/chat/maps/:path*", "https://api.nexachat.io.vn/api/v1/maps/:path*"),
+        ("/api/social/v1/chat/calls/:path*", "https://api.nexachat.io.vn/api/v1/calls/:path*"),
+        ("/api/social/v1/presence/active-conversation", "https://api.nexachat.io.vn/api/v1/presence/active-conversation"),
+        ("/api/social/v1/activity", "https://api.nexachat.io.vn/api/social/v1/activity"),
+        ("/api/social/v1/activity/:path*", "https://api.nexachat.io.vn/api/social/v1/activity/:path*"),
+    }
+    expected_files_rewrite = (
+        "/api/v1/files/:path*",
+        "https://api.nexachat.io.vn/api/v1/files/:path*",
+    )
+    missing_rewrites = sorted(expected_social_rewrites - rewrite_pairs)
+    if missing_rewrites:
+        failures.append(f"Missing social API rewrite(s): {missing_rewrites}")
+    if expected_files_rewrite not in rewrite_pairs:
+        failures.append(f"Missing files API rewrite: {expected_files_rewrite}")
+    for source, destination in rewrite_pairs:
+        if (source or "").startswith("/api/social/v1/chat/users/") and (source, destination) not in expected_social_rewrites:
+            failures.append("Social chat user proxy must only expose search and the per-user block route")
+    if any(r.get("source") == "/api/social/v1/:path*" for r in rewrites):
+        failures.append("Social proxy must not expose arbitrary /api/social/v1/:path* backend paths")
+    if any(r.get("source") == "/api/v1/:path*" for r in rewrites):
+        failures.append("API proxy must not expose arbitrary /api/v1/:path* backend paths")
+    if not failures:
+        passes.append(
+            "Social API proxy is restricted to auth, reports, posts, comments, authors, images, videos, notes, chat, maps, activity, presence and /api/v1/files"
+        )
+    return passes, failures
+
+
+# Unversioned static assets keep max-age=0 with mandatory revalidation: a
+# stale-while-revalidate window can pair freshly deployed HTML with old JS/CSS
+# (or repeat a cached 404), and Vercel static header rules cannot be scoped to
+# successful responses only. HTML, documents, manifests and API routes must stay
+# on the platform default or origin-managed Cache-Control.
+STATIC_ASSET_REVALIDATE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
+# /admin/assets/* filenames are content-hashed by the Vite build, so immutable is
+# safe for real files; Vercel applies path header rules to 404s too, which is a
+# platform limitation (a missing hashed asset name is never reused by a later
+# build).
+ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
+STATIC_ASSET_SAMPLE_PATHS = (
+    "/style.css",
+    "/lang.js",
+    "/download.js",
+    "/delete-account.js",
+    "/favicon.svg",
+    "/favicon-32x32.png",
+    "/apple-touch-icon.png",
+    "/icon-192.png",
+    "/icon-512.png",
+    "/og-image.png",
+    "/og-image.svg",
+    "/assets/app-color.js",
+    "/assets/app-color.css",
+    "/assets/fonts/nexa-fonts.css",
+    "/assets/fonts/manrope-latin.woff2",
+    "/assets/social-preview-vi-light.webp",
+    "/assets/social-preview-vi-light-640.webp",
+    "/assets/social-preview-vi-light-960.webp",
+    "/social/social-app.js",
+    "/social/social.css",
+    "/social/home.css",
+    "/social/styles/feed.css",
+    "/social/assets/chat-empty-icon.svg",
+    "/social/chat/stickers/gc-capybara/hi.webp",
+)
+STATIC_ASSET_NON_TARGET_PATHS = (
+    "/",
+    "/index.html",
+    "/404.html",
+    "/privacy.html",
+    "/terms.html",
+    "/download.html",
+    "/delete-account.html",
+    "/social/",
+    "/social/index.html",
+    "/social/clip/11111111-1111-4111-8111-111111111111",
+    "/manifest.webmanifest",
+    "/sitemap.xml",
+    "/structured-data.json",
+    "/admin/index.html",
+    "/api/social/v1/posts",
+    "/api/social/v1/images/11111111-1111-4111-8111-111111111111",
+    "/api/v1/files/avatars/11111111-1111-4111-8111-111111111111.jpg",
+)
+STATIC_ASSET_EXPLICIT_CACHE_PATHS = (
+    ("/join/1111111111111111111111111111111111111111111", "no-store"),
+    ("/join/index.html", "no-store"),
+    ("/robots.txt", "public, max-age=3600"),
+)
+
+
+def validate_static_asset_cache_headers(headers_by_source):
+    passes = []
+    failures = []
+    compiled = []
+    for source, hdrs in headers_by_source.items():
+        try:
+            compiled.append((source, re.compile(f"^{source}$"), hdrs))
+        except re.error as exc:
+            failures.append(f"Invalid header source regex {source}: {exc}")
+            continue
+
+    def cache_for(path):
+        value = None
+        for _source, pattern, hdrs in compiled:
+            if pattern.match(path):
+                cc = hdrs.get("cache-control")
+                if cc is not None:
+                    value = cc
+        return value
+
+    asset_failures = []
+    for path in STATIC_ASSET_SAMPLE_PATHS:
+        value = cache_for(path)
+        if value != STATIC_ASSET_REVALIDATE_CACHE_CONTROL:
+            asset_failures.append(
+                f"{path} must use Cache-Control '{STATIC_ASSET_REVALIDATE_CACHE_CONTROL}' (got {value!r})"
+            )
+    if asset_failures:
+        failures.extend(asset_failures)
+    else:
+        passes.append(f"Static JS/CSS/font/image assets use Cache-Control: {STATIC_ASSET_REVALIDATE_CACHE_CONTROL}")
+
+    non_target_failures = []
+    for path in STATIC_ASSET_NON_TARGET_PATHS:
+        value = cache_for(path)
+        if value is not None:
+            non_target_failures.append(
+                f"{path} must stay on the platform default or origin-managed Cache-Control (got {value!r})"
+            )
+    for path, expected in STATIC_ASSET_EXPLICIT_CACHE_PATHS:
+        value = cache_for(path)
+        if value != expected:
+            non_target_failures.append(
+                f"{path} must keep its explicit Cache-Control '{expected}' (got {value!r})"
+            )
+    if non_target_failures:
+        failures.extend(non_target_failures)
+    else:
+        passes.append("HTML, documents, manifest, /join, /admin index and API routes stay on default/explicit/origin Cache-Control")
+
+    admin_asset = "/admin/assets/index-Bwnh6PxJ.js"
+    if cache_for(admin_asset) == ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL:
+        passes.append(f"/admin/assets/(.*) keeps Cache-Control: {ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL}")
+    else:
+        failures.append(
+            f"{admin_asset} must keep Cache-Control '{ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL}' "
+            f"(got {cache_for(admin_asset)!r})"
+        )
+    return passes, failures
+
+
 def test_vercel_headers(vercel_data):
     failures = []
     if not vercel_data:
@@ -477,6 +707,18 @@ def test_vercel_headers(vercel_data):
     else:
         failures.append("Missing Strict-Transport-Security header")
 
+    # AI crawler policy advertised in headers too (edge enforcement is Vercel AI Bots).
+    x_robots = global_hdrs.get("x-robots-tag", "").lower()
+    if "noai" in x_robots and "noimageai" in x_robots:
+        log_pass("Header X-Robots-Tag blocks AI training and inference crawlers")
+    else:
+        failures.append("Missing X-Robots-Tag noai/noimageai header")
+    content_signal = global_hdrs.get("content-signal", "").lower()
+    if "ai-train=no" in content_signal and "ai-input=no" in content_signal:
+        log_pass("Header Content-Signal opts out of AI training and AI input")
+    else:
+        failures.append("Missing Content-Signal AI opt-out header")
+
     # Content-Security-Policy
     csp = global_hdrs.get("content-security-policy", "")
     required_csp_directives = [
@@ -484,6 +726,7 @@ def test_vercel_headers(vercel_data):
         "style-src 'self'",
         "script-src 'self'",
         "img-src 'self'",
+        "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
@@ -542,6 +785,313 @@ def test_vercel_headers(vercel_data):
         else:
             log_pass("/admin rewrite target is not a team-scoped (SSO-protected) Vercel domain")
 
+    proxy_passes, proxy_failures = validate_social_and_files_proxy(headers_by_source, rewrites)
+    for msg in proxy_passes:
+        log_pass(msg)
+    failures.extend(proxy_failures)
+
+    static_passes, static_failures = validate_static_asset_cache_headers(headers_by_source)
+    for msg in static_passes:
+        log_pass(msg)
+    failures.extend(static_failures)
+
+    social_hdrs = headers_by_source.get("/social(.*)", {})
+    social_csp = social_hdrs.get("content-security-policy", "")
+    required_social_csp = [
+        "default-src 'none'",
+        "style-src 'self'",
+        "script-src 'self'",
+        "connect-src 'self' wss://api.nexachat.io.vn",
+        "img-src 'self' blob:",
+        "media-src blob:",
+        "manifest-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+    ]
+    missing_social_csp = [d for d in required_social_csp if d not in social_csp]
+    if missing_social_csp:
+        failures.append(f"/social(.*) CSP missing directives: {missing_social_csp}")
+    else:
+        log_pass("/social(.*) has a static same-origin CSP with blob image support")
+
+    admin_csp = headers_by_source.get("/admin(.*)", {}).get("content-security-policy", "")
+    if "media-src blob:" in admin_csp:
+        log_pass("/admin(.*) CSP allows blob: media for the audited staff video preview")
+    else:
+        failures.append("/admin(.*) CSP missing exact directive 'media-src blob:' for the staff video preview")
+    if "media-src blob: 'self'" in admin_csp or "media-src 'self'" in admin_csp:
+        failures.append("/admin(.*) CSP media-src must stay limited to blob: only")
+    social_media = social_csp
+    if "media-src blob:" not in social_media:
+        failures.append("/social(.*) CSP regressed: media-src blob: missing")
+
+    rewrite_pairs = {(r.get("source"), r.get("destination")) for r in rewrites}
+    if ("/social", "/social/index.html") in rewrite_pairs and ("/social/", "/social/index.html") in rewrite_pairs:
+        log_pass("/social and /social/ are backed by social/index.html")
+    else:
+        failures.append("Missing /social rewrite backed by social/index.html")
+
+    return failures
+
+
+AI_POLICY_TEXT_PATHS = (
+    "/robots.txt",
+    "/ai.txt",
+    "/llms.txt",
+    "/security.txt",
+    "/.well-known/security.txt",
+)
+REQUIRED_AI_ROBOTS_AGENTS = (
+    "GPTBot",
+    "ClaudeBot",
+    "Claude-Code",
+    "ChatGPT Agent",
+    "Cursor",
+    "Codex",
+    "Devin",
+    "Manus-User",
+    "Crawl4AI",
+    "GeminiCLI",
+    "PerplexityBot",
+    "FirecrawlAgent",
+)
+AI_POLICY_MARKDOWN_PATHS = (
+    "/ai-policy.md",
+    "/security.md",
+)
+AI_AGENT_TRAP_PATHS = (
+    "/agent-trap/",
+    "/bot-trap/",
+    "/crawler-check",
+)
+AI_NOINDEX_HEADER_SOURCES = (
+    "/admin(.*)",
+    "/join/(.*)",
+    "/join",
+    "/api/social/v1/(.*)",
+    "/api/v1/files/(.*)",
+)
+REQUIRED_VERCELIGNORE_ENTRIES = (
+    "check.py",
+    "*.py",
+    "README.md",
+    ".vercelignore",
+    ".gitignore",
+    "__pycache__/",
+    "*.pyc",
+)
+
+
+def parse_robots_groups(body):
+    """Return [(agents, rules)] for robots.txt groups separated by blank lines."""
+    groups = []
+    agents = []
+    rules = []
+    for raw in body.splitlines():
+        if not raw.strip():
+            if agents or rules:
+                groups.append((agents, rules))
+                agents, rules = [], []
+            continue
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if ":" not in line:
+            continue
+        key, value = line.split(":", 1)
+        key = key.strip().lower()
+        value = value.strip()
+        if key == "user-agent":
+            if rules:
+                groups.append((agents, rules))
+                agents, rules = [], []
+            agents.append(value)
+        elif key in ("allow", "disallow"):
+            rules.append((key, value))
+    if agents or rules:
+        groups.append((agents, rules))
+    return groups
+
+
+def test_ai_agent_policy_files(vercel_data):
+    """AI-agent opt-out text/Markdown files, RFC 9116 security.txt, traps, noindex and deploy exclusions."""
+    failures = []
+    paths = {
+        "robots": os.path.join(SITE_DIR, "robots.txt"),
+        "ai": os.path.join(SITE_DIR, "ai.txt"),
+        "llms": os.path.join(SITE_DIR, "llms.txt"),
+        "security": os.path.join(SITE_DIR, ".well-known", "security.txt"),
+        "security-root": os.path.join(SITE_DIR, "security.txt"),
+        "ai-policy": os.path.join(SITE_DIR, "ai-policy.md"),
+        "security-md": os.path.join(SITE_DIR, "security.md"),
+    }
+    bodies = {}
+    for key, path in paths.items():
+        if not os.path.isfile(path):
+            failures.append(f"Missing AI policy text file: {os.path.relpath(path, REPO_DIR)}")
+            continue
+        with open(path, "r", encoding="utf-8") as handle:
+            bodies[key] = handle.read().strip()
+        if not bodies[key]:
+            failures.append(f"Empty AI policy text file: {os.path.relpath(path, REPO_DIR)}")
+
+    robots = bodies.get("robots", "")
+    robots_groups = parse_robots_groups(robots)
+    missing_agents = [
+        agent for agent in REQUIRED_AI_ROBOTS_AGENTS
+        if not any(agent in agents and ("disallow", "/") in rules for agents, rules in robots_groups)
+    ]
+    if missing_agents:
+        failures.append(f"robots.txt AI group is missing agents or a Disallow: / in their group: {missing_agents}")
+    else:
+        log_pass("robots.txt names AI agents/coding assistants with Disallow: / in their groups")
+
+    training_group_ok = any(
+        "__usage_ai-training" in agents and "*" not in agents and ("disallow", "/") in rules
+        for agents, rules in robots_groups
+    )
+    if not training_group_ok:
+        failures.append("robots.txt must give __usage_ai-training its own Disallow: / group")
+    else:
+        log_pass("robots.txt carries the shared __usage_ai-training preference token")
+
+    wildcard_rules = [rule for agents, rules in robots_groups if "*" in agents for rule in rules]
+    missing_traps = [path for path in AI_AGENT_TRAP_PATHS if ("disallow", path) not in wildcard_rules]
+    if missing_traps:
+        failures.append(f"robots.txt wildcard group must disallow deflection traps: {missing_traps}")
+    else:
+        log_pass("robots.txt lists the deflection traps as disallowed for regular crawlers")
+
+    ai = bodies.get("ai", "")
+    if "User-agent: *" not in ai or "Disallow: /" not in ai:
+        failures.append("ai.txt must contain the wildcard User-agent group with Disallow: /")
+    elif not all(token in ai.lower() for token in ("not authorized", "robots.txt", "llms.txt", "ai-policy.md", "security.md", "security.txt")):
+        failures.append("ai.txt must state the AI opt-out and link the text and Markdown policy files")
+    else:
+        log_pass("ai.txt opts out all agents and links robots.txt, llms.txt and the Markdown policies")
+
+    llms = bodies.get("llms", "")
+    llms_lower = llms.lower()
+    if not all(token in llms_lower for token in (
+        "not authorized", "not a content index", "disallow: /", "robots.txt", "ai.txt", "security.txt",
+        "ai-policy.md", "security.md", "agent-trap", "__usage_ai-training",
+    )):
+        failures.append("llms.txt must state the AI opt-out and reference robots.txt, ai.txt, the Markdown policies, traps and shared training token")
+    else:
+        log_pass("llms.txt states the AI-agent opt-out and references the text/Markdown policy files and traps")
+
+    security = bodies.get("security", "")
+    if security != bodies.get("security-root", ""):
+        failures.append("security.txt and .well-known/security.txt must be identical")
+
+    def security_field(name):
+        match = re.search(rf"(?im)^{re.escape(name)}:\s*(.+?)\s*$", security)
+        return match.group(1).strip() if match else ""
+
+    contact = security_field("Contact")
+    canonical = security_field("Canonical")
+    policy = security_field("Policy")
+    languages = security_field("Preferred-Languages")
+    expires_raw = security_field("Expires")
+    if "security/advisories/new" not in contact:
+        failures.append("security.txt Contact must point to private GitHub advisories")
+    if canonical != "https://nexachat.io.vn/.well-known/security.txt":
+        failures.append("security.txt Canonical must be the .well-known URL")
+    if "SECURITY.md" not in policy:
+        failures.append("security.txt Policy must reference SECURITY.md")
+    if "vi" not in languages or "en" not in languages:
+        failures.append("security.txt Preferred-Languages must include vi and en")
+    if "security.md" not in security or "ai-policy.md" not in security:
+        failures.append("security.txt comments must point to the public security.md and ai-policy.md documents")
+    try:
+        expires = datetime.strptime(expires_raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if expires <= now:
+            failures.append(f"security.txt Expires is in the past: {expires_raw}")
+        elif expires > now + timedelta(days=366):
+            failures.append(f"security.txt Expires should be less than one year ahead: {expires_raw}")
+        else:
+            log_pass(f"security.txt has RFC 9116 fields and a valid future Expires ({expires_raw})")
+    except ValueError:
+        failures.append(f"security.txt Expires must be ISO 8601 UTC: {expires_raw!r}")
+
+    ai_policy_md = bodies.get("ai-policy", "")
+    ai_policy_markers = (
+        "## tiếng việt", "## english", "last updated", "not authorized", "không được",
+        "robots.txt", "ai.txt", "llms.txt", "security.md", "security.txt", "noai",
+        "content-signal", "403", "https://nexachat.io.vn/ai-policy.md",
+    )
+    missing_ai_markers = [marker for marker in ai_policy_markers if marker not in ai_policy_md.lower()]
+    if not ai_policy_md.startswith("# "):
+        failures.append("ai-policy.md must start with a Markdown H1 heading")
+    if missing_ai_markers:
+        failures.append(f"ai-policy.md is missing required bilingual policy content: {missing_ai_markers}")
+    if ai_policy_md.startswith("# ") and not missing_ai_markers:
+        log_pass("ai-policy.md is a bilingual policy covering scope, files, enforcement, limits and contact")
+
+    security_md = bodies.get("security-md", "")
+    security_markers = (
+        "## tiếng việt", "## english", "last updated", "security advisories", "advisories/new",
+        "security.txt", "no sla", "không có sla", "privacy.html", "ai-policy.md",
+        "https://nexachat.io.vn/security.md",
+    )
+    missing_security_markers = [marker for marker in security_markers if marker not in security_md.lower()]
+    if not security_md.startswith("# "):
+        failures.append("security.md must start with a Markdown H1 heading")
+    if missing_security_markers:
+        failures.append(f"security.md is missing required disclosure content: {missing_security_markers}")
+    if security_md.startswith("# ") and not missing_security_markers:
+        log_pass("security.md is a bilingual security overview with private disclosure scope and expectations")
+
+    for label in ("ai-policy", "security-md"):
+        markdown = bodies.get(label, "")
+        if re.search(r"(?m)(?:^|[^A-Za-z])[A-Za-z]:\\", markdown) or "/Users/" in markdown or "file://" in markdown:
+            failures.append(f"{label} Markdown must not contain local absolute paths")
+
+    if vercel_data:
+        headers_by_source = {
+            entry.get("source"): {
+                header.get("key", "").lower(): header.get("value", "")
+                for header in entry.get("headers", [])
+            }
+            for entry in vercel_data.get("headers", [])
+        }
+        for path in AI_POLICY_TEXT_PATHS + AI_POLICY_MARKDOWN_PATHS:
+            headers = headers_by_source.get(path, {})
+            expected_type = "text/markdown" if path in AI_POLICY_MARKDOWN_PATHS else "text/plain"
+            if expected_type not in headers.get("content-type", "").lower():
+                failures.append(f"vercel.json missing {expected_type} Content-Type for {path}")
+            if "max-age=3600" not in headers.get("cache-control", "").lower():
+                failures.append(f"vercel.json missing Cache-Control for {path}")
+        missing_noindex = [
+            source for source in AI_NOINDEX_HEADER_SOURCES
+            if "noindex" not in headers_by_source.get(source, {}).get("x-robots-tag", "").lower()
+            or "nofollow" not in headers_by_source.get(source, {}).get("x-robots-tag", "").lower()
+        ]
+        if missing_noindex:
+            failures.append(f"vercel.json missing X-Robots-Tag noindex/nofollow for: {missing_noindex}")
+        else:
+            log_pass("vercel.json adds noindex/nofollow to admin, invite and API routes")
+        if not failures:
+            log_pass("vercel.json serves all AI policy text/Markdown files with correct Content-Type and Cache-Control")
+
+    ignore_path = os.path.join(SITE_DIR, ".vercelignore")
+    if not os.path.isfile(ignore_path):
+        failures.append("Missing site/.vercelignore; internal check.py/README.md could be deployed publicly")
+    else:
+        with open(ignore_path, "r", encoding="utf-8") as handle:
+            ignore_patterns = {
+                line.strip() for line in handle if line.strip() and not line.lstrip().startswith("#")
+            }
+        missing_ignores = [entry for entry in REQUIRED_VERCELIGNORE_ENTRIES if entry not in ignore_patterns]
+        if missing_ignores:
+            failures.append(f"site/.vercelignore is missing internal deploy exclusions: {missing_ignores}")
+        else:
+            log_pass("site/.vercelignore excludes check.py, README.md and caches from the public deployment")
+
+    if not failures:
+        log_pass("AI agent policy txt/Markdown files, security.txt, traps, noindex and deploy exclusions are consistent")
     return failures
 
 
@@ -642,19 +1192,40 @@ def test_no_external_urls():
                 rel_path = os.path.relpath(path, SITE_DIR)
                 with open(path, "r", encoding="utf-8") as file_handle:
                     content = file_handle.read()
+                # These exact literals are a DOM namespace and an APK-only origin
+                # comparison, never network destinations. Keep scanning fetches.
+                if rel_path == os.path.join("social", "group-call.js"):
+                    content = content.replace("doc.createElementNS('http://www.w3.org/2000/svg', 'svg')", "")
+                    content = content.replace(
+                        "globalThis.location?.href === 'https://appassets.androidplatform.net/group-call/index.html'", "")
+                if rel_path == os.path.join("social", "chat", "people", "group-info-copy.js"):
+                    content = content.replace("const ns = 'http://www.w3.org/2000/svg';", "")
                 matches = collect_urls_for_external_scan(content, ext)
                 disallowed = []
                 for m in matches:
                     if is_nexachat_site_url(m):
                         continue
-                    if rel_path == DOWNLOAD_PAGE and m == OFFICIAL_RELEASE_APK_URL:
+                    if rel_path == DOWNLOAD_PAGE and m in DOWNLOAD_ALLOWED_EXTERNAL_URLS:
+                        continue
+                    if rel_path == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
+                        continue
+                    if rel_path == os.path.join("social", "social-auth.js") and (
+                        m == "https://accounts.google.com/o/oauth2/v2/auth"
+                        or (m.startswith("http://127.0.0.1:") and "/oauth/callback" in m)
+                    ):
+                        continue
+                    if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
+                        continue
+                    if rel_path == os.path.join("social", "chat", "ui", "media.js") and m.startswith("https://www.openstreetmap.org/"):
+                        continue
+                    if m == SUPPORT_ISSUES_URL:
                         continue
                     disallowed.append(m)
                 if disallowed:
                     failures.append(f"External URL(s) found in {rel_path}: {disallowed}")
 
     if not failures:
-        log_pass(f"No third-party URLs found across {scanned} HTML/CSS/JS file(s) (allowed: release link on {DOWNLOAD_PAGE})")
+        log_pass(f"No unapproved external URLs across {scanned} HTML/CSS/JS file(s)")
     return failures
 
 
@@ -730,6 +1301,57 @@ def test_no_inline_scripts_and_styles():
 
     if not failures:
         log_pass(f"No inline script/style/handlers found in {scanned} HTML file(s)")
+    return failures
+
+
+PWA_CAPABILITY_META_PATTERN = re.compile(
+    r"<meta\b[^>]*\bname=[\"'](apple-mobile-web-app-capable|mobile-web-app-capable)[\"'][^>]*>",
+    re.IGNORECASE,
+)
+PWA_CAPABILITY_CONTENT_PATTERN = re.compile(r"\bcontent=[\"']([^\"']*)[\"']", re.IGNORECASE)
+
+
+def pwa_capability_meta_failures(rel_path, body):
+    """Pure per-page check so the gate self-tests can pin the old markup."""
+    found = {}
+    for match in PWA_CAPABILITY_META_PATTERN.finditer(body):
+        content = PWA_CAPABILITY_CONTENT_PATTERN.search(match.group(0))
+        found[match.group(1).lower()] = content.group(1).strip().lower() if content else ""
+    if not found:
+        return []
+    return [
+        f"{rel_path} must declare <meta name=\"{name}\" content=\"yes\"> "
+        "alongside the other web-app-capable form"
+        for name in ("mobile-web-app-capable", "apple-mobile-web-app-capable")
+        if found.get(name) != "yes"
+    ]
+
+
+def test_pwa_capability_meta_pair():
+    """Chrome reads mobile-web-app-capable; iOS Safari only the apple- form.
+
+    Declaring just one silently drops standalone mode on the other platform,
+    so the pair is enforced on every page that declares either.
+    """
+    failures = []
+    scanned = 0
+    for root, _, files in os.walk(SITE_DIR):
+        for f in files:
+            if not f.endswith(".html"):
+                continue
+            path = os.path.join(root, f)
+            rel_path = os.path.relpath(path, SITE_DIR)
+            if rel_path.split(os.sep)[0] == "admin":
+                continue
+            with open(path, "r", encoding="utf-8") as handle:
+                body = handle.read()
+            page_failures = pwa_capability_meta_failures(rel_path, body)
+            if page_failures:
+                failures.extend(page_failures)
+            elif PWA_CAPABILITY_META_PATTERN.search(body):
+                scanned += 1
+    if not failures:
+        log_pass(f"PWA capability meta pair present on {scanned} installable page(s)")
     return failures
 
 
@@ -825,6 +1447,18 @@ def validate_deletion_csp_pair(meta_content: str, csp: str) -> list[str]:
     return []
 
 
+def read_png_dimensions(path: str):
+    """Return (width, height) for a PNG without requiring Pillow, or None when invalid."""
+    try:
+        with open(path, "rb") as f:
+            header = f.read(24)
+    except OSError:
+        return None
+    if len(header) < 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
+        return None
+    return int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+
+
 def test_site_pages_and_assets():
     """HTML structure, viewport, favicon link, sitemap, robots."""
     failures = []
@@ -839,6 +1473,37 @@ def test_site_pages_and_assets():
             failures.append("favicon.svg does not look like SVG")
         else:
             log_pass("favicon.svg present")
+
+    favicon_png_path = os.path.join(SITE_DIR, "favicon-32x32.png")
+    if read_png_dimensions(favicon_png_path) != (32, 32):
+        failures.append("site/favicon-32x32.png must be a valid 32x32 PNG")
+    else:
+        log_pass("favicon-32x32.png is a valid 32x32 PNG")
+
+    for icon_name, dims in (
+        ("apple-touch-icon.png", (180, 180)),
+        ("icon-192.png", (192, 192)),
+        ("icon-512.png", (512, 512)),
+    ):
+        icon_path = os.path.join(SITE_DIR, icon_name)
+        if read_png_dimensions(icon_path) != dims:
+            failures.append(f"site/{icon_name} must be a valid {dims[0]}x{dims[1]} PNG")
+        else:
+            log_pass(f"{icon_name} is a valid {dims[0]}x{dims[1]} PNG")
+
+    manifest_path = os.path.join(SITE_DIR, "manifest.webmanifest")
+    if not os.path.isfile(manifest_path):
+        failures.append("Missing site/manifest.webmanifest")
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest_data = json.load(f)
+            if manifest_data.get("display") != "standalone" or manifest_data.get("start_url") != "/social/":
+                failures.append("manifest.webmanifest must configure standalone display and /social/ start_url")
+            else:
+                log_pass("manifest.webmanifest is valid standalone PWA config")
+        except (OSError, json.JSONDecodeError) as exc:
+            failures.append(f"Invalid manifest.webmanifest: {exc}")
 
     sitemap_path = os.path.join(SITE_DIR, "sitemap.xml")
     if not os.path.isfile(sitemap_path):
@@ -864,6 +1529,10 @@ def test_site_pages_and_assets():
             failures.append("robots.txt must disallow /join/")
         else:
             log_pass("robots.txt references sitemap and disallows /join/")
+        if "User-agent: GPTBot" not in robots_body or "User-agent: ClaudeBot" not in robots_body:
+            failures.append("robots.txt must explicitly disallow AI crawlers")
+        else:
+            log_pass("robots.txt disallows explicit AI crawler user agents")
 
     for rel_page in REQUIRED_HTML_PAGES:
         path = os.path.join(SITE_DIR, rel_page)
@@ -880,10 +1549,33 @@ def test_site_pages_and_assets():
             failures.append(f"{rel_page} missing mobile viewport meta tag")
         if 'href="/favicon.svg"' not in html:
             failures.append(f"{rel_page} missing favicon link to /favicon.svg")
+        if 'href="/favicon-32x32.png"' not in html:
+            failures.append(f"{rel_page} missing PNG favicon fallback link")
+        if '<meta name="theme-color" content="#733f68">' not in html:
+            failures.append(f"{rel_page} missing brand theme-color meta")
+        if html.count('content="https://nexachat.io.vn/og-image.png"') < 2:
+            failures.append(f"{rel_page} must use the PNG og:image and twitter:image URL")
+        if '<meta name="twitter:card" content="summary_large_image">' not in html:
+            failures.append(f"{rel_page} must use twitter:card summary_large_image")
+        if 'content="https://nexachat.io.vn/og-image.svg"' in html:
+            failures.append(f"{rel_page} must not use the SVG social image in og/twitter meta")
         if 'charset="utf-8"' not in html.lower():
             failures.append(f"{rel_page} missing utf-8 charset meta")
-        if 'href="#main"' not in html or 'id="main"' not in html:
-            failures.append(f"{rel_page} missing skip link to #main")
+        skip_links = re.findall(r'<a\b[^>]*\bclass="[^"]*\bskip-link\b[^"]*"[^>]*>', html)
+        if 'id="main"' not in html or not skip_links:
+            failures.append(f"{rel_page} missing a skip link and main landmark")
+        for skip in skip_links:
+            destination = re.search(r'\bhref="#([\w-]+)"', skip)
+            anchor_id = destination.group(1) if destination else ""
+            target = re.search(
+                rf'<(?:main|div|section)\b[^>]*\bid="{re.escape(anchor_id)}"[^>]*>', html
+            )
+            if not target or 'tabindex="-1"' not in target.group(0):
+                failures.append(f"{rel_page} skip link does not point to focusable content")
+        if rel_page in (DOWNLOAD_PAGE, "privacy.html", "terms.html", "delete-account.html"):
+            for language in ("vi", "en"):
+                if not any(f'href="#lang-{language}"' in link for link in skip_links):
+                    failures.append(f"{rel_page} missing {language} skip link to its content")
         if 'name="description"' not in html:
             failures.append(f"{rel_page} missing meta description")
         if rel_page in ("index.html", "privacy.html", "terms.html", "delete-account.html", DOWNLOAD_PAGE):
@@ -901,6 +1593,12 @@ def test_site_pages_and_assets():
             log_pass("og-image.svg is well-formed UTF-8 XML")
         except Exception as e:
             failures.append(f"og-image.svg must be valid UTF-8 XML: {e}")
+
+    og_png_path = os.path.join(SITE_DIR, "og-image.png")
+    if read_png_dimensions(og_png_path) != (1200, 630):
+        failures.append("site/og-image.png must be a valid 1200x630 PNG")
+    else:
+        log_pass("og-image.png is a valid 1200x630 PNG")
 
     structured_path = os.path.join(SITE_DIR, "structured-data.json")
     if not os.path.isfile(structured_path):
@@ -970,12 +1668,10 @@ def test_dark_theme_contrast_tokens():
     with open(css_path, "r", encoding="utf-8") as f:
         css = f.read()
 
-    dark_block = css_theme_block(css, r":root\s*\{(.*?)\}")
-    light_block = css_theme_block(
-        css, r"@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root\s*\{(.*?)\}"
-    )
+    light_block = css_theme_block(css, r":root\s*\{(.*?)\}")
+    dark_block = css_theme_block(css, r':root\[data-theme="dark"\]\s*\{(.*?)\}')
     if not dark_block or not light_block:
-        return ["style.css must define :root tokens and a prefers-color-scheme: light :root block"]
+        return ["style.css must define default light and explicit dark :root tokens"]
 
     for theme, block in (("dark", dark_block), ("light", light_block)):
         theme_failures = []
@@ -1097,6 +1793,21 @@ def run_gate_self_tests():
     if contrast_ratio("#64748b", "#ffffff") < MIN_NON_TEXT_CONTRAST_RATIO:
         failures.append("self-test: new light input border should meet 3:1")
 
+    pwa_head = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+    pwa_cases = (
+        (pwa_head + '<meta name="apple-mobile-web-app-capable" content="yes"></head>', True),
+        (pwa_head + '<meta name="mobile-web-app-capable" content="yes"></head>', True),
+        (pwa_head + '<meta name="mobile-web-app-capable" content="yes">'
+         '<meta name="apple-mobile-web-app-capable" content="yes"></head>', False),
+        (pwa_head + "</head>", False),
+    )
+    for markup, should_fail in pwa_cases:
+        got = bool(pwa_capability_meta_failures("self-test.html", markup))
+        if got != should_fail:
+            failures.append(
+                f"self-test: PWA capability pair expected_fail={should_fail} got_fail={got}"
+            )
+
     csp_cases = (
         ("", "default-src 'none'; connect-src 'none'", True),
         ("", "default-src 'none'; connect-src https://api.example.com", False),
@@ -1133,8 +1844,189 @@ def run_gate_self_tests():
     if "https://evil.example/x" not in meta_urls:
         failures.append("collect_urls_for_external_scan must still scan the rest of the page")
 
+    valid_proxy_headers = {
+        "cdn-cache-control": "no-store",
+        "vercel-cdn-cache-control": "no-store",
+    }
+    valid_headers_by_source = {
+        "/api/social/v1/(.*)": valid_proxy_headers,
+        "/api/v1/files/(.*)": valid_proxy_headers,
+    }
+    valid_rewrites = [
+        {"source": "/api/social/v1/session/login", "destination": "https://api.nexachat.io.vn/api/social/v1/session/login"},
+        {"source": "/api/social/v1/session/refresh", "destination": "https://api.nexachat.io.vn/api/social/v1/session/refresh"},
+        {"source": "/api/social/v1/session/restore", "destination": "https://api.nexachat.io.vn/api/social/v1/session/restore"},
+        {"source": "/api/social/v1/session/logout", "destination": "https://api.nexachat.io.vn/api/social/v1/session/logout"},
+        {"source": "/api/social/v1/session/register/email-code", "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email-code"},
+        {"source": "/api/social/v1/session/register/email", "destination": "https://api.nexachat.io.vn/api/social/v1/session/register/email"},
+        {"source": "/api/social/v1/session/register", "destination": "https://api.nexachat.io.vn/api/social/v1/session/register"},
+        {"source": "/api/social/v1/session/password-reset/request", "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"},
+        {"source": "/api/social/v1/session/password-reset/confirm", "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"},
+        {"source": "/api/social/v1/session/google/nonce", "destination": "https://api.nexachat.io.vn/api/v1/auth/google/nonce"},
+        {"source": "/api/social/v1/session/google", "destination": "https://api.nexachat.io.vn/api/social/v1/session/google"},
+        {"source": "/api/social/v1/account/settings", "destination": "https://api.nexachat.io.vn/api/v1/users/me/settings"},
+        {"source": "/api/social/v1/account/me", "destination": "https://api.nexachat.io.vn/api/v1/users/me"},
+        {"source": "/api/social/v1/account/avatar", "destination": "https://api.nexachat.io.vn/api/v1/users/me/avatar"},
+        {"source": "/api/social/v1/account/cover", "destination": "https://api.nexachat.io.vn/api/v1/users/me/cover"},
+        {"source": "/api/social/v1/account/wallpaper", "destination": "https://api.nexachat.io.vn/api/v1/users/me/wallpaper"},
+        {"source": "/api/social/v1/account/phone", "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"},
+        {"source": "/api/social/v1/account/email", "destination": "https://api.nexachat.io.vn/api/v1/users/me/email"},
+        {"source": "/api/social/v1/account/email/verify", "destination": "https://api.nexachat.io.vn/api/v1/users/me/email/verify"},
+        {"source": "/api/social/v1/account/identities", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities"},
+        {"source": "/api/social/v1/account/identities/google/nonce", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"},
+        {"source": "/api/social/v1/account/identities/google", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google"},
+        {"source": "/api/social/v1/reports", "destination": "https://api.nexachat.io.vn/api/v1/reports"},
+        {"source": "/api/social/v1/posts", "destination": "https://api.nexachat.io.vn/api/social/v1/posts"},
+        {"source": "/api/social/v1/posts/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/posts/:path*"},
+        {"source": "/api/social/v1/comments/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/comments/:path*"},
+        {"source": "/api/social/v1/images", "destination": "https://api.nexachat.io.vn/api/social/v1/images"},
+        {"source": "/api/social/v1/images/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/images/:path*"},
+        {"source": "/api/social/v1/videos", "destination": "https://api.nexachat.io.vn/api/social/v1/videos"},
+        {"source": "/api/social/v1/videos/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/videos/:path*"},
+        {"source": "/api/social/v1/config", "destination": "https://api.nexachat.io.vn/api/social/v1/config"},
+        {"source": "/api/social/v1/authors/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/authors/:path*"},
+        {"source": "/api/social/v1/notes", "destination": "https://api.nexachat.io.vn/api/social/v1/notes"},
+        {"source": "/api/social/v1/notes/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"},
+        {"source": "/api/social/v1/chat/conversations", "destination": "https://api.nexachat.io.vn/api/v1/conversations"},
+        {"source": "/api/social/v1/chat/conversations/:path*", "destination": "https://api.nexachat.io.vn/api/v1/conversations/:path*"},
+        {"source": "/api/social/v1/chat/messages/:path*", "destination": "https://api.nexachat.io.vn/api/v1/messages/:path*"},
+        {"source": "/api/social/v1/chat/sync", "destination": "https://api.nexachat.io.vn/api/v1/sync"},
+        {"source": "/api/social/v1/chat/attachments", "destination": "https://api.nexachat.io.vn/api/v1/attachments"},
+        {"source": "/api/social/v1/chat/attachments/:path*", "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"},
+        {"source": "/api/social/v1/chat/users/:id/block", "destination": "https://api.nexachat.io.vn/api/v1/users/:id/block"},
+        {"source": "/api/social/v1/chat/users/search", "destination": "https://api.nexachat.io.vn/api/v1/users/search"},
+        {"source": "/api/social/v1/chat/contacts", "destination": "https://api.nexachat.io.vn/api/v1/contacts"},
+        {"source": "/api/social/v1/chat/friends/:path*", "destination": "https://api.nexachat.io.vn/api/v1/friends/:path*"},
+        {"source": "/api/social/v1/chat/maps/:path*", "destination": "https://api.nexachat.io.vn/api/v1/maps/:path*"},
+        {"source": "/api/social/v1/chat/calls/:path*", "destination": "https://api.nexachat.io.vn/api/v1/calls/:path*"},
+        {"source": "/api/social/v1/presence/active-conversation", "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"},
+        {"source": "/api/social/v1/activity", "destination": "https://api.nexachat.io.vn/api/social/v1/activity"},
+        {"source": "/api/social/v1/activity/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/activity/:path*"},
+        {"source": "/api/v1/files/:path*", "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"},
+    ]
+    _, ok_proxy_failures = validate_social_and_files_proxy(valid_headers_by_source, valid_rewrites)
+    if ok_proxy_failures:
+        failures.append(f"self-test: valid social+files proxy failed: {ok_proxy_failures}")
+    _, users_wildcard = validate_social_and_files_proxy(
+        valid_headers_by_source,
+        valid_rewrites + [{"source": "/api/social/v1/chat/users/:path*",
+                           "destination": "https://api.nexachat.io.vn/api/v1/users/:path*"}],
+    )
+    if not users_wildcard:
+        failures.append("self-test: broad chat user proxy must fail")
+    _, missing_files_hdr_failures = validate_social_and_files_proxy(
+        {"/api/social/v1/(.*)": valid_proxy_headers}, valid_rewrites
+    )
+    if not missing_files_hdr_failures:
+        failures.append("self-test: missing /api/v1/files/(.*) no-store headers must fail")
+    _, overridden_proxy_failures = validate_social_and_files_proxy(
+        {
+            "/api/social/v1/(.*)": {**valid_proxy_headers, "cache-control": "private, no-store"},
+            "/api/v1/files/(.*)": valid_proxy_headers,
+        },
+        valid_rewrites,
+    )
+    if not overridden_proxy_failures:
+        failures.append("self-test: browser Cache-Control override on API proxy must fail")
+    _, catchall_v1_failures = validate_social_and_files_proxy(
+        valid_headers_by_source,
+        valid_rewrites + [{"source": "/api/v1/:path*", "destination": "https://api.nexachat.io.vn/api/v1/:path*"}],
+    )
+    if not any("/api/v1/:path*" in err for err in catchall_v1_failures):
+        failures.append("self-test: catch-all /api/v1/:path* rewrite must fail")
+
+    revalidate_headers = {"cache-control": STATIC_ASSET_REVALIDATE_CACHE_CONTROL}
+    valid_static_headers = {
+        "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)": revalidate_headers,
+        "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
+        "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
+        "/admin/assets/(.*)": {"cache-control": ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL},
+        "/join/(.*)": {"cache-control": "no-store"},
+        "/join": {"cache-control": "no-store"},
+        "/robots.txt": {"cache-control": "public, max-age=3600"},
+    }
+    _, valid_static_failures = validate_static_asset_cache_headers(valid_static_headers)
+    if valid_static_failures:
+        failures.append(f"self-test: valid static asset cache headers failed: {valid_static_failures}")
+    swr_headers = {"cache-control": "public, max-age=0, stale-while-revalidate=604800"}
+    swr_static_headers = dict(valid_static_headers)
+    swr_static_headers["/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = swr_headers
+    _, swr_static_failures = validate_static_asset_cache_headers(swr_static_headers)
+    if not swr_static_failures:
+        failures.append("self-test: unversioned static assets with stale-while-revalidate must fail")
+    long_lived_headers = dict(valid_static_headers)
+    long_lived_headers["/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
+        "cache-control": "public, max-age=31536000, immutable"
+    }
+    _, long_lived_failures = validate_static_asset_cache_headers(long_lived_headers)
+    if not long_lived_failures:
+        failures.append("self-test: unversioned static assets with long immutable max-age must fail")
+    html_leak_headers = dict(valid_static_headers)
+    html_leak_headers["/(.*)"] = revalidate_headers
+    _, html_leak_failures = validate_static_asset_cache_headers(html_leak_headers)
+    if not any("/social/" in err or "/index.html" in err for err in html_leak_failures):
+        failures.append("self-test: catch-all static Cache-Control leaking to HTML must fail")
+    admin_override_headers = dict(valid_static_headers)
+    admin_override_headers["/admin/assets/(.*)"] = revalidate_headers
+    _, admin_override_failures = validate_static_asset_cache_headers(admin_override_headers)
+    if not admin_override_failures:
+        failures.append("self-test: /admin/assets immutable override must fail when replaced by must-revalidate")
+
+    fixed_invite_join = (
+        '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'
+        '<span class="skip-link-sep" aria-hidden="true"> · </span><span lang="en">Skip</span></a>'
+        '<a id="btn-open-app" class="btn" href="#">'
+        '<span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span></a>'
+    )
+    if invite_lang_gating_failures(fixed_invite_join, "\n".join(INVITE_LOCALE_GATING_CSS)):
+        failures.append("self-test: locale-gated invite copy must pass")
+    broken_invite_join = (
+        '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'
+        ' · <span lang="en">Skip</span></a>'
+        '<a id="btn-open-app" class="btn" href="#">Mở ứng dụng · Open app</a>'
+    )
+    if not invite_lang_gating_failures(broken_invite_join, ""):
+        failures.append("self-test: combined-locale invite copy without gating must fail")
+    _, missing_authors_failures = validate_social_and_files_proxy(
+        valid_headers_by_source,
+        [r for r in valid_rewrites if r["source"] != "/api/social/v1/authors/:path*"],
+    )
+    if not missing_authors_failures:
+        failures.append("self-test: missing /api/social/v1/authors/:path* rewrite must fail")
+
     if not failures:
         log_pass("Gate helper regression self-tests passed")
+    return failures
+
+
+INVITE_LOCALE_GATING_CSS = (
+    "html:not([data-lang]) .state-container [lang='en']",
+    "html:not([data-lang]) noscript [lang='en']",
+    "html[data-lang='vi'] .state-container [lang='en']",
+    "html[data-lang='vi'] noscript [lang='en']",
+    "html[data-lang='en'] .state-container [lang='vi']",
+    "html[data-lang='en'] noscript [lang='vi']",
+)
+
+
+def invite_lang_gating_failures(join_html: str, css: str) -> list:
+    """Invite states rendered both locales at once; they must follow data-lang."""
+    failures = []
+    cta = re.search(r'<a\b(?=[^>]*\bid="btn-open-app")[^>]*>(.*?)</a>', join_html, re.S)
+    cta_html = cta.group(1) if cta else ""
+    if 'lang="vi"' not in cta_html or 'lang="en"' not in cta_html:
+        failures.append("join/index.html btn-open-app needs locale-gated vi/en label spans")
+    skip = re.search(r'<a\b(?=[^>]*\bclass="skip-link")[^>]*>(.*?)</a>', join_html, re.S)
+    skip_html = skip.group(1) if skip else ""
+    if (
+        'class="skip-link-sep"' not in skip_html
+        or 'lang="vi"' not in skip_html
+        or 'lang="en"' not in skip_html
+    ):
+        failures.append("join/index.html skip link needs locale-gated labels and a hidden separator")
+    for needle in INVITE_LOCALE_GATING_CSS:
+        if needle not in css:
+            failures.append(f"style.css missing invite locale visibility rule: {needle}")
     return failures
 
 
@@ -1156,17 +2048,22 @@ def test_bilingual_user_visible_text():
     if os.path.isfile(join_path):
         with open(join_path, "r", encoding="utf-8") as f:
             join_html = f.read()
-        join_text = re.sub(r"<[^>]*>", " ", join_html)
-        join_text = re.sub(r"\s+", " ", join_text).casefold()
-        join_text = re.sub(r"\s+([,.;:!?])", r"\1", join_text)
-        if 'href="/download.html#lang-vi"' not in join_html or "tải apk từ bản phát hành mới nhất (mục assets), rồi mở lại lời mời này" not in join_text:
-            failures.append("join/index.html must link Vietnamese invitees to the APK release Assets and tell them to reopen the invite")
-        if 'href="/download.html#lang-en"' not in join_html or "download the apk from the latest release (assets), then reopen this invite" not in join_text:
-            failures.append("join/index.html must link English invitees to the APK release Assets and tell them to reopen the invite")
+        for language, reopen in (("vi", "mở lại lời mời"), ("en", "reopen this invite")):
+            hint = re.search(rf'<p class="install-hint" lang="{language}">(.*?)</p>', join_html, re.S)
+            hint_html = hint.group(1) if hint else ""
+            hint_text = re.sub(r"<[^>]*>", " ", hint_html).casefold()
+            if f'href="/download.html#lang-{language}"' not in hint_html or reopen not in hint_text:
+                failures.append(f"join/index.html needs a {language} download link and instructions to reopen the invite")
         if "com.nexachat" in join_html or "Google Play" in join_html:
             failures.append("join/index.html must not direct invitees to an unverified Play listing or package-id search")
         if "App Store" in join_html:
             failures.append("join/index.html must not claim an iOS App Store listing (Android-only client)")
+        css_path = os.path.join(SITE_DIR, "style.css")
+        css_text = ""
+        if os.path.isfile(css_path):
+            with open(css_path, "r", encoding="utf-8") as f:
+                css_text = f.read()
+        failures.extend(invite_lang_gating_failures(join_html, css_text))
 
     if not failures:
         log_pass("Public HTML pages include vi/en text and a release-based invite install path")
@@ -1241,9 +2138,29 @@ def test_bilingual_language_navigation():
                 )
                 if anchor.search(footer_html) is None:
                     failures.append(f"{rel_page} footer must link {target}#{fragment} with lang=\"{lang}\"")
+        if f'href="{SUPPORT_ISSUES_URL}"' not in footer_html:
+            failures.append(f"{rel_page} footer must link the GitHub issues support channel")
+
+    css_path = os.path.join(SITE_DIR, "style.css")
+    if os.path.isfile(css_path):
+        with open(css_path, "r", encoding="utf-8") as f:
+            css = f.read()
+        required_css = {
+            "English sections hidden by default": "#lang-en {\n  display: none;",
+            "Vietnamese sections hidden when English is targeted": "body:has(#lang-en:target) #lang-vi",
+            "English footer links hidden by default": "body:has(#lang-en) .site-footer a[lang='en']",
+            "Vietnamese footer links hidden when English is targeted": "body:has(#lang-en:target) .site-footer a[lang='vi']",
+            "Nested English targets hide Vietnamese footer links": "body:has(#lang-en :target) .site-footer a[lang='vi']",
+            "English page-action links hidden by default": "body:has(#lang-en) .page-actions a[lang='en']",
+        }
+        for label, needle in required_css.items():
+            if needle not in css:
+                failures.append(f"style.css missing language visibility rule: {label}")
+    else:
+        failures.append("Missing site/style.css for language visibility checks")
 
     if not failures:
-        log_pass("Long bilingual pages have translated section landmarks, jump links, and matching footer targets")
+        log_pass("Long bilingual pages have translated section landmarks, jump links, matching footer targets, and active-language visibility rules")
     return failures
 
 
@@ -1290,6 +2207,10 @@ def test_privacy_policy_disclosures():
         if phrase not in html:
             failures.append(f"privacy.html missing English Firebase disclosure: {ascii(phrase)}")
     failures.extend(account_guidance_failures(html, "privacy.html"))
+    if "Operator and contact" not in html or "Nhà vận hành và liên hệ" not in html:
+        failures.append("privacy.html missing bilingual operator/contact sections")
+    if html.count(f'href="{SUPPORT_ISSUES_URL}"') < 2:
+        failures.append("privacy.html operator/contact sections must link the GitHub issues channel in both languages")
     if not failures:
         log_pass(
             "Privacy page discloses Firebase behavior and conditional account guidance in vi/en"
@@ -1297,7 +2218,7 @@ def test_privacy_policy_disclosures():
     return failures
 
 
-def account_guidance_failures(markup: str, rel_page: str) -> list[str]:
+def account_guidance_failures(markup: str, rel_page: str, include_google_creation: bool = True) -> list[str]:
     """Check the conditions and available account paths without freezing sentence wording."""
     visible_text = re.sub(r"<[^>]*>", " ", markup)
     visible_text = re.sub(r"\s+", " ", visible_text).casefold()
@@ -1333,6 +2254,8 @@ def account_guidance_failures(markup: str, rel_page: str) -> list[str]:
     }
     failures = []
     for lang, checks in meanings.items():
+        if not include_google_creation:
+            checks = checks[1:]
         for description, pattern in checks:
             if re.search(pattern, visible_text, re.IGNORECASE) is None:
                 failures.append(f"{rel_page} ({lang}) must state that {description}")
@@ -1360,7 +2283,7 @@ def test_account_deletion_page():
     for phrase in DELETION_PAGE_EN_PHRASES:
         if phrase not in html:
             failures.append(f"{DELETION_PAGE} missing English deletion copy: {phrase}")
-    failures.extend(account_guidance_failures(html, DELETION_PAGE))
+    failures.extend(account_guidance_failures(html, DELETION_PAGE, include_google_creation=False))
 
     privacy_path = os.path.join(SITE_DIR, "privacy.html")
     if os.path.isfile(privacy_path):
@@ -1414,12 +2337,25 @@ def test_account_deletion_page():
             if needle not in js_body:
                 failures.append(f"delete-account.js missing required fragment: {needle}")
 
-    if html.count('role="alert"') < 5:
-        failures.append(f"{DELETION_PAGE} must expose form errors and rate-limit feedback with role=\"alert\"")
-    if 'aria-labelledby="web-deletion-heading-vi web-deletion-heading-en"' not in html:
-        failures.append(f"{DELETION_PAGE} web-deletion section must be labelled by both language headings")
-    if "Gửi mã · Send code" not in html or "Xóa tài khoản · Delete account" not in html:
-        failures.append(f"{DELETION_PAGE} form buttons must show bilingual visible labels")
+    if html.count('role="alert"') < 10:
+        failures.append(f"{DELETION_PAGE} must expose per-language form errors and rate-limit feedback with role=\"alert\"")
+
+    vi_section_start = html.find('<section id="lang-vi"')
+    en_section_start = html.find('<section id="lang-en"')
+    vi_web_start = html.find('id="web-deletion-section-vi"')
+    en_web_start = html.find('id="web-deletion-section"')
+    if not (vi_section_start != -1 and vi_web_start != -1 and en_section_start != -1 and vi_section_start < vi_web_start < en_section_start):
+        failures.append(f"{DELETION_PAGE} Vietnamese web-deletion form must live inside #lang-vi")
+    if not (en_section_start != -1 and en_web_start != -1 and en_section_start < en_web_start):
+        failures.append(f"{DELETION_PAGE} English web-deletion form must live inside #lang-en")
+    if 'id="web-deletion-form-vi"' not in html or 'id="web-deletion-form"' not in html:
+        failures.append(f"{DELETION_PAGE} must carry one uniquely-identified web deletion form per language")
+    if 'aria-labelledby="web-deletion-heading-vi"' not in html or 'aria-labelledby="web-deletion-heading-en"' not in html:
+        failures.append(f"{DELETION_PAGE} web-deletion sections must be labelled by their own language heading")
+    if "Gửi mã" not in html or "Send code" not in html or "Xóa tài khoản" not in html or "Delete account" not in html:
+        failures.append(f"{DELETION_PAGE} form buttons must show localized visible labels")
+    if "Gửi mã · Send code" in html or "Xóa tài khoản · Delete account" in html:
+        failures.append(f"{DELETION_PAGE} must not render doubled bilingual button labels")
 
     if not failures:
         log_pass("Account-deletion page is present, bilingual, linked from privacy and every footer")
@@ -1442,22 +2378,56 @@ def test_download_page():
     if "noindex" in html.lower():
         failures.append(f"{DOWNLOAD_PAGE} must be indexable (no noindex robots meta)")
 
-    # Primary download button
-    btn_pattern = re.compile(
-        r'<a[^>]+class="[^"]*\bbtn\b[^"]*"[^>]+href="' + re.escape(OFFICIAL_RELEASE_APK_URL) + r'"'
-    )
-    if not btn_pattern.search(html):
-        failures.append(f"{DOWNLOAD_PAGE} missing primary .btn link to {OFFICIAL_RELEASE_APK_URL}")
+    # The static page links to the release so it also works without metadata.
+    for lang, apk_label, checksum_label in (
+        ("vi", "Tải APK NexaChat", "Tải tệp SHA-256"),
+        ("en", "Download NexaChat APK", "Download SHA-256"),
+    ):
+        section = re.search(rf'<section[^>]+id="lang-{lang}"[^>]*>(.*?)</section>', html, re.DOTALL)
+        anchors = re.findall(r"<a\b[^>]*>", section.group(1)) if section else []
+        for role, ready_label in (("apk", apk_label), ("checksum", checksum_label), ("notes", None)):
+            links = [anchor for anchor in anchors if f'data-release-link="{role}"' in anchor]
+            if len(links) != 1 or f'href="{OFFICIAL_RELEASE_PAGE_URL}"' not in links[0]:
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) must have one {role} link to {OFFICIAL_RELEASE_PAGE_URL}")
+                continue
+            if ready_label and f'data-release-ready-label="{ready_label}"' not in links[0]:
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) missing direct-download label for {role}")
+            if role == "apk" and not re.search(r'class="[^"]*\bbtn\b[^"]*"', links[0]):
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) primary APK link must use .btn")
+    if f'href="{OFFICIAL_RELEASES_URL}"' not in html:
+        failures.append(f"{DOWNLOAD_PAGE} missing changelog link to {OFFICIAL_RELEASES_URL}")
+
+    release_workflow_path = os.path.join(REPO_DIR, ".github", "workflows", "android-release.yml")
+    if not os.path.isfile(release_workflow_path):
+        failures.append("Missing .github/workflows/android-release.yml for stable APK asset validation")
+    else:
+        with open(release_workflow_path, "r", encoding="utf-8") as f:
+            release_workflow = f.read()
+        for needle, description in (
+            ("stable_asset_name='nexachat-latest.apk'", "stable APK asset name"),
+            ('cp "$apk" "$asset_dir/$stable_asset_name"', "stable APK asset copy"),
+            ('sha256sum "$stable_asset_name" > "$stable_asset_name.sha256"', "stable checksum generation"),
+            ('asset_dir="$RUNNER_TEMP/nexachat-release-assets"', "stable artifact staging path"),
+            ("uses: actions/upload-artifact@", "signed artifact upload"),
+            ("path: ${{ runner.temp }}/nexachat-release-assets/", "signed artifact upload path"),
+            ("if-no-files-found: error", "signed artifact missing-file guard"),
+        ):
+            if needle not in release_workflow:
+                failures.append(f"android-release.yml missing {description}")
+
     download_text = re.sub(r"<[^>]*>", " ", html)
     download_text = re.sub(r"\s+", " ", download_text).casefold()
-    if "mở bản phát hành mới nhất" not in download_text:
-        failures.append(f"{DOWNLOAD_PAGE} missing the Vietnamese latest-release button label")
-    if "open latest release" not in download_text:
-        failures.append(f"{DOWNLOAD_PAGE} missing the English latest-release button label")
-    if "chọn tệp apk trong mục assets" not in download_text:
-        failures.append(f"{DOWNLOAD_PAGE} missing the Vietnamese APK-under-Assets hint")
-    if "choose the apk under assets" not in download_text:
-        failures.append(f"{DOWNLOAD_PAGE} missing the English APK-under-Assets hint")
+    for needle, description in (
+        ("phiên bản ổn định", "Vietnamese stable release label"),
+        ("stable version", "English stable release label"),
+        ("không được phân phối qua google play", "Vietnamese no-Google-Play statement"),
+        ("not distributed through google play", "English no-Google-Play statement"),
+        ("play protect", "Play Protect sideloading guidance"),
+        ("trên chính điện thoại", "Vietnamese on-device checksum path"),
+        ("on the phone itself", "English on-device checksum path"),
+    ):
+        if needle not in download_text:
+            failures.append(f"{DOWNLOAD_PAGE} missing {description}")
 
     # Dynamic minSdk check against android/app/build.gradle
     min_sdk, err = read_android_min_sdk()
@@ -1577,6 +2547,14 @@ def test_internal_static_links():
         "/favicon.svg",
         "/join/join.js",
         "/delete-account.js",
+        "/social/",
+        "/social/index.html",
+        "/social/social.css",
+        "/social/social-app.js",
+        "/social/social-auth.js",
+        "/social/social-account.js",
+        "/social/social-qr.js",
+        "/social/social-client.js",
         "/sitemap.xml",
         "/robots.txt",
         "/privacy.html",
@@ -1584,6 +2562,8 @@ def test_internal_static_links():
         "/delete-account.html",
         "/download.html",
         "/og-image.svg",
+        "/og-image.png",
+        "/favicon-32x32.png",
         "/structured-data.json",
     }
 
@@ -1789,6 +2769,9 @@ def main():
     f5b = test_vercel_ignore_command(vercel_data)
     all_failures.extend(f5b)
 
+    f5c = test_ai_agent_policy_files(vercel_data)
+    all_failures.extend(f5c)
+
     f_pages = test_site_pages_and_assets()
     all_failures.extend(f_pages)
 
@@ -1832,6 +2815,9 @@ def main():
     # 7. Inline scripts/styles
     f7 = test_no_inline_scripts_and_styles()
     all_failures.extend(f7)
+
+    f7b = test_pwa_capability_meta_pair()
+    all_failures.extend(f7b)
 
     # 8. Token validator
     f8 = test_token_validator()

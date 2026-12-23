@@ -1,0 +1,194 @@
+name: Publish Unified Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v1.2.45)
+        required: true
+        type: string
+      android_run_id:
+        description: Workflow run ID of the successful Android APK Release run
+        required: true
+        type: string
+      desktop_run_id:
+        description: Workflow run ID of the successful Desktop Release run at the tag commit
+        required: true
+        type: string
+
+concurrency:
+  group: publish-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish Unified Release (${{ inputs.tag }})
+    # Publishing is only accepted from the protected main branch. A dispatch
+    # that selects any other ref skips this job before secrets or write tokens
+    # can be used by repository scripts.
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate dispatch inputs
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          ANDROID_RUN_ID: ${{ inputs.android_run_id }}
+          DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF:-}" != "refs/heads/main" || "${GITHUB_REF_TYPE:-}" != "branch" ]]; then
+            echo "::error::publish-release may only be dispatched from refs/heads/main."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid tag '$RELEASE_TAG'. Expected vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          if [[ ! "$ANDROID_RUN_ID" =~ ^[0-9]+$ || ! "$DESKTOP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Workflow run IDs must be numeric."
+            exit 1
+          fi
+
+      - name: Check out release verification tooling
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Always verify with main's tooling, never with scripts from the
+          # dispatched ref. Full history lets the tag-ancestry guard run.
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out tagged release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          path: tagged-release
+          persist-credentials: false
+
+      - name: Verify release tag is on main
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_commit="$(git -C tagged-release rev-parse --verify HEAD)"
+          if ! git cat-file -e "${tag_commit}^{commit}" 2>/dev/null; then
+            echo "::error::Release tag does not point to a commit known in main's history."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo "::error::Release tag commit must be an ancestor of main."
+            exit 1
+          fi
+
+      - name: Verify Android & Desktop runs and download build artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          ANDROID_RUN_ID: ${{ inputs.android_run_id }}
+          DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
+        run: |
+          set -euo pipefail
+          tag_commit="$(git -C tagged-release rev-parse --verify HEAD)"
+          android_workflow_id="$(gh api "repos/${GH_REPO}/actions/workflows/android-release.yml" --jq '.id')"
+          gh api "repos/${GH_REPO}/actions/runs/${ANDROID_RUN_ID}" |
+            python3 tools/release/verify_release_assets.py android-run "$android_workflow_id" "$tag_commit"
+          workflow_id="$(gh api "repos/${GH_REPO}/actions/workflows/desktop-release.yml" --jq '.id')"
+          gh api "repos/${GH_REPO}/actions/runs/${DESKTOP_RUN_ID}" |
+            python3 tools/release/verify_release_assets.py desktop-run "$workflow_id" "$tag_commit"
+
+          mkdir -p "$RUNNER_TEMP/android" "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/all"
+          gh run download "$ANDROID_RUN_ID" -n "nexachat-${RELEASE_TAG}-signed" -D "$RUNNER_TEMP/android"
+          gh run download "$DESKTOP_RUN_ID" -n nexachat-desktop-macos -n nexachat-desktop-windows -n nexachat-desktop-linux -D "$RUNNER_TEMP/desktop"
+
+      - name: Verify Android & Desktop assets and compute checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          all_dir="$RUNNER_TEMP/all"
+          android_dir="$RUNNER_TEMP/android"
+          for req in \
+            "nexachat-latest.apk" \
+            "nexachat-latest.apk.sha256" \
+            "nexachat-${RELEASE_TAG}.apk" \
+            "nexachat-${RELEASE_TAG}.apk.sha256" \
+            "nexachat-${RELEASE_TAG}.aab" \
+            "nexachat-${RELEASE_TAG}.aab.sha256"
+          do
+            if [[ ! -f "$android_dir/$req" || ! -s "$android_dir/$req" ]]; then
+              echo "::error::Missing or empty Android release file: $req"
+              exit 1
+            fi
+            cp "$android_dir/$req" "$all_dir/"
+          done
+          (
+            cd "$android_dir"
+            sha256sum -c \
+              "nexachat-latest.apk.sha256" \
+              "nexachat-${RELEASE_TAG}.apk.sha256" \
+              "nexachat-${RELEASE_TAG}.aab.sha256"
+          )
+
+          python3 tools/release/verify_release_assets.py desktop-installers \
+            "$RELEASE_TAG" "$RUNNER_TEMP/desktop" "$all_dir"
+          cd "$all_dir"
+          shopt -s nullglob
+          desktop_installers=(*.dmg *.zip *.exe *.AppImage)
+          for f in "${desktop_installers[@]}"; do
+            sha256sum "$f" > "${f}.sha256"
+          done
+
+          notes_file="$GITHUB_WORKSPACE/tagged-release/docs/release-notes/${RELEASE_TAG}.md"
+          if [[ ! -s "$notes_file" ]]; then
+            echo "::error::Missing release notes file: $notes_file"
+            exit 1
+          fi
+          ls -la "$all_dir"
+
+      - name: Atomically create or publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$RUNNER_TEMP/all/"*)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No prepared release files to upload."
+            exit 1
+          fi
+          notes_file="$GITHUB_WORKSPACE/tagged-release/docs/release-notes/${RELEASE_TAG}.md"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            # Fail closed: only a draft may be re-uploaded and published. A
+            # published release is immutable for this workflow — overwriting
+            # it would silently replace artifacts users already downloaded.
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Release $RELEASE_TAG already exists and is not a draft; refusing to overwrite a published release."
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --draft=false \
+              --latest \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes-file "$notes_file"
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes-file "$notes_file"
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi

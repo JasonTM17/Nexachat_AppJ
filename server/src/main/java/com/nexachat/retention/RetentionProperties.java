@@ -53,7 +53,10 @@ public class RetentionProperties {
             case SUMMARY_LIMITS -> jobs.summaryLimits.isEnabled();
             case RAG_CACHE -> jobs.ragCache.isEnabled();
             case RAG_LIMITS -> jobs.ragLimits.isEnabled();
+            case TRANSLATION_CACHE -> jobs.translationCache.isEnabled();
+            case TRANSLATION_LIMITS -> jobs.translationLimits.isEnabled();
             case PUBLIC_FEED -> jobs.publicFeed.isEnabled();
+            case PRESIGNED_UPLOADS -> jobs.presignedUploads.isEnabled();
         };
     }
 
@@ -130,7 +133,10 @@ public class RetentionProperties {
         @Valid @NotNull private Limits summaryLimits = new Limits();
         @Valid @NotNull private SwitchJob ragCache = new SwitchJob();
         @Valid @NotNull private Limits ragLimits = new Limits();
+        @Valid @NotNull private SwitchJob translationCache = new SwitchJob();
+        @Valid @NotNull private Limits translationLimits = new Limits();
         @Valid @NotNull private PublicFeed publicFeed = new PublicFeed();
+        @Valid @NotNull private PresignedUploads presignedUploads = new PresignedUploads();
 
         public DaysJob getJoinRequests() { return joinRequests; }
         public void setJoinRequests(DaysJob value) { joinRequests = value; }
@@ -164,8 +170,14 @@ public class RetentionProperties {
         public void setRagCache(SwitchJob value) { ragCache = value; }
         public Limits getRagLimits() { return ragLimits; }
         public void setRagLimits(Limits value) { ragLimits = value; }
+        public SwitchJob getTranslationCache() { return translationCache; }
+        public void setTranslationCache(SwitchJob value) { translationCache = value; }
+        public Limits getTranslationLimits() { return translationLimits; }
+        public void setTranslationLimits(Limits value) { translationLimits = value; }
         public PublicFeed getPublicFeed() { return publicFeed; }
         public void setPublicFeed(PublicFeed value) { publicFeed = value; }
+        public PresignedUploads getPresignedUploads() { return presignedUploads; }
+        public void setPresignedUploads(PresignedUploads value) { presignedUploads = value; }
     }
 
     public static class SwitchJob {
@@ -246,5 +258,19 @@ public class RetentionProperties {
         public void setRetentionDays(int retentionDays) { this.retentionDays = retentionDays; }
         public int getUnboundHours() { return unboundHours; }
         public void setUnboundHours(int unboundHours) { this.unboundHours = unboundHours; }
+    }
+
+    /**
+     * Expired presigned-upload reservations (V63): the DB rows are purged and
+     * the orphaned S3 objects deleted when no attachment/feed row references
+     * the key. The grace must exceed the presign TTL (5 minutes) so a finalize
+     * racing the sweep can never lose its object.
+     */
+    public static class PresignedUploads extends SwitchJob {
+        @Min(1) @Max(8_760)
+        private int graceHours = 1;
+
+        public int getGraceHours() { return graceHours; }
+        public void setGraceHours(int graceHours) { this.graceHours = graceHours; }
     }
 }

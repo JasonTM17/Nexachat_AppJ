@@ -45,7 +45,20 @@ public final class MessageBubbleLayoutBinder {
         int maxWidth = MessageBubbleLayoutRules.maxBubbleWidthPx(innerWidth, fontScale, density);
         if (maxWidth > 0) {
             updatePercent(start, MessageBubbleLayoutRules.startGuidePercent(maxWidth, innerWidth));
-            updatePercent(end, MessageBubbleLayoutRules.endGuidePercent(maxWidth, innerWidth));
+            // Keep the bubble width budget intact after adding the leading avatar column.
+            View avatar = root.findViewById(R.id.senderAvatar);
+            int offset = avatar == null ? 0 : avatar.getWidth()
+                    + root.getResources().getDimensionPixelSize(R.dimen.space_xs);
+            updatePercent(end, MessageBubbleLayoutRules.endGuidePercent(maxWidth + offset, innerWidth));
+            // layout_constraintWidth_max (280dp) otherwise still caps bubbles at large type,
+            // over-wrapping text even after the guidelines widened.
+            View bubbleContainer = root.findViewById(R.id.bubbleContainer);
+            if (bubbleContainer != null
+                    && bubbleContainer.getLayoutParams() instanceof ConstraintLayout.LayoutParams lp
+                    && lp.matchConstraintMaxWidth != maxWidth) {
+                lp.matchConstraintMaxWidth = maxWidth;
+                bubbleContainer.setLayoutParams(lp);
+            }
         }
     }
 

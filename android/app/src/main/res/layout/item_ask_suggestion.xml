@@ -1,10 +1,56 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.chip.Chip xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
-    style="@style/Widget.Material3.Chip.Assist"
-    android:layout_width="wrap_content"
+    android:id="@+id/suggestionButton"
+    android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:checkable="false"
+    android:layout_marginBottom="@dimen/space_sm"
+    android:background="@drawable/bg_ask_row"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
     android:minHeight="@dimen/min_touch_target"
-    app:chipMinTouchTargetSize="@dimen/min_touch_target"
-    app:ensureMinTouchTargetSize="true" />
+    android:orientation="horizontal"
+    android:padding="@dimen/bubble_content_inset">
+
+    <ImageView
+        android:id="@+id/suggestionIcon"
+        android:layout_width="36dp"
+        android:layout_height="36dp"
+        android:layout_marginEnd="@dimen/space_sm"
+        android:background="@drawable/bg_quick_action_icon_accent"
+        android:importantForAccessibility="no"
+        android:padding="@dimen/space_sm"
+        app:tint="?attr/colorOnPrimaryContainer" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:importantForAccessibility="noHideDescendants"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/suggestionTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textAppearance="?attr/textAppearanceLabelLarge"
+            android:textColor="?attr/colorPrimary" />
+
+        <TextView
+            android:id="@+id/suggestionExample"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurface" />
+    </LinearLayout>
+
+    <ImageView
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:layout_marginStart="@dimen/space_xs"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_edit_compose"
+        app:tint="?attr/colorOnSurfaceVariant" />
+</LinearLayout>

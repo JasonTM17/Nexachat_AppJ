@@ -4,6 +4,7 @@ import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.testutil.TestWaits;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -23,6 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,17 +39,22 @@ class StompSessionExpiryTest {
     private final UserRepository users = mock(UserRepository.class);
     private final ConversationMemberRepository members = mock(ConversationMemberRepository.class);
     private final MessageChannel channel = mock(MessageChannel.class);
+    private final StompSessionRegistry registry = new StompSessionRegistry(users);
 
     private final UUID userId = UUID.randomUUID();
     private final UUID conversationId = UUID.randomUUID();
     private final String sessionId = "expiring-session";
+
+    @AfterEach
+    void closeRegistry() {
+        registry.shutdown();
+    }
 
     @Test
     void expiredSessionMustNotReceiveConversationTopicFrames() throws Exception {
         when(users.findAuthValidityById(userId))
                 .thenReturn(Optional.of(new UserAuthValidity(userId, null)));
 
-        StompSessionRegistry registry = new StompSessionRegistry(users);
         WebSocketSession socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(sessionId);
         when(socket.isOpen()).thenReturn(true);
@@ -78,12 +85,13 @@ class StompSessionExpiryTest {
         assertThat(outbound.preSend(topicFrame(), channel))
                 .as("an expired access token must not retain an authenticated receive path")
                 .isNull();
-        verify(socket, atLeastOnce()).close(CloseStatus.POLICY_VIOLATION);
+        // The registry unbinds first, then closes the transport asynchronously.
+        verify(socket, timeout(TestWaits.DEFAULT_TIMEOUT.toMillis()).atLeastOnce())
+                .close(CloseStatus.POLICY_VIOLATION);
     }
 
     @Test
     void alreadyExpiredTokenNeverBecomesAnAuthenticatedSession() throws Exception {
-        StompSessionRegistry registry = new StompSessionRegistry(users);
         WebSocketSession socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(sessionId);
         when(socket.isOpen()).thenReturn(true);

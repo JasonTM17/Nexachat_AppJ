@@ -34,12 +34,12 @@ The bot identity is a **BOT account** (`users.account_kind = 'BOT'`), suspended
 and credential-free: it has no phone, email, password, verified email, human
 membership, contact/block relationship, device token or E2EE device. It cannot
 become a human JWT principal. `account_kind` is immutable after insert and the
-V49 triggers enforce those rules.
+V98 triggers enforce those rules.
 
-## Data model (Flyway V49)
+## Data model (Flyway V98)
 
-`V49__dynamic_bot_registry.sql` creates the complete real schema; later plans do
-not project tables that do not exist. V47/V48 remain immutable.
+`V98__dynamic_bot_registry.sql` creates the complete real schema; later plans do
+not project tables that do not exist. V96/V97 remain immutable.
 
 | Object | Contract |
 |---|---|
@@ -94,7 +94,7 @@ roster tables never accept BOT accounts.
   human source plus deterministic unavailable-routing `SYSTEM` notice commits
   atomically on an admission-set mismatch; there is no `REQUIRES_NEW` or
   self-proxy retry.
-- V49 generic triggers lock their referenced `users` parents sorted `FOR SHARE`
+- V98 generic triggers lock their referenced `users` parents sorted `FOR SHARE`
   in the same statement as the kind check.
 
 ## Owner API — human JWT, camelCase

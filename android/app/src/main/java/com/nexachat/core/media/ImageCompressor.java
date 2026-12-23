@@ -92,6 +92,11 @@ public final class ImageCompressor {
                 return fallback;
             }
 
+            // Release the larger source before allocating the hash and encoder buffers.
+            if (normalized != decoded) {
+                backend.recycle(decoded);
+                decoded = null;
+            }
             int componentsX = normalized.width() >= normalized.height() ? 4 : 3;
             int componentsY = normalized.width() >= normalized.height() ? 3 : 4;
             String blurHash = backend.encodeBlurHash(
@@ -271,6 +276,7 @@ public final class ImageCompressor {
 
         @Nullable Raster decode(@NonNull byte[] source, int sampleSize) throws IOException;
 
+        /** Return source itself if the output aliases its pixels. */
         @Nullable Raster orientAndScale(
                 @NonNull Raster source, int orientation, int maximumLongEdge) throws IOException;
 

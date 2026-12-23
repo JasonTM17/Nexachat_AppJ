@@ -4,15 +4,23 @@ import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
+import com.nexachat.core.common.RefreshThrottle;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.Contact;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.ConversationRepository;
+import com.nexachat.data.ConversationSummary;
+import com.nexachat.feature.people.FriendsRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Collections;
 import java.util.List;
@@ -30,25 +38,90 @@ import javax.inject.Inject;
 @HiltViewModel
 public final class ContactsViewModel extends ViewModel {
 
+    /** Viewer relationship for a non-contact detail, loaded from the friends overview. */
+    public enum DetailFriendState { NONE, OUTGOING, INCOMING, FRIENDS }
+
     private static final String KEY_SEARCH_QUERY = "search_query";
+    /** Minimum spacing for resume/foreground refreshes; rapid tab switches coalesce. */
+    public static final long RESUME_REFRESH_MIN_INTERVAL_MS = 15_000L;
+    /** Cadence of the lightweight periodic refresh while the screen is resumed. */
+    public static final long PERIODIC_REFRESH_INTERVAL_MS = 30_000L;
 
     private final SavedStateHandle savedStateHandle;
     private final ContactsRepository contactsRepository;
+    @Nullable private final ConversationRepository conversationRepository;
+    @Nullable private final FriendsRepository friendsRepository;
+    private final RefreshThrottle refreshThrottle;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
+    private final MutableLiveData<List<ConversationSummary>> matchedConversations =
+            new MutableLiveData<>(List.of());
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
+    private final SerialDisposable activeSearch = new SerialDisposable();
     private long searchGeneration;
+    private long addLookupGeneration;
+    private long addFlowGeneration;
+    private long detailFriendGeneration;
     private UiState currentState;
     private List<Contact> currentContacts = Collections.emptyList();
+    private List<ConversationSummary> currentInboxConversations = Collections.emptyList();
 
     @Inject
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            ConversationRepository conversationRepository,
+            FriendsRepository friendsRepository) {
+        this(savedStateHandle, contactsRepository, conversationRepository,
+                friendsRepository, System::currentTimeMillis);
+    }
+
+    /** Test seam without conversation repository. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository) {
+        this(savedStateHandle, contactsRepository, null, null, System::currentTimeMillis);
+    }
+
+    /** Test seam with friend requests and no conversation repository. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            FriendsRepository friendsRepository) {
+        this(savedStateHandle, contactsRepository, null,
+                friendsRepository, System::currentTimeMillis);
+    }
+
+    /** Test seam with the conversation repository for unified search tests. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            @Nullable ConversationRepository conversationRepository) {
+        this(savedStateHandle, contactsRepository, conversationRepository,
+                null, System::currentTimeMillis);
+    }
+
+    /** Test seam with an injectable clock for resume-refresh throttling. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            java.util.function.LongSupplier clock) {
+        this(savedStateHandle, contactsRepository, null, null, clock);
+    }
+
+    private ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            @Nullable ConversationRepository conversationRepository,
+            @Nullable FriendsRepository friendsRepository,
+            @NonNull java.util.function.LongSupplier clock) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.contactsRepository =
                 Objects.requireNonNull(contactsRepository, "contactsRepository");
+        this.conversationRepository = conversationRepository;
+        this.friendsRepository = friendsRepository;
+        this.refreshThrottle = new RefreshThrottle(clock);
         String restoredQuery = savedStateHandle.get(KEY_SEARCH_QUERY);
         UiState initialState = new UiState().withQuery(restoredQuery == null ? "" : restoredQuery);
         mutableUiState = new MutableLiveData<>(initialState);
@@ -57,22 +130,51 @@ public final class ContactsViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         contactsOpt -> {
-                            if (contactsOpt.isEmpty()) {
-                                return;
-                            }
-                            List<Contact> snapshot = List.copyOf(contactsOpt.get());
+                            List<Contact> snapshot = contactsOpt.map(List::copyOf).orElseGet(List::of);
                             synchronized (this) {
                                 currentContacts = snapshot;
+                                updateState(state -> contactsOpt.isPresent()
+                                        ? state.withContacts(snapshot)
+                                        : state.withContacts(snapshot).withContactsLoaded(false));
                             }
-                            updateState(state -> state.withContacts(snapshot));
                         },
-                        error -> updateState(state -> state.withError(
+                        error -> updateState(state -> state.withContactsError(
                                 new ApiError.Network(error.getMessage())))));
+        if (conversationRepository != null) {
+            disposables.add(conversationRepository.inboxFlow()
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(
+                            rows -> {
+                                List<ConversationSummary> snapshot =
+                                        rows == null ? List.of() : List.copyOf(rows);
+                                synchronized (this) {
+                                    currentInboxConversations = snapshot;
+                                    updateConversationMatches(currentState.getQuery());
+                                }
+                            },
+                            ignored -> { }));
+        }
         loadContacts();
     }
 
     public LiveData<UiState> getUiState() {
         return mutableUiState;
+    }
+
+    /** Only explicitly selected chats receive a message query. Never fan it out to all rooms. */
+    public synchronized boolean canSearchMessages() {
+        return currentInboxConversations.stream().anyMatch(row -> !row.isE2eeEnabled());
+    }
+
+    public synchronized List<ConversationSummary> messageSearchScopes() {
+        return currentInboxConversations.stream()
+                .filter(row -> !row.isE2eeEnabled())
+                .sorted(ConversationSummary.INBOX_COMPARATOR)
+                .toList();
+    }
+
+    public LiveData<List<ConversationSummary>> getMatchedConversations() {
+        return matchedConversations;
     }
 
     public LiveData<Event> getEvents() {
@@ -81,30 +183,87 @@ public final class ContactsViewModel extends ViewModel {
 
     /** Loads the shared contact list once for this ViewModel instance. */
     public void loadContacts() {
-        updateState(state -> state.withLoading(true).withError(null));
+        refreshThrottle.markRefreshed();
+        updateState(state -> state.withLoading(true).withContactsError(null));
         disposables.add(contactsRepository.contacts()
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(state -> result instanceof Result.Success<?>
                                 ? state.withLoading(false).withContactsLoaded(true)
                                 : state.withLoading(false)
-                                        .withError(((Result.Failure<?>) result).getError())
+                                        .withContactsError(((Result.Failure<?>) result).getError())
                                         .withContactsLoaded(true)),
                         error -> updateState(state -> state.withLoading(false)
-                                .withError(new ApiError.Network(error.getMessage()))
+                                .withContactsError(new ApiError.Network(error.getMessage()))
                                 .withContactsLoaded(true))));
     }
 
-    public void onQueryChange(String value) {
+    /**
+     * Resume/foreground entry point: reloads contacts through the shared cache
+     * only when the throttle interval elapsed, so changed peer avatars reach
+     * contact rows without a request per tab switch. Loading/error behaviour
+     * matches {@link #loadContacts()}.
+     */
+    public synchronized void refreshIfStale(long minIntervalMs) {
+        if (!refreshThrottle.shouldRefresh(minIntervalMs)) {
+            return;
+        }
+        loadContacts();
+    }
+
+    public synchronized void onQueryChange(String value) {
         Objects.requireNonNull(value, "value");
+        if (value.equals(currentState.getQuery())) {
+            return;
+        }
         savedStateHandle.set(KEY_SEARCH_QUERY, value);
         searchGeneration++;
-        updateState(state -> state
-                .withQuery(value)
+        activeSearch.set(null);
+        updateState(state -> state.withQuery(value)
                 .withError(null)
-                // A changed query is a new unsubmitted query: stale server
-                // results must not shadow the local as-you-type filter.
-                .withSearched(state.isSearched() && value.equals(state.getQuery())));
+                .withSearchLoading(false)
+                .withSearchResults(Collections.emptyList())
+                .withSearched(false));
+        updateConversationMatches(value);
+    }
+
+    private void updateConversationMatches(@NonNull String rawQuery) {
+        if (currentInboxConversations.isEmpty()) {
+            matchedConversations.postValue(List.of());
+            return;
+        }
+        String q = trimWhitespace(rawQuery).toLowerCase(java.util.Locale.ROOT);
+        List<ConversationSummary> out = new java.util.ArrayList<>();
+        for (ConversationSummary row : currentInboxConversations) {
+            if (row.isArchived() && q.isEmpty()) {
+                continue;
+            }
+            if (q.isEmpty() || matchesConversation(row, q)) {
+                out.add(row);
+            }
+        }
+        out.sort(ConversationSummary.INBOX_COMPARATOR);
+        if (q.isEmpty() && out.size() > 5) {
+            out = List.copyOf(out.subList(0, 5));
+        } else {
+            out = List.copyOf(out);
+        }
+        matchedConversations.postValue(out);
+    }
+
+    private static boolean matchesConversation(
+            @NonNull ConversationSummary row, @NonNull String lowerQuery) {
+        return containsLower(row.getDisplayName(), lowerQuery)
+                || containsLower(row.getTitle(), lowerQuery)
+                || containsLower(row.getOtherUserName(), lowerQuery)
+                || (!row.isLastMessageEncrypted()
+                        && !row.getLastMessageDeleted()
+                        && containsLower(row.getLastMessageContent(), lowerQuery))
+                || containsLower(row.getLastMessageSenderName(), lowerQuery);
+    }
+
+    private static boolean containsLower(@Nullable String value, @NonNull String lowerQuery) {
+        return value != null && value.toLowerCase(java.util.Locale.ROOT).contains(lowerQuery);
     }
 
     /** True when a query begins with '+' or a Unicode digit. */
@@ -120,13 +279,13 @@ public final class ContactsViewModel extends ViewModel {
      * Explicit submit only: phone input uses exact lookup and other input uses
      * name-prefix search because the endpoint is rate-limited.
      */
-    public void search() {
+    public synchronized void search() {
         UiState state = currentState();
         String query = trimWhitespace(state.getQuery());
-        if (query.isEmpty() || state.isLoading()) {
+        if (query.isEmpty() || state.searchLoading) {
             return;
         }
-        updateState(current -> current.withLoading(true).withError(null).withSearched(true));
+        updateState(current -> current.withSearchLoading(true).withError(null).withSearched(true));
         Single<Result<List<UserDto>>> request;
         if (isPhoneQuery(query)) {
             request = contactsRepository.searchByPhone(query);
@@ -137,48 +296,52 @@ public final class ContactsViewModel extends ViewModel {
             request = contactsRepository.searchByName(query);
         }
         long generation = ++searchGeneration;
-        disposables.add(request.subscribeOn(Schedulers.io())
+        activeSearch.set(request.subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(current -> {
-                            UiState base = current.withLoading(false);
-                            if (generation != searchGeneration) return base;
-                            return result instanceof Result.Success<?> success
-                                    ? base.withSearchResults((List<UserDto>) success.getValue())
+                            if (generation != searchGeneration) return current;
+                            UiState base = current.withSearchLoading(false);
+                            return result instanceof Result.Success<List<UserDto>> success
+                                    ? base.withSearchResults(success.getValue())
                                     : base.withError(((Result.Failure<?>) result).getError())
                                             .withSearchResults(Collections.emptyList());
                         }),
                         error -> updateState(current -> {
-                            UiState base = current.withLoading(false);
-                            if (generation != searchGeneration) return base;
+                            if (generation != searchGeneration) return current;
+                            UiState base = current.withSearchLoading(false);
                             return base.withError(new ApiError.Network(error.getMessage()))
                                     .withSearchResults(Collections.emptyList());
                         })));
     }
 
-    public void onAddPhoneChange(String value) {
+    public synchronized void onAddPhoneChange(String value) {
         Objects.requireNonNull(value, "value");
-        updateState(state -> state
+        UiState state = currentState();
+        if (state.isAdding() || state.isAddDone() || value.equals(state.getAddPhone())) {
+            return;
+        }
+        addLookupGeneration++;
+        updateState(current -> current
                 .withAddPhone(value)
+                .withAddSearching(false)
                 .withAddError(null)
                 .withAddResult(null)
                 .withAddDone(false));
     }
 
     /** Finds a user for confirmation before adding by phone or email. */
-    public void findUserForAdd() {
+    public synchronized void findUserForAdd() {
         UiState state = currentState();
         String raw = trimWhitespace(state.getAddPhone());
-        if (raw.isEmpty() || state.isAddSearching()) {
+        if (raw.isEmpty() || state.isAddSearching() || state.isAdding()) {
             return;
         }
         AddContactInputDetector.Kind kind = AddContactInputDetector.classify(raw);
         if (kind == AddContactInputDetector.Kind.INVALID) {
-            updateState(current -> current.withAddError(
-                    AddContactInputDetector.containsEmailHint(raw)
-                            ? ApiError.RecoveryEmailInvalid.INSTANCE
-                            : new ApiError.Unknown("USER_NOT_FOUND")));
+            updateState(current -> current.withAddError(invalidInputError(raw)));
             return;
         }
+        long generation = ++addLookupGeneration;
         updateState(current -> current.withAddSearching(true).withAddError(null).withAddResult(null));
         Single<Result<List<UserDto>>> lookup = kind == AddContactInputDetector.Kind.EMAIL
                 ? contactsRepository.searchByEmail(AddContactInputDetector.normalizeEmail(raw))
@@ -186,9 +349,9 @@ public final class ContactsViewModel extends ViewModel {
         disposables.add(lookup
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> {
-                            if (result instanceof Result.Success<?> success) {
-                                List<UserDto> matches = (List<UserDto>) success.getValue();
+                        result -> finishAddLookup(generation, current -> {
+                            if (result instanceof Result.Success<List<UserDto>> success) {
+                                List<UserDto> matches = success.getValue();
                                 UserDto match = matches.isEmpty() ? null : matches.get(0);
                                 return current.withAddSearching(false)
                                         .withAddResult(match)
@@ -199,14 +362,27 @@ public final class ContactsViewModel extends ViewModel {
                             return current.withAddSearching(false)
                                     .withAddError(((Result.Failure<?>) result).getError());
                         }),
-                        error -> updateState(current -> current.withAddSearching(false)
+                        error -> finishAddLookup(generation, current -> current.withAddSearching(false)
                                 .withAddError(new ApiError.Network(error.getMessage())))));
     }
 
+    private synchronized void finishAddLookup(long generation, UnaryOperator<UiState> reducer) {
+        if (generation == addLookupGeneration) {
+            updateState(reducer);
+        }
+    }
+
+    /** The dialog can confirm only the result that was visible when the user tapped Add. */
+    synchronized void confirmDisplayedAdd(@NonNull UserDto displayed) {
+        if (displayed == currentState().getAddResult()) {
+            confirmAdd();
+        }
+    }
+
     /** Adds the confirmed user, or retries from the entered phone or email. */
-    public void confirmAdd() {
+    public synchronized void confirmAdd() {
         UiState state = currentState();
-        if (state.isAdding()) {
+        if (state.isAdding() || state.isAddSearching()) {
             return;
         }
         if (state.getAddResult() != null) {
@@ -220,10 +396,7 @@ public final class ContactsViewModel extends ViewModel {
         }
         AddContactInputDetector.Kind kind = AddContactInputDetector.classify(raw);
         if (kind == AddContactInputDetector.Kind.INVALID) {
-            updateState(current -> current.withAddError(
-                    AddContactInputDetector.containsEmailHint(raw)
-                            ? ApiError.RecoveryEmailInvalid.INSTANCE
-                            : new ApiError.Unknown("USER_NOT_FOUND")));
+            updateState(current -> current.withAddError(invalidInputError(raw)));
             return;
         }
         updateState(current -> current.withAdding(true).withAddError(null));
@@ -235,7 +408,9 @@ public final class ContactsViewModel extends ViewModel {
     }
 
     /** Resets the add-by-phone flow when its sheet is dismissed. */
-    public void resetAddFlow() {
+    public synchronized void resetAddFlow() {
+        addLookupGeneration++;
+        addFlowGeneration++;
         updateState(state -> state
                 .withAddPhone("")
                 .withAddSearching(false)
@@ -255,17 +430,76 @@ public final class ContactsViewModel extends ViewModel {
             }
         }
         Contact selected = known;
+        long generation = ++detailFriendGeneration;
         updateState(state -> state
                 .withDetailUser(user)
                 .withDetailContact(selected)
                 .withAliasInput(selected == null || selected.getAliasName() == null
                         ? ""
                         : selected.getAliasName())
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendState(DetailFriendState.NONE)
+                .withDetailFriendErrorRes(0));
+        if (selected == null && friendsRepository != null) {
+            loadDetailFriendState(user.getId(), generation);
+        }
+    }
+
+    /** Resolves pending/mutual friendship so the detail never offers a request that cannot be sent. */
+    private void loadDetailFriendState(@Nullable String userId, long generation) {
+        if (friendsRepository == null || userId == null || userId.isBlank()) {
+            return;
+        }
+        disposables.add(friendsRepository.overview()
+                .subscribeOn(Schedulers.io())
+                .subscribe(result -> {
+                    if (!(result instanceof Result.Success<?> success)
+                            || !(success.getValue() instanceof FriendsRepository.Overview overview)) {
+                        return;
+                    }
+                    DetailFriendState derived = detailFriendState(overview, userId);
+                    updateState(current -> {
+                        if (generation != detailFriendGeneration) {
+                            return current;
+                        }
+                        UserDto currentUser = current.getDetailUser();
+                        if (currentUser == null || current.getDetailContact() != null
+                                || !userId.equals(currentUser.getId())) {
+                            return current;
+                        }
+                        DetailFriendState existing = current.getDetailFriendState();
+                        if (existing != DetailFriendState.NONE && derived == DetailFriendState.NONE) {
+                            // Keep a just-sent local request over an overview snapshot read before it.
+                            return current;
+                        }
+                        return current.withDetailFriendState(derived);
+                    });
+                }, ignored -> { }));
+    }
+
+    private static DetailFriendState detailFriendState(
+            @NonNull FriendsRepository.Overview overview, @NonNull String userId) {
+        for (FriendsRepository.Person person : overview.friends()) {
+            if (userId.equals(person.userId())) {
+                return DetailFriendState.FRIENDS;
+            }
+        }
+        for (FriendsRepository.Person person : overview.outgoing()) {
+            if (userId.equals(person.userId())) {
+                return DetailFriendState.OUTGOING;
+            }
+        }
+        for (FriendsRepository.Person person : overview.incoming()) {
+            if (userId.equals(person.userId())) {
+                return DetailFriendState.INCOMING;
+            }
+        }
+        return DetailFriendState.NONE;
     }
 
     public void openContactDetail(Contact contact) {
         Objects.requireNonNull(contact, "contact");
+        detailFriendGeneration++;
         UserDto user = new UserDto(
                 contact.getUserId(),
                 contact.getPhone(),
@@ -277,16 +511,21 @@ public final class ContactsViewModel extends ViewModel {
                 .withDetailUser(user)
                 .withDetailContact(contact)
                 .withAliasInput(contact.getAliasName() == null ? "" : contact.getAliasName())
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendState(DetailFriendState.NONE)
+                .withDetailFriendErrorRes(0));
     }
 
     public void closeDetail() {
+        detailFriendGeneration++;
         updateState(state -> state
                 .withDetailUser(null)
                 .withDetailContact(null)
                 .withAliasInput("")
                 .withDetailBusy(false)
-                .withDetailError(null));
+                .withDetailError(null)
+                .withDetailFriendState(DetailFriendState.NONE)
+                .withDetailFriendErrorRes(0));
     }
 
     public void onAliasChange(String value) {
@@ -312,11 +551,18 @@ public final class ContactsViewModel extends ViewModel {
         disposables.add(contactsRepository.setAlias(contact.getUserId(), requestedAlias)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> result instanceof Result.Success<?> success
-                                ? current.withDetailBusy(false)
-                                        .withDetailContact((Contact) success.getValue())
-                                : current.withDetailBusy(false).withDetailError(
-                                        ((Result.Failure<?>) result).getError())),
+                        result -> updateState(current -> {
+                            if (!(result instanceof Result.Success<?> success)) {
+                                return current.withDetailBusy(false).withDetailError(
+                                        ((Result.Failure<?>) result).getError());
+                            }
+                            Contact updated = (Contact) success.getValue();
+                            String savedAlias = updated.getAliasName() == null
+                                    ? "" : updated.getAliasName();
+                            return current.withDetailBusy(false)
+                                    .withDetailContact(updated)
+                                    .withAliasInput(savedAlias);
+                        }),
                         error -> updateState(current -> current.withDetailBusy(false)
                                 .withDetailError(new ApiError.Network(error.getMessage())))));
     }
@@ -351,6 +597,90 @@ public final class ContactsViewModel extends ViewModel {
         submitAddForUser(user, true);
     }
 
+    /** Sends a friend request from a non-contact detail; add-contact remains separate. */
+    public void requestSelectedFriend() {
+        UiState state = currentState();
+        UserDto user = state.getDetailUser();
+        if (user == null || state.getDetailContact() != null || state.isDetailBusy()
+                || state.getDetailFriendState() != DetailFriendState.NONE
+                || friendsRepository == null) {
+            return;
+        }
+        String userId = user.getId();
+        if (userId == null || userId.isBlank()) {
+            return;
+        }
+        long generation = detailFriendGeneration;
+        updateState(current -> current.withDetailBusy(true).withDetailError(null)
+                .withDetailFriendErrorRes(0));
+        disposables.add(friendsRepository.act(FriendsRepository.Action.REQUEST, userId)
+                .subscribeOn(Schedulers.io())
+                .subscribe(
+                        result -> updateState(current -> {
+                            if (!isCurrentDetailFriendRequest(current, userId, generation)) {
+                                return current;
+                            }
+                            if (result instanceof Result.Success<?>) {
+                                return current.withDetailBusy(false)
+                                        .withDetailFriendState(DetailFriendState.OUTGOING)
+                                        .withDetailFriendErrorRes(0);
+                            }
+                            ApiError error = ((Result.Failure<?>) result).getError();
+                            if (error instanceof ApiError.SessionExpired) {
+                                return current.withDetailBusy(false);
+                            }
+                            if (error instanceof ApiError.Unknown unknown) {
+                                if ("FRIEND_REQUEST_PENDING".equals(unknown.getCode())) {
+                                    return current.withDetailBusy(false)
+                                            .withDetailFriendState(DetailFriendState.INCOMING)
+                                            .withDetailFriendErrorRes(0);
+                                }
+                                if ("ALREADY_CONTACT".equals(unknown.getCode())) {
+                                    return current.withDetailBusy(false)
+                                            .withDetailFriendState(DetailFriendState.FRIENDS)
+                                            .withDetailFriendErrorRes(0);
+                                }
+                            }
+                            return current.withDetailBusy(false)
+                                    .withDetailFriendErrorRes(friendErrorRes(error));
+                        }),
+                        error -> updateState(current -> {
+                            if (!isCurrentDetailFriendRequest(current, userId, generation)) {
+                                return current;
+                            }
+                            return current.withDetailBusy(false)
+                                    .withDetailFriendErrorRes(R.string.people_action_failed);
+                        })));
+    }
+
+    private boolean isCurrentDetailFriendRequest(
+            @NonNull UiState state, @NonNull String userId, long generation) {
+        UserDto currentUser = state.getDetailUser();
+        return generation == detailFriendGeneration
+                && currentUser != null
+                && userId.equals(currentUser.getId());
+    }
+
+    private static ApiError invalidInputError(String raw) {
+        return AddContactInputDetector.containsEmailHint(raw)
+                ? ApiError.RecoveryEmailInvalid.INSTANCE
+                : new ApiError.Unknown("INVALID_CONTACT_INPUT");
+    }
+
+    @StringRes
+    private static int friendErrorRes(ApiError error) {
+        if (error instanceof ApiError.RateLimited) {
+            return R.string.people_action_cooldown;
+        }
+        if (error instanceof ApiError.Unknown unknown) {
+            int status = unknown.getHttpStatus();
+            if (status == 404 || status == 409) {
+                return R.string.people_stale;
+            }
+        }
+        return R.string.people_action_failed;
+    }
+
     /** Opens the selected user's direct conversation and emits navigation. */
     public void messageSelected() {
         UiState state = currentState();
@@ -378,6 +708,13 @@ public final class ContactsViewModel extends ViewModel {
     }
 
     private void submitAddForUser(UserDto user, boolean detail) {
+        // userId is the authoritative route: non-contact users surface with a
+        // redacted phone and no verified email, so the legacy fields below are
+        // the fallback only for manual entry forms.
+        if (user.getId() != null && !user.getId().isBlank()) {
+            submitAddContactByUserId(user.getId(), detail);
+            return;
+        }
         if (user.getPhone() != null && !user.getPhone().isBlank()) {
             submitAddContact(user.getPhone(), detail);
             return;
@@ -391,8 +728,24 @@ public final class ContactsViewModel extends ViewModel {
                 : current.withAdding(false).withAddError(new ApiError.Unknown("USER_NOT_FOUND")));
     }
 
+    private void submitAddContactByUserId(String userId, boolean detail) {
+        Single<Result<Contact>> request = contactsRepository.getMe()
+                .subscribeOn(Schedulers.io())
+                .flatMap(meResult -> {
+                    if (meResult instanceof Result.Success<?> success) {
+                        UserDto me = (UserDto) success.getValue();
+                        if (SelfContactGuard.isOwnId(userId, me.getId())) {
+                            return Single.just(Result.<Contact>failure(
+                                    new ApiError.Unknown(SelfContactGuard.ERROR_CODE)));
+                        }
+                    }
+                    return contactsRepository.addContactByUserId(userId);
+                });
+        observeAddResult(request, detail);
+    }
+
     private void submitAddContactByEmail(String email, boolean detail) {
-        disposables.add(contactsRepository.getMe()
+        Single<Result<Contact>> request = contactsRepository.getMe()
                 .subscribeOn(Schedulers.io())
                 .flatMap(meResult -> {
                     if (meResult instanceof Result.Success<?> success) {
@@ -403,30 +756,12 @@ public final class ContactsViewModel extends ViewModel {
                         }
                     }
                     return contactsRepository.addContactByEmail(email);
-                })
-                .subscribe(
-                        result -> updateState(current -> {
-                            if (detail) {
-                                return result instanceof Result.Success<?> success
-                                        ? current.withDetailBusy(false)
-                                                .withDetailContact((Contact) success.getValue())
-                                        : current.withDetailBusy(false).withDetailError(
-                                                ((Result.Failure<?>) result).getError());
-                            }
-                            return result instanceof Result.Success<?>
-                                    ? current.withAdding(false).withAddDone(true)
-                                    : current.withAdding(false).withAddError(
-                                            ((Result.Failure<?>) result).getError());
-                        }),
-                        error -> updateState(current -> detail
-                                ? current.withDetailBusy(false).withDetailError(
-                                        new ApiError.Network(error.getMessage()))
-                                : current.withAdding(false).withAddError(
-                                        new ApiError.Network(error.getMessage())))));
+                });
+        observeAddResult(request, detail);
     }
 
     private void submitAddContact(String phone, boolean detail) {
-        disposables.add(contactsRepository.getMe()
+        Single<Result<Contact>> request = contactsRepository.getMe()
                 .subscribeOn(Schedulers.io())
                 .flatMap(meResult -> {
                     if (meResult instanceof Result.Success<?> success) {
@@ -437,29 +772,37 @@ public final class ContactsViewModel extends ViewModel {
                         }
                     }
                     return contactsRepository.addContact(phone);
-                })
-                .subscribe(
-                        result -> updateState(current -> {
-                            if (detail) {
-                                return result instanceof Result.Success<?> success
-                                        ? current.withDetailBusy(false)
-                                                .withDetailContact((Contact) success.getValue())
-                                        : current.withDetailBusy(false).withDetailError(
-                                                ((Result.Failure<?>) result).getError());
-                            }
-                            return result instanceof Result.Success<?>
-                                    ? current.withAdding(false).withAddDone(true)
-                                    : current.withAdding(false).withAddError(
-                                            ((Result.Failure<?>) result).getError());
-                        }),
-                        error -> updateState(current -> detail
-                                ? current.withDetailBusy(false).withDetailError(
-                                        new ApiError.Network(error.getMessage()))
-                                : current.withAdding(false).withAddError(
-                                        new ApiError.Network(error.getMessage())))));
+                });
+        observeAddResult(request, detail);
     }
 
-    private synchronized UiState currentState() {
+    private synchronized void observeAddResult(Single<Result<Contact>> request, boolean detail) {
+        long generation = addFlowGeneration;
+        disposables.add(request.subscribe(
+                result -> updateAddResult(detail, generation, current -> {
+                    if (detail) {
+                        return result instanceof Result.Success<?> success
+                                ? current.withDetailBusy(false).withDetailContact((Contact) success.getValue())
+                                : current.withDetailBusy(false).withDetailError(
+                                        ((Result.Failure<?>) result).getError());
+                    }
+                    return result instanceof Result.Success<?>
+                            ? current.withAdding(false).withAddDone(true)
+                            : current.withAdding(false).withAddError(((Result.Failure<?>) result).getError());
+                }),
+                error -> updateAddResult(detail, generation, current -> detail
+                        ? current.withDetailBusy(false).withDetailError(new ApiError.Network(error.getMessage()))
+                        : current.withAdding(false).withAddError(new ApiError.Network(error.getMessage())))));
+    }
+
+    private synchronized void updateAddResult(boolean detail, long generation, UnaryOperator<UiState> reducer) {
+        // A confirmed write still updates the shared contact list after its dialog has closed.
+        if (detail || generation == addFlowGeneration) {
+            updateState(reducer);
+        }
+    }
+
+    synchronized UiState currentState() {
         return currentState;
     }
 
@@ -474,8 +817,8 @@ public final class ContactsViewModel extends ViewModel {
 
     @Override
     protected void onCleared() {
+        activeSearch.dispose();
         disposables.clear();
-        super.onCleared();
     }
 
     private static boolean hasNonWhitespace(String value) {
@@ -513,6 +856,7 @@ public final class ContactsViewModel extends ViewModel {
         private final List<Contact> contacts;
         private final boolean contactsLoaded;
         private final boolean loading;
+        private final boolean searchLoading;
         @Nullable private final ApiError error;
         private final String addPhone;
         private final boolean addSearching;
@@ -525,6 +869,8 @@ public final class ContactsViewModel extends ViewModel {
         private final String aliasInput;
         private final boolean detailBusy;
         @Nullable private final ApiError detailError;
+        private final DetailFriendState detailFriendState;
+        @StringRes private final int detailFriendErrorRes;
 
         public UiState() {
             this(new Builder());
@@ -537,6 +883,7 @@ public final class ContactsViewModel extends ViewModel {
             contacts = Objects.requireNonNull(builder.contacts, "contacts");
             contactsLoaded = builder.contactsLoaded;
             loading = builder.loading;
+            searchLoading = builder.searchLoading;
             error = builder.error;
             addPhone = Objects.requireNonNull(builder.addPhone, "addPhone");
             addSearching = builder.addSearching;
@@ -549,6 +896,8 @@ public final class ContactsViewModel extends ViewModel {
             aliasInput = Objects.requireNonNull(builder.aliasInput, "aliasInput");
             detailBusy = builder.detailBusy;
             detailError = builder.detailError;
+            detailFriendState = Objects.requireNonNull(builder.detailFriendState);
+            detailFriendErrorRes = builder.detailFriendErrorRes;
         }
 
         private UiState change(Consumer<Builder> update) {
@@ -564,8 +913,8 @@ public final class ContactsViewModel extends ViewModel {
         public List<Contact> getContacts() { return contacts; }
         public boolean isContactsLoaded() { return contactsLoaded; }
         public boolean getContactsLoaded() { return contactsLoaded; }
-        public boolean isLoading() { return loading; }
-        public boolean getLoading() { return loading; }
+        public boolean isLoading() { return searchLoading || (!searched && loading); }
+        public boolean getLoading() { return isLoading(); }
         @Nullable public ApiError getError() { return error; }
         public String getAddPhone() { return addPhone; }
         public boolean isAddSearching() { return addSearching; }
@@ -582,6 +931,11 @@ public final class ContactsViewModel extends ViewModel {
         public boolean isDetailBusy() { return detailBusy; }
         public boolean getDetailBusy() { return detailBusy; }
         @Nullable public ApiError getDetailError() { return detailError; }
+        public DetailFriendState getDetailFriendState() { return detailFriendState; }
+        public boolean isDetailFriendSent() {
+            return detailFriendState == DetailFriendState.OUTGOING;
+        }
+        @StringRes public int getDetailFriendErrorRes() { return detailFriendErrorRes; }
 
         public UiState withQuery(String value) {
             return change(builder -> builder.query = value);
@@ -601,6 +955,15 @@ public final class ContactsViewModel extends ViewModel {
 
         public UiState withContactsLoaded(boolean value) {
             return change(builder -> builder.contactsLoaded = value);
+        }
+
+        // A background contacts refresh must not replace the submitted query's status.
+        private UiState withContactsError(@Nullable ApiError error) {
+            return searched ? this : withError(error);
+        }
+
+        private UiState withSearchLoading(boolean value) {
+            return change(builder -> builder.searchLoading = value);
         }
 
         public UiState withLoading(boolean value) {
@@ -655,6 +1018,25 @@ public final class ContactsViewModel extends ViewModel {
             return change(builder -> builder.detailError = value);
         }
 
+        public UiState withDetailFriendState(DetailFriendState value) {
+            return change(builder -> builder.detailFriendState =
+                    Objects.requireNonNull(value, "detailFriendState"));
+        }
+
+        public UiState withDetailFriendSent(boolean value) {
+            return change(builder -> {
+                if (value) {
+                    builder.detailFriendState = DetailFriendState.OUTGOING;
+                } else if (builder.detailFriendState == DetailFriendState.OUTGOING) {
+                    builder.detailFriendState = DetailFriendState.NONE;
+                }
+            });
+        }
+
+        public UiState withDetailFriendErrorRes(@StringRes int value) {
+            return change(builder -> builder.detailFriendErrorRes = value);
+        }
+
         @Override
         public boolean equals(Object other) {
             if (!(other instanceof UiState that)) {
@@ -663,10 +1045,13 @@ public final class ContactsViewModel extends ViewModel {
             return searched == that.searched
                     && contactsLoaded == that.contactsLoaded
                     && loading == that.loading
+                    && searchLoading == that.searchLoading
                     && addSearching == that.addSearching
                     && adding == that.adding
                     && addDone == that.addDone
                     && detailBusy == that.detailBusy
+                    && detailFriendState == that.detailFriendState
+                    && detailFriendErrorRes == that.detailFriendErrorRes
                     && query.equals(that.query)
                     && searchResults.equals(that.searchResults)
                     && contacts.equals(that.contacts)
@@ -689,6 +1074,7 @@ public final class ContactsViewModel extends ViewModel {
                     contacts,
                     contactsLoaded,
                     loading,
+                    searchLoading,
                     error,
                     addPhone,
                     addSearching,
@@ -700,7 +1086,9 @@ public final class ContactsViewModel extends ViewModel {
                     detailContact,
                     aliasInput,
                     detailBusy,
-                    detailError);
+                    detailError,
+                    detailFriendState,
+                    detailFriendErrorRes);
         }
 
         @Override
@@ -711,6 +1099,7 @@ public final class ContactsViewModel extends ViewModel {
                     + ", contacts=" + contacts
                     + ", contactsLoaded=" + contactsLoaded
                     + ", loading=" + loading
+                    + ", searchLoading=" + searchLoading
                     + ", error=" + error
                     + ", addPhone=" + addPhone
                     + ", addSearching=" + addSearching
@@ -722,7 +1111,9 @@ public final class ContactsViewModel extends ViewModel {
                     + ", detailContact=" + detailContact
                     + ", aliasInput=" + aliasInput
                     + ", detailBusy=" + detailBusy
-                    + ", detailError=" + detailError + ")";
+                    + ", detailError=" + detailError
+                    + ", detailFriendState=" + detailFriendState
+                    + ", detailFriendErrorRes=" + detailFriendErrorRes + ")";
         }
 
         private static final class Builder {
@@ -732,6 +1123,7 @@ public final class ContactsViewModel extends ViewModel {
             private List<Contact> contacts = Collections.emptyList();
             private boolean contactsLoaded;
             private boolean loading;
+            private boolean searchLoading;
             private ApiError error;
             private String addPhone = "";
             private boolean addSearching;
@@ -744,6 +1136,8 @@ public final class ContactsViewModel extends ViewModel {
             private String aliasInput = "";
             private boolean detailBusy;
             private ApiError detailError;
+            private DetailFriendState detailFriendState = DetailFriendState.NONE;
+            private int detailFriendErrorRes;
 
             private Builder() {}
 
@@ -754,6 +1148,7 @@ public final class ContactsViewModel extends ViewModel {
                 contacts = source.contacts;
                 contactsLoaded = source.contactsLoaded;
                 loading = source.loading;
+                searchLoading = source.searchLoading;
                 error = source.error;
                 addPhone = source.addPhone;
                 addSearching = source.addSearching;
@@ -766,6 +1161,8 @@ public final class ContactsViewModel extends ViewModel {
                 aliasInput = source.aliasInput;
                 detailBusy = source.detailBusy;
                 detailError = source.detailError;
+                detailFriendState = source.detailFriendState;
+                detailFriendErrorRes = source.detailFriendErrorRes;
             }
         }
     }

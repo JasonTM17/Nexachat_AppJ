@@ -1,21 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+<!-- Keep section headers opaque between the rounded contact groups. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="Overdraw"
     android:background="?android:attr/colorBackground"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:paddingVertical="@dimen/space_xs">
-    <FrameLayout
+    android:paddingStart="@dimen/space_md"
+    android:paddingEnd="@dimen/space_md"
+    android:paddingVertical="@dimen/space_sm">
+    <TextView
+        android:id="@+id/sectionLetter"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        tools:targetApi="p"
+        android:accessibilityHeading="true"
         android:background="@drawable/bg_letter_badge"
-        android:layout_width="24dp"
-        android:layout_height="24dp">
-        <TextView
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textStyle="bold"
-            android:textColor="?attr/colorPrimary"
-            android:gravity="center"
-            android:id="@+id/sectionLetter"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:accessibilityHeading="true"/>
-    </FrameLayout>
+        android:gravity="center"
+        android:minWidth="32dp"
+        android:minHeight="32dp"
+        android:paddingHorizontal="@dimen/space_xs"
+        android:paddingVertical="@dimen/space_xxs"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorPrimary"
+        android:textStyle="bold" />
 </FrameLayout>

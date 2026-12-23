@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_hovered="true" android:drawable="@drawable/bg_feed_reaction_pill_mine" />
+    <item android:state_pressed="true" android:drawable="@drawable/bg_feed_reaction_pill_mine" />
+    <item android:state_focused="true">
+        <shape android:shape="oval">
+            <stroke android:width="@dimen/focus_stroke_width" android:color="?attr/colorPrimary" />
+            <solid android:color="?attr/colorPrimaryContainer" />
+        </shape>
+    </item>
+    <item android:state_selected="true" android:drawable="@drawable/bg_feed_reaction_pill_mine" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

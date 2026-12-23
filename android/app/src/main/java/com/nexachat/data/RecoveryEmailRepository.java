@@ -1,11 +1,13 @@
 package com.nexachat.data;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.UserApi;
+import com.nexachat.core.network.dto.ConfirmPasswordRequest;
 import com.nexachat.core.network.dto.SetRecoveryEmailRequest;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailRequest;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailResponse;
@@ -28,9 +30,30 @@ public final class RecoveryEmailRepository {
     }
 
     @NonNull
-    public Single<Result<Unit>> requestVerificationCode(@NonNull String email) {
+    public Single<Result<Unit>> requestVerificationCode(
+            @NonNull String email, @NonNull String password) {
         String normalized = normalizeEmail(email);
-        return callAccepted(userApi.requestRecoveryEmailVerification(new SetRecoveryEmailRequest(normalized)));
+        return callAccepted(userApi.requestRecoveryEmailVerification(
+                new SetRecoveryEmailRequest(normalized, Objects.requireNonNull(password, "password"))));
+    }
+
+    public Single<Result<Unit>> requestWithGoogle(
+            String email, java.util.function.Function<String, Single<String>> acquireToken) {
+        String target = normalizeEmail(email);
+        return call(userApi.googleRecoveryNonce(java.util.Map.of("recoveryEmail", target)))
+                .flatMap(result -> {
+                    if (result instanceof Result.Failure<?> failure) {
+                        return Single.just(Result.<Unit>failure(failure.getError()));
+                    }
+                    String nonce = ((Result.Success<com.nexachat.core.network.dto.GoogleNonceResponse>)
+                            result).getValue().getNonce();
+                    if (nonce.isBlank()) {
+                        return Single.just(Result.<Unit>failure(ApiError.ReauthRequired.INSTANCE));
+                    }
+                    return acquireToken.apply(nonce).flatMap(token ->
+                            callAccepted(userApi.requestRecoveryEmailVerification(
+                                    new SetRecoveryEmailRequest(target, token, nonce))));
+                }).onErrorReturnItem(Result.<Unit>failure(ApiError.ReauthRequired.INSTANCE));
     }
 
     @NonNull
@@ -40,7 +63,13 @@ public final class RecoveryEmailRepository {
 
     @NonNull
     public Single<Result<Void>> removeVerifiedEmail() {
-        return callNoContent(userApi.removeRecoveryEmail());
+        return removeVerifiedEmail(null);
+    }
+
+    @NonNull
+    public Single<Result<Void>> removeVerifiedEmail(@Nullable String password) {
+        String trimmed = password == null || password.isBlank() ? null : password;
+        return callNoContent(userApi.removeRecoveryEmail(new ConfirmPasswordRequest(trimmed)));
     }
 
     @NonNull
@@ -110,6 +139,11 @@ public final class RecoveryEmailRepository {
         }
         if ("EMAIL_ALREADY_IN_USE".equals(code)) {
             return ApiError.EmailAlreadyInUse.INSTANCE;
+        }
+        if ("REAUTH_REQUIRED".equals(code)
+                || "PASSWORD_REQUIRED".equals(code)
+                || "REAUTHENTICATION_REQUIRED".equals(code)) {
+            return ApiError.ReauthRequired.INSTANCE;
         }
         if ("VALIDATION_FAILED".equals(code)) {
             return ApiError.RecoveryEmailInvalid.INSTANCE;

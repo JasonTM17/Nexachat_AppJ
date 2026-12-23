@@ -1,9 +1,11 @@
 package com.nexachat.firebase.projection;
 
 import com.nexachat.conversation.ConversationMembershipChangedEvent;
+import com.nexachat.firebase.FirebaseFailures;
 import com.nexachat.firebase.client.FirebaseProviderException;
 import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserAccountCreatedEvent;
+import com.nexachat.user.UserBlockChangedEvent;
 import com.nexachat.user.UserPresenceVisibilityChangedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +54,19 @@ public class FirebaseAuthorizationProjectionListener {
                 () -> projections.deleteAccount(event), true);
     }
 
+    /**
+     * Projects the {@code blocked/{blocker}/{blocked}} RTDB edge after a
+     * block or unblock commits. A block denial must land (fail closed), so a
+     * failed projection is retried via the queue and re-thrown; an unblock
+     * is best-effort like the other mirror writes.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onUserBlockChanged(UserBlockChangedEvent event) {
+        runOrQueue("block:" + event.blockerId() + ":" + event.blockedId(),
+                () -> projections.syncBlockEdge(event.blockerId(), event.blockedId()),
+                event.blocked());
+    }
+
     private void runOrQueue(String key, Runnable operation, boolean denyMustSucceed) {
         try {
             operation.run();
@@ -59,10 +74,10 @@ public class FirebaseAuthorizationProjectionListener {
             boolean queued = retries.enqueue(key, operation);
             if (queued) {
                 log.warn("Firebase authorization projection deferred ({})",
-                        failure.getClass().getSimpleName());
+                        FirebaseFailures.describe(failure));
             } else {
                 log.error("Firebase authorization projection retry was rejected ({})",
-                        failure.getClass().getSimpleName());
+                        FirebaseFailures.describe(failure));
             }
             if (denyMustSucceed) {
                 throw new FirebaseProviderException(queued

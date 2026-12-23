@@ -1,0 +1,164 @@
+name: Desktop Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*.*.*'
+      - 'v*.*.*'
+
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Electron (${{ matrix.os }})
+    # Automatic runs are tag pushes. Manual runs are accepted only from main
+    # or a release tag; the write-enabled stage-release job below stays
+    # tag-only, so a dispatch from a feature branch cannot package or publish.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' &&
+       (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            script: dist:mac
+            artifact_name: nexachat-desktop-macos
+          - os: windows-latest
+            script: dist:win
+            artifact_name: nexachat-desktop-windows
+          - os: ubuntu-latest
+            script: dist:linux
+            artifact_name: nexachat-desktop-linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag ancestry on main when triggered by tag
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_commit="$(git rev-parse --verify "$GITHUB_REF^{commit}")"
+          if ! git merge-base --is-ancestor "$tag_commit" refs/remotes/origin/main; then
+            echo "::error::The release tag commit must be on main."
+            exit 1
+          fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install desktop dependencies
+        working-directory: desktop
+        run: npm ci --no-audit --no-fund
+      - name: Run desktop unit tests
+        working-directory: desktop
+        run: npm test
+      - name: Derive desktop release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            version="${GITHUB_REF_NAME#desktop-v}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(node -p "require('./desktop/package.json').version")"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid desktop version derived: '$version'"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Package desktop installer
+        working-directory: desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+        run: npm run ${{ matrix.script }} -- "-c.extraMetadata.version=${DESKTOP_VERSION}"
+      - name: Collect installers
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/desktop-assets"
+          shopt -s nullglob
+          for f in desktop/dist/*.dmg desktop/dist/*.zip desktop/dist/*.exe desktop/dist/*.AppImage; do
+            cp "$f" "$RUNNER_TEMP/desktop-assets/"
+          done
+          ls -la "$RUNNER_TEMP/desktop-assets/"
+      - name: Upload desktop artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: ${{ runner.temp }}/desktop-assets/
+          if-no-files-found: error
+
+  stage-release:
+    name: Stage Desktop Installers on Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all desktop artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/desktop-all
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/desktop-all"
+          shopt -s nullglob
+          installers=(*.dmg *.zip *.exe *.AppImage)
+          if [[ ${#installers[@]} -eq 0 ]]; then
+            echo '::error::No desktop installers found in downloaded artifacts.'
+            exit 1
+          fi
+          for f in "${installers[@]}"; do
+            sha256sum "$f" > "${f}.sha256"
+          done
+          ls -la
+      - name: Upload desktop binaries without exposing incomplete public release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$RUNNER_TEMP/desktop-all/"*)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo '::error::No desktop release files prepared.'
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Refusing to overwrite already-published release $RELEASE_TAG."
+              exit 1
+            fi
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          elif [[ "$RELEASE_TAG" == desktop-v* ]]; then
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --title "NexaChat Desktop $RELEASE_TAG" \
+              --generate-notes
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes "Draft release staging Electron desktop installers for $RELEASE_TAG. Attach signed Android APK/AAB before publishing."
+          fi

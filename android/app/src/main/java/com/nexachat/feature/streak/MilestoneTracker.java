@@ -141,6 +141,7 @@ public final class MilestoneTracker {
         pending.removeIf(candidate -> candidate.getScope().equals(scope));
         if (handedOut != null && handedOut.getScope().equals(scope)) {
             handedOut = null;
+            showing = false;
         }
     }
 

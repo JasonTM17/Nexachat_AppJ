@@ -10,7 +10,7 @@ import androidx.annotation.Nullable;
  * outgoing text at a contrast ratio of at least 4.5:1.
  */
 public enum ChatColor {
-    PLUM(0xFF733F68, 0xFF67355D),
+    PLUM(0xFF75436D, 0xFF67355D),
     INDIGO(0xFF3949AB, 0xFF303F9F),
     BLUE(0xFF1565C0, 0xFF0D47A1),
     TEAL(0xFF00796B, 0xFF00695C),
@@ -18,6 +18,9 @@ public enum ChatColor {
     AMBER(0xFFBF360C, 0xFFA5360B),
     ROSE(0xFFC2185B, 0xFF880E4F),
     SLATE(0xFF546E7A, 0xFF455A64);
+
+    /** Applied when there is no saved choice. Keep existing enum names stable. */
+    public static final ChatColor DEFAULT = PLUM;
 
     private final int dayArgb;
     private final int nightArgb;
@@ -42,7 +45,7 @@ public enum ChatColor {
         return night ? nightArgb : dayArgb;
     }
 
-    /** Unknown/absent stored value → {@link #PLUM}, the shipped default. */
+    /** Unknown/absent stored value → {@link #DEFAULT}. */
     @NonNull
     public static ChatColor fromName(@Nullable String value) {
         if (value != null) {
@@ -52,6 +55,6 @@ public enum ChatColor {
                 }
             }
         }
-        return PLUM;
+        return DEFAULT;
     }
 }

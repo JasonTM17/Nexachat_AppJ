@@ -2,12 +2,13 @@ package com.nexachat.conversation;
 
 import com.nexachat.auth.JwtService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
+import com.nexachat.testutil.DatabaseResetSupport;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -82,7 +83,7 @@ public abstract class ConcurrentDatabaseITSupport {
 
     @BeforeEach
     void clearPrivateDatabase() {
-        jdbc.execute("TRUNCATE users CASCADE");
+        DatabaseResetSupport.truncateUsersCascade(jdbc);
         // Database fixtures are isolated per case; give the real IP limiter the same isolation.
         int address = CLIENT_IPS.incrementAndGet();
         clientIp = "198.18." + ((address >>> 8) & 255) + "." + (address & 255);
@@ -94,8 +95,11 @@ public abstract class ConcurrentDatabaseITSupport {
     }
 
     protected UUID group(User owner, User... members) {
-        return groups.createGroup(owner.getId(), new CreateGroupRequest("Original group",
-                java.util.Arrays.stream(members).map(User::getId).toList())).id();
+        List<UUID> listed = java.util.Arrays.stream(members).map(User::getId).toList();
+        if (listed.size() == 1) {
+            listed = List.of(listed.get(0), user("Minimum-roster fixture").getId());
+        }
+        return groups.createGroup(owner.getId(), new CreateGroupRequest("Original group", listed)).id();
     }
 
     protected String access(User user) {

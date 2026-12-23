@@ -125,7 +125,10 @@ test('request step posts JSON, reveals the OTP fields, and focuses the code fiel
   await flush();
 
   assert.equal(page.calls.length, 1);
-  assert.deepEqual(page.calls[0].init, {
+  const { signal, ...requestOptions } = page.calls[0].init;
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(requestOptions, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone: PHONE }),
@@ -182,7 +185,7 @@ test('confirm step sends phone and code in the JSON body and shows the success s
   assert.equal(page.els.phone.disabled, false);
   assert.equal(page.els.code.disabled, false);
   assert.equal(page.els.sendButton.disabled, false);
-  assert.equal(page.els.deleteButton.disabled, false);
+  assert.equal(page.els.deleteButton.disabled, true);
 });
 
 test('request step shows and focuses the rate-limit message on 429', async () => {
@@ -199,6 +202,28 @@ test('request step shows and focuses the rate-limit message on 429', async () =>
   assert.equal(page.els.deleteButton.disabled, true);
 });
 
+test('a stalled code request releases the form without losing the phone number', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = createHarness({
+    apiBase: BASE,
+    respond: (_index, _url, init) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    }),
+  });
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+  assert.equal(page.els.sendButton.disabled, true);
+
+  t.mock.timers.tick(15000);
+  await flush();
+  assert.equal(page.els.sendButton.disabled, false);
+  assert.equal(page.els.phone.disabled, false);
+  assert.equal(page.els.phone.value, PHONE);
+  assert.equal(page.els.sendError.hidden, false);
+  assertFocused(page, page.els.sendError);
+  assert.equal(page.calls[0].init.signal.aborted, true);
+});
+
 test('request step shows the send-specific error on 5xx and network failure', async () => {
   for (const respond of [() => 500, () => new Error('network down')]) {
     const page = createHarness({ apiBase: BASE, respond });
@@ -211,6 +236,49 @@ test('request step shows the send-specific error on 5xx and network failure', as
     assert.equal(page.els.formError.hidden, true);
     assert.equal(page.els.postSend.hidden, true);
   }
+});
+
+test('validation: malformed phone values fail before network and formatted local/E.164 phones normalize cleanly', async () => {
+  for (const invalidPhone of ['abc123', '12345', '++84901234567', '0912345678901234']) {
+    const page = createHarness({ apiBase: BASE });
+    type(page.els.phone, invalidPhone);
+    page.els.sendButton.click();
+    await flush();
+
+    assert.equal(page.calls.length, 0, `expected no POST for ${invalidPhone}`);
+    assert.equal(page.els.phone.getAttribute('aria-invalid'), 'true');
+    assert.equal(page.els.phoneError.hidden, false);
+    assert.equal(page.els.sendError.hidden, true);
+    assertFocused(page, page.els.phone);
+  }
+
+  for (const [entered, normalized] of [
+    ['0912 345 678', '0912345678'],
+    ['+84 (901) 234-567', '+84901234567'],
+  ]) {
+    const page = createHarness({ apiBase: BASE });
+    type(page.els.phone, entered);
+    page.els.sendButton.click();
+    await flush();
+
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].init.body, JSON.stringify({ phone: normalized }));
+    assert.equal(page.els.phoneError.hidden, true);
+    assert.equal(page.els.postSend.hidden, false);
+  }
+});
+
+test('request step treats HTTP 400 as a phone validation error instead of a server outage', async () => {
+  const page = createHarness({ apiBase: BASE, respond: () => 400 });
+  await requestCode(page);
+
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.els.phone.getAttribute('aria-invalid'), 'true');
+  assert.equal(page.els.phoneError.hidden, false);
+  assert.equal(page.els.sendError.hidden, true);
+  assert.equal(page.els.rateError.hidden, true);
+  assert.equal(page.els.postSend.hidden, true);
+  assertFocused(page, page.els.phone);
 });
 
 test('confirm step shows the code-field error on 400 and focuses the field', async () => {
@@ -262,10 +330,43 @@ test('confirm step shows the global error on other statuses and network failure'
     assert.equal(page.els.rateError.hidden, true);
     assert.equal(page.els.success.hidden, true);
     assert.equal(page.els.form.hidden, false);
+    assert.equal(page.els.confirm.checked, false);
+    assert.equal(page.els.deleteButton.disabled, true);
   }
 });
 
-test('changing the phone after a send resets the OTP state and requires a new code', async () => {
+test('a stalled deletion request restores the controls and reports an unconfirmed outcome', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = createHarness({
+    apiBase: BASE,
+    respond: (index, _url, init) => index === 0 ? 202 : new Promise((_resolve, reject) => {
+      const signal = init.signal;
+      if (signal) signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+  page.els.deleteButton.click();
+  assert.equal(page.els.form.getAttribute('aria-busy'), 'true');
+
+  t.mock.timers.tick(15000);
+  await flush();
+
+  assert.equal(page.calls.length, 2);
+  assert.equal(page.calls[1].init.signal?.aborted, true);
+  assert.equal(page.els.form.getAttribute('aria-busy'), null);
+  assert.equal(page.els.formError.hidden, false);
+  assert.equal(page.els.codeError.hidden, true);
+  assert.equal(page.els.success.hidden, true);
+  assert.equal(page.els.phone.value, PHONE);
+  assert.equal(page.els.code.value, CODE);
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  assertFocused(page, page.els.formError);
+});
+
+test('changing the phone requires a new code and a fresh deletion confirmation', async () => {
   const page = createHarness({ apiBase: BASE });
 
   await requestCode(page);
@@ -292,7 +393,40 @@ test('changing the phone after a send resets the OTP state and requires a new co
   assert.equal(page.els.deleteButton.disabled, true);
 
   type(page.els.code, CODE);
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  checkConfirm(page);
   assert.equal(page.els.deleteButton.disabled, false);
+});
+
+test('successfully resending a code clears the previous code and deletion confirmation', async () => {
+  const page = createHarness({ apiBase: BASE });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+
+  page.els.sendButton.click();
+  await flush();
+
+  assert.equal(page.calls.length, 2);
+  assert.equal(page.els.code.value, '');
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  assertFocused(page, page.els.code);
+});
+
+test('Enter with a six-digit code and no confirmation moves focus to the checkbox', async () => {
+  const page = createHarness({ apiBase: BASE });
+  await requestCode(page);
+  type(page.els.code, CODE);
+
+  page.els.code.dispatchEvent(keydown('Enter'));
+  await flush();
+
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.els.codeError.hidden, true);
+  assert.equal(page.els.code.getAttribute('aria-invalid'), null);
+  assertFocused(page, page.els.confirm);
 });
 
 test('Enter in the phone field sends one request and Enter in the code field confirms only when enabled', async () => {
@@ -346,6 +480,86 @@ test('a second click while the request is in flight does not post again', async 
   assert.equal(page.els.postSend.hidden, false);
 });
 
+test('switching language retains the phone, code step and checkbox without resending', async () => {
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: (index) => index === 0 ? 202 : 204,
+  });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+
+  page.showLanguage('vi');
+  assert.equal(page.vi.phone.value, PHONE);
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.vi.code.value, CODE);
+  assert.equal(page.vi.confirm.checked, true);
+  assert.equal(page.vi.deleteButton.disabled, false);
+  assert.equal(page.calls.length, 1);
+  page.vi.deleteButton.click();
+  await flush();
+  assert.deepEqual(page.calls.map(({ init }) => JSON.parse(init.body)), [
+    { phone: PHONE }, { phone: PHONE, code: CODE },
+  ]);
+  assert.equal(page.vi.success.hidden, false);
+  assert.equal(page.vi.code.value, '');
+  assert.equal(page.els.code.value, '');
+  assert.equal(page.vi.confirm.checked, false);
+  assertFocused(page, page.vi.success);
+  page.showLanguage('en');
+  assert.equal(page.els.success.hidden, false);
+  assert.equal(page.els.form.hidden, true);
+});
+
+test('changing language during a code request keeps it busy and focuses the visible result', async () => {
+  let resolveFetch;
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: () => new Promise((resolve) => { resolveFetch = resolve; }),
+  });
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+
+  page.showLanguage('vi');
+  assert.equal(page.vi.phone.value, PHONE);
+  assert.equal(page.vi.form.getAttribute('aria-busy'), 'true');
+  assert.equal(page.vi.sendButton.disabled, true);
+  page.vi.sendButton.click();
+  assert.equal(page.calls.length, 1);
+  resolveFetch({ status: 202 });
+  await flush();
+
+  assert.equal(page.vi.form.getAttribute('aria-busy'), null);
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.vi.deleteButton.disabled, true);
+  assertFocused(page, page.vi.code);
+  assert.equal(page.els.postSend.hidden, false);
+});
+
+test('a late code request updates the visible language without taking focus from the privacy link', async () => {
+  let resolveFetch;
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: () => new Promise((resolve) => { resolveFetch = resolve; }),
+  });
+  const privacy = page.document.createElement('a');
+  privacy.setAttribute('href', '/privacy.html#lang-vi');
+  page.document.body.appendChild(privacy);
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+  page.showLanguage('vi');
+  privacy.focus();
+
+  resolveFetch({ status: 202 });
+  await flush();
+
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.document.activeElement === privacy, true);
+});
+
 test('phone and one-time code never appear in request URLs', async () => {
   const page = createHarness({
     apiBase: `${BASE}/base/`,
@@ -381,17 +595,19 @@ test('native form submission is prevented so credentials are not serialised into
 
 test('every element id used by the script exists on the page and in the fixture', () => {
   const idsInPage = htmlIds();
-  const harness = createHarness({ apiBase: BASE });
+  const harness = createHarness({ apiBase: BASE, bilingual: true });
   const idsInFixture = new Set(fixtureIds(harness));
+  const viewIds = SCRIPT.match(/function deletionIds\(suffix\) \{[^}]+}/)?.[0];
+  assert.ok(viewIds, 'Missing deletion view ID map');
+  const baseIds = [...viewIds.matchAll(/'([^']+)' \+ suffix/g)].map((match) => match[1]);
+  assert.ok(baseIds.length > 0);
 
-  const scriptIds = new Set(
-    [...SCRIPT.matchAll(/getElementById\('([^']+)'\)/g)].map((match) => match[1]),
-  );
-  assert.ok(scriptIds.size > 0);
-
-  for (const id of scriptIds) {
-    assert.ok(idsInPage.has(id), `#${id} is missing from site/delete-account.html`);
-    assert.ok(idsInFixture.has(id), `#${id} is missing from the test fixture`);
+  for (const suffix of ['', '-vi']) {
+    for (const baseId of baseIds) {
+      const id = baseId + suffix;
+      assert.ok(idsInPage.has(id), `#${id} is missing from site/delete-account.html`);
+      assert.ok(idsInFixture.has(id), `#${id} is missing from the test fixture`);
+    }
   }
 });
 

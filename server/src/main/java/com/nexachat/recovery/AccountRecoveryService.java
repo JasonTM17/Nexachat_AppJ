@@ -11,12 +11,17 @@ import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.StompRevocationFence;
+import jakarta.persistence.EntityManager;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
-import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
 
 @Service
 public class AccountRecoveryService {
@@ -36,6 +41,8 @@ public class AccountRecoveryService {
     private final AccountDeletionService accountDeletionService;
     private final AuthService authService;
     private final StompRevocationFence revocationFence;
+    private final EntityManager entityManager;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public AccountRecoveryService(UserRepository userRepository,
                                   PhoneService phoneService,
@@ -46,6 +53,37 @@ public class AccountRecoveryService {
                                   AccountDeletionService accountDeletionService,
                                   AuthService authService,
                                   StompRevocationFence revocationFence) {
+        this(userRepository, phoneService, otpService, mailDispatcher, mailSender,
+                rateLimitService, accountDeletionService, authService, revocationFence, null, null);
+    }
+
+    public AccountRecoveryService(UserRepository userRepository,
+                                  PhoneService phoneService,
+                                  EmailOtpService otpService,
+                                  OtpMailDispatcher mailDispatcher,
+                                  MailSender mailSender,
+                                  RateLimitService rateLimitService,
+                                  AccountDeletionService accountDeletionService,
+                                  AuthService authService,
+                                  StompRevocationFence revocationFence,
+                                  EntityManager entityManager) {
+        this(userRepository, phoneService, otpService, mailDispatcher, mailSender,
+                rateLimitService, accountDeletionService, authService, revocationFence,
+                entityManager, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AccountRecoveryService(UserRepository userRepository,
+                                  PhoneService phoneService,
+                                  EmailOtpService otpService,
+                                  OtpMailDispatcher mailDispatcher,
+                                  MailSender mailSender,
+                                  RateLimitService rateLimitService,
+                                  AccountDeletionService accountDeletionService,
+                                  AuthService authService,
+                                  StompRevocationFence revocationFence,
+                                  EntityManager entityManager,
+                                  ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.userRepository = userRepository;
         this.phoneService = phoneService;
         this.otpService = otpService;
@@ -55,6 +93,8 @@ public class AccountRecoveryService {
         this.accountDeletionService = accountDeletionService;
         this.authService = authService;
         this.revocationFence = revocationFence;
+        this.entityManager = entityManager;
+        this.transactionManagerProvider = transactionManagerProvider;
     }
 
     public void requestAccountDeletion(String rawPhone) {
@@ -84,25 +124,28 @@ public class AccountRecoveryService {
             throw invalidCode();
         }
         User user = userRepository.findByPhoneAndDeletedAtIsNull(phone).orElse(null);
-        if (user == null) {
+        if (user == null
+                || !consumeConfirmUserBuckets(OtpPurpose.DELETE_ACCOUNT, user.getId())) {
             otpService.dummyCompare(OtpPurpose.DELETE_ACCOUNT, code);
             throw invalidCode();
         }
         revocationFence.holdWriteUntilTransactionCompletion(user.getId());
+        if (entityManager != null) {
+            entityManager.detach(user);
+        }
+        Integer activeAdmins = accountDeletionService.lockAdminSetIfTargetIsAdmin(user.getId());
         User locked = userRepository.findByIdForUpdate(user.getId()).orElse(null);
         if (locked == null || locked.getDeletedAt() != null || !phone.equals(locked.getPhone())
                 || !otpService.consume(locked, OtpPurpose.DELETE_ACCOUNT, code)) {
             throw invalidCode();
         }
-        accountDeletionService.deleteAccountByVerifiedRecovery(locked.getId());
+        accountDeletionService.deleteAccountByVerifiedRecovery(locked.getId(), activeAdmins);
     }
 
-    @Transactional
     public void confirmPasswordReset(String rawPhone, String code, String newPassword) {
         confirmPasswordReset(rawPhone, null, code, newPassword);
     }
 
-    @Transactional
     public void confirmPasswordReset(String rawPhone, String rawEmail, String code, String newPassword) {
         PasswordPolicy.requireRegisterable(newPassword);
         Subject subject = subject(rawPhone, rawEmail);
@@ -118,17 +161,31 @@ public class AccountRecoveryService {
             throw invalidCode();
         }
         User user = subject.find(userRepository).orElse(null);
-        if (user == null) {
+        if (user == null
+                || !consumeConfirmUserBuckets(OtpPurpose.RESET_PASSWORD, user.getId())) {
             otpService.dummyCompare(OtpPurpose.RESET_PASSWORD, code);
             throw invalidCode();
         }
-        revocationFence.holdWriteUntilTransactionCompletion(user.getId());
-        User locked = userRepository.findByIdForUpdate(user.getId()).orElse(null);
-        if (locked == null || locked.getDeletedAt() != null || !subject.stillOwnedBy(locked)
-                || !otpService.consume(locked, OtpPurpose.RESET_PASSWORD, code)) {
+        // Invalid codes must never trigger expensive, account-dependent BCrypt work.
+        if (!otpService.matchesResetCode(user, code)) {
             throw invalidCode();
         }
-        authService.resetPassword(locked.getId(), newPassword);
+        // Recheck ownership and atomically consume after hashing outside the lock.
+        String encodedHash = authService.encodePassword(newPassword);
+        UUID userId = user.getId();
+        executeInTx(() -> {
+            revocationFence.holdWriteUntilTransactionCompletion(userId);
+            if (entityManager != null) {
+                entityManager.detach(user);
+            }
+            User locked = userRepository.findByIdForUpdate(userId).orElse(null);
+            if (locked == null || locked.getDeletedAt() != null || !subject.stillOwnedBy(locked)
+                    || !otpService.consume(locked, OtpPurpose.RESET_PASSWORD, code)) {
+                throw invalidCode();
+            }
+            authService.resetPasswordWithEncodedHash(locked.getId(), encodedHash);
+            return null;
+        });
     }
 
     private void requestCode(String rawPhone, OtpPurpose purpose) {
@@ -158,7 +215,12 @@ public class AccountRecoveryService {
         if (subject != null && mailSender.isAvailable()) {
             User user = subject.find(userRepository).orElse(null);
             if (user != null) {
-                delivery = otpService.issueForPublicRequest(user.getId(), purpose);
+                boolean userBudget = consumeUserLimit("request", purpose, user.getId());
+                boolean userAccountBudget = consumeAccountUserLimit(
+                        "request", user.getId(), REQUEST_ACCOUNT_CAPACITY);
+                if (userBudget && userAccountBudget) {
+                    delivery = otpService.issueForPublicRequest(user.getId(), purpose);
+                }
             }
         }
         if (delivery.isEmpty()) {
@@ -221,6 +283,31 @@ public class AccountRecoveryService {
 
     private boolean consumeAccountPhoneLimit(String action, String phone, long capacity) {
         return consumeLimit("public-otp|" + action + "|account|phone|" + phone, capacity);
+    }
+
+    private boolean consumeConfirmUserBuckets(OtpPurpose purpose, UUID userId) {
+        boolean userBudget = consumeUserLimit("confirm", purpose, userId);
+        boolean userAccountBudget = consumeAccountUserLimit("confirm", userId, CONFIRM_ACCOUNT_CAPACITY);
+        return userBudget && userAccountBudget;
+    }
+
+    private boolean consumeUserLimit(String action, OtpPurpose purpose, UUID userId) {
+        long capacity = "request".equals(action) ? REQUEST_PHONE_CAPACITY : CONFIRM_PHONE_CAPACITY;
+        String key = "public-otp|" + purpose.name() + "|" + action + "|user|" + userId;
+        return consumeLimit(key, capacity);
+    }
+
+    private boolean consumeAccountUserLimit(String action, UUID userId, long capacity) {
+        return consumeLimit("public-otp|" + action + "|account|user|" + userId, capacity);
+    }
+
+    private <T> T executeInTx(Supplier<T> work) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return work.get();
+        }
+        return new TransactionTemplate(txManager).execute(status -> work.get());
     }
 
     private boolean consumeLimit(String key, long capacity) {

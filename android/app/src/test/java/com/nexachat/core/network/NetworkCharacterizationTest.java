@@ -111,7 +111,7 @@ public final class NetworkCharacterizationTest {
                 eventDeliveryScheduler);
 
         List<ChatEvent> events = new ArrayList<>();
-        session.getEvents().subscribe(events::add);
+        var eventSubscription = session.getEvents().subscribe(events::add);
         scheduler.triggerActions();
         firstConnection.onNext(StompClient.State.Open.INSTANCE);
         verify(stomp, times(1)).subscribe(RealtimeSession.USER_INBOX_DESTINATION);
@@ -138,6 +138,7 @@ public final class NetworkCharacterizationTest {
         session.ensureConnected();
         scheduler.triggerActions();
         verify(stomp, times(3)).subscribe(RealtimeSession.USER_PRESENCE_DESTINATION);
+        eventSubscription.dispose();
     }
 
     private static TokenStore tokenStore(Tokens initial) {

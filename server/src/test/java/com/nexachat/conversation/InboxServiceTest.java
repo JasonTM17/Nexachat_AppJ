@@ -1,12 +1,12 @@
 package com.nexachat.conversation;
 
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
-import com.nexachat.conversation.dto.InboxMemberView;
-import com.nexachat.conversation.dto.UnreadCountRow;
+import com.nexachat.conversation.dto.InboxLastMessageRow;
+import com.nexachat.conversation.dto.InboxMemberHydration;
 import com.nexachat.message.Message;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.message.dto.MessageRow;
 import com.nexachat.presence.PresenceService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,12 +19,15 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,7 +36,7 @@ class InboxServiceTest {
     @Mock
     private ConversationMemberRepository memberRepository;
     @Mock
-    private MessageRepository messageRepository;
+    private InboxHydrationRepository hydrationRepository;
     @Mock
     private PresenceService presenceService;
 
@@ -45,10 +48,17 @@ class InboxServiceTest {
 
     @BeforeEach
     void setUp() {
-        inboxService = new InboxService(memberRepository, messageRepository, presenceService,
+        inboxService = new InboxService(memberRepository, hydrationRepository, presenceService,
                 Clock.fixed(Instant.parse("2026-11-09T10:00:00Z"), ZoneOffset.UTC));
-        org.mockito.Mockito.lenient().when(presenceService.peerPresence(any(UUID.class), anyCollection()))
-                .thenReturn(java.util.Map.of());
+        org.mockito.Mockito.lenient()
+                .when(hydrationRepository.findMemberHydration(any(UUID.class), anyCollection()))
+                .thenReturn(List.of());
+        org.mockito.Mockito.lenient()
+                .when(hydrationRepository.findLastMessages(anyCollection()))
+                .thenReturn(List.of());
+        org.mockito.Mockito.lenient()
+                .when(presenceService.peerPresenceFromRows(anyCollection(), anyCollection()))
+                .thenReturn(Map.of());
     }
 
     private static InboxConversationRow row(UUID id, Long lastSeq, boolean muted,
@@ -66,11 +76,36 @@ class InboxServiceTest {
                 true, pinnedAt);
     }
 
+    private static InboxMemberHydration member(UUID conversationId, Conversation.Type type,
+                                              UUID memberId, String name, String avatar,
+                                              ConversationMember.Role role, long lastRead,
+                                              long delivered, boolean showSeen, long unread) {
+        return new InboxMemberHydration(conversationId, type, memberId, name, avatar, role,
+                lastRead, delivered, showSeen, false, null, false, unread, List.of(), false);
+    }
+
+    private static InboxMemberHydration member(UUID conversationId, Conversation.Type type,
+                                              UUID memberId, String name, String avatar,
+                                              ConversationMember.Role role, long lastRead,
+                                              long delivered, boolean showSeen, boolean blocked,
+                                              long unread) {
+        return new InboxMemberHydration(conversationId, type, memberId, name, avatar, role,
+                lastRead, delivered, showSeen, false, null, blocked, unread, List.of(), false);
+    }
+
+    private static InboxConversationRow groupRow(UUID id) {
+        return new InboxConversationRow(
+                id, Conversation.Type.GROUP, "Project Room", null, null, 12L,
+                Instant.parse("2026-01-02T03:04:05Z"), 0L, false, null, false,
+                false, null);
+    }
+
     @Test
     void listInbox_empty_returnsEmptyList() {
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of());
 
         assertThat(inboxService.listInbox(userId, null)).isEmpty();
+        verifyNoInteractions(hydrationRepository);
     }
 
     @Test
@@ -82,23 +117,16 @@ class InboxServiceTest {
                 lastMessageId, 42L, now.minusSeconds(60), 40L, false, null, false,
                 false, null);
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(row));
-
-        InboxMemberView me = new InboxMemberView(
-                conversationId, userId, "Me", "+84901111111", null, ConversationMember.Role.ADMIN);
-        InboxMemberView partner = new InboxMemberView(
-                conversationId, partnerId, "Partner", "+84902222222", "/api/v1/files/avatars/x.png",
-                ConversationMember.Role.MEMBER);
-        when(memberRepository.findInboxMemberViews(List.of(conversationId)))
-                .thenReturn(List.of(me, partner));
-
-        MessageRow lastMessage = new MessageRow(
-                lastMessageId, conversationId, 42L, partnerId, "Partner",
-                Message.Type.TEXT, "latest message", UUID.randomUUID(), null, now, null, null);
-        when(messageRepository.findRowsByIdIn(List.of(lastMessageId)))
-                .thenReturn(List.of(lastMessage));
-
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of(new UnreadCountRow(conversationId, 2L)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.DIRECT, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 40L, 0L, true, 2L),
+                        member(conversationId, Conversation.Type.DIRECT, partnerId, "Partner",
+                                "/api/v1/files/avatars/x.png", ConversationMember.Role.MEMBER,
+                                0L, 0L, true, 2L)));
+        when(hydrationRepository.findLastMessages(List.of(lastMessageId)))
+                .thenReturn(List.of(new InboxLastMessageRow(lastMessageId, conversationId, 42L,
+                        partnerId, Message.Type.TEXT, "latest message", now, null, null, false)));
 
         List<InboxEntry> inbox = inboxService.listInbox(userId, null);
 
@@ -124,9 +152,6 @@ class InboxServiceTest {
         Instant mutedUntil = Instant.parse("2026-12-01T00:00:00Z");
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(row(conversationId, 7L, true, mutedUntil, true)));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -140,9 +165,6 @@ class InboxServiceTest {
         Instant pinnedAt = Instant.parse("2026-12-01T00:00:00Z");
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(pinnedRow(conversationId, 7L, pinnedAt)));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -154,9 +176,6 @@ class InboxServiceTest {
     void listInbox_mutedForeverMapsNullExpiry() {
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(row(conversationId, 7L, true, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -169,9 +188,6 @@ class InboxServiceTest {
         Instant past = Instant.parse("2026-01-01T00:00:00Z");
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(row(conversationId, 7L, true, past, false)));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -183,8 +199,6 @@ class InboxServiceTest {
     void listInbox_conversationWithoutMessages_hasNullLastMessageAndZeroUnread() {
         when(memberRepository.findInboxConversations(userId, false))
                 .thenReturn(List.of(row(conversationId, null, false, null, false)));
-        when(memberRepository.findInboxMemberViews(any())).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(any(), any())).thenReturn(List.of());
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -196,9 +210,6 @@ class InboxServiceTest {
     void listInbox_archivedFlagOverridesTheDefaultOnlyWhenExplicitlyRequested() {
         when(memberRepository.findInboxConversations(userId, true))
                 .thenReturn(List.of(row(conversationId, 1L, false, null, true)));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         assertThat(inboxService.listInbox(userId, true)).hasSize(1);
 
@@ -216,8 +227,6 @@ class InboxServiceTest {
                 .thenReturn(List.of(
                         row(firstId, 42L, false, null, false),
                         row(secondId, 41L, false, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(firstId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(firstId))).thenReturn(List.of());
 
         InboxService.InboxPage first = inboxService.listInbox(userId, 1, null, null);
 
@@ -227,8 +236,6 @@ class InboxServiceTest {
         when(memberRepository.findInboxConversationsPage(
                 userId, false, 42L, firstCreatedAt, firstId, false, PageRequest.of(0, 2)))
                 .thenReturn(List.of(row(secondId, 41L, false, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(secondId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(secondId))).thenReturn(List.of());
 
         InboxService.InboxPage second = inboxService.listInbox(userId, 1, first.nextCursor(), null);
 
@@ -248,8 +255,6 @@ class InboxServiceTest {
                 userId, null, null, null, null, false, PageRequest.of(0, 2)))
                 .thenReturn(List.of(pinnedRow,
                         row(unpinnedId, 41L, false, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(pinnedId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(pinnedId))).thenReturn(List.of());
 
         InboxService.InboxPage first = inboxService.listInbox(userId, 1, null, null);
         assertThat(first.items()).extracting(InboxEntry::id).containsExactly(pinnedId);
@@ -258,9 +263,6 @@ class InboxServiceTest {
         when(memberRepository.findInboxConversationsPage(
                 userId, true, 42L, createdAt, pinnedId, false, PageRequest.of(0, 2)))
                 .thenReturn(List.of(row(unpinnedId, 41L, false, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(unpinnedId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(unpinnedId)))
-                .thenReturn(List.of());
 
         InboxService.InboxPage second = inboxService.listInbox(userId, 1, first.nextCursor(), null);
 
@@ -275,8 +277,6 @@ class InboxServiceTest {
                 userId, false, 42L, cursorCreatedAt, conversationId, false,
                 PageRequest.of(0, InboxService.MAX_INBOX_PAGE_LIMIT + 1)))
                 .thenReturn(List.of(row(nextId, 40L, false, null, false)));
-        when(memberRepository.findInboxMemberViews(List.of(nextId))).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(nextId))).thenReturn(List.of());
         String cursor = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ("v1|42|2026-01-02T00:00:00Z|" + conversationId)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -298,8 +298,6 @@ class InboxServiceTest {
                 userId, false, 42L, cursorCreatedAt, conversationId, false,
                 PageRequest.of(0, InboxService.MAX_INBOX_PAGE_LIMIT + 1)))
                 .thenReturn(rows);
-        when(memberRepository.findInboxMemberViews(any())).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(any(), any())).thenReturn(List.of());
         String cursor = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ("v1|42|2026-01-02T00:00:00Z|" + conversationId)
                         .getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -319,12 +317,9 @@ class InboxServiceTest {
                 lastMessageId, 5L, Instant.now(), 0L, false, null, false,
                 false, null);
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(row));
-        when(memberRepository.findInboxMemberViews(any())).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(any(), any())).thenReturn(List.of());
-        when(messageRepository.findRowsByIdIn(List.of(lastMessageId))).thenReturn(List.of(
-                new MessageRow(lastMessageId, conversationId, 5L, partnerId, "P",
-                        Message.Type.TEXT, longContent, UUID.randomUUID(), null,
-                        Instant.now(), null, null)));
+        when(hydrationRepository.findLastMessages(List.of(lastMessageId))).thenReturn(List.of(
+                new InboxLastMessageRow(lastMessageId, conversationId, 5L, partnerId,
+                        Message.Type.TEXT, longContent, Instant.now(), null, null, false)));
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -342,12 +337,9 @@ class InboxServiceTest {
                 lastMessageId, 5L, Instant.now(), 0L, false, null, false,
                 false, null);
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(row));
-        when(memberRepository.findInboxMemberViews(any())).thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(any(), any())).thenReturn(List.of());
-        when(messageRepository.findRowsByIdIn(List.of(lastMessageId))).thenReturn(List.of(
-                new MessageRow(lastMessageId, conversationId, 5L, partnerId, "P",
-                        Message.Type.TEXT, null, UUID.randomUUID(), null,
-                        Instant.now(), null, deletedAt)));
+        when(hydrationRepository.findLastMessages(List.of(lastMessageId))).thenReturn(List.of(
+                new InboxLastMessageRow(lastMessageId, conversationId, 5L, partnerId,
+                        Message.Type.TEXT, null, Instant.now(), deletedAt, null, false)));
 
         InboxEntry entry = inboxService.listInbox(userId, null).get(0);
 
@@ -361,20 +353,259 @@ class InboxServiceTest {
     @Test
     void listInbox_scopesEveryQueryToCallerUserId() {
         // The inbox's authorization boundary IS the userId argument: the
-        // conversation rows and the unread counts must both be keyed by the
-        // caller — there is no way to ask for someone else's inbox. (The
+        // conversation rows and the hydration projection must both be keyed by
+        // the caller — there is no way to ask for someone else's inbox. (The
         // HTTP-level guarantee — a non-member's inbox omits the room — is
         // proven in MessageFlowIT/GroupFlowIT.)
         InboxConversationRow row = row(conversationId, null, false, null, false);
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(row));
-        when(memberRepository.findInboxMemberViews(List.of(conversationId)))
-                .thenReturn(List.of());
-        when(memberRepository.countUnreadByConversation(userId, List.of(conversationId)))
-                .thenReturn(List.of());
 
         inboxService.listInbox(userId, null);
 
         verify(memberRepository).findInboxConversations(userId, false);
-        verify(memberRepository).countUnreadByConversation(userId, List.of(conversationId));
+        verify(hydrationRepository).findMemberHydration(userId, List.of(conversationId));
+        verify(hydrationRepository, org.mockito.Mockito.never()).findLastMessages(anyCollection());
+    }
+
+    @Test
+    void labeledLegacyListProjectsOnlyOwnedArchivedBatchInReturnedOrder() {
+        UUID label = UUID.randomUUID();
+        UUID older = UUID.randomUUID();
+        List<UUID> ordered = List.of(conversationId, older);
+        when(memberRepository.findInboxConversationsByLabel(userId, true, label))
+                .thenReturn(List.of(
+                        row(conversationId, 40L, false, null, true),
+                        row(older, 39L, false, null, true)));
+        when(hydrationRepository.findMemberHydration(userId, ordered)).thenReturn(List.of(
+                member(conversationId, Conversation.Type.DIRECT, userId, "Me", null,
+                        ConversationMember.Role.MEMBER, 0L, 0L, true, 0L),
+                member(older, Conversation.Type.DIRECT, userId, "Me", null,
+                        ConversationMember.Role.MEMBER, 0L, 0L, true, 3L)));
+
+        List<InboxEntry> entries = inboxService.listInbox(userId, true, label);
+
+        assertThat(entries).extracting(InboxEntry::id).containsExactlyElementsOf(ordered);
+        assertThat(entries).extracting(InboxEntry::archived).containsExactly(true, true);
+        assertThat(entries).extracting(InboxEntry::unreadCount).containsExactly(0L, 3L);
+        verify(hydrationRepository).findMemberHydration(userId, ordered);
+        verify(presenceService).peerPresenceFromRows(anyCollection(), anyCollection());
+        verify(hydrationRepository, org.mockito.Mockito.never()).findLastMessages(anyCollection());
+    }
+
+    @Test
+    void labeledPageKeepsFilterAndCursorAndProjectsOnlyPageRows() {
+        UUID label = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        Instant created = Instant.parse("2026-01-02T03:04:05Z");
+        PageRequest querySize = PageRequest.of(0, 2);
+        when(memberRepository.findInboxConversationsPageByLabel(
+                userId, null, null, null, null, true, label, querySize))
+                .thenReturn(List.of(row(conversationId, 42L, false, null, true),
+                        row(secondId, 42L, false, null, true)));
+        when(memberRepository.findInboxConversationsPageByLabel(
+                userId, false, 42L, created, conversationId, true, label, querySize))
+                .thenReturn(List.of(row(secondId, 42L, false, null, true)));
+
+        InboxService.InboxPage first = inboxService.listInbox(userId, 1, null, true, label);
+        String encodedCursor = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(
+                ("v2|0|42|" + created + "|" + conversationId)
+                        .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThat(first.nextCursor()).isEqualTo(encodedCursor);
+        assertThat(first.items()).extracting(InboxEntry::id).containsExactly(conversationId);
+
+        InboxService.InboxPage second = inboxService.listInbox(
+                userId, 1, first.nextCursor(), true, label);
+        assertThat(second.items()).extracting(InboxEntry::id).containsExactly(secondId);
+        assertThat(second.nextCursor()).isNull();
+        verify(hydrationRepository).findMemberHydration(userId, List.of(conversationId));
+        verify(hydrationRepository).findMemberHydration(userId, List.of(secondId));
+    }
+
+    @Test
+    void invalidCursorFailsBeforeLookingUpAConversation() {
+        ApiException failure = catchThrowableOfType(() ->
+                inboxService.listInbox(userId, 10, "invalid cursor", true, UUID.randomUUID()),
+                ApiException.class);
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(memberRepository, hydrationRepository, presenceService);
+    }
+
+    @Test
+    void listInbox_projectsPeerReadAndDeliveredWatermarksRespectingShowSeen() {
+        com.nexachat.user.UserRepository userRepository =
+                org.mockito.Mockito.mock(com.nexachat.user.UserRepository.class);
+        inboxService.setUserRepository(userRepository);
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(row(conversationId, 10L, false, null, false)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.DIRECT, userId, "Me", null,
+                                ConversationMember.Role.MEMBER, 5L, 5L, true, 0L),
+                        member(conversationId, Conversation.Type.DIRECT, partnerId, "Partner", null,
+                                ConversationMember.Role.MEMBER, 8L, 10L, true, 0L)));
+
+        InboxEntry visible = inboxService.listInbox(userId, null).get(0);
+        assertThat(visible.peerReadSeq()).isEqualTo(8L);
+        assertThat(visible.peerDeliveredSeq()).isEqualTo(10L);
+
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.DIRECT, userId, "Me", null,
+                                ConversationMember.Role.MEMBER, 5L, 5L, false, 0L),
+                        member(conversationId, Conversation.Type.DIRECT, partnerId, "Partner", null,
+                                ConversationMember.Role.MEMBER, 8L, 10L, true, 0L)));
+        InboxEntry hiddenByCaller = inboxService.listInbox(userId, null).get(0);
+        assertThat(hiddenByCaller.peerReadSeq()).isZero();
+        assertThat(hiddenByCaller.peerDeliveredSeq()).isEqualTo(10L);
+        verifyNoInteractions(userRepository);
+    }
+
+    // ------------------------------------------------ per-member read receipts
+
+    @Test
+    void listInbox_projectsPerMemberReadAndDeliveryWatermarksRespectingShowSeenAndSelf() {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 12L, 12L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberC, "C", null,
+                                ConversationMember.Role.MEMBER, 5L, 9L, false, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        assertThat(entry.members()).hasSize(3);
+        InboxEntry.Member self = memberEntry(entry, userId);
+        assertThat(self.lastReadSeq()).isNull();
+        assertThat(self.lastDeliveredSeq()).isNull();
+        InboxEntry.Member visible = memberEntry(entry, memberB);
+        assertThat(visible.lastReadSeq()).isEqualTo(12L);
+        assertThat(visible.lastDeliveredSeq()).isEqualTo(12L);
+        InboxEntry.Member hiddenRead = memberEntry(entry, memberC);
+        assertThat(hiddenRead.lastReadSeq()).isNull();
+        assertThat(hiddenRead.lastDeliveredSeq()).isEqualTo(9L);
+        assertThat(entry.peerReadSeq()).isEqualTo(12L);
+        assertThat(entry.peerDeliveredSeq()).isEqualTo(12L);
+    }
+
+    @Test
+    void listInbox_callerHidesSeen_omitsMemberReadButKeepsDeliveryForPeers() {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, false, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 12L, 12L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberC, "C", null,
+                                ConversationMember.Role.MEMBER, 5L, 9L, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        assertThat(entry.members()).allSatisfy(m -> assertThat(m.lastReadSeq()).isNull());
+        assertThat(memberEntry(entry, userId).lastDeliveredSeq()).isNull();
+        assertThat(memberEntry(entry, memberB).lastDeliveredSeq()).isEqualTo(12L);
+        assertThat(memberEntry(entry, memberC).lastDeliveredSeq()).isEqualTo(9L);
+        assertThat(entry.peerReadSeq()).isZero();
+        assertThat(entry.peerDeliveredSeq()).isEqualTo(12L);
+    }
+
+    @Test
+    void listInbox_blockedMemberHidesBothWatermarksAndAvatar() {
+        UUID memberB = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B",
+                                "/api/v1/files/avatars/b.png", ConversationMember.Role.MEMBER,
+                                12L, 12L, true, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        InboxEntry.Member blocked = memberEntry(entry, memberB);
+        assertThat(blocked.lastReadSeq()).isNull();
+        assertThat(blocked.lastDeliveredSeq()).isNull();
+        assertThat(blocked.avatarUrl()).isNull();
+        assertThat(entry.peerReadSeq()).isZero();
+        assertThat(entry.peerDeliveredSeq()).isZero();
+    }
+
+    @Test
+    void listInbox_visibleMemberWithZeroWatermarkEmitsZeroNotNull() {
+        UUID memberB = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 0L, 0L, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        InboxEntry.Member visible = memberEntry(entry, memberB);
+        assertThat(visible.lastReadSeq()).isEqualTo(0L);
+        assertThat(visible.lastDeliveredSeq()).isEqualTo(0L);
+    }
+
+    @Test
+    void inboxEntry_memberWatermarksSerializeOmittedWhenHiddenAndZeroWhenVisible() throws Exception {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        InboxEntry.Member hidden = new InboxEntry.Member(memberC, "C", null, "MEMBER");
+        InboxEntry.Member visible = new InboxEntry.Member(
+                memberB, "B", null, "MEMBER", 0L, 0L);
+        com.fasterxml.jackson.databind.ObjectMapper mapper =
+                new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+
+        com.fasterxml.jackson.databind.JsonNode hiddenNode = mapper.valueToTree(hidden);
+        assertThat(hiddenNode.has("lastReadSeq")).isFalse();
+        assertThat(hiddenNode.has("lastDeliveredSeq")).isFalse();
+        assertThat(hiddenNode.get("role").asText()).isEqualTo("MEMBER");
+
+        com.fasterxml.jackson.databind.JsonNode visibleNode = mapper.valueToTree(visible);
+        assertThat(visibleNode.get("lastReadSeq").asLong()).isZero();
+        assertThat(visibleNode.get("lastDeliveredSeq").asLong()).isZero();
+        assertThat(visibleNode.get("lastReadSeq").isNumber()).isTrue();
+    }
+
+    private static InboxEntry.Member memberEntry(InboxEntry entry, UUID userId) {
+        return entry.members().stream()
+                .filter(m -> m.userId().equals(userId))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    void listInbox_projectsActiveGroupCallStateFromBatchedReader() {
+        GroupCallActiveReader reader = org.mockito.Mockito.mock(GroupCallActiveReader.class);
+        inboxService.setGroupCallActiveReader(reader);
+        InboxConversationRow groupRow = new InboxConversationRow(
+                conversationId, Conversation.Type.GROUP, "Project Room", null, null, 3L,
+                Instant.parse("2026-01-02T03:04:05Z"), 0L, false, null, false, false, null);
+        when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of(groupRow));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L)));
+        when(reader.findActiveCalls(userId, List.of(conversationId)))
+                .thenReturn(java.util.Map.of(conversationId, new GroupCallActiveReader.Snapshot(3, true)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+        assertThat(entry.activeCallParticipants()).isEqualTo(3);
+        assertThat(entry.activeCallVideo()).isTrue();
     }
 }

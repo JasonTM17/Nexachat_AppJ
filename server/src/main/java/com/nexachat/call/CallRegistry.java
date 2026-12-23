@@ -45,6 +45,18 @@ public class CallRegistry {
 
     public synchronized Invitation invite(UUID callId, UUID conversationId, UUID callerId,
                                           UUID calleeId, CallMediaType mediaType, Instant now) {
+        return invite(callId, conversationId, callerId, calleeId, mediaType, now, false);
+    }
+
+    /**
+     * @param calleeBusy the callee is already occupied outside this registry (an
+     *                   active group-call lease). The invitation is still recorded
+     *                   as a terminal BUSY call so the caller receives the same
+     *                   CALL_BUSY event and history row as a direct-call busy outcome.
+     */
+    public synchronized Invitation invite(UUID callId, UUID conversationId, UUID callerId,
+                                          UUID calleeId, CallMediaType mediaType, Instant now,
+                                          boolean calleeBusy) {
         evictExpiredTerminals(now);
         if (calls.containsKey(callId)) {
             throw CallException.invalidState();
@@ -54,7 +66,7 @@ public class CallRegistry {
         }
         CallSession ringing = CallSession.ringing(callId, conversationId, callerId, calleeId,
                 mediaType, now);
-        if (activeCallByUser.containsKey(calleeId)) {
+        if (calleeBusy || activeCallByUser.containsKey(calleeId)) {
             CallSession busy = CallStateMachine.end(ringing, CallEndReason.BUSY, now);
             calls.put(callId, busy);
             return new Invitation(busy, true);
@@ -114,6 +126,34 @@ public class CallRegistry {
             return Optional.empty();
         }
         return Optional.of(finish(current, CallEndReason.MISSED, now, true));
+    }
+
+    /** Ends a ringing call as FAILED when a participant block takes effect before accept. */
+    public synchronized Optional<Transition> terminateBlocked(UUID callId, UUID conversationId,
+                                                            UUID actorId, Instant now) {
+        evictExpiredTerminals(now);
+        CallSession current = requireParticipant(callId, conversationId, actorId);
+        if (current.state() != CallState.RINGING) {
+            return Optional.empty();
+        }
+        offers.remove(callId);
+        return Optional.of(finish(current, CallEndReason.FAILED, now, false));
+    }
+
+    /** Evicts a call entry and participant reservations unconditionally (e.g. after retry exhaustion). */
+    public synchronized Optional<CallSession> evictStuck(UUID callId) {
+        CallSession removed = calls.remove(callId);
+        offers.remove(callId);
+        if (removed != null) {
+            activeCallByUser.remove(removed.callerId(), callId);
+            activeCallByUser.remove(removed.calleeId(), callId);
+        }
+        return Optional.ofNullable(removed);
+    }
+
+    public synchronized boolean hasCall(UUID callId) {
+        evictExpiredTerminals(clock.instant());
+        return calls.containsKey(callId);
     }
 
     public synchronized Optional<Transition> failForUser(UUID userId, Instant now) {

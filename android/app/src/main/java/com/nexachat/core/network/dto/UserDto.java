@@ -13,6 +13,9 @@ public final class UserDto {
     @Nullable private final String email;
     @Nullable private final Boolean emailVerified;
     @Nullable private final Boolean passwordSet;
+    /** Public profile text (V57); null = unset. */
+    @Nullable private String bio;
+    @Nullable private String coverUrl;
 
     public UserDto() {
         this(null, null, null, null, null, null, null);
@@ -51,6 +54,11 @@ public final class UserDto {
 
     public UserDto(String id, String phone, String displayName) {
         this(id, phone, displayName, null);
+    }
+
+    /** Public profile text (V57); null = unset. */
+    @Nullable public String getBio() {
+        return bio == null || bio.isBlank() ? null : bio;
     }
 
     @NonNull public String getId() {
@@ -95,16 +103,36 @@ public final class UserDto {
                 && Boolean.TRUE.equals(emailVerified);
     }
 
+    @Nullable public String getCoverUrl() {
+        return coverUrl == null || coverUrl.isBlank() ? null : coverUrl;
+    }
+
+    private UserDto copy(String name, String avatar, String recoveryEmail, Boolean verified,
+                         String nextBio, String cover) {
+        UserDto result = new UserDto(id, phone, name, avatar, recoveryEmail, verified, passwordSet);
+        result.bio = nextBio;
+        result.coverUrl = cover;
+        return result;
+    }
+
+    public UserDto withCoverUrl(@Nullable String value) {
+        return copy(displayName, avatarUrl, email, emailVerified, bio, value);
+    }
+
+    public UserDto withBio(@Nullable String value) {
+        return copy(displayName, avatarUrl, email, emailVerified, value, coverUrl);
+    }
+
     public UserDto withDisplayName(String displayName) {
-        return new UserDto(id, phone, displayName, avatarUrl, email, emailVerified, passwordSet);
+        return copy(displayName, avatarUrl, email, emailVerified, bio, coverUrl);
     }
 
     public UserDto withAvatarUrl(String avatarUrl) {
-        return new UserDto(id, phone, displayName, avatarUrl, email, emailVerified, passwordSet);
+        return copy(displayName, avatarUrl, email, emailVerified, bio, coverUrl);
     }
 
     public UserDto withRecoveryEmail(@Nullable String nextEmail, @Nullable Boolean verified) {
-        return new UserDto(id, phone, displayName, avatarUrl, nextEmail, verified, passwordSet);
+        return copy(displayName, avatarUrl, nextEmail, verified, bio, coverUrl);
     }
 
     @Override
@@ -118,11 +146,13 @@ public final class UserDto {
                 && Objects.equals(avatarUrl, that.avatarUrl)
                 && Objects.equals(email, that.email)
                 && Objects.equals(emailVerified, that.emailVerified)
-                && Objects.equals(passwordSet, that.passwordSet);
+                && Objects.equals(passwordSet, that.passwordSet)
+                && Objects.equals(bio, that.bio)
+                && Objects.equals(coverUrl, that.coverUrl);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, phone, displayName, avatarUrl, email, emailVerified, passwordSet);
+        return Objects.hash(id, phone, displayName, avatarUrl, email, emailVerified, passwordSet, bio, coverUrl);
     }
 }

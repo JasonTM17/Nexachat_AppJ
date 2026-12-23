@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_call_active_banner">
+        <item quantity="other">Cuộc gọi nhóm đang diễn ra · %1$d người</item>
+    </plurals>
+    <string name="group_call_join_audio">Tham gia thoại</string>
+    <string name="group_call_join_video">Tham gia video</string>
+    <string name="group_call_loading">Đang tham gia cuộc gọi nhóm…</string>
+    <string name="group_call_failed">Không thể mở cuộc gọi nhóm. Vui lòng thử lại.</string>
+    <string name="group_call_mic_permission_settings">Quyền truy cập micrô đang bị chặn. Hãy cho phép trong Cài đặt để tham gia cuộc gọi.</string>
+    <string name="group_call_notification_channel">Cuộc gọi nhóm</string>
+    <string name="group_call_notification_channel_description">Cuộc gọi nhóm đang diễn ra</string>
+    <string name="group_call_notification_title_audio">Cuộc gọi thoại nhóm đang diễn ra</string>
+    <string name="group_call_notification_title_video">Cuộc gọi video nhóm đang diễn ra</string>
+    <string name="group_call_notification_text">Nhấn để quay lại cuộc gọi</string>
+    <string name="group_call_notification_leave">Rời cuộc gọi</string>
+    <string name="group_call_notification_short_critical">Gọi</string>
+    <string name="group_call_incoming_channel">Cuộc gọi nhóm đến</string>
+    <string name="group_call_incoming_channel_description">Thông báo khi có cuộc gọi nhóm bắt đầu</string>
+    <string name="group_call_incoming_title_audio">Gọi thoại nhóm · %1$s</string>
+    <string name="group_call_incoming_title_video">Gọi video nhóm · %1$s</string>
+    <string name="group_call_incoming_body_audio">%1$s đã bắt đầu cuộc gọi thoại</string>
+    <string name="group_call_incoming_body_video">%1$s đã bắt đầu cuộc gọi video</string>
+    <string name="group_call_incoming_default_group">Nhóm</string>
+    <string name="group_call_incoming_default_starter">Ai đó</string>
+    <plurals name="group_call_inbox_badge">
+        <item quantity="other">Đang gọi · %1$d</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_voice">
+        <item quantity="other">Cuộc gọi thoại đang diễn ra, %1$d người</item>
+    </plurals>
+    <plurals name="group_call_inbox_cd_video">
+        <item quantity="other">Cuộc gọi video đang diễn ra, %1$d người</item>
+    </plurals>
+    <string name="group_call_alert_dismiss">Đóng</string>
+    <string name="group_call_leave_confirm_title">Rời cuộc gọi nhóm?</string>
+    <string name="group_call_leave_confirm_message">Bạn sẽ ngắt kết nối khỏi cuộc gọi nhóm hiện tại.</string>
+</resources>

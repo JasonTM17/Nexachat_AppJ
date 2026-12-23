@@ -8,8 +8,10 @@ exits non-zero.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
+import ssl
 import sys
 import tempfile
 import time
@@ -70,11 +72,35 @@ class Response:
         return f"<HTTP {self.status} {self.text[:300]!r}>"
 
 
+# Live production runs saw transient TLS resets (SSL EOF, WinError 10054) fail a whole tier
+# while the service stayed healthy. Only idempotent methods are retried, so a dropped POST can
+# never duplicate a registration or a message.
+TRANSPORT_RETRY_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "PUT", "DELETE"})
+TRANSPORT_ATTEMPTS = 3
+TRANSPORT_BACKOFF_SECONDS = 0.5
+
+
+def is_transport_error(error: BaseException) -> bool:
+    """True for connection/TLS/timeout faults; an HTTP status is never transport noise."""
+    if isinstance(error, urllib.error.HTTPError):
+        return False
+    if isinstance(error, (ssl.SSLError, TimeoutError, ConnectionError, http.client.HTTPException)):
+        return True
+    reason = getattr(error, "reason", None)
+    if isinstance(reason, BaseException) and reason is not error:
+        return is_transport_error(reason)
+    return False
+
+
+def transport_reason(error: BaseException) -> str:
+    reason = getattr(error, "reason", None)
+    return str(reason) if reason is not None else str(error)
+
+
 class Client:
     def __init__(self, base_url: str = DEFAULT_BASE_URL, timeout: float = 15.0):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
-
     def request(
         self,
         method: str,
@@ -101,13 +127,23 @@ class Client:
         if headers:
             request_headers.update(headers)
         request = urllib.request.Request(url, data=data, headers=request_headers, method=method)
-        try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                return Response(response.status, dict(response.headers), response.read())
-        except urllib.error.HTTPError as error:
-            return Response(error.code, dict(error.headers), error.read())
-        except urllib.error.URLError as error:
-            raise E2EFailure(f"{method} {url} failed: {error.reason}") from error
+        attempts = TRANSPORT_ATTEMPTS if method.upper() in TRANSPORT_RETRY_METHODS else 1
+        for attempt in range(1, attempts + 1):
+            try:
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    return Response(response.status, dict(response.headers), response.read())
+            except urllib.error.HTTPError as error:
+                return Response(error.code, dict(error.headers), error.read())
+            except (urllib.error.URLError, ssl.SSLError, TimeoutError, ConnectionError,
+                    http.client.HTTPException) as error:
+                if not is_transport_error(error):
+                    raise E2EFailure(f"{method} {url} failed: {transport_reason(error)}") from error
+                if attempt == attempts:
+                    raise E2EFailure(
+                        f"{method} {url} failed after {attempts} attempts: {transport_reason(error)}"
+                    ) from error
+                time.sleep(TRANSPORT_BACKOFF_SECONDS * attempt)
+        raise AssertionError("unreachable: retry loop always returns or raises")
 
     def get(self, path, token=None, params=None, headers=None) -> Response:
         return self.request("GET", path, token=token, params=params, headers=headers)
@@ -126,15 +162,20 @@ class Client:
 
 
 def login(client: Client, phone: str) -> dict:
-    """Logs in, reusing a still-valid token cached in the OS temp dir.
+    """Logs in, optionally reusing a still-valid cached token.
 
-    Login is limited to 10 requests / 5 min per IP, and the whole E2E suite
-    signs in several seed users per run. The cache (0600 on POSIX) keeps a
-    token for at most 9 minutes and validates it with GET /users/me before
-    use; delete `nexachat-e2e-tokens.json` from the temp dir to force a fresh
-    login. Tokens are never printed or written into the repo.
+    Token reuse is opt-in via ``NEXACHAT_E2E_TOKEN_CACHE=1``; by default every
+    run performs a real login so auth regressions cannot hide behind a cached
+    session. When enabled, the cache keeps a token for at most 9 minutes and
+    validates it with GET /users/me before use; delete
+    `nexachat-e2e-tokens.json` from the temp dir to force a fresh login.
+    Tokens are never printed or written into the repo.
     """
-    cached = _cached_session(client, phone)
+    cached = (
+        _cached_session(client, phone)
+        if os.environ.get("NEXACHAT_E2E_TOKEN_CACHE") == "1"
+        else None
+    )
     if cached is not None:
         return cached
     for attempt in range(3):
@@ -180,9 +221,9 @@ def _read_cache() -> dict:
 def _write_cache(cache: dict) -> None:
     path = _cache_file()
     try:
-        with open(path, "w", encoding="utf-8") as handle:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(cache, handle)
-        os.chmod(path, 0o600)
     except OSError:
         pass
 
@@ -211,6 +252,24 @@ def _store_session(phone: str, token: str, user_id: str) -> None:
     _write_cache(cache)
 
 
+def _record_registered_account(client: Client, phone: str, display_name: str,
+                               user_id) -> None:
+    """Note a freshly registered account in the e2e manifest (GH#322).
+
+    Bookkeeping must never break a journey: import or write failures are
+    swallowed. Only the register branch records — the 409->login reuse path
+    did not create the account this run.
+    """
+    try:
+        import e2e_accounts
+        e2e_accounts.record(
+            phone, PASSWORD, source="ensure_user",
+            backend=getattr(client, "base_url", ""), user_id=user_id,
+            display_name=display_name)
+    except Exception:  # noqa: BLE001 - bookkeeping is best-effort
+        pass
+
+
 def ensure_user(client: Client, phone: str, display_name: str) -> dict:
     """Registers the fixture account, or logs in when it already exists.
 
@@ -229,6 +288,8 @@ def ensure_user(client: Client, phone: str, display_name: str) -> dict:
         if response.status in (200, 201):
             data = response.json()
             _store_session(phone, data["accessToken"], data["user"]["id"])
+            _record_registered_account(
+                client, phone, display_name, data["user"]["id"])
             return data
         if response.status == 429 and attempt < 3:
             # Register is 10 requests / 5 min per IP: back-to-back suites on a

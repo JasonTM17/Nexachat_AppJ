@@ -75,6 +75,13 @@ export class ShimElement {
     return this.getAttribute('id') || '';
   }
 
+  contains(node) {
+    for (let candidate = node; candidate; candidate = candidate.parent) {
+      if (candidate === this) return true;
+    }
+    return false;
+  }
+
   get disabled() {
     return this.hasAttribute('disabled');
   }

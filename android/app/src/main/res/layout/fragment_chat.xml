@@ -3,8 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/chatRoot"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
+
+    <androidx.constraintlayout.widget.Barrier
+        android:id="@+id/chatToolbarTrailingBarrier"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        app:barrierDirection="start"
+        app:constraint_referenced_ids="chatStreakAction,e2eeLock,disappearingChip,chatToolbarActions" />
 
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/chatToolbar"
@@ -12,34 +18,58 @@
         android:layout_height="wrap_content"
         android:minHeight="@dimen/app_bar_min_height"
         android:background="?attr/colorSurface"
+        app:contentInsetStartWithNavigation="@dimen/min_touch_target"
         app:subtitleTextAppearance="@style/TextAppearance.NexaChat.BodySmall"
         app:subtitleTextColor="?attr/colorOnSurfaceVariant"
+        app:titleMarginEnd="@dimen/space_xs"
         app:titleMarginStart="@dimen/chat_toolbar_title_start_with_avatar"
         app:titleTextAppearance="@style/TextAppearance.NexaChat.TitleMedium"
         app:titleTextColor="?attr/colorOnSurface"
-        app:layout_constraintEnd_toStartOf="@id/chatToolbarActions"
+        app:layout_constraintEnd_toStartOf="@id/chatToolbarTrailingBarrier"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
         app:navigationContentDescription="@string/cd_back"
         app:navigationIcon="@drawable/ic_arrow_back" />
 
-    <com.nexachat.core.ui.components.AvatarView
-        android:id="@+id/chatHeaderAvatar"
-        android:layout_width="@dimen/avatar_chat_size"
-        android:layout_height="@dimen/avatar_chat_size"
+    <FrameLayout
+        android:id="@+id/chatHeaderAvatarHit"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="@dimen/min_touch_target"
         android:layout_marginStart="@dimen/min_touch_target"
+        android:foreground="?attr/selectableItemBackground"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
         app:layout_constraintStart_toStartOf="@id/chatToolbar"
-        app:layout_constraintTop_toTopOf="@id/chatToolbar" />
+        app:layout_constraintTop_toTopOf="@id/chatToolbar">
 
-    <com.nexachat.feature.streak.StreakBadge
-        android:id="@+id/chatStreakBadge"
+        <com.nexachat.core.ui.components.AvatarView
+            android:id="@+id/chatHeaderAvatar"
+            android:layout_width="@dimen/avatar_chat_size"
+            android:layout_height="@dimen/avatar_chat_size"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/chatStreakAction"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="@dimen/space_xs"
+        android:minWidth="@dimen/min_touch_target"
+        android:minHeight="@dimen/min_touch_target"
+        android:background="?attr/selectableItemBackground"
+        android:contentDescription="@string/streak_reminders_title"
+        android:focusable="true"
+        android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
         app:layout_constraintEnd_toStartOf="@id/e2eeLock"
-        app:layout_constraintTop_toTopOf="@id/chatToolbar" />
+        app:layout_constraintTop_toTopOf="@id/chatToolbar">
+
+        <com.nexachat.feature.streak.StreakBadge
+            android:id="@+id/chatStreakBadge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:importantForAccessibility="no" />
+    </FrameLayout>
 
     <ImageView
         android:id="@+id/e2eeLock"
@@ -56,10 +86,12 @@
 
     <ImageView
         android:id="@+id/disappearingChip"
-        android:layout_width="@dimen/icon_size_sm"
-        android:layout_height="@dimen/icon_size_sm"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="@dimen/min_touch_target"
         android:layout_marginEnd="@dimen/space_xs"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/cd_disappearing_bubble"
+        android:padding="14dp"
         android:src="@drawable/ic_hourglass_top"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
@@ -69,9 +101,12 @@
 
     <HorizontalScrollView
         android:id="@+id/chatToolbarActions"
+        android:contentDescription="@string/cd_chat_toolbar_actions"
         android:layout_width="wrap_content"
         android:layout_height="0dp"
         android:background="?attr/colorSurface"
+        android:fadingEdgeLength="16dp"
+        android:requiresFadingEdge="horizontal"
         android:scrollbars="none"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
         app:layout_constraintEnd_toEndOf="parent"
@@ -83,10 +118,42 @@
             android:orientation="horizontal">
             <ImageButton android:id="@+id/callButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/cd_call" android:src="@drawable/ic_call" android:background="?attr/selectableItemBackground" app:tint="?attr/colorPrimary"/>
             <ImageButton android:id="@+id/videoCallButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/cd_video_call" android:src="@drawable/ic_videocam" android:background="?attr/selectableItemBackground" app:tint="?attr/colorPrimary"/>
-            <ImageButton android:id="@+id/askButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/ask_action" android:src="@drawable/ic_ask" android:background="?attr/selectableItemBackground" android:visibility="gone" app:tint="?attr/colorPrimary"/>
+            <ImageButton android:id="@+id/askButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/chat_ask_ai" android:src="@drawable/ic_ask" android:background="@drawable/bg_chat_ai_action" android:visibility="gone" app:tint="?attr/colorOnPrimaryContainer"/>
             <ImageButton android:id="@+id/moreButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/a11y_open_chat_actions" android:src="@drawable/ic_more_vert" android:background="?attr/selectableItemBackground" app:tint="?attr/colorOnSurfaceVariant"/>
         </LinearLayout>
     </HorizontalScrollView>
+
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:alpha="0.4"
+        android:background="?attr/colorOutlineVariant"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/chatToolbar" />
+
+    <ImageView
+        android:id="@+id/chatWallpaperImage"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:importantForAccessibility="no"
+        android:scaleType="centerCrop"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/chatToolbar" />
+
+    <View
+        android:id="@+id/chatWallpaperScrim"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:importantForAccessibility="no"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/chatToolbar" />
 
     <include
         android:id="@+id/pinnedBanner"
@@ -128,7 +195,7 @@
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/unreadBanner">
+        app:layout_constraintTop_toBottomOf="@id/groupCallBanner">
 
         <ImageView
             android:layout_width="@dimen/icon_size_sm"
@@ -141,6 +208,7 @@
             android:id="@+id/chatSearchInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_inset"
             android:layout_weight="1"
             android:background="@android:color/transparent"
             android:hint="@string/search_in_chat_placeholder"
@@ -171,14 +239,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/chatSearchBar" />
 
+    <!-- Four picker rows tall (4 x 48dp): enough suggestions to pick from
+         without covering the thread and toolbar in a busy group. -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/mentionPicker"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
         android:visibility="gone"
+        app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toTopOf="@id/botSlashPanel"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_max="192dp"
         app:layout_constraintStart_toStartOf="parent" />
 
     <LinearLayout
@@ -232,8 +304,18 @@
         layout="@layout/include_chat_composer_bar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="@dimen/space_sm"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/stickerPanel"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Zalo-style sticker panel: pack strip + 4-column grid docked at the bottom
+         like the IME so composerBar and newest messages remain unobstructed above it. -->
+    <com.nexachat.feature.chat.sticker.StickerPickerView
+        android:id="@+id/stickerPanel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/blockedPeerBanner"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
@@ -254,6 +336,7 @@
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_sm"
             android:layout_weight="1"
             android:text="@string/blocked_composer_banner"
             android:textAppearance="?attr/textAppearanceBodyMedium"
@@ -267,6 +350,89 @@
             android:contentDescription="@string/cd_unblock"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/unblock_user" />
+    </LinearLayout>
+
+    <!-- Ephemeral live-location state: sits in the top stack below unreadBanner so bottom composer/reply constraints stay intact. -->
+    <LinearLayout
+        android:id="@+id/liveLocationBanner"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/min_touch_target"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_md"
+        android:visibility="gone"
+        app:layout_constraintTop_toBottomOf="@id/unreadBanner"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/liveLocationBannerText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveLocationStopButton"
+            style="@style/Widget.NexaChat.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/cd_live_location_stop"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/live_location_stop_action"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- Ephemeral active group-call banner: under live location, above search/list. -->
+    <LinearLayout
+        android:id="@+id/groupCallBanner"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/space_xs"
+        android:visibility="gone"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/liveLocationBanner">
+
+        <TextView
+            android:id="@+id/groupCallBannerText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurface" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/groupCallJoinAudio"
+                style="@style/Widget.NexaChat.Button.Tonal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_weight="1"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/group_call_join_audio" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/groupCallJoinVideo"
+                style="@style/Widget.NexaChat.Button.Tonal"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/group_call_join_video" />
+        </LinearLayout>
     </LinearLayout>
 
     <LinearLayout
@@ -292,6 +458,7 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/space_sm"
             android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
             android:textColor="?attr/colorOnErrorContainer" />
 
         <com.google.android.material.button.MaterialButton
@@ -301,6 +468,7 @@
             android:layout_height="wrap_content"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/action_retry"
+            android:textColor="?attr/colorOnErrorContainer"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -335,6 +503,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/chatSearchBar" />
 
-    <com.nexachat.core.ui.components.LoadingStateView android:id="@+id/loadingState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
-    <com.nexachat.core.ui.components.ErrorStateView android:id="@+id/errorState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
+    <com.nexachat.core.ui.components.LoadingStateView android:id="@+id/loadingState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/chatToolbar"/>
+    <com.nexachat.core.ui.components.ErrorStateView android:id="@+id/errorState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/chatToolbar"/>
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -54,4 +54,8 @@ public final class CircuitBreaker {
     synchronized int consecutiveFailures() {
         return consecutiveFailures;
     }
+
+    Clock clock() {
+        return clock;
+    }
 }

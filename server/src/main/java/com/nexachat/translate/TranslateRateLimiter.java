@@ -7,10 +7,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -25,6 +27,10 @@ public class TranslateRateLimiter {
     private static final String MINUTE_WINDOW = "MINUTE";
     private static final String DAY_WINDOW = "DAY";
 
+    private enum ExhaustedWindow {
+        NONE, MINUTE, DAY
+    }
+
     private final TranslateRequestLimitRepository repository;
     private final TranslateProperties properties;
     private final Clock clock;
@@ -36,75 +42,91 @@ public class TranslateRateLimiter {
         this.clock = clock;
     }
 
+    /** The exact UTC buckets debited by one successful reservation. */
+    public record Charge(UUID userId, Instant minuteStart, Instant dayStart) {
+    }
+
+    private Charge chargeAt(UUID userId) {
+        Instant now = clock.instant();
+        return new Charge(userId, now.truncatedTo(ChronoUnit.MINUTES),
+                LocalDate.ofInstant(now, ZoneOffset.UTC)
+                        .atStartOfDay(ZoneOffset.UTC).toInstant());
+    }
+
     /**
-     * Consumes {@code count} generation tokens, rolled back atomically if
-     * either window is exhausted (the exception rolls back the day increment
-     * as well, matching the summary limiter).
+     * Consumes count generation tokens, rolled back when either window is exhausted.
      */
     @Transactional
     public void consume(UUID userId, int count) {
-        if (!tryConsume(userId, count)) {
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Translate request limit exceeded");
+        Charge charge = chargeAt(userId);
+        ExhaustedWindow exhausted = tryConsumeResult(charge, count);
+        if (exhausted != ExhaustedWindow.NONE) {
+            throw rateLimited(charge, exhausted);
         }
     }
 
-    /**
-     * Non-throwing variant: returns {@code false} when a limit is exhausted
-     * so a batch can report the refusal per item without aborting the rest of
-     * the batch. A refusal spends nothing: the minute window is refunded when
-     * the daily window refuses, and the daily window is never touched when the
-     * minute window refuses.
-     */
+    /** Non-throwing bulk reservation; a refusal spends nothing. */
     @Transactional
     public boolean tryConsume(UUID userId, int count) {
-        if (count <= 0) {
-            return true;
-        }
-        Instant now = clock.instant();
-        Instant dayStart = LocalDate.ofInstant(now, ZoneOffset.UTC)
-                .atStartOfDay(ZoneOffset.UTC)
-                .toInstant();
-        // The short window goes first: when it refuses, nothing is spent, so a
-        // burst cannot burn the daily allowance without producing a translation.
-        Instant minuteStart = now.truncatedTo(ChronoUnit.MINUTES);
-        if (!repository.tryConsume(userId, MINUTE_WINDOW, minuteStart,
-                properties.getRateLimitPerMinute(), count)) {
-            return false;
-        }
-        if (repository.tryConsume(userId, DAY_WINDOW, dayStart, properties.getRateLimitPerDay(), count)) {
-            return true;
-        }
-        // The daily window refused after the minute window already consumed:
-        // return the minute tokens so a refusal still spends nothing. The
-        // refund runs in the same transaction as the consume above, and the
-        // upsert already locked the row, so it cannot race another consumer.
-        repository.refund(userId, MINUTE_WINDOW, minuteStart, count);
-        return false;
+        return tryConsumeResult(chargeAt(userId), count) == ExhaustedWindow.NONE;
     }
 
-    /** Single-token convenience overload for the per-item batch path. */
+    private ExhaustedWindow tryConsumeResult(Charge charge, int count) {
+        if (count <= 0) {
+            return ExhaustedWindow.NONE;
+        }
+        UUID userId = charge.userId();
+        // Minute first; the transaction already owns the row lock if a daily
+        // refusal needs to refund this minute's just-consumed tokens.
+        if (!repository.tryConsume(userId, MINUTE_WINDOW, charge.minuteStart(),
+                properties.getRateLimitPerMinute(), count)) {
+            return ExhaustedWindow.MINUTE;
+        }
+        if (repository.tryConsume(userId, DAY_WINDOW, charge.dayStart(),
+                properties.getRateLimitPerDay(), count)) {
+            return ExhaustedWindow.NONE;
+        }
+        repository.refund(userId, MINUTE_WINDOW, charge.minuteStart(), count);
+        return ExhaustedWindow.DAY;
+    }
+
+    /** Return the bucket identity with the debit, never recompute it on refund. */
     @Transactional
-    public void consumeOne(UUID userId) {
-        consume(userId, 1);
+    public Charge consumeOne(UUID userId) {
+        Charge charge = chargeAt(userId);
+        ExhaustedWindow exhausted = tryConsumeResult(charge, 1);
+        if (exhausted != ExhaustedWindow.NONE) {
+            throw rateLimited(charge, exhausted);
+        }
+        return charge;
+    }
+
+    private ApiException rateLimited(Charge charge, ExhaustedWindow exhausted) {
+        Instant resetAt = exhausted == ExhaustedWindow.DAY
+                ? charge.dayStart().plus(1, ChronoUnit.DAYS)
+                : charge.minuteStart().plus(1, ChronoUnit.MINUTES);
+        long retryAfterSeconds = Math.max(1L, Duration.between(clock.instant(), resetAt).getSeconds());
+        return ApiException.of(
+                ApiErrorCode.RATE_LIMITED,
+                "Translate request limit exceeded",
+                Map.of("retryAfterSeconds", retryAfterSeconds));
+    }
+
+    /** Batch path: returns null on rate-limit refusal. */
+    @Transactional
+    public Charge tryConsumeOne(UUID userId) {
+        Charge charge = chargeAt(userId);
+        return tryConsumeResult(charge, 1) == ExhaustedWindow.NONE ? charge : null;
     }
 
     /**
-     * Returns one consumed token to both windows. Called when a consume bought
-     * no translation — the provider chain failed, its output was rejected, or
-     * a consent revoke won the post-generation race — so a failed generation
-     * never bills the caller's budget. Refunding a window that owes nothing
-     * (already refunded, or the consume never happened) is a no-op: the
-     * repository deletes the row when the refund would take it to zero, and a
-     * missing row matches nothing.
+     * Return one failed generation's reservation to its original UTC minute
+     * and day, even when a provider finished in a later window. The caller
+     * owns the charge and must refund once on failure.
      */
     @Transactional
-    public void refundOne(UUID userId) {
-        Instant now = clock.instant();
-        Instant dayStart = LocalDate.ofInstant(now, ZoneOffset.UTC)
-                .atStartOfDay(ZoneOffset.UTC)
-                .toInstant();
-        Instant minuteStart = now.truncatedTo(ChronoUnit.MINUTES);
-        repository.refund(userId, MINUTE_WINDOW, minuteStart, 1);
-        repository.refund(userId, DAY_WINDOW, dayStart, 1);
+    public void refundOne(Charge charge) {
+        repository.refund(charge.userId(), MINUTE_WINDOW, charge.minuteStart(), 1);
+        repository.refund(charge.userId(), DAY_WINDOW, charge.dayStart(), 1);
     }
 }

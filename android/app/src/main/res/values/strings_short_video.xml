@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_https_deep_link_pattern" translatable="false">https://nexachat.io.vn/social/clip/{clipPostId}</string>
+    <string name="short_video_title">Short videos</string>
+    <string name="short_video_player">Short video player</string>
+    <string name="short_video_previous">Previous video</string>
+    <string name="short_video_next">Next video</string>
+    <string name="short_video_swipe_hint">Swipe up or down to change videos</string>
+    <string name="short_video_swipe_next">Swipe up for the next video</string>
+    <string name="short_video_swipe_previous">Swipe down for the previous video</string>
+    <string name="short_video_send_chat">Send in chat</string>
+    <string name="short_video_original">Original post</string>
+    <string name="short_video_loading">Loading short videos…</string>
+    <string name="short_video_load_failed">Couldn\'t play this video.</string>
+    <string name="short_video_empty">No short videos yet.</string>
+    <string name="short_video_end">You have reached the end of the list.</string>
+    <string name="short_video_paging_failed">Couldn\'t load more videos.</string>
+    <string name="short_video_unavailable">This video is no longer available.</string>
+    <string name="short_video_sign_in">Sign in to watch this video.</string>
+    <string name="short_video_no_chats">No chat is available. Copy the link to share it later.</string>
+    <string name="short_video_copy_link">Copy link</string>
+    <string name="short_video_link_copied">Video link copied.</string>
+    <string name="short_video_keep_draft">Your chat draft is still here. Copy the link to add it yourself.</string>
+    <string name="short_video_open_from_chat">Open short video in NexaChat</string>
+    <string name="short_video_show_more">Show more</string>
+    <string name="short_video_show_less">Show less</string>
+    <string name="short_video_share_label">Share</string>
+    <string name="short_video_original_label">Original</string>
+    <string name="short_video_like_cd">Like video</string>
+    <string name="short_video_unlike_cd">Remove your like</string>
+    <string name="short_video_comments_title">Comments</string>
+    <string name="short_video_comments_close_cd">Close comments</string>
+    <string name="short_video_comments_load_more">Load more comments</string>
+    <string name="short_video_comments_loading_more">Loading more comments…</string>
+    <string name="short_video_comments_load_failed">Couldn\'t load comments</string>
+    <string name="short_video_feed_tabs">Short video feed</string>
+    <string name="short_video_tab_following">Following</string>
+    <string name="short_video_tab_for_you">For you</string>
+    <string name="short_video_empty_following">No short videos from people you follow yet.</string>
+    <string name="short_video_empty_following_action">Watch For You</string>
+    <string name="short_video_rate_limited">Too many requests. Try again later.</string>
+</resources>

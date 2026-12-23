@@ -4,6 +4,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -29,6 +30,10 @@ public interface UserRepository extends JpaRepository<User, UUID> {
         return findActiveByVerifiedEmailAndAccountKind(email, User.AccountKind.HUMAN);
     }
 
+    /** Active account by id, for add-by-userId and profile resolution. */
+    Optional<User> findByIdAndDeletedAtIsNull(UUID id);
+
+    /** Active user with a verified recovery email, for exact email search and add-by-email. */
     @Query("""
             SELECT u FROM User u
             WHERE u.email = :email
@@ -38,6 +43,29 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             """)
     Optional<User> findActiveByVerifiedEmailAndAccountKind(@Param("email") String email,
                                                            @Param("kind") User.AccountKind kind);
+
+    /** Active, non-suspended accounts with verified email addresses for broadcast notices. */
+    @Query("""
+            SELECT new com.nexachat.mail.EmailRecipient(u.id, u.email, u.displayName)
+            FROM User u
+            WHERE u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+              AND u.email IS NOT NULL
+              AND u.emailVerifiedAt IS NOT NULL
+            ORDER BY u.id
+            """)
+    List<com.nexachat.mail.EmailRecipient> findActiveVerifiedEmailRecipients();
+
+    /** Count of active, non-suspended accounts eligible for broadcast emails. */
+    @Query("""
+            SELECT COUNT(u)
+            FROM User u
+            WHERE u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+              AND u.email IS NOT NULL
+              AND u.emailVerifiedAt IS NOT NULL
+            """)
+    long countActiveVerifiedEmailRecipients();
 
     default boolean existsByPhoneAndDeletedAtIsNull(String phone) {
         return existsActiveByPhoneAndAccountKind(phone, User.AccountKind.HUMAN);
@@ -76,7 +104,7 @@ public interface UserRepository extends JpaRepository<User, UUID> {
      * the whole user row.
      */
     @Query("SELECT new com.nexachat.user.UserAuthValidity(u.id, u.tokensValidAfter, u.role,"
-            + " u.suspendedAt IS NOT NULL)"
+            + " u.suspendedAt IS NOT NULL, u.accessTokenVersion)"
             + " FROM User u WHERE u.id = :id AND u.deletedAt IS NULL")
     Optional<UserAuthValidity> findAuthValidityById(@Param("id") UUID id);
 
@@ -123,6 +151,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u.showSeen FROM User u WHERE u.id = :id")
     Optional<Boolean> findShowSeenById(@Param("id") UUID id);
 
+    @Query("SELECT u.id, u.showSeen FROM User u WHERE u.id IN :ids")
+    List<Object[]> findShowSeenByIdIn(@Param("ids") java.util.Collection<UUID> ids);
+
     /**
      * {@code SELECT ... FOR UPDATE} on the user row — serializes the
      * per-user conversation pin ceiling so concurrent NEW pins cannot both
@@ -131,6 +162,27 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT u FROM User u WHERE u.id = :id")
     Optional<User> findByIdForUpdate(@Param("id") UUID id);
+
+    /**
+     * Best-effort login rehash: swaps the stored password hash only while the row
+     * still holds the exact hash that was verified and the account is active.
+     * A concurrent password change, password reset, account deletion or
+     * suspension makes this a no-op (0 rows), so an upgrade can never overwrite a
+     * newer credential. Callers run this in a short transaction outside the
+     * main sign-in transaction so a failure cannot block a valid login.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("""
+            UPDATE User u
+            SET u.passwordHash = :upgradedHash
+            WHERE u.id = :userId
+              AND u.passwordHash = :expectedHash
+              AND u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+            """)
+    int upgradePasswordHashIfUnchanged(@Param("userId") UUID userId,
+                                       @Param("expectedHash") String expectedHash,
+                                       @Param("upgradedHash") String upgradedHash);
 
     /** Bounded UUID keyset page used by opt-in Firebase projection backfill. */
     @Query("SELECT u.id FROM User u WHERE (:afterId IS NULL OR u.id > :afterId) ORDER BY u.id")

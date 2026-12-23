@@ -14,6 +14,8 @@ import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -54,6 +57,7 @@ class GoogleSignInServiceTest {
     @Mock private PlatformTransactionManager transactionManager;
     @Mock private ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private com.nexachat.admin.AdminRoleBootstrap adminRoleBootstrap;
 
     private GoogleSignInService service;
 
@@ -73,8 +77,7 @@ class GoogleSignInServiceTest {
         lenient().when(nonceService.consume(any(), any(), any(), any())).thenReturn(true);
         service = new GoogleSignInService(properties, verifier, nonceService, identityRepository,
                 userRepository, passwordEncoder, tokenService, responseFactory, rateLimitService,
-                transactionManagerProvider, eventPublisher,
-                org.mockito.Mockito.mock(com.nexachat.admin.AdminRoleBootstrap.class));
+                transactionManagerProvider, eventPublisher, adminRoleBootstrap);
     }
 
     @Test
@@ -85,8 +88,7 @@ class GoogleSignInServiceTest {
         service = new GoogleSignInService(off, verifier, nonceService, identityRepository,
                 userRepository, passwordEncoder, tokenService,
                 new AuthResponseFactory(jwtService, new MessageRecallProperties()),
-                rateLimitService, transactionManagerProvider, eventPublisher,
-                org.mockito.Mockito.mock(com.nexachat.admin.AdminRoleBootstrap.class));
+                rateLimitService, transactionManagerProvider, eventPublisher, adminRoleBootstrap);
         when(verifier.verify("token", "nonce")).thenReturn(
                 new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "New User"));
         when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
@@ -118,6 +120,37 @@ class GoogleSignInServiceTest {
         assertThat(result.response().newAccount()).isTrue();
         assertThat(result.response().user().phone()).isNull();
         verify(eventPublisher).publishEvent(any(UserAccountCreatedEvent.class));
+        verify(eventPublisher).publishEvent(any(GoogleAccountCreatedEvent.class));
+    }
+
+    @Test
+    void createAccount_promotesConfiguredAdminBeforeIssuingSession() {
+        when(verifier.verify("token", "nonce")).thenReturn(
+                new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "Owner"));
+        when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
+                .thenReturn(Optional.empty());
+        when(userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(EMAIL))
+                .thenReturn(false);
+        User[] created = new User[1];
+        when(userRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            User user = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+            created[0] = user;
+            return user;
+        });
+        org.mockito.Mockito.doAnswer(inv -> {
+            User user = inv.getArgument(0);
+            user.changeRole(User.Role.ADMIN);
+            return null;
+        }).when(adminRoleBootstrap).promoteIfConfigured(any());
+
+        service.signIn(new GoogleSignInRequest("token", "nonce"), "device");
+
+        assertThat(created[0].getRole()).isEqualTo(User.Role.ADMIN);
+        var order = inOrder(adminRoleBootstrap, tokenService, jwtService);
+        order.verify(adminRoleBootstrap).promoteIfConfigured(created[0]);
+        order.verify(tokenService).issue(created[0], "device");
+        order.verify(jwtService).generateAccessToken(created[0]);
     }
 
     @Test
@@ -148,6 +181,39 @@ class GoogleSignInServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.GOOGLE_EMAIL_IN_USE);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void doesNotStartASessionIfTheLockedAccountLostItsGoogleLink(boolean linkedToAnotherAccount) {
+        UUID userId = UUID.randomUUID();
+        User user = User.createGoogleOnly("First account", EMAIL, Instant.now());
+        org.springframework.test.util.ReflectionTestUtils.setField(user, "id", userId);
+        UserIdentity initiallyLinked = UserIdentity.link(user, UserIdentity.PROVIDER_GOOGLE, SUBJECT, EMAIL);
+
+        Optional<UserIdentity> afterLock = Optional.empty();
+        if (linkedToAnotherAccount) {
+            User otherUser = User.createGoogleOnly("Second account", EMAIL, Instant.now());
+            org.springframework.test.util.ReflectionTestUtils.setField(otherUser, "id", UUID.randomUUID());
+            afterLock = Optional.of(UserIdentity.link(otherUser, UserIdentity.PROVIDER_GOOGLE, SUBJECT, EMAIL));
+        }
+
+        when(verifier.verify("token", "nonce")).thenReturn(
+                new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "New User"));
+        when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
+                .thenReturn(Optional.of(initiallyLinked)).thenReturn(afterLock);
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.signIn(new GoogleSignInRequest("token", "nonce"), "device"));
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.GOOGLE_ACCOUNT_NOT_LINKED);
+        var order = inOrder(identityRepository, userRepository);
+        order.verify(identityRepository).findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(identityRepository).findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT);
+        verify(tokenService, never()).issue(any(), any());
+    }
+
     @Test
     void concurrentWinner_returnsExistingSession() {
         UUID userId = UUID.randomUUID();
@@ -170,5 +236,6 @@ class GoogleSignInServiceTest {
 
         assertThat(result.created()).isFalse();
         assertThat(result.response().newAccount()).isNull();
+        verify(eventPublisher, never()).publishEvent(any(GoogleAccountCreatedEvent.class));
     }
 }

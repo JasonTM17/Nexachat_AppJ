@@ -37,6 +37,8 @@ JAVA = "android/app/src/main/java/com/nexachat/feature/"
 BOT_SHEET_JAVA = JAVA + "bot/BotsBottomSheetFragment.java"
 SLASH_ADAPTER_JAVA = JAVA + "bot/SlashCommandAdapter.java"
 CHAT_JAVA = JAVA + "chat/ChatFragment.java"
+CHAT_COMPOSER_JAVA = JAVA + "chat/ChatComposer.java"
+CHAT_MENU_POLICY_JAVA = JAVA + "chat/ChatMenuPolicy.java"
 OWNER = JAVA + "bot/owner/"
 PROFILE_JAVA = JAVA + "profile/ProfileFragment.java"
 MY_BOTS_JAVA = OWNER + "MyBotsFragment.java"
@@ -283,7 +285,9 @@ def check_navigation(c: Checker) -> None:
     c.contains(sheet, 'COMMAND = "command"', "result key COMMAND mismatch")
 
     chat = read(CHAT_JAVA)
-    c.contains(chat, "MENU_BOTS", "ChatFragment must keep More Bots menu action")
+    c.contains(read(CHAT_MENU_POLICY_JAVA), "Action.BOTS",
+               "ChatMenuPolicy must keep More Bots menu action")
+    c.contains(chat, "case BOTS -> showBots();", "ChatFragment must keep More Bots menu action")
     c.contains(chat, "showBots()", "ChatFragment must open Bots sheet through showBots()")
     c.contains(chat, "BotsBottomSheetFragment.TAG", "ChatFragment must use conversation_bots tag")
     c.contains(chat, "setFragmentResultListener(", "ChatFragment must listen for sheet result")
@@ -478,8 +482,10 @@ def check_chat_layouts_and_wiring(c: Checker) -> None:
             "Command insertion must never auto-send")
     c.check("setInstalled(" not in insert_body,
             "Command insertion must never auto-enable a bot")
-    c.check("composerMentionDraft.afterEdit(" in insert_body
-            and "binding.composerBar.messageInput.setText(insertion.getText())" in insert_body,
+    composer_insert_body = method_body(read(CHAT_COMPOSER_JAVA), "boolean insertSlashCommand(")
+    c.check(bool(composer_insert_body), "ChatComposer insertSlashCommand method not found")
+    c.check("composerMentionDraft.afterEdit(" in composer_insert_body
+            and "binding.composerBar.messageInput.setText(insertion.getText())" in composer_insert_body,
             "Command insertion must preserve mention/argument draft through the insertion range")
     result_body = method_body(chat, "getChildFragmentManager().setFragmentResultListener(")
     c.check("BotsBottomSheetFragment.CONVERSATION" in result_body

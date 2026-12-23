@@ -13,7 +13,7 @@ import java.util.UUID;
 public interface ReportRepository extends JpaRepository<Report, UUID> {
 
     /**
-     * The OPEN-report dedupe: one reporter can hold at most one OPEN report
+     * The general OPEN-report dedupe, excluding Notes: one reporter can hold at most one OPEN report
      * per (type, id) — enforced by the partial unique index, looked up here
      * so a repeat submit returns the same row instead of erroring.
      */
@@ -26,6 +26,15 @@ public interface ReportRepository extends JpaRepository<Report, UUID> {
     Optional<Report> findOpen(@Param("reporterId") UUID reporterId,
                               @Param("targetType") Report.TargetType targetType,
                               @Param("targetId") UUID targetId);
+
+    @Query("""
+            SELECT r FROM Report r
+            WHERE r.reporter.id = :reporterId AND r.targetId = :targetId AND r.noteRevision = :revision
+              AND r.targetType = com.nexachat.report.Report.TargetType.NOTE
+              AND r.status = com.nexachat.report.Report.Status.OPEN
+            """)
+    Optional<Report> findOpenNote(@Param("reporterId") UUID reporterId, @Param("targetId") UUID targetId,
+                                 @Param("revision") int revision);
 
     /** Reporter's own filings, newest first — keyset on (created_at, id). */
     @Query("""

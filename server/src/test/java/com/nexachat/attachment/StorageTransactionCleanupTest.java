@@ -72,6 +72,45 @@ class StorageTransactionCleanupTest {
     }
 
     @Test
+    void bindIfUnreferencedSkipsDeleteWhenKeyIsAlreadyReferenced() {
+        assertThatThrownBy(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                storage, KEY, transaction, () -> true, () -> {
+                    throw new IllegalStateException("concurrent unique collision");
+                })).isInstanceOf(IllegalStateException.class);
+        verify(storage, never()).deleteIfExists(KEY);
+    }
+
+    @Test
+    void bindIfUnreferencedDeletesWhenKeyIsStillUnreferenced() {
+        assertThatThrownBy(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                storage, KEY, transaction, () -> false, () -> {
+                    throw new IllegalStateException("quota exceeded");
+                })).isInstanceOf(IllegalStateException.class);
+        verify(storage).deleteIfExists(KEY);
+    }
+
+    @Test
+    void failedReferenceLockRetainsSharedKeyAndOriginalFailure() {
+        var original = new IllegalStateException("copy failed");
+        assertThat(catchThrowable(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                storage, KEY, transaction, () -> { throw new IllegalStateException("lock failed"); },
+                () -> { throw original; }))).isSameAs(original);
+        verify(storage, never()).deleteIfExists(KEY);
+    }
+
+    @Test
+    void joinedFailureDefersCompensationUntilCallerRollsBack() {
+        assertThatThrownBy(() -> transaction.executeWithoutResult(status -> {
+            assertThatThrownBy(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                    storage, KEY, transaction, () -> false,
+                    () -> { throw new IllegalStateException("copy failed"); }))
+                    .hasMessage("copy failed");
+            verifyNoInteractions(storage);
+        })).isInstanceOf(UnexpectedRollbackException.class);
+        verify(storage).deleteIfExists(KEY);
+    }
+
+    @Test
     void cleanupErrorDoesNotReplaceOriginalBindError() {
         AssertionError original = new AssertionError("bind failed");
         doThrow(new AssertionError("cleanup failed")).when(storage).deleteIfExists(KEY);

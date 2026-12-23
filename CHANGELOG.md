@@ -6,6 +6,1619 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.104] - 2026-12-23
+
+- Ask AI (RAG) polish:
+  - Server resolves colloquial Vietnamese named-speaker questions, speaker
+    topic questions, media lookups, leading day-part clock phrases in grounding
+    and underscore-preserving answer text.
+  - Web Ask follow-ups send up to three verified prior turns, clear stale
+    answers on abstain/error, disable suggestion chips while pending, show
+    cached-answer provenance and enlarge inline citation hit targets.
+  - Android retry after failed regenerate replaces the answer in place, ignores
+    blank IME submit, avoids announcing a cancelled request's old answer,
+    deduplicates abstain guidance and clarifies the close label.
+- UI/UX fixes:
+  - Android camera permission recovery action, QR rotation recovery, stable
+    invite approval switch while saving, tappable People rows during actions,
+    softened mention/label colors and card hierarchy, Activity Center read
+    states, repeat-tap navigation guards and RTL contact header padding.
+  - Web full-screen group calls with in-call audio settings; feed/comment
+    relative time refresh; Activity Center read distinction and note threads.
+  - Admin Web release-email status sequencing/retry, explicit force-resend
+    confirmation for already-emailed versions, localized evidence purpose and
+    console-format expiry timestamps, plus aligned e2e/unit tests.
+
+See [the release notes](docs/release-notes/v1.2.104.md).
+
+## [1.2.103] - 2026-12-23
+
+- Background call and message notifications when the Android app is closed or
+  swiped from recents: full ring window for push-woken calls, terminal
+  `CALL_ENDED` pushes (cancel/missed/accepted-elsewhere), incoming-call
+  notification idempotency and cold-start retention, bounded STOMP reconnect
+  window for a push-woken answer, and durable WorkManager message hydration
+  with retry for new conversations.
+- Follow-up closed-app reliability hardening:
+  - Android: inline FCM message delivery with WorkManager fallback, inbox
+    hydration for never-cached conversations plus history fetch of the pointed
+    message, CallStyle incoming-call notifications with ring-window timeout and
+    insistently looping ringtone, periodic + foreground FCM device-token
+    reconciliation, and in-app notification/call reliability controls for
+    notifications, Android 14+ full-screen call access, battery optimization
+    and channel health (with a first-grant full-screen call prompt and EN/VI
+    copy).
+  - Server: UTF-8 truncation of `senderName` in `NEW_MESSAGE` pointers so long
+    display names stay under the 512-byte client guard, explicit rejected /
+    transport-failed FCM logging without registration tokens, and suppression
+    of duplicate `NEW_MESSAGE` pushes for `CALL|...` system rows.
+- Deep follow-up scan of closed-app delivery and call UX:
+  - Message hydration no longer double-counts unread messages already covered by
+    the inbox watermark, and notification tap keeps a bounded 2-second server
+    refresh before opening cached membership offline or on a cold server.
+  - Incoming calls survive a transient STOMP drop during the ring window,
+    another device answering via STOMP `CALL_ACCEPTED` stops the local ring, the
+    ringing and active-call screens stay awake, and the ringtone has a 6-second
+    playback watchdog with safe teardown.
+  - A cold/restored incoming-call activity dismisses the persisted notification
+    (single ringtone), incoming-call notifications carry their call identity so
+    a fresh process cannot clear a newer ring on an unrelated terminal push, and
+    the Android 14+ full-screen call prompt also runs for existing installs with
+    notifications already granted (tracked on view teardown).
+  - Stale-epoch admission no longer triggers sync/inbox hydration, and a stale
+    chat fragment pause no longer cancels the newer conversation's focus refresh.
+- Admin console program (V88-V94):
+  - Reports & cases: resolution metadata (`resolved_by/at/reason/revision`) with
+    409 conflict guards, timeline + staff notes, SLA/overdue summary and bulk
+    claim/assign/resolve for safety and feed queues, ADMIN-only audited MESSAGE
+    evidence view, and note moderation provenance.
+  - Alerts & moderation: alert assignee picker/unassign with revision guard,
+    required status-change reasons, date filters, note author names, unified
+    moderation queue (safety/feed reports, alerts, content-safety signals) and
+    content-safety rescan.
+  - Security & roles: `AUDITOR` (read-only) and `SUPPORT` (read-only, alert
+    notes, plain-user session revoke) roles, live-actor `FOR SHARE` checks on
+    admin mutations, durable `QuotaStore` limits for admin budgets, single-use
+    step-up re-auth (`X-Admin-Step-Up`, password + TOTP/recovery or WebAuthn
+    passkey), TOTP MFA with one-time recovery codes, and WebAuthn passkey
+    enrollment/step-up.
+  - Admin web: URL-backed filters/tabs/drawers across queues, Ctrl/Cmd+K command
+    palette, focus/visibility authority refresh, cross-tab role/logout sync,
+    idle lock and session countdown, case/moderation/ops consoles, E2EE fleet
+    roster/over-cap/detail/policy history, bulk account moderation, audit
+    compliance tools, data-subject tools and passkey/MFA security page.
+  - Ops & audit: release/ops dashboard with peer/tier probes, backup/restore
+    freshness, drift flags and runtime alert-pipeline settings; audit purpose +
+    cursor pagination, async exports, saved views, governance/attestation
+    archive and hash-chain verification; user data export, deletion status
+    verification, test push history and retention preview dry-run.
+  - Ops docs/tooling: Azure PostgreSQL 18.7 operational docs, Render readiness
+    guidance, trusted-proxy tightening, VM env drift audit tool and backup
+    freshness/restore-drill verification tooling.
+- Platform residuals: Android feed/search and chat jump reliability, bubble-mode
+  affordances, unread badge accessibility, notification-permission cooldown
+  sharing, responsive archive grid, lifecycle-safe QR decode, post-comment
+  feedback; web short-lived revalidation for unversioned assets and group-call
+  busy feedback.
+- Group read receipts: message bubbles show per-member read watermarks and
+  read summaries, Inbox sync carries the new receipt fields, and Web Social
+  chat renders matching receipt labels and updates.
+- Transactional email: welcome email after Google OAuth account creation and
+  announcement email broadcasts for important notices and app updates, with
+  category selection and per-release deduplication.
+
+See [the release notes](docs/release-notes/v1.2.103.md).
+
+## [1.2.102] - 2026-12-22
+
+- Android friend-making, chat bubble and accessibility polish:
+  - Chat bubbles and menus: incoming-only mention highlight (own `@all`
+    bubbles keep normal outgoing fill), framed `[Sticker]` fallback for
+    unknown stickers with borderless valid stickers preserved across partial
+    binds, wider `matchConstraintMaxWidth` bubble cap for large system font
+    sizes, wrapping message-action captions without truncation, diff updates
+    for encryption/disappearing changes, bubble-mode menu filtering and a
+    `Schedule send` action placed above the fold for non-E2EE chats, and
+    unread-summary dismissal watermark persisted across recreation.
+  - Friends, contacts, labels and invites: 48dp letter-rail cells, per-name
+    TalkBack labels on invite join Approve/Reject rows with unknown-name
+    fallback, invite status/error region above the link card, safe dismissal
+    of expiry/max-uses/revoke dialogs on rotation and post-show destructive
+    styling, label creation/edit dialogs kept open on async server rejection
+    (duplicate name) with field error and typed name retained until success,
+    in-place checkbox assignment updates that preserve focus, wallpaper preset
+    selection state descriptions, fading edge and working `Dim` slider on
+    non-default presets, and clean My QR / Scan QR sheets.
+  - Share sheet and accessibility: Share-to-chat and forward-to-chat sheets
+    capped at 80% screen height with flex lists above the IME and no double-lift
+    keyboard padding (forward search no longer collapses the target list when
+    the keyboard opens);
+    bottom-nav unread badge announces count without literal `"null"`, voice
+    speed button announces its current speed, waveform supports TalkBack
+    click/scroll/progress actions, send button exposes tooltip and
+    long-click action, locale-aware relative timestamps, Back consumed while
+    an incoming call is ringing, clearer `ACCOUNT_SUSPENDED` handling without
+    forced token-refresh logout loops, and snackbars anchored above the
+    create-group FAB.
+- Full-product UX, server, admin and web hardening:
+  - Admin safety report triage queue (`GET /api/v1/admin/reports` and
+    `POST /api/v1/admin/reports/{reportId}/resolve` for staff, `no-store`)
+    with Admin Web Reports page, richer Audit/IP filters, alert legacy
+    reveal capability, Overview 7/30/90-day range and User drawer fixes.
+  - Schedule draft guard: block saving a schedule-send draft while editing
+    an existing message and bound future clock-skew drift in scheduling.
+  - Server boot fix: run Flyway timeout `init-sqls` as one semicolon-delimited
+    statement so Spring Boot's space-joined `initSql` is valid on `prod` startup
+    (covered by a real PostgreSQL `FlywayAutoConfiguration` test).
+  - Server hardening: Flyway `V85__admin_investigation_indexes.sql` and
+    `V86__rag_backfill_checkpoint.sql` additive migrations, envelope size cap,
+    `HandlerMethodValidationException` handling,
+    `CallException` `Retry-After`, RAG metrics counters, translation cache
+    and translation limit retention jobs, route-authz matrix and
+    `RetentionJobsIT` coverage registration, plus cross-client UI/UX fixes on
+    Web Social, delete-account/download/join pages, Admin dialogs and
+    Desktop Google OAuth/offline lifecycle.
+
+- Full-product audit hardening (2026-12-22):
+  - Server: Flyway `V85` investigation indexes, `V86` RAG backfill
+    checkpoints (`rag_backfill_state`), and `V87` scoped partial edited
+    index; RAG backfill
+    resumes persisted sweep/incremental/edited passes instead of rescanning
+    from newest each tick; `prod` Hikari statement/lock timeouts and dedicated
+    Flyway connection; E2EE envelope cap 40; `CallException` 429
+    `Retry-After`/details; `HandlerMethodValidationException` 400; translation
+    cache/limit retention jobs plus post-save refusal cache cleanup and
+    viewer-scoped admission checks; `legacyRevealEnabled` on alert pages;
+    case-insensitive audit target-type filter; `/api/v1/admin/reports` safety
+    report queue (`USER`/`MESSAGE`/`CONVERSATION`, audited resolution).
+  - Admin Web (`/admin`): Reports page with deep links; content-signal
+    Open author/Hide actions; audit target-type/from/to filters + IP column;
+    Overview 7/30/90-day selector + per-window cache + content-safety queue;
+    per-user session revocation, rate-limited user notices with history,
+    and report triage workflow controls;
+    full 27-counter RAG panel; System health app version, provider-aware
+    storage, alert/content-safety queue panels; deleted-account activity
+    history, optional revoke/unsuspend reasons, admin-demotion danger confirm,
+    `?userId=` deep link; E2EE `settingsUiEnabled` tri-state; rebuilt bundle.
+  - Android: singleTop deep-link reuse + notification singleTop; guarded
+    image-picker launches; paged jump diff-commit race fix; `pinsFlow`
+    short-circuit when empty; mention span cache; People info dialog
+    lifecycle; ChatBubble saved-state retry; async notification-channel label
+    refresh; inbox local-hidden filtering moved out of render.
+  - Web/Desktop: unified `social.theme.v2` theme key with legacy migration
+    and OS dark fallback; media data policy gates Shorts adjacency prefetch
+    and feed video auto-load/autoplay for saveData/slow network/low memory/
+    reduced motion; landing hero srcset/sizes + eager LCP preview; reaction
+    pill WCAG AA contrast; chat/shorts/time accessible names; password byte
+    copy; prefetch policy conservative for unknown coarse-pointer devices;
+    desktop window bounds/preferences persistence and language-aware offline
+    page.
+  - Ops/docs: `docs/operations/deploy-azure.md`, primary/backup topology
+    updates, backup/restore drill checklist, observability/proxy-trust notes,
+    RAG eval safety/citation fixtures and offline scorer.
+  - Follow-up hardening: REST E2EE send DTO accepts the documented 40-envelope
+    ceiling (MVC tests for 40 accepted / 41 rejected); missing `/admin/assets/*`
+    requests return 404 instead of the SPA HTML shell; Android feed video
+    autoplay re-evaluates on entry/resume/list commit while respecting manual
+    pause and ProfileEditSheet drops duplicate insets; Compose forwards the
+    translation-retention keys and migration docs cover V83-V87.
+
+See [the release notes](docs/release-notes/v1.2.102.md).
+
+## [1.2.101] - 2026-12-22
+
+- Runtime E2EE (v1 & Ed25519-signed v2) and ADMIN-only control plane:
+  - Server adds Flyway `V84__e2ee_admin_settings.sql`, `E2eeSettingsService`
+    (with optimistic concurrency and mandatory audit reasons), read-only
+    `GET /api/v1/e2ee/policy`, 6 ADMIN-only `/api/v1/admin/e2ee/**` routes,
+    `requireV2` enforcement (`E2EE_V2_REQUIRED`), configurable 1–20 device cap,
+    batched conversation member lookups, and
+    `MessageService.postAdminSystemMessage(...)` for non-member emergency
+    disablement. Zero backdoors: no private keys or decrypted content exposed.
+  - Admin Web (`/admin`) adds the ADMIN-only `/e2ee` page, User Detail E2EE
+    public-key fingerprint metadata and revocation, Overview E2EE summary card,
+    and Audit quick action presets with `?action=` deep-linking in EN/VI.
+  - Android reads `GET /api/v1/e2ee/policy` (30s TTL, fail-closed) to gate
+    the Encryption menu item and lock icon while keeping `release`
+    `BuildConfig` flags `false`, shows `v2 signed` / `v1 legacy` badges and
+    short SHA-256 fingerprints per device, and localizes `E2EE_V2_REQUIRED`.
+- Includes Android Friends & Contacts polish (responsive filter chips, stable
+  alias editing, and accurate friendship state on friend-request actions) and
+  all `v1.2.100` instant update notifications.
+
+See [the release notes](docs/release-notes/v1.2.101.md).
+
+## [1.2.100] - 2026-12-22
+
+- Instant release notifications:
+  - Server adds Flyway `V83__app_update_announcement.sql` (`app_update_announcements`
+    singleton marker), FCM topic data push support (`FcmGateway`,
+    `GoogleHttpFcmGateway`, `MockFcmGateway`), and `AppUpdateReleaseAnnouncer`
+    to broadcast a compact pointer-only `APP_UPDATE_AVAILABLE` push to topic
+    `app_updates` once per strictly higher `latestVersionCode` when FCM is
+    enabled.
+  - Android reduces the foreground update check cooldown from 6 hours to 1
+    minute, subscribes asynchronously to `app_updates` when Firebase is
+    configured, posts a localized `app_updates` system notification (with
+    per-version deduplication and `POST_NOTIFICATIONS` checks), refreshes
+    authoritative metadata from `GET /api/social/v1/config` immediately on push
+    receipt, and opens the update dialog directly when tapping the notification
+    (even if a previous banner was snoozed).
+- Includes all v1.2.99 changes: Android Friends landscape/shape polish, Spring
+  Boot 4.0.11 (Tomcat 11.0.30) and desktop dependency overrides.
+
+See [the release notes](docs/release-notes/v1.2.100.md).
+
+## [1.2.99] - 2026-12-22
+
+- Android friends polish on top of v1.2.98: the Friends screen now keeps
+  search results and row actions visible in landscape and short viewports
+  (width-aware layout dimensions), and friend-row buttons inherit the shared
+  app button shape.
+- The People list refreshes after adding a friend from the author profile
+  sheet, so the Sent list updates without reopening the screen.
+- The add-contact format error scrolls into view above the keyboard while the
+  Search and Cancel actions stay reachable.
+- Stabilized the GroupCallChannel reply timeout for slower CI runners.
+- Includes all v1.2.98 changes: Android People/Friends parity with Add friend,
+  UI/UX fixes, Spring Boot 4.0.11 (Tomcat 11.0.30) and desktop dependency
+  overrides. Verified with Android unit/lint/compile gates, emulator runtime
+  verification with disposable accounts cleaned up, dependency scans and CI.
+
+See [the release notes](docs/release-notes/v1.2.99.md).
+
+## [1.2.98] - 2026-12-22
+
+- Android gains web parity for people suggestions: a new Friends/People screen
+  (`feature/people`) backed by `GET /api/v1/friends/overview` with Suggestions,
+  Requests (count badge), Sent and Friends tabs; Add friend, Hide, Accept,
+  Decline, Cancel request and Message actions; local diacritic-folded name
+  search; loading, empty, retry, stale (404/409) and cooldown (429) states;
+  session-epoch-bound requests; EN/VI copy; and a11y-labelled rows. It is
+  reachable from a new Contacts "Friend suggestions" entry and an Activity
+  "Find friends on NexaChat" button.
+- Android user details now offer a `Kết bạn` / Add friend request action next
+  to Message and Add contact, with inline sent/error/cooldown feedback; the
+  add-contact dialog validates phone/email input with a specific format error.
+- UI/UX fixes from static and emulator audits: voice-recording cancel hint no
+  longer clips; bottom navigation gets a distinct high-contrast selected pill
+  and icon tint; Inbox and Contacts keep usable list viewports in landscape
+  (compact Inbox header, scrollable Contacts side pane); Inbox unread counts no
+  longer double during initial history replay; Inbox search hint stays
+  single-line; Inbox title avoids trailing badges at large fonts; chat header
+  keeps more room for short names below 400dp (video call in overflow) and
+  announces title + subtitle to TalkBack; long failed-message metadata wraps;
+  Activity rows merge body, time and unread state for a11y; friend-request
+  dialog uses binary Accept/Decline without a duplicate Cancel; My QR sheet
+  buttons stack so labels never truncate; QR/profile edit/posting/camera
+  dialogs and controls get IME, insets, permission-settings, state-restoration,
+  disabled-state and localized framework-copy fixes; group add-member sheet
+  shows inline loading/error; create-group empty state offers Find people;
+  feed skeleton announces loading; group info uses "On" instead of "All".
+- Desktop dependency hygiene: npm overrides pin `plist` 5.0.1 and
+  `app-builder-lib`'s `semver` 7.8.6 so `npm audit --audit-level=high` reports
+  zero vulnerabilities and CI dependency-audit stays green.
+- Server dependency hygiene: Spring Boot 4.0.11 upgrades embedded Tomcat to
+  11.0.30 (fixes GHSA-hjgg-fgrg-v37h), Spring Framework 7.0.12 and Spring
+  Security 7.0.10; the dependency CVE gate reports no un-reviewed advisories.
+- Verified with new People repository/ViewModel/search/layout tests, UI/UX
+  regression contracts, Android unit/lint gates, server dependency scan, CI
+  release checks, and emulator runtime verification on an isolated AVD with
+  disposable synthetic accounts cleaned up (see plan report).
+
+See [the release notes](docs/release-notes/v1.2.98.md).
+
+## [1.2.97] - 2026-12-21
+
+- Android chat bubbles are redesigned with a polished Messenger-style
+  silhouette and grouping: 22dp outer radius, 10dp merged corners between
+  consecutive messages from the same sender and an 8dp tucked tail corner on
+  the last/only bubble, tighter 1+1dp spacing inside a sender run and 5+5dp
+  between groups, mirrored for RTL.
+- Outgoing bubbles render a two-stop gradient derived from the selected
+  ChatColor for day and night (lighter top-start capped so every stop keeps
+  white text at >=4.5:1 contrast, deeper bottom-end) with subtle 2dp elevation;
+  incoming bubbles use the soft surface with a 1dp tonal outline and 1dp
+  elevation. Error, pulsing, mention-highlight and tombstone states remain
+  distinct and contrast-safe.
+- Messenger-style identity: incoming sender avatars now sit at the bottom of
+  the last (or only) bubble in a sender group (sender names remain above the
+  first), direct chats stay clean, and messages inside a group read as one
+  continuous bubble run.
+- Bubble details polished: subtle in-bubble metadata/receipts (14dp icons,
+  80% white tint on outgoing, tonal tint on incoming), floating reaction pills
+  overlapping the bubble edge with 4dp elevation, rounded 14dp translucent
+  reply quote with accent bar, 20dp rounded borderless media/album grids, and
+  coherent voice/file/sticker/tombstone/error styling. All full and partial
+  rebinds, E2EE/decrypt placeholders, reply/edit/recall, a11y descriptions,
+  touch targets, large fonts and dark mode are preserved.
+- Verified with expanded unit/contract/contrast tests (all 8 ChatColors in day
+  and night, gradient stop contrast, corner/tail/RTL policy, avatar grouping,
+  meta tint, partial rebinds, borderless media) and emulator screenshots in
+  light/dark, direct/group, reply/reaction/media and 1.5x font.
+
+See [the release notes](docs/release-notes/v1.2.97.md).
+
+## [1.2.96] - 2026-12-21
+
+- Android runtime fixes from the full bug-hunt scan:
+  - Chat bubble backgrounds now resolve their opaque fill color from the live
+    message/theme state before shape/tint, restoring readable outgoing and
+    incoming bubbles in light and dark themes (including partial rebinds,
+    tombstones and borderless media rows).
+  - First group call no longer blocks the window on cold WebView/Chromium
+    initialization: `GroupCallActivity` draws a localized loading screen first
+    and creates the WebView after the first frame/focus settles, while a
+    one-shot best-effort WebView warmup runs in idle/background time after the
+    host screen is interactive. Origin lock/CSP/permissions remain unchanged.
+  - Feed landscape uses a dedicated split layout with a pinned toolbar,
+    scrollable controls pane and weighted list so posts never collapse to zero
+    height; `ErrorStateView` scrolls to keep Retry reachable on short windows.
+  - Shorts landscape is usable: the dock stays hidden, feed tabs move inline
+    when space allows, video/side details/actions/scrubber fit the window and a
+    toolbar back button returns to the previous screen.
+  - Post composer media actions wrap onto multiple rows at 1.5×/2× font scale
+    without clipping Add video/Camera; offline Shorts comment sends show an
+    inline error banner above the composer while preserving the draft and
+    retrying with the same client id.
+  - Shorts deep-link state no longer forces For You over retained Following
+    clips after back-stack view recreation/rotation; reaction picker uses the
+    latest reactions after REACTIONS partial rebinds; tombstone rows restore
+    standard padding; group-call notification channels refresh their labels on
+    language changes.
+- Web fixes: chat message and Shorts comment retries reuse their pending
+  client id across ambiguous failures (no duplicate messages/comments); stale
+  Shorts comment resets merge locally confirmed comments; malformed 200 join
+  responses during group-call recovery are validated inside the retry path;
+  added missing `chatGroupInfoBtn` translations and wired the Friends intent
+  prefetch target.
+- Server fixes: Notes uploads hold one `UploadAdmission` permit (service
+  layer only); `If-None-Match: *` no longer returns a fabricated variant ETag
+  before rendering for notes/avatar/feed variants (exact-tag fast 304 stays,
+  wildcard 304 only after a renderable variant is resolved); block/unblock
+  endpoints are rate-limited to 60/minute per user before any state change.
+- Documentation aligned with current migrations (V1–V82 with V80/V82 rows),
+  flavored Gradle test/lint tasks, Admin Console stack versions, Room v24,
+  Android notices, Play Data Safety permissions and Azure-primary storage /
+  backup limitations; e2e README Room version corrected.
+
+See [the release notes](docs/release-notes/v1.2.96.md).
+
+## [1.2.95] - 2026-12-21
+
+- Android group-call ongoing notifications now follow the effective media:
+  when a video call falls back to voice on a camera-less device, the
+  ForegroundService notification and Return intent switch to the audio title
+  and `video=false` with the same notification id, without restarting the
+  service. The ongoing notification requests immediate foreground-service
+  display and Android 16+ promoted-ongoing Live Update treatment with a short
+  critical text ("Call"/"Gọi") and `POST_PROMOTED_NOTIFICATIONS`, while keeping
+  the silent low-importance channel.
+- Android post composer previews now decode a bounded, aspect-preserving image:
+  dimensions and EXIF orientation are read header-only off the main thread and
+  Glide loads an `.override()` target capped at the screen width and 320dp tall
+  preview (with a 2× target-area downsample cap). A 12MP 4000×3000 photo no
+  longer decodes near full size (~40MB peak → ~3MB); very tall images are
+  capped around ~10MB. Preview height adapts per photo and keeps the existing
+  rounded clip, carousel, remove and edit behavior.
+- Android release APK/AAB now package a compiled baseline profile and startup
+  profile (99 class + 298 method baseline rules; 288 startup rules verified
+  against the DEX and enforced by a contract test) so ProfileInstaller/ART can
+  optimize startup and first-screen code paths. Cold-start benefit is not
+  claimed from emulator measurements; validates on physical arm64 devices.
+
+See [the release notes](docs/release-notes/v1.2.95.md).
+
+## [1.2.94] - 2026-12-21
+
+- Group-call lease recovery now retries through longer network outages instead
+  of ending the call when the automatic rejoin fails while the device is still
+  offline. It keeps showing Reconnecting, retries with bounded backoff (up to
+  about a minute from the last lease renewal), skips the Android active probe
+  after the first attempt so the bridge channel can retry join, retries
+  immediately when the browser/app comes back online or visible, and resumes
+  polling/capture with a fresh session once the network returns.
+
+See [the release notes](docs/release-notes/v1.2.94.md).
+
+## [1.2.93] - 2026-12-21
+
+- Group calls are more resilient on flaky networks and Android: Android rooms
+  now use the same active-room probe and bounded automatic rejoin as web when
+  the 25-second lease is lost (for example after a network stall longer than
+  the lease watchdog) instead of ending the call. Online/visible resume wakes a
+  stalled poll immediately, ICE disconnection/failure triggers bounded ICE
+  restarts (including an answerer restart request for asymmetric failures),
+  invalid single ICE candidates are isolated, and the initial join retries
+  transient failures once.
+- Joining a group video call on a device without a usable camera now falls back
+  to a voice call with a clear localized notice while still receiving remote
+  video, instead of failing with only a Close button. Android forwards the
+  effective join video flag to the server, audio mute no longer lets a
+  transient remote video-track mute hide the video tile, and full signal
+  queues still deliver the latest mute/camera state.
+- Server group-call fixes: idempotent join no longer returns a session deleted
+  by a concurrent leave/cleanup, leave serializes on the same conversation lock
+  used by join/member changes to avoid contradictory room-state events, and
+  removing a seated member now publishes the updated/ended group-call event.
+- Android group-call host hardening: session-bound `active` probe and armed
+  recovery join, idempotent room disposal, safe unknown-room notification
+  leave teardown, and debug-only WebView remote debugging/console forwarding
+  for diagnosis.
+
+See [the release notes](docs/release-notes/v1.2.93.md).
+
+## [1.2.92] - 2026-12-21
+
+- Android Shorts comments open in an in-place TikTok-style dark bottom sheet
+  over the playing video: paginated comments, add/reply/react, edit/delete own
+  comments, report, author profiles, live count synced to the Shorts rail,
+  keyboard-aware composer, draft/edit restore across rotation, and back closes
+  the sheet before leaving Shorts. Compact, landscape and large-font fallbacks
+  are supported and localized.
+- Android Shorts adds a centered TikTok-style Following | For you segmented
+  control. Following loads short videos from followed authors with pagination,
+  stale-response guards, localized empty/error/rate-limit states and a Watch
+  For You action, and remembers the selected tab across rotation.
+- Android bounds Glide's memory cache and bitmap pool from the process heap
+  class instead of screen-derived defaults, lowering retained decoded-image
+  memory on low-RAM, FHD+ and QHD+ devices while keeping disk caching,
+  authenticated loading and no-store rules unchanged.
+- Notes images support authenticated resized variants (`?w=320|640|960`) with
+  strong ETags, conditional 304 responses, bounded in-memory caching and
+  best-effort full-size fallback. Web Notes cards and quotes load the 320px
+  variant and dialog previews upgrade to 640px, cutting note photo bytes by
+  roughly 60-90% on typical uploads.
+- Web post-login feature prefetch is now polite: it waits for the first feed
+  page to settle and an idle window, scales the warmed feature set by
+  connection/device tier (skipping on save-data, reduced-data, offline, 2g or
+  1 GB devices and omitting the heavy Chat graph on 3g/2 GB devices), defers
+  while hidden, and warms a feature on hover/focus/touch intent.
+
+See [the release notes](docs/release-notes/v1.2.92.md).
+
+## [1.2.91] - 2026-12-20
+
+- Web Shorts keeps the previous/next navigation rail in its original vertical
+  placement and 44px size beside the comments panel when comments are open.
+- Android Shorts is redesigned as a TikTok-style immersive feed: edge-to-edge
+  video with the app dock hidden while viewing (restored on leave), glass back,
+  title and mute controls, white-ring avatar, TikTok-style heart/like with
+  reaction picker and counts, comments, labeled Share/Original actions, author
+  and caption with Show more, a thin draggable progress line, and double-tap
+  heart burst. Compact, landscape and large-font fallbacks remain usable and
+  localized; a landscape layout crash was fixed.
+- Android Shorts swiping is smoother: pooled ExoPlayer instances are recycled
+  and reused instead of rebuilt during swipes, preload settle time is shortened,
+  and pager caching/overscroll are tuned.
+
+See [the release notes](docs/release-notes/v1.2.91.md).
+
+## [1.2.90] - 2026-12-20
+
+- Web `/social` now lazy-loads heavy features (Chat, Shorts, Notes, Account,
+  author and report dialogs) and their feature CSS on demand or after sign-in
+  idle, cutting the signed-out initial module graph from 86 to 22 modules and
+  roughly two-thirds of JS transfer.
+- Small avatars load resized 160w JPEG thumbnails from the new allowlisted
+  avatar variant endpoint while profile photo viewers and covers keep the full
+  original.
+- Sign-in uses BCrypt cost 10 (~4× faster verification) with transparent
+  rehash-on-login for existing cost-12 password hashes.
+- Android cold start defers non-critical channel labels, map config, call
+  signaling, ephemeral subscriptions and Room/SQLCipher opening off the main
+  path; Feed/Chat adapters cache bindings/views/theme colors and apply partial
+  payload updates with exact expiry timers instead of periodic whole-list remaps.
+- Server inbox hydration collapsed from 12 serial queries to at most 5; group
+  call poll runs as one SQL statement with conditional lease renewal and
+  `/active` as one read-only statement.
+
+See [the release notes](docs/release-notes/v1.2.90.md).
+
+## [1.2.89] - 2026-12-20
+
+- Web reloads are smoother: signed-in reloads paint a private-data-free workspace
+  skeleton from a boolean hint, the signed-out welcome layout is reserved, static
+  assets use stale-while-revalidate caching, the welcome preview has responsive
+  640w/960w variants, and the chat empty-state icon no longer triggers a CSP mask
+  error.
+- Feed cards load 640w JPEG variants from the new allowlisted image sizing
+  endpoint while the lightbox keeps the full-size original; Shorts load only the
+  active clip first and prefetch adjacent clips after playback starts.
+- Group-info call cards update immediately over STOMP and poll less while
+  connected; call setup coalesces ICE candidates so typical setup sends one
+  candidate batch; Android caches the access token in memory and applies the same
+  realtime-aware call polling cadence.
+- Ask AI caches unanswerable outcomes for a short, revision-bound TTL, matches
+  normalized summary paraphrases under the lexical provider, and uses a faster
+  cache-hit path with combined rate-limit and response-scope queries.
+
+See [the release notes](docs/release-notes/v1.2.89.md).
+
+## [1.2.88] - 2026-12-20
+
+- Restore browser caching for authenticated media and avatars so repeated
+  feed views reuse cached bytes instead of re-downloading them, and load only
+  the active language hero on the landing page.
+- Faster API health checks and RAG retrieval: cache the Flyway readiness
+  result briefly, add immutable avatar ETags/cache headers, and align full-text,
+  lexical and context-snapshot queries with PostgreSQL partial/GIN indexes.
+- Group calls send batched ICE candidates from the start and reconcile the
+  active-call banner over STOMP while connected, cutting signaling requests and
+  idle polling.
+- Android release artifacts ship arm64-v8a only, shrinking the direct release
+  APK by about 15 MB while debug builds keep x86_64 for emulators and tests.
+
+See [the release notes](docs/release-notes/v1.2.88.md).
+
+## [1.2.87] - 2026-12-20
+
+- Ask AI handles natural Vietnamese questions (including unaccented, mistyped,
+  glued and follow-up wording), grounds times and amounts faithfully, answers
+  summaries and action lists with grounded bullet points, and returns localized
+  clarification hints and follow-up suggestions.
+- Group voice and video calls are discoverable from the group chat and group
+  info with video-aware joining, resilient signaling and polling, and Android
+  keeps active calls alive in the background or with the screen locked.
+- Android Ask AI shows structured answers, provenance badges, richer sources,
+  follow-up chips and clearer recovery; profile photos respect system bars and
+  several profile, Activity, Shorts, group-info and timestamp polish issues are
+  fixed.
+- Web gets refreshed sign-in previews, confirmed sign-out from the account
+  dialog, a cleaner empty chat inbox and new-chat flow, safer emoji
+  auto-convert, Shorts comment reporting and richer Ask AI answers.
+- Seeded feed and Shorts media were regenerated without missing-glyph boxes,
+  friend suggestions no longer include staff or leftover test accounts, and new
+  RAG depth and Android layering guard tests protect future changes.
+
+See [the release notes](docs/release-notes/v1.2.87.md).
+
+## [1.2.86] - 2026-12-19
+
+- Improve Vietnamese conversation search for questions about places and
+  who performed an action. Distinguish missing evidence from failed AI calls.
+- Keep background indexing local and clarify how external AI handles
+  questions, summaries and translation.
+- Android restores the previous answer when regeneration is cancelled,
+  ties summaries to the active session and handles partial translations.
+- Desktop and web respect the retry delay and keep pending privacy changes
+  from being submitted twice.
+
+See [the release notes](docs/release-notes/v1.2.86.md).
+
+## [1.2.85] - 2026-12-19
+
+- Faster message loading across server, web, and Android:
+  - Server skips redundant conversation and membership scans during sync,
+    history, search, read/delivery receipts, pin lists, and attachment
+    downloads; batches V1 sync advisory locks and mutation/reaction probes;
+    and reuses caller visibility from already-loaded inbox members.
+  - Web lazy-loads off-screen chat images, audio, and video via
+    `IntersectionObserver`, skips redundant pin reloads during live STOMP
+    delta sync, fetches active and archived inbox lists concurrently, and
+    aligns sync batch caps to 50.
+  - Android aligns sync watermark batch caps to 50 and refreshes conversation
+    pins in parallel when opening a thread.
+- Render deployment Blueprint updated to reflect shared Azure Blob Storage
+  configuration (`deploy-render.md`, `render.yaml`).
+
+See [the release notes](docs/release-notes/v1.2.85.md).
+
+## [1.2.84] - 2026-12-19
+
+- Choose who can see each new feed post: Everyone, Friends (mutual contacts)
+  or Only me. Requires API migration V80. Web and Android show audience
+  labels and keep restricted publishing off the public route.
+- Android adds a staff notices reader with an unread badge and mark-read,
+  sends real friend requests from author profiles, shows a redesigned profile
+  with a single accessible toggle target per setting row, and keeps pinned
+  messages and Shorts author names readable at large text sizes.
+- Chat reaction buttons have larger touch targets and clearer state labels;
+  web feed photos load with reserved space, decode-before-swap and retry;
+  account identity rows expose sign-in methods clearly.
+- Security and reliability: rate-limit wallpaper photo uploads, direct chat
+  creation and AI opt-out writes; gate the desktop OAuth loopback relay and
+  Android Activity Center launch extras; owners can retract their own
+  comments and reactions after losing audience; staff notice acknowledgement
+  returns 204. Ask AI now advances its context watermark for RAG-indexed media
+  messages (`IMAGE`/`VIDEO`/`AUDIO`/`FILE`), invalidates caches and history
+  receipts for pre-existing media conversations (Flyway V79), and reports
+  `contextOmitted` for opted-out members whose eligible messages are media.
+- Admin audit refresh keeps loaded rows and shows an inline retry; desktop
+  offline recovery stops reporting "Still offline" while a retry is in flight;
+  Social settings link to account deletion.
+
+See [the release notes](docs/release-notes/v1.2.84.md).
+
+## [1.2.83] - 2026-12-18
+
+- Start Social and Android in light mode after upgrade, keep later theme choices
+  and simplify the composer. Share a post link from the web feed.
+- Reply and react to comments on both clients. Manage public covers from Android
+  and opt into private wallpaper sync. Requires API migrations V77 and V78.
+- Preserve focus and scroll position when returning to Social in Chrome.
+
+See [the release notes](docs/release-notes/v1.2.83.md).
+
+
+- Record authenticated message-monitor rejections before a reveal or timeline
+  succeeds. Use verified client IPs for monitoring and recognize the Render
+  IPv6 loopback proxy when resolving the Cloudflare client address.
+
+- Block AI crawlers at the Vercel edge (AI Bots managed ruleset) and advertise
+  the opt-out in robots.txt, `X-Robots-Tag` and `Content-Signal` headers.
+- Add AI-agent policy files (`ai.txt`, `llms.txt`, RFC 9116 `security.txt` and
+  its root copy), extend `robots.txt` to coding and crawling agents, serve all
+  policy text as `text/plain`, and enforce a Vercel Firewall custom rule that
+  denies additional AI agent, coding-assistant and AI-crawler user agents.
+- Deepen AI-agent deflection and anti-scanning hardening: bilingual Markdown
+  policies (`ai-policy.md`, `security.md`), the `__usage_ai-training` robots
+  preference token, disallowed trap paths, edge denial of common
+  vulnerability-scanner paths (plus internal `/check.py`), per-IP rate
+  limiting on session endpoints, `noindex` on admin/invite/API routes, and
+  `site/.vercelignore` so internal tooling such as `check.py` is no longer
+  deployed publicly.
+- Ask AI blocks explicit prompt-injection questions with
+  `notFoundReason=PROMPT_INJECTION` before calling the provider, rejects
+  system-prompt/delimiter echoes, and counts blocked attempts in RAG stats.
+- Ask AI adds retrieval-only LLM query expansion for long conversations and
+  same-language prefilter misses, recovering distant facts asked in another
+  language or with different words while keeping the original question.
+- Ask AI gives broad recap/summary questions a larger context budget, skips
+  expansion for receipt-verified follow-up rewrites, and searches expanded
+  queries with a widened lexical term limit.
+
+## [1.2.82] - 2026-12-17
+
+- Match Android Shorts captions to Social web with a two-line preview and
+  inline Show more. Tap the caption to expand or collapse it. A new clip
+  starts collapsed, while reaction updates preserve the current reading position.
+
+See [the release notes](docs/release-notes/v1.2.82.md).
+
+## [1.2.81] - 2026-12-17
+
+- Default Android and mobile Social to a white canvas. Preserve saved appearance preferences.
+- Restore Like on feed posts. Tap to react or remove your choice, hover or hold
+  to pick another reaction, or press Down Arrow on the web.
+- Show offline friends below active friends on Social home with shared search
+  and the same presence visibility rules for both groups.
+- Match Android launcher and splash artwork to the NexaChat speech bubble.
+- Improve the admin overview, navigation and narrow-screen layouts.
+- Close the account panel on backdrop clicks and keep unsaved public profile
+  text in memory for the current session.
+
+See [the release notes](docs/release-notes/v1.2.81.md).
+
+## [1.2.80] - 2026-12-17
+
+- Enlarge the NexaChat monogram on a flat speech bubble in the selected accent.
+- Mobile web and Android now use a compact floating navigation bar with equal
+  touch targets, a highlighted current tab and a circular profile avatar.
+  All five destinations, localized accessibility names and unread counts remain.
+
+See [the release notes](docs/release-notes/v1.2.80.md).
+
+## [1.2.79] - 2026-12-17
+
+- Keep the pink plum default on web and Android. Apply saved accents to the logo, send buttons and unread badges.
+- Keep the feed in place on narrow screens while active friends refresh after a tab switch.
+  Improve navigation, search and composer spacing at large font sizes.
+- Post MP4 videos up to 25 MiB on Android and the web. Start group calls directly
+  from chat and see Ask AI prompts tailored to the conversation.
+- Separate feed controllers, Social stylesheets and Android chat search, calls,
+  attachments and translations. Let language choices wrap at large font sizes.
+
+- Ask AI: cross-lingual questions answer in the question's language; recaps,
+  action-item questions and natural member-name questions reach the provider;
+  paraphrased lookups with a strong majority term overlap are no longer
+  rejected by the provider-first prefilter.
+- Ask AI: hard follow-ups such as "Mọi người đã thống nhất được những gì?" and
+  "Chuyến đi Đà Lạt kéo dài mấy ngày?" now reach the LLM; member names written
+  in a question map to the prompt's sender labels so questions about a specific
+  person can be answered, and clock times keep their source-hour number so a
+  faithful translation is not rejected by numeric grounding.
+
+See [the release notes](docs/release-notes/v1.2.79.md).
+
+## [1.2.78] - 2026-12-16
+
+- Choose reactions from a floating emoji row on messages and posts.
+  Hover on the web or press and hold on a touchscreen. Counts appear
+  only after someone reacts.
+
+See [the release notes](docs/release-notes/v1.2.78.md).
+
+## [1.2.77] - 2026-12-16
+
+- Open group info on Android or Social to start or join an audio or video room,
+  browse shared content and manage notifications, themes and photo saving.
+- Search the inbox, hold a conversation for actions, and use the new five-tab
+  navigation. Profile settings are grouped by task.
+- The default palette uses softer plum and pink tones. Custom colors remain available.
+
+- Chat options on Android and web include per-device colors, wallpaper,
+  group photos for admins and confirmed removal from the local inbox.
+- Group chat shows the sender's photo and identifies who is typing.
+  Large photos are resized before upload where supported.
+- Web chat uses the available screen, starts in light mode, keeps the
+  composer focused after sending and includes a sticker picker.
+- Android suppresses system message and social notifications while a
+  screen is visible. Background devices can receive data notifications
+  independently of another device's chat focus.
+
+See [the release notes](docs/release-notes/v1.2.77.md).
+
+## [1.2.75] - 2026-12-16
+
+- Android reuses the running app when you open a message notification.
+  Web notifications open the conversation in the current session.
+- On Android and web, hold and slide to choose a reaction or tap a count
+  to see who reacted. **My posts** adds search, edit and delete shortcuts.
+- Rounded chat bubbles on both platforms. Web chat displays Android
+  stickers and separates quoted messages from replies.
+- Tap the flame in an Android direct chat to manage streak reminders.
+
+See [the release notes](docs/release-notes/v1.2.75.md).
+
+## [1.2.74] - 2026-12-16
+
+- Added eight per-device color presets in web Settings and Android Profile.
+  They adapt to light and dark modes and preserve custom chat colors.
+- Web and Android warn locally about possible scams and exposed credentials or
+  identity details. V69 adds a separate high-risk list for administrators.
+  New signals expose only the risk category and a random reference by default.
+- Web Social now suggests people to connect with and lets you manage invitations,
+  hide suggestions and start chats from Friends. Android users can accept or
+  decline requests from Activity. Acceptance adds both people to each other's
+  contacts and can make their phone numbers visible to each other.
+- Added friend request and acceptance notifications, request limits and the
+  V68 database migration for invitations and hidden suggestions.
+- Improved Web Social tab returns, group creation and narrow layouts for
+  feed filters, account details and registration.
+- Improved Android group selection, large-text sign-in and Short Videos layouts,
+  contact heading accessibility and update cancellation when leaving a screen.
+- Separated web chat event handling, data loading and navigation. Android
+  Activity now keeps pagination and invitation state in a ViewModel and maps
+  transport data to immutable rows in a repository.
+
+See [the release notes](docs/release-notes/v1.2.74.md).
+
+## [1.2.73] - 2026-12-16
+
+- Web Social UX polish (#581):
+  - Converted message action menus and reaction pickers into zero-footprint floating
+    popovers (opening upward on bottom rows, hiding actions while picking emojis,
+    and cleaning up state on outside click or Escape).
+  - Stabilized tab switches and foreground resumes by reserving scrollbar gutter,
+    skipping redundant config DOM re-renders on `visibilitychange`, and only
+    re-rendering message threads returning from Feed when STOMP or delta sync marked
+    them dirty.
+  - Tailored Ask AI suggestion chips for direct chats (media/links/latest peer
+    activity) versus group discussions.
+  - Added a Create Group flow (`#chat-group-btn` / `#chat-group-panel`) wired to
+    `POST /chat/conversations/group` with member search, chips, validation, and
+    auto-open.
+- Android UX and real-time sync fixes (#577, #578, #580):
+  - Kept the Inbox empty state visible below the collapsing `AppBarLayout` header
+    and filtered tabs (#580).
+  - Improved two-device real-time sync consistency and inbox row behavior (#578).
+  - Fixed Android conversation settings layouts and large-font empty states (#577).
+
+See [the release notes](docs/release-notes/v1.2.73.md).
+
+## [1.2.72] - 2026-12-15
+
+- Added shared two-sided conversation wallpapers: presets and custom photos with
+  background dimming, synchronized live across Android, Web Social and Desktop;
+  retention cleanup and backups cover wallpaper images.
+- Android: improved media, sticker and Ask accessibility and gestures; protected
+  post and note drafts with discard/remove confirmations; kept uploads and photo
+  selections consistent; fixed login field reveal and language-dependent
+  timestamps. Multi-photo feed carousels now survive reactions and comments, and
+  Short Videos restores loaded clips after rotation.
+- Web Social and Desktop show a notice when a newer release is available,
+  linking to the official download page; dismissing it snoozes that release for
+  24 hours.
+- Hardened calls and privacy: web call sessions ignore E2EE invites, caller
+  identity and setup deadlines are enforced, missing call configuration fails
+  closed, camera swaps stay within their call, and large-group speaker matching
+  distinguishes similar names. Enabling E2EE now ends active live-location
+  sessions.
+- Admin sign-out now revokes rotated refresh tokens even when the tab closes.
+- Rebalanced the Render JVM memory split to 50% heap / 192m metaspace after production `OutOfMemoryError: Metaspace` restarts on 2026-12-15; documented the Render exit codes, monitoring and larger-plan path.
+
+See [the release notes](docs/release-notes/v1.2.72.md).
+
+## [1.2.71] - 2026-12-15
+
+- Fixed Android startup with databases encrypted by early development builds. Preserve the existing file and local drafts when upgrading.
+- Improved Android sign-in feedback, large-text layouts and summary navigation. Long scheduled messages can be expanded in place.
+- Ask AI on web and desktop can load older sources without losing a draft. Answers clear when history shows a recalled source, and sign-out clears private chat details.
+- Fixed rejected summaries when the AI returned extra valid list items. Kept encrypted locations private after chat encryption is switched off.
+- Tightened Google sign-in checks for admin access, added rate limits and upgraded the server to Spring Boot 4 with no remaining Maven advisory exceptions.
+
+See [the release notes](docs/release-notes/v1.2.71.md).
+
+## [1.2.70] - 2026-12-14
+
+- Added conversation-scoped Ask AI in Web Social and Desktop with per-message source cards, jump-to-message focus, and live invalidation on message edits or deletions.
+- Added an in-sheet summary language picker (`Auto`, `English`, `Vietnamese`), wrapping scope chips, and one-tap recent-20 fallback on Android, and kept the newest Ask AI answer visible above long citation lists.
+- Strengthened server cross-language summary prompts so requested output languages are honored reliably.
+- Added direct x64 Windows/Linux installer buttons on `/download.html` and improved mobile Admin Console active-tab reveal, 200%-text RAG counter wrapping, and skip-link placement.
+
+See [the release notes](docs/release-notes/v1.2.70.md).
+
+## [1.2.69] - 2026-12-14
+
+- On Android, translating a message that is already in your chosen language now says so instead of repeating the same text.
+- Summaries requested in a language different from the chat are written by AI in that language when AI is enabled; local summaries report the language of the quoted lines.
+- The Admin Console navigation shows every page on phones, and the console opens in Vietnamese when the browser uses Vietnamese.
+
+See [the release notes](docs/release-notes/v1.2.69.md).
+
+## [1.2.68] - 2026-12-14
+
+- Fixed a group chat issue where Ask AI could reuse another member’s answer and address the wrong person as “you”.
+- Improved retrieval of older messages when the question and chat use different languages.
+- On Android, kept the latest Ask AI source in view when typing a follow-up and clarified outgoing video calls on screen and in notifications.
+- Refined Android message spacing, large-text chat headers, profile actions and password reset instructions.
+
+See [the release notes](docs/release-notes/v1.2.68.md).
+
+## [1.2.67] - 2026-12-14
+
+- Ask AI can now cite individual messages when the same person sends several in a row, including older messages in long chats.
+- On Android, opening an Ask AI citation leaves room above the original message so the toolbar doesn't hide its first line.
+- Updated OpenTelemetry on the server and the tools used to build the Admin Console, package the desktop app and test Firebase rules. The Firebase rules tests now require Node.js 22 or later.
+
+See [the release notes](docs/release-notes/v1.2.67.md).
+
+## [1.2.66] - 2026-12-13
+
+- Ask AI names people in answers instead of anonymized sender labels.
+- Tidied Android chat, attachments, notes and Ask AI sources on small screens and with large text.
+- Kept NexaChat Social settings and notification panels on screen on phones, and clarified password and empty-inbox text.
+- Patched vulnerable server dependencies.
+
+See [the release notes](docs/release-notes/v1.2.66.md).
+
+## [1.2.65] - 2026-12-13
+
+- Made Ask AI templates editable on Android and improved the layout on small screens with large text.
+- Improved Vietnamese answers about event locations and task assignments.
+- Fixed a connection issue that could delay new messages after switching Android accounts.
+
+See [the release notes](docs/release-notes/v1.2.65.md).
+
+## [1.2.64] - 2026-12-13
+
+- Simplified mobile web conversations and kept drafts, media and location confirmations tied to the correct thread.
+- Fixed Android live sharing and QR navigation during interruption, account recovery and call cleanup.
+
+See [the release notes](docs/release-notes/v1.2.64.md).
+
+## [1.2.63] - 2026-12-12
+
+- Eliminated a presigned-upload finalization race and prevented account-deletion lock-order deadlocks; moved note storage I/O and BCrypt hashing outside DB transactions and bounded `LinkPreviewService` TCP/TLS deadlines.
+- Hardened Android splash/bubble deep-link routing, Camera2/OpenGL teardown, live-location serialization, and session-fenced preference queues.
+- Guarded duplicate email-link and location-dialog state in Web Social, resolved Electron permission origins strictly, and updated backup/CI hygiene gates.
+
+See [the release notes](docs/release-notes/v1.2.63.md).
+
+## [1.2.62] - 2026-12-12
+
+- Enforced fail-closed `/api/v1/files/**` authorization, verified-email-only admin elevation, ReDoS-safe alert regexes, and group admission fences across message edits/deletes.
+- Isolated Android conversation caches and background services by account session and routed signed-out `/user/` QR deep links cleanly through login.
+- Cleared prior session state on Web Social account switches and skipped session restore in Google OAuth popups.
+
+See [the release notes](docs/release-notes/v1.2.62.md).
+
+## [1.2.61] - 2026-12-12
+
+- Enforced 48dp touch targets on Android feed reaction pills and ensured TalkBack labels stay synchronized on the feed activity bell.
+
+See [the release notes](docs/release-notes/v1.2.61.md).
+
+## [1.2.60] - 2026-12-11
+
+- Eliminated N+1 per-conversation query fan-out on multi-watermark `POST /api/v1/sync` and blocked raw `notes/*` paths on `/api/v1/files/**` with `403`.
+- Scoped bilingual copy on `site/404.html` via `html[data-lang]`.
+
+See [the release notes](docs/release-notes/v1.2.60.md).
+
+## [1.2.59] - 2026-12-11
+
+- Extended rate limiting across attachment, feed, link preview, and Firebase routes, tightened input validation, and sorted multi-image lock acquisition order in `FeedService`.
+- Hardened Android view teardown safety, added sheet insets/retry states, and prevented action-button clipping on `320dp` screens.
+- Guarded Shorts keyboard shortcuts, restored focus on post action dialogs, and wrapped narrow-viewport Web Social headers cleanly.
+
+See [the release notes](docs/release-notes/v1.2.59.md).
+
+## [1.2.58] - 2026-12-11
+
+- Added `RagReranker`, full-candidate BM25 scoring, fallback LLM cascade, and BCP-47 tag parsing in `SummaryLanguage`.
+- Normalized Android Ask AI language requests to `"AUTO"` and added Regenerate and Helpful/Not helpful feedback actions.
+- Fixed `#lang-en` footer link visibility in `site/style.css` and `Escape` handling in Web Social Shorts comments.
+
+See [the release notes](docs/release-notes/v1.2.58.md).
+
+## [1.2.57] - 2026-12-11
+
+- Updated `RetentionFeedCleaner` for carousel attachments, improved LLM `json_object` fallback formatting, and bounded `ActivityController.markRead`.
+- Improved Android in-app APK downloads, MIME inference fallbacks, and Shorts author chat navigation.
+
+See [the release notes](docs/release-notes/v1.2.57.md).
+
+## [1.2.56] - 2026-12-11
+
+- Fixed Public Feed toolbar activity bell tinting and stacked Shorts right-rail actions cleanly on Android.
+
+See [the release notes](docs/release-notes/v1.2.56.md).
+
+## [1.2.55] - 2026-12-10
+
+- Preserved EXIF orientation for Android chat wallpapers and refined image/video bubble timestamps and duration badges.
+- Redesigned Web Social navigation (desktop underline tabs + mobile bottom bar), feed filters, and TikTok-style Shorts player.
+- Enforced structured output schemas for LLM conversation summaries.
+
+See [the release notes](docs/release-notes/v1.2.55.md).
+
+## [1.2.54] - 2026-12-10
+
+- Shipped Activity Center, 24-hour Note Stories with `CLOSE_FRIENDS` support, multi-photo feed carousels, 10-photo chat albums, 720p video compression, stickers, and chat bubbles.
+- Upgraded Ask AI with hybrid FTS + vector RRF retrieval, sender/time citations, and authenticated WebRTC TURN support.
+
+See [the release notes](docs/release-notes/v1.2.54.md).
+
+## [1.2.53] - 2026-12-09
+
+- Added Zalo-style location sharing across Android, Web, and Desktop with OpenStreetMap picker, static map thumbnails, and ephemeral live-location sharing.
+- Added authenticated OSM tile/Nominatim proxies and memory-only live-location fan-out on the server.
+
+See [the release notes](docs/release-notes/v1.2.53.md).
+
+## [1.2.52] - 2026-12-07
+
+See [the release notes](docs/release-notes/v1.2.52.md).
+
+## [1.2.51] - 2026-12-07
+
+See [the release notes](docs/release-notes/v1.2.51.md).
+
+## [1.2.50] - 2026-12-06
+
+See [the release notes](docs/release-notes/v1.2.50.md).
+
+## [1.2.49] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.49.md).
+
+## [1.2.48] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.48.md).
+
+## [1.2.47] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.47.md).
+
+### Fixed
+
+- AI summary, Ask and translation re-check the requester's current access, block
+  edges and source permissions before reusing cached context; peer-suppressed
+  messages no longer reach AI surfaces.
+- Google sign-in requires a valid token expiry and re-checks the active identity;
+  session refresh is fenced by the active session.
+- Admin proxy CSP and the Ask API contract are aligned.
+- Android and desktop show clearer recovery states: the desktop app recovers from
+  renderer crashes, and its offline page follows the system light or dark theme.
+- The download page opens NexaChat Web App from its primary action on iPhone
+  and iPad.
+- Social sign-up tabs work with arrow keys. Switching languages keeps the
+  current form draft and preserves shared links.
+- Social sign-in errors are translated instead of showing raw message keys, and
+  the Notes panel no longer blanks when a label is missing.
+- Android leaves rejected messages available for an explicit retry and waits
+  for a WebSocket response before attempting fallback delivery.
+- Android requests session revocation before clearing local credentials on
+  sign-out.
+- Android Feed can render the first reaction without closing, and Short
+  videos honor a reverse swipe while the next clip is loading.
+- Android containers no longer announce a generic description over their
+  children, and the app appears in the system per-app language settings (en/vi).
+- Android settings rows keep a single-line title and value at large text sizes.
+- Render auto-deploy is disabled and the service health check uses readiness;
+  the keep-warm workflow pings readiness through the public domain.
+
+## [1.2.46] - 2026-12-03
+
+See [the release notes](docs/release-notes/v1.2.46.md).
+
+### Changed
+
+- Improved the Android video call screen with clearer waiting and unavailable
+  video states, visible controls while reconnecting, and accessible microphone,
+  speaker, and camera states.
+
+### Fixed
+
+- The first tap or Enter press that reveals hidden call controls leaves the
+  call settings intact. A focused control remains available for keyboard use.
+
+## [1.2.45] - 2026-12-02
+
+See [the release notes](docs/release-notes/v1.2.45.md).
+
+### Added
+
+- Synced Web Messenger with STOMP 1.2 real-time events, polling fallback,
+  typing indicators, read/delivered receipts, reactions, replies, edits, recalls,
+  and authenticated image, audio, video, and file attachments inside
+  `site/social/`.
+- Electron desktop application (`desktop/`) for macOS, Windows, and Linux with
+  origin/permission restrictions, system tray, unread badge sync, and strict
+  offline recovery.
+- Standalone iOS Web App (PWA) manifest and icons plus OS-aware platform
+  detection and verified checksum downloads on the download page.
+
+### Fixed
+
+- Web Messenger wire contracts for sync watermarks, user search (`email`,
+  `phone`, `q`), paginated message history, suggested contacts, per-thread draft
+  and composer state isolation, optimistic message deduplication, history cursor
+  preservation, and STOMP handshake error recovery.
+- Desktop Electron preload execution under `sandbox: true`, exact local offline
+  URL verification, dynamic Messenger labels across language switches, and
+  Render WebSocket CORS origin fallback.
+- Android lifecycle, FCM wake-lock, `AiConsentRepository` active-call visibility
+  sync, and readable login/register labels at large font sizes.
+- Desktop release workflow concurrency, version alignment from release tags, and
+  draft staging so public releases always include signed Android APK assets.
+
+## [1.2.44] - 2026-12-02
+
+See [the release notes](docs/release-notes/v1.2.44.md).
+
+### Added
+
+- Web Social registration by email OTP or phone, forgotten-password recovery,
+  phone/email/Google linking, account settings, and a QR pairing card.
+- Persistent web Social sessions through an HttpOnly refresh cookie.
+- Development OpenAPI/Swagger endpoints (disabled in production).
+
+### Fixed
+
+- A password change no longer signs out the sessions it kept when another
+  device retries an already revoked refresh token.
+- Cookie session rotation is serialized across browser tabs.
+- Disabled Google endpoints answer 404 before request validation.
+- Web Google sign-in is hidden and gated until the OAuth client is configured.
+- Social touch targets are at least 48px.
+- Android chat header, inbox compose-button clearance, large-text settings row,
+  multi-line note editor, and untruncated compact buttons.
+- Firebase lease sweep failure logging and Render sweep cadence.
+
+
+## [1.2.43] - 2026-12-01
+
+See [the release notes](docs/release-notes/v1.2.43.md).
+
+### Changed
+
+- Android keeps the chat title, subtitle, and avatar stable during updates that
+  leave the header content unchanged.
+- The website and Web Admin load the font subsets used by the current language,
+  reducing the initial font download on Vietnamese screens.
+- Message sync v2 reads the conversation cursor bounds and highest message
+  sequence in the same database snapshot, removing a separate query per
+  conversation.
+
+## [1.2.42] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.42.md).
+
+### Changed
+
+- Android Short videos use a full-width portrait player with vertical swipe
+  navigation, tap-to-pause and a caption overlay.
+- The website introduces the Android APK and Web Social separately. Social
+  and Admin use clearer typography and controls at narrow widths.
+
+## [1.2.41] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.41.md).
+
+### Fixed
+
+- Android Social shows the empty search result directly below the search field,
+  including while the keyboard is open. Clearing the query restores the feed.
+- The Social search field, typed query, and clear button stay visible on
+  Android 8.0.
+- The Find people shortcut in Inbox stays visible on Android 8.0.
+
+## [1.2.40] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.40.md).
+
+### Changed
+
+- Android creates a shared location or contact card when the matching message
+  content is shown.
+- Web Social groups feed search, filters, and access to Short videos. Android
+  keeps long Short videos captions scrollable at large text sizes.
+
+### Fixed
+
+- Web Social clears outdated results when the feed filter changes.
+- The Web Short videos viewer keeps the current clip and its playback position
+  when loading the next clip fails and offers Retry.
+
+## [1.2.39] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.39.md).
+
+### Changed
+
+- Opening an Android conversation reuses the initial Inbox refresh.
+- Android creates a message's translation panel when there is translation state to show.
+- Sync reuses reaction locks already held for conversations that are up to date.
+
+## [1.2.38] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.38.md).
+
+### Added
+
+- Report a visible 24-hour Note from Android Inbox, Android Social or Web Social.
+- Web Admin can filter and assign short-video reports, moderate reported Notes,
+  and pause short-video visibility independently of video uploads.
+
+### Changed
+
+- Editing an Android chat draft updates the affected Inbox preview.
+- Web Social fetches images near the visible area and reserves space for
+  images with known dimensions.
+- Sync v2 skips the message read for an up-to-date cursor and still checks
+  for reaction updates.
+
+## [1.2.37] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.37.md).
+
+### Added
+
+- Watch eligible MP4 videos up to 90 seconds and 4 MiB in Short videos on
+  Android and Web Social. On Android, share a clip as a chat draft or open
+  its original Social post. Videos become unavailable when deleted or when
+  viewing access is lost.
+
+### Changed
+
+- Web Admin shows VI and EN directly and keeps the sign-in fields intact
+  when switching languages.
+
+## [1.2.36] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.36.md).
+
+### Added
+
+- Write one 24-hour Note for Everyone or Friends in Android Inbox,
+  Android Social and Web Social. Eligible viewers can reply in private chat.
+
+## [1.2.35] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.35.md).
+
+### Fixed
+
+- The Android group invite screen hides the preview card until group details
+  are available. The sign-in instruction uses the normal guidance color and
+  the app automatically returns to the same invitation after sign-in.
+
+## [1.2.33] - 2026-11-28
+
+See [the release notes](docs/release-notes/v1.2.33.md).
+
+### Fixed
+
+- Web Admin preserves unsaved Social announcement fields and switches when a
+  version conflict is followed by repeated reload failures. After a successful
+  Retry, untouched fields pick up the server values and actions use the latest
+  settings revision.
+
+## [1.2.32] - 2026-11-28
+
+See [the release notes](docs/release-notes/v1.2.32.md).
+
+### Added
+
+- Social posts and comments can now be edited by their authors, displaying an
+  `(edited)` indicator (`editedAt`), alongside accent- and case-insensitive
+  keyword search, author profile views and post filtering, a multi-emoji
+  reaction picker, optional report details, and author avatars.
+- Social video and attachment endpoints support HTTP `Range` byte-range
+  streaming (`206 Partial Content` / `416 Range Not Satisfiable`), and the web
+  proxy forwards same-origin author profile and file requests with `no-store`
+  cache protection.
+- Web Social and new video uploads remain disabled by default until enabled by
+  an administrator.
+
+### Changed
+
+- Unified the Tonal Plum light and dark palette, typography, and component
+  styling across Android Feed, Social Web, Join, and Admin Web, including a
+  light/dark theme toggle on Social Web and targeted updates that preserve
+  video playback and comment drafts.
+
+### Fixed
+
+- Ask handles conversational Vietnamese questions about what a named person
+  said, where or when something happened, and how many items are needed. It can
+  use times and counts written in words.
+- Tapping a citation opens the original message. Ask abstains when a fact is
+  missing or contradictory, or when its only source was recalled or excluded
+  from AI processing.
+- Admin Web hides the `/social` settings navigation from moderators with a
+  localized admin-only notice, retains unsaved draft changes per field on
+  settings version conflicts, shows inline title/body validation errors, and
+  fixes reported-video preview playback.
+- Backend API endpoints reject NUL bytes cleanly with `400 VALIDATION_FAILED`,
+  release database connections before streaming feed media from object storage,
+  set explicit `Cache-Control: no-store, private` headers on `/api/v1/files/**`,
+  and block non-sender reads of attachments on peer-suppressed messages.
+
+## [1.2.31] - 2026-11-28
+
+See [the Android release notes](docs/release-notes/v1.2.31.md).
+
+### Fixed
+
+- Ask answers Vietnamese place questions about a named person's own statement
+  and opens the original message.
+- Ask can use a confirmed reservation that gives the event date. It keeps
+  abstaining when the mentioned date belongs to the booking itself or the
+  available information is incomplete or contradictory.
+
+## [1.2.30] - 2026-11-28
+
+See [the Android release notes](docs/release-notes/v1.2.30.md).
+
+### Fixed
+
+- Ask grounds answers in source messages and abstains when conflicting facts
+  remain unresolved. Citations still open the original message.
+- Summary honors the explicit Local mode and preserves it when refreshing or
+  changing the time range.
+- Manual message translation allows more time for a slow response and shows a
+  timeout message that allows retrying.
+- Web Admin fits the moderation feed on narrow screens, restores keyboard focus
+  when dialogs close, and clears incomplete sign-in sessions when staff
+  verification fails.
+
+## [1.2.29] - 2026-11-27
+
+See [the Android release notes](docs/release-notes/v1.2.29.md).
+
+### Changed
+
+- In an active video call, the peer name, duration, and action row hide together
+  after a short pause. The first tap brings them back. Reconnection keeps the
+  actions available, including Hang up.
+- The video action row has a dedicated front/rear camera button next to the
+  camera on/off button. The preview mirrors the front camera and shows the
+  rear camera in its natural orientation.
+
+## [1.2.28] - 2026-11-27
+
+Android release focused on call recovery, offline chat, and navigating to
+message sources. See [the release notes](docs/release-notes/v1.2.28.md).
+
+### Changed
+
+- The peer name and video call duration appear at the top of the screen,
+  leaving the center clear for video.
+
+### Fixed
+
+- Android restores incoming video rendering in one-to-one calls and recovers
+  remote video when connectivity returns.
+- Chat preserves pending attachments and drafts across app restarts. It sends
+  queued attachments in order after reconnecting and clears the history retry
+  banner once history loads successfully.
+- Ask and Summary citations navigate to the source message, with accessibility
+  focus restored after the jump. The inbox fits larger text.
+- The server rejects revoked access tokens across REST and realtime and checks
+  current conversation membership before sending push notifications. New
+  regression coverage checks member-only attachment downloads.
+
+## [1.2.26] - 2026-11-25
+
+Android release focused on immersive in-call controls. See
+[docs/release-notes/v1.2.26.md](docs/release-notes/v1.2.26.md).
+
+### Added
+- Android: during live video calls the control row auto-hides after a few
+  seconds without touches and any tap reveals it again — the immersive
+  WhatsApp/Google Meet/FaceTime pattern. The revealing tap never triggers a
+  hidden button, controls use INVISIBLE rather than GONE so the layout never
+  jumps, and voice calls plus ringing/terminal phases always keep controls.
+
+
+## [1.2.25] - 2026-11-25
+
+Android + server release focused on 1-to-1 voice/video calling. See
+[docs/release-notes/v1.2.25.md](docs/release-notes/v1.2.25.md).
+
+### Changed
+- Android: in-call controls are now circular icon-only buttons in the style of
+  WhatsApp/Google Meet/FaceTime — no more labels breaking on narrow screens;
+  accessibility descriptions unchanged.
+- Android: the reconnecting state renders a live "Reconnecting…" model with
+  full controls (EN/VI) instead of a false terminal "Ended" screen, and
+  back-press no longer finishes a live call.
+
+### Fixed
+- Server + Android: server call-error frames now carry call attribution
+  end-to-end — mid-call blocks end the media session instead of hanging it,
+  and rejected INVITEs no longer ring into phantom sessions.
+- Android: only the original offerer restarts ICE after a simultaneous
+  reconnect, removing the SDP glare that tore down healthy calls.
+- Android: a signaling drop during CONNECTING shares the reconnect grace
+  instead of killing the call; stranded media starts are re-driven on resume
+  and media that connected during the blip resumes straight into ACTIVE.
+- Android: answering video as voice-only stops the caller's capture and
+  preview, and re-enabling the camera on a dead video m-line no longer shows
+  a lying camera-on state.
+- Server: a startup reconciler closes call rows orphaned by a restart into
+  constraint-valid terminal states, filtered by boot time.
+
+## [1.2.24] - 2026-11-25
+
+Server + Android + admin-web release. See
+[docs/release-notes/v1.2.24.md](docs/release-notes/v1.2.24.md).
+
+### Added
+- Android: a one-line provenance note under the summary header explains how a
+  summary was produced — saved copy, backup model, external AI off or
+  unavailable, or messages omitted by sender opt-out (EN/VI).
+- Server: additive typed Ask outcome metadata — `notFoundReason`,
+  `degradationReason`, `retryable`, `retryAfterSeconds`, provenance and
+  extraction details; deep-history evidence loads through bounded sequence
+  windows.
+- Admin web: RAG health panel on the System page backed by the new
+  admin-guarded `GET /api/v1/admin/rag/stats`; SVG navigation icons, a shared
+  theme toggle, skip-to-content link, per-page blurbs and operator display
+  name (EN/VI).
+- Site: stable `nexachat-latest.apk` download asset with checksum, guarded by
+  a `site/check.py` regression gate.
+
+### Fixed
+- Server: compositional RAG lookup questions require term evidence for every
+  essential component, closing wrong-answer holes such as
+  "satellite deployment window" while legitimate scoped multi-message
+  synthesis still answers.
+- Server: end-to-end Ask deadline returns retryable TIMEOUT instead of false
+  NOT_FOUND; the post-edit/recall context race recomputes once or reports
+  CONTEXT_CHANGED; extractive answers are minimal spans with citation
+  precision improvements.
+- Server: AI summary consent is re-read immediately before every outbound
+  call — retries, cloud fallback and the local-server model — so a mid-flight
+  revocation cancels the next call without counting as a provider failure.
+- Server: sharper summary prompts — settled-vs-open overviews, non-repeating
+  key points, stricter decision/action-item/question criteria and more
+  natural Vietnamese output.
+- Android: Ask threads stop re-inflating per keystroke and survive sheet
+  dismissal in-session; the Local chip no longer revokes account-wide AI
+  consent; consent-save failures surface a snackbar; action-item checkbox
+  state survives rebinds/rotation; out-of-window citations jump via
+  seq-aware paging.
+- Admin web: operations remediation — working deep links, honest 5xx labels,
+  polling queues with manual refresh, correct modal focus trapping, mobile
+  table columns, confirm-on-unhide, success toasts and contextual empty
+  states.
+- Site: bilingual pages render one language at a time; web account deletion
+  splits independent VI/EN forms.
+
+## [1.2.23] - 2026-11-25
+
+Server + Android release. See
+[docs/release-notes/v1.2.23.md](docs/release-notes/v1.2.23.md).
+
+### Added
+- Android: Ask citation jumps can load a bounded history window around a cited
+  message `seq`, making deep evidence reachable in long conversations without
+  linear paging.
+
+### Fixed
+- Server: external embedding consent is re-checked immediately before vendor
+  calls; revoked consent falls back to internal lexical embeddings.
+- Server: non-interrogative narrow prompts require retrieval evidence before
+  answering, preventing unsupported inference from imperative/declarative
+  prompts.
+- Server: concurrent LLM answer generation is fairly bounded with configurable
+  concurrency/wait settings and a separate rejection metric.
+- Tests: multilingual negative RAG benchmark catches hallucination and
+  unsupported-answer regressions.
+- Ops: `keep-warm.yml` passes `GH_REPO` to `gh issue` commands so production
+  alert automation can open/close issues reliably.
+
+## [1.2.22] - 2026-11-25
+
+Server + Android release. See
+[docs/release-notes/v1.2.22.md](docs/release-notes/v1.2.22.md).
+
+### Added
+- Server: lookup answerability evidence gate (`lexical-answer-min-coverage`
+  and `vector-answer-threshold`) requires lexical term coverage or calibrated
+  vector support before lookup questions reach extractive or LLM answering.
+- Server: OpenAI-compatible array input and Gemini `batchEmbedContents`
+  batching with shape fallback, outage non-multiplication, and bounded
+  external lazy indexing (`external-lazy-limit`, default 32) keyed per
+  `(message_id, model)` (migration `V48`).
+
+### Fixed
+- Server: immediate `message_embeddings` purge across all models when a
+  message is recalled, expires, or is edited; valid LLM abstentions are
+  treated as healthy output instead of triggering retryable fallback.
+- Android: clarify Ask offline/E2EE failure copy; deduplicate Ask status
+  message mapping; guard `WebRtcMediaEngine.switchCamera()` and marshal
+  `onCameraUnavailable` onto the main thread (`postToMain`); label
+  whole-row settings switch containers including `amoledBlackRow` (`#254`,
+  56/56 `accessibility-sweep` pass on API 36).
+- Docs & ops: Harden `keep-warm.yml` (`set -euo pipefail` + auto-close
+  recovery), trim redundant `/admin` Vercel headers, align `render.yaml`,
+  runbooks, and `V48` schema references.
+
+## [1.2.21] - 2026-11-24
+
+Server + Android release. See
+[docs/release-notes/v1.2.21.md](docs/release-notes/v1.2.21.md).
+
+### Added
+- Server: AI answers are bound to a conversation context revision
+  (`ai_context_version`, migration `V47`); message writes, opt-outs and
+  e2ee changes invalidate stale Ask/Summary cache entries, and
+  consent/exclusion reads serialize under `FOR SHARE`.
+
+### Performance
+- Server: ~35% lower median realtime latency — cached per-frame token
+  validity probe (authoritative revocation fence unchanged), dedicated
+  STOMP executor pools, one JSON parse per delivered frame, batched FCM
+  token loading, and `UPDATE...RETURNING` change-version allocation.
+
+### Fixed
+- Android: mute-forever toast shows the correct label.
+- Server: retention tombstone purge and account-deletion AI scrub lock
+  conversations parent-first, removing a V47 deadlock pairing.
+
+## [1.2.20] - 2026-11-23
+
+Android-only patch release. See
+[docs/release-notes/v1.2.20.md](docs/release-notes/v1.2.20.md).
+
+### Fixed
+- Android: inbox clears stale conversation rows inside the same identity
+  change, so a partial wipe can no longer publish the previous account's
+  conversations under the new session's launcher shortcuts.
+
+## [1.2.19] - 2026-11-23
+
+Server + Android release. See
+[docs/release-notes/v1.2.19.md](docs/release-notes/v1.2.19.md).
+
+### Added
+- Server + Android: edit a pending scheduled message's text or send time
+  (`PATCH /api/v1/conversations/{id}/scheduled-messages/{scheduledId}`),
+  author-scoped and guarded by the same claim lease as cancel; an
+  expired-lease edit also releases the stale claim.
+- Android: launcher shortcuts for up to 4 top conversations (pinned first),
+  re-validated on open and cleared on session end.
+- Android: optional pure-black (AMOLED) dark theme.
+
+### Fixed
+- Android: keyboard/D-pad/TalkBack traversal reaches every inbox header
+  control, including from a collapsed header.
+
+## [1.2.18] - 2026-11-23
+
+Server + Android release. See
+[docs/release-notes/v1.2.18.md](docs/release-notes/v1.2.18.md).
+
+### Added
+- Server + Android: scheduled messages — long-press Send to schedule a
+  text draft for later (60 s minimum lead, up to 365 days); the chat menu's
+  "Scheduled messages" sheet lists pending and failed sends and cancels
+  pending rows. Server dispatches through the ordinary send path with a
+  claim/lease queue, per-sender throttle, 50-pending cap per conversation
+  and clear failure codes; scheduling is refused in E2EE chats.
+- Android: the inbox header collapses as the conversation list scrolls on
+  short screens and re-expands on a downward scroll, filter selection, or
+  a header control regaining focus.
+- CI: each GitHub release now attaches a signed `app-release.aab` plus
+  checksum for the Play upload alongside the APK.
+
+### Fixed
+- Server: session revocation no longer retries forever for users without a
+  Firebase Auth record (`user-not-found` is now terminal, ending a ~48/hour
+  production warning loop).
+- E2E a11y oracle: controls flush with a screen or scrollable edge are no
+  longer misreported as clipped small touch targets; only a containing
+  scrollable marks an axis clipped, preserved axes stay reported, and
+  skipped findings remain auditable in journey evidence.
+
+## [1.2.17] - 2026-11-23
+
+Server + Android release. See
+[docs/release-notes/v1.2.17.md](docs/release-notes/v1.2.17.md).
+
+### Added
+- Android: "Ask this chat" sits on the conversation toolbar (hidden for
+  end-to-end encrypted chats); the Ask sheet offers starter questions and
+  keeps the Q&A thread so a follow-up does not wipe the previous answer. The
+  server accepts optional `priorTurns` context and skips the semantic cache
+  for follow-ups.
+- Android: unsent composer text is kept as a draft (Room v22) and the inbox
+  shows a `Draft:` preview until it is sent.
+- Mark a conversation as unread or read from the inbox long-press menu; the
+  server rewinds only your own read position and does not broadcast a read
+  receipt.
+- Android: every empty state has a title plus a next-step hint; login and
+  register show the product tagline.
+- Server: a shared per-account failed-sign-in budget (`429 SIGN_IN_LOCKED`
+  with `retryAfterSeconds`, `NEXACHAT_AUTH_SIGN_IN_BUDGET_*`, defaults 10
+  failures per 900 s).
+
+### Changed
+- Android: below 360dp the chat toolbar moves video calls into the overflow
+  menu, inbox filter chips wrap to a second row and the contacts letter rail
+  hides; the inbox menu offers Feed and Starred messages; the Active-now strip
+  hides when nobody is online.
+- Android: deleted messages render as outlined, italic tombstones and are
+  announced by screen readers; replies to a deleted message quote the deleted
+  label.
+- Sync: v2 change pages grow to 200 rows for continuation pages (server
+  `SYNC_V2_CHANGE_PAGE_MAX` 50 → 200; older clients are unaffected).
+
+### Fixed
+- Android: the inbox header (toolbar, search pill, Active-now strip and
+  filter chips) now scrolls away with the conversation list and returns on
+  scroll up, so short screens show more than a few rows; it still expands
+  when a filter is picked or a conversation is restored to the top.
+- Server: a sign-in that lands in the same second as "sign out everywhere"
+  or a refresh-reuse revocation no longer receives an access token that is
+  already revoked; parsed access tokens are validated against the same clock
+  that minted them.
+- Android: live messages, send acknowledgements and chat screens no longer
+  stall while a fresh install runs its first sync drain.
+- Android: a conversation missing from one sync page no longer has its local
+  history wiped; a conversation removed mid-page is skipped instead of
+  restarting the whole drain, and inbox prunes wait for an active drain.
+- Android: a stale-session empty sync page is now ignored like a non-empty
+  one, and a sent message can no longer reappear as a draft.
+- Android: the Undo and Retry actions on inbox, chat and feed snackbars are
+  no longer hidden behind the floating action button, so Undo after
+  archiving a conversation is tappable again.
+- Android: the Dark theme chip on the profile screen is no longer cut off
+  when the system font size is set large; the theme chips now wrap to a
+  second line.
+- Android: choosing "Not now" on the AI summary consent prompt no longer
+  reopens the prompt immediately, retrying a failed question keeps any new
+  text you already typed, the sheet scrolls to show each new answer, and
+  the question-length counter is announced by screen readers.
+- Android: a half-written message is saved as a draft as soon as you leave
+  a chat instead of only when the screen fully closes, so switching away
+  quickly no longer loses it.
+- Android: the unread badge can no longer go negative or lose newly arrived
+  messages when marking a conversation read or unread fails at the same
+  moment a message arrives.
+- Android: the avatar in a chat header is easier to tap: its touch area is
+  now at least 48dp while the picture stays the same size.
+- Android: Undo after archiving a conversation brings the conversation back
+  to the inbox right away instead of waiting for the next refresh.
+- Android: snackbars with an Undo action stay on screen longer, so the Undo
+  button is reachable before the message disappears.
+
 ## [1.2.16] - 2026-11-21
 
 Server + Android release. See
@@ -1156,7 +2769,22 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.15...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.72...HEAD
+[1.2.72]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.71...v1.2.72
+[1.2.71]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.70...v1.2.71
+[1.2.70]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.69...v1.2.70
+[1.2.69]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.68...v1.2.69
+[1.2.68]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.67...v1.2.68
+[1.2.67]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.66...v1.2.67
+[1.2.41]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...v1.2.41
+[1.2.40]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...v1.2.40
+[1.2.39]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...v1.2.39
+[1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
+[1.2.32]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.31...v1.2.32
+[1.2.31]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.30...v1.2.31
+[1.2.30]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.29...v1.2.30
+[1.2.29]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.26...v1.2.29
+[1.2.28]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.26...v1.2.28
 [1.2.15]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.14...v1.2.15
 [1.2.14]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.13...v1.2.14
 [1.2.13]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.12...v1.2.13

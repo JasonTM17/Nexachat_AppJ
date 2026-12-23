@@ -34,9 +34,34 @@ public final class InviteManageFragment extends Fragment {
     private InviteManageViewModel viewModel;
     private InviteRequestAdapter requestAdapter;
     private String conversationId;
-    private int expiryDays = 7;
+    private static final int DEFAULT_EXPIRY_DAYS = 7;
+    private static final String STATE_EXPIRY_DAYS = "invite.expiryDays";
+    private static final String STATE_MAX_USES = "invite.maxUses";
+    private static final String STATE_APPROVAL_DRAFT = "invite.approvalDraft";
+    private int expiryDays = DEFAULT_EXPIRY_DAYS;
     private int maxUses;
     private boolean approvalDraft;
+    @Nullable private androidx.appcompat.app.AlertDialog expiryDialog;
+    @Nullable private androidx.appcompat.app.AlertDialog maxUsesDialog;
+    @Nullable private androidx.appcompat.app.AlertDialog revokeDialog;
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            expiryDays = savedInstanceState.getInt(STATE_EXPIRY_DAYS, DEFAULT_EXPIRY_DAYS);
+            maxUses = savedInstanceState.getInt(STATE_MAX_USES, 0);
+            approvalDraft = savedInstanceState.getBoolean(STATE_APPROVAL_DRAFT, false);
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putInt(STATE_EXPIRY_DAYS, expiryDays);
+        outState.putInt(STATE_MAX_USES, maxUses);
+        outState.putBoolean(STATE_APPROVAL_DRAFT, approvalDraft);
+    }
 
     @Nullable @Override
     public View onCreateView(
@@ -92,7 +117,7 @@ public final class InviteManageFragment extends Fragment {
         InviteLinkResponse link = state.getLink();
         boolean hasLink = link != null;
         binding.linkStatus.setVisibility(state.isLoaded() ? View.VISIBLE : View.GONE);
-        if (hasLink) {
+        if (hasLink && !state.isBusy()) {
             approvalDraft = link.requiresApproval;
         }
         binding.linkStatus.setText(hasLink ? R.string.invite_active_link : R.string.invite_no_link);
@@ -102,7 +127,10 @@ public final class InviteManageFragment extends Fragment {
         binding.maxUsesButton.setEnabled(state.isLoaded() && !state.isBusy());
         binding.approvalSwitch.setEnabled(state.isLoaded() && !state.isBusy());
         binding.approvalSwitch.setOnCheckedChangeListener(null);
-        binding.approvalSwitch.setChecked(hasLink ? link.requiresApproval : approvalDraft);
+        boolean approvalChecked = hasLink
+                ? (state.isBusy() ? approvalDraft : link.requiresApproval) : approvalDraft;
+        binding.approvalSwitch.setChecked(approvalChecked);
+        approvalDraft = approvalChecked;
         binding.approvalSwitch.setOnCheckedChangeListener((button, checked) -> {
             approvalDraft = checked;
             InviteManageUiState current = viewModel.getState().getValue();
@@ -181,7 +209,10 @@ public final class InviteManageFragment extends Fragment {
             case 30 -> 3;
             default -> 2;
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        if (expiryDialog != null) {
+            expiryDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_expiry)
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     expiryDays = switch (which) {
@@ -194,7 +225,12 @@ public final class InviteManageFragment extends Fragment {
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        expiryDialog = created;
+        created.setOnDismissListener(d -> {
+            if (expiryDialog == created) expiryDialog = null;
+        });
+        created.show();
     }
 
     private void showMaxUsesOptions() {
@@ -210,7 +246,10 @@ public final class InviteManageFragment extends Fragment {
             case 50 -> 3;
             default -> 0;
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        if (maxUsesDialog != null) {
+            maxUsesDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_max_uses)
                 .setSingleChoiceItems(labels, selected, (dialog, which) -> {
                     maxUses = switch (which) {
@@ -223,7 +262,12 @@ public final class InviteManageFragment extends Fragment {
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .create();
+        maxUsesDialog = created;
+        created.setOnDismissListener(d -> {
+            if (maxUsesDialog == created) maxUsesDialog = null;
+        });
+        created.show();
     }
 
     private void createOrRotate() {
@@ -276,16 +320,31 @@ public final class InviteManageFragment extends Fragment {
         Intent share = new Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
                 .putExtra(Intent.EXTRA_TEXT, url);
-        startActivity(Intent.createChooser(share, getString(R.string.invite_share_chooser)));
+        try {
+            startActivity(Intent.createChooser(share, getString(R.string.invite_share_chooser)));
+        } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+            if (binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void confirmRevoke() {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        if (revokeDialog != null) {
+            revokeDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog created = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.invite_revoke_title)
                 .setMessage(R.string.invite_revoke_message)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.invite_revoke, (dialog, which) -> viewModel.revoke())
-                .show());
+                .create();
+        revokeDialog = created;
+        created.setOnDismissListener(d -> {
+            if (revokeDialog == created) revokeDialog = null;
+        });
+        created.show();
+        FormDialogs.markDestructive(created);
     }
 
     private String expiryText(@Nullable String value) {
@@ -302,8 +361,21 @@ public final class InviteManageFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dismissTrackedDialogs();
         super.onDestroyView();
         binding = null;
         requestAdapter = null;
+    }
+
+    private void dismissTrackedDialogs() {
+        androidx.appcompat.app.AlertDialog expiry = expiryDialog;
+        expiryDialog = null;
+        if (expiry != null) expiry.dismiss();
+        androidx.appcompat.app.AlertDialog uses = maxUsesDialog;
+        maxUsesDialog = null;
+        if (uses != null) uses.dismiss();
+        androidx.appcompat.app.AlertDialog revoke = revokeDialog;
+        revokeDialog = null;
+        if (revoke != null) revoke.dismiss();
     }
 }

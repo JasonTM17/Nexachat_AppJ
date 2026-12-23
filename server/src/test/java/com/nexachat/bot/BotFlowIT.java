@@ -136,13 +136,14 @@ class BotFlowIT extends BotTestSupport {
         Actor owner = newUser("Owner"), member = newUser("Member");
         UUID chat = createGroup(owner, "Human group", member);
         for (var bot : BotCatalog.all()) {
-            postAs(owner, "/api/v1/conversations/group", Map.of("title", "Invalid group", "memberIds", List.of(bot.id().toString())))
+            postAs(owner, "/api/v1/conversations/group", Map.of("title", "Invalid group",
+                    "memberIds", List.of(bot.id().toString(), member.id().toString())))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
             postAs(owner, "/api/v1/conversations/" + chat + "/members", Map.of("userIds", List.of(bot.id().toString())))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
             assertThat(countRows("SELECT count(*) FROM conversation_members WHERE user_id=?", bot.id())).isZero();
         }
-        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", chat)).isEqualTo(2);
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", chat)).isEqualTo(3);
         assertThat(countRows("SELECT count(*) FROM conversations")).isEqualTo(1);
     }
     @Test void databaseAlsoRejectsBuiltinBotRosterRows() throws Exception {
@@ -162,6 +163,6 @@ class BotFlowIT extends BotTestSupport {
         UUID direct = openDirect(owner, member);
         UUID group = createGroup(owner, "Human suspension policy", member);
         assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", direct)).isEqualTo(2);
-        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", group)).isEqualTo(2);
+        assertThat(countRows("SELECT count(*) FROM conversation_members WHERE conversation_id=?", group)).isEqualTo(3);
     }
 }

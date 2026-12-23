@@ -51,10 +51,16 @@ public final class CreateGroupFragment extends Fragment {
         binding.memberPickerList.setAdapter(memberAdapter);
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         binding.errorState.setOnRetry(viewModel::loadContacts);
-        binding.membersHeader.setTitle(getString(R.string.group_members_label));
+        binding.emptyState.setAction(R.string.search_title, () ->
+                com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.groupCreateFragment, R.id.searchFragment));
+        int minimum = CreateGroupUiState.MIN_SELECTED_MEMBERS;
+        binding.membersHeader.setTitle(getResources().getQuantityString(
+                R.plurals.group_members_minimum, minimum, minimum, minimum + 1));
         binding.emptyState.setTitle(getString(R.string.contacts_empty));
         binding.emptyState.setMessage(getString(R.string.contacts_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_person_outline);
+        binding.groupNameLayout.setErrorAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         binding.groupNameInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -90,9 +96,25 @@ public final class CreateGroupFragment extends Fragment {
             binding.groupNameInput.setText(state.getTitle());
         }
         renderingTitle = false;
+        int maxTitleLength = CreateGroupUiState.MAX_TITLE_LENGTH;
+        String titleError = state.isTitleTooLong()
+                ? getResources().getQuantityString(R.plurals.group_name_too_long, maxTitleLength, maxTitleLength)
+                : null;
+        if (!Objects.equals(binding.groupNameLayout.getError(), titleError)) {
+            binding.groupNameLayout.setError(titleError);
+        }
 
         memberAdapter.submit(state.getContacts(), state.getSelectedIds());
+        boolean creating = state.isCreating();
+        binding.groupNameLayout.setEnabled(!creating);
+        memberAdapter.setSelectionEnabled(!creating);
         binding.createButton.setEnabled(state.isCanCreate());
+        int selectedCount = state.getSelectedIds().size();
+        String action = creating ? getString(R.string.group_create_progress)
+                : getResources().getQuantityString(R.plurals.group_create_selection, selectedCount, selectedCount);
+        if (!Objects.equals(binding.createButton.getText(), action)) {
+            binding.createButton.setText(action);
+        }
 
         boolean showLoadError = CreateGroupListRules.showLoadError(
                 state.isLoading(), state.getContacts().isEmpty(), state.getError() != null);
@@ -101,8 +123,7 @@ public final class CreateGroupFragment extends Fragment {
         boolean showPicker = !state.getContacts().isEmpty();
 
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
-        binding.membersHeader.setVisibility(showPicker ? View.VISIBLE : View.GONE);
-        binding.memberPickerCard.setVisibility(showPicker ? View.VISIBLE : View.GONE);
+        binding.groupForm.setVisibility(showPicker ? View.VISIBLE : View.GONE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
         if (showLoadError) {
@@ -114,10 +135,14 @@ public final class CreateGroupFragment extends Fragment {
         ApiError toastError = state.getError();
         if (toastError != null && !showLoadError && !Objects.equals(toastError, lastSnackbarError)) {
             lastSnackbarError = toastError;
-            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(toastError)), Snackbar.LENGTH_SHORT)
+            ApiError shownError = toastError;
+            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(shownError)), Snackbar.LENGTH_SHORT)
                     .addCallback(new Snackbar.Callback() {
                         @Override public void onDismissed(Snackbar transientBottomBar, int event) {
-                            viewModel.dismissError();
+                            CreateGroupUiState current = viewModel.getUiState().getValue();
+                            if (current != null && Objects.equals(current.getError(), shownError)) {
+                                viewModel.dismissError();
+                            }
                         }
                     })
                     .show();
@@ -136,3 +161,4 @@ public final class CreateGroupFragment extends Fragment {
         binding = null;
     }
 }
+

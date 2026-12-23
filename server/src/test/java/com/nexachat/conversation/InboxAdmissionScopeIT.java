@@ -2,6 +2,7 @@ package com.nexachat.conversation;
 
 import com.nexachat.conversation.dto.InboxEntry;
 import com.nexachat.conversation.dto.OpenDirectRequest;
+import com.nexachat.message.MessageRepository;
 import com.nexachat.message.MessageService;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -26,6 +27,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
     @Autowired private InboxService inbox;
     @Autowired private MessageService messages;
+    @Autowired private MessageRepository messageRepository;
     @Autowired private ConversationService conversations;
 
     @Test
@@ -80,6 +82,36 @@ class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
         assertThat(entry.lastMessage()).isNotNull();
         assertThat(entry.lastMessage().contentSnippet()).isEqualTo("needle direct hello");
         assertThat(entry.unreadCount()).isEqualTo(1);
+    }
+
+    @Test
+    void encryptedPreviewProjectionReturnsOnlyRequestedEncryptedRows() {
+        var caller = user("Caller");
+        var encryptedPeer = user("Encrypted peer");
+        var plainPeer = user("Plain peer");
+        UUID encryptedConversation = conversations
+                .openDirect(caller.getId(), new OpenDirectRequest(null, encryptedPeer.getId()))
+                .body().id();
+        UUID plainConversation = conversations
+                .openDirect(caller.getId(), new OpenDirectRequest(null, plainPeer.getId()))
+                .body().id();
+        MessageResponse encrypted = send(encryptedPeer.getId(), encryptedConversation, "opaque fixture");
+        MessageResponse plain = send(plainPeer.getId(), plainConversation, "plain preview");
+
+        // Existing encrypted data, not new E2EE activation. The fixture
+        // respects the schema pair even when the rollout gate is disabled.
+        assertThat(jdbc.update("UPDATE messages SET encryption='E2EE_V1', "
+                + "e2ee_envelopes=CAST(? AS jsonb) WHERE id=?", "[]", encrypted.id())).isEqualTo(1);
+        assertThat(messageRepository.findEncryptedIdsByIdIn(List.of(encrypted.id(), plain.id(), UUID.randomUUID())))
+                .containsExactly(encrypted.id());
+        assertThat(messageRepository.findEncryptedIdsByIdIn(List.of(plain.id()))).isEmpty();
+
+        InboxEntry encryptedEntry = entryFor(caller.getId(), encryptedConversation);
+        assertThat(encryptedEntry.lastMessageEncrypted()).isTrue();
+        assertThat(encryptedEntry.lastMessage().contentSnippet()).isNull();
+        InboxEntry plainEntry = entryFor(caller.getId(), plainConversation);
+        assertThat(plainEntry.lastMessageEncrypted()).isFalse();
+        assertThat(plainEntry.lastMessage().contentSnippet()).isEqualTo("plain preview");
     }
 
     private InboxEntry entryFor(UUID userId, UUID conversation) {

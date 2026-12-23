@@ -1,6 +1,7 @@
 package com.nexachat.feature.inbox.adapter;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -10,6 +11,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.widget.TextViewCompat;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
@@ -24,17 +26,22 @@ import com.nexachat.feature.inbox.InboxRowPreviewRules;
 import com.nexachat.feature.inbox.InboxRowTypography;
 import com.nexachat.feature.inbox.InboxPreviewKind;
 import com.nexachat.feature.label.ConversationLabel;
+import com.nexachat.feature.label.LabelChipColors;
 import com.nexachat.feature.streak.StreakBadge;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Inbox conversation rows with unread badge and relative timestamps.
  */
 public final class ConversationListAdapter extends ListAdapter<ConversationSummary, ConversationListAdapter.Holder> {
+
+    private static final Object DRAFT_PAYLOAD = new Object();
+    private static final Object GROUP_CALL_PAYLOAD = new Object();
 
     public interface Listener {
         void onConversationClick(@NonNull String conversationId);
@@ -45,6 +52,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     private List<ConversationLabel> labelDefinitions = List.of();
     @NonNull
     private Map<String, String> composerDrafts = Map.of();
+    @NonNull
+    private Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> activeGroupCalls = Map.of();
     @Nullable
     private final String currentUserId;
     @NonNull
@@ -96,7 +105,24 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         ConversationSummary conversation = getItem(position);
         holder.bind(conversation, currentUserId, justNowLabel, yesterdayLabel, listener,
-                labelDefinitions, composerDrafts.get(conversation.getId()));
+                labelDefinitions, composerDrafts.get(conversation.getId()),
+                activeGroupCalls.get(conversation.getId()));
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
+        ConversationSummary conversation = getItem(position);
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == DRAFT_PAYLOAD)) {
+            holder.bindDraft(conversation, currentUserId, composerDrafts.get(conversation.getId()));
+            return;
+        }
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == GROUP_CALL_PAYLOAD)) {
+            holder.bindGroupCallBadge(conversation, activeGroupCalls.get(conversation.getId()));
+            return;
+        }
+        onBindViewHolder(holder, position);
     }
 
     @Override
@@ -111,13 +137,41 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         notifyItemRangeChanged(0, getItemCount());
     }
 
+    public void setActiveGroupCalls(
+            @NonNull Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> calls) {
+        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> next = Map.copyOf(calls);
+        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> previous = activeGroupCalls;
+        activeGroupCalls = next;
+        List<ConversationSummary> conversations = getCurrentList();
+        for (int position = 0; position < conversations.size(); position++) {
+            String conversationId = conversations.get(position).getId();
+            var prev = previous.get(conversationId);
+            var curr = next.get(conversationId);
+            boolean same = (prev == null && curr == null)
+                    || (prev != null && curr != null
+                            && prev.isActive() == curr.isActive()
+                            && prev.getParticipants() == curr.getParticipants()
+                            && prev.isVideo() == curr.isVideo());
+            if (!same) {
+                notifyItemChanged(position, GROUP_CALL_PAYLOAD);
+            }
+        }
+    }
+
     public void setComposerDrafts(@NonNull Map<String, String> drafts) {
         Map<String, String> next = Map.copyOf(drafts);
         if (composerDrafts.equals(next)) {
             return;
         }
+        Map<String, String> previous = composerDrafts;
         composerDrafts = next;
-        notifyItemRangeChanged(0, getItemCount());
+        List<ConversationSummary> conversations = getCurrentList();
+        for (int position = 0; position < conversations.size(); position++) {
+            String conversationId = conversations.get(position).getId();
+            if (!Objects.equals(previous.get(conversationId), next.get(conversationId))) {
+                notifyItemChanged(position, DRAFT_PAYLOAD);
+            }
+        }
     }
 
     static final class Holder extends RecyclerView.ViewHolder {
@@ -130,6 +184,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         private final TextView unreadBadge;
         private final ImageView muteIcon;
         private final StreakBadge streakBadge;
+        @Nullable private final TextView groupCallBadge;
         private final ChipGroup labelChips;
         @Nullable private ConversationSummary boundConversation;
         @Nullable private Runnable muteExpiryRefresh;
@@ -145,6 +200,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             unreadBadge = itemView.findViewById(R.id.unreadBadge);
             muteIcon = itemView.findViewById(R.id.muteIcon);
             streakBadge = itemView.findViewById(R.id.streakBadge);
+            groupCallBadge = itemView.findViewById(R.id.groupCallBadge);
             labelChips = itemView.findViewById(R.id.labelChips);
         }
 
@@ -155,7 +211,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 @NonNull String yesterdayLabel,
                 @NonNull Listener listener,
                 @NonNull List<ConversationLabel> labelDefinitions,
-                @Nullable String composerDraft
+                @Nullable String composerDraft,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall
         ) {
             clearMuteExpiry();
             boundConversation = conversation;
@@ -171,8 +228,148 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             applyTitlePresenceDescription(displayTitle, onlineStatus);
 
             boolean unread = conversation.getUnreadCount() > 0;
-            boolean deletedPreview = conversation.getLastMessageDeleted();
             InboxRowTypography.applyUnreadWeight(title, unread);
+            bindPreview(conversation, currentUserId, composerDraft);
+
+            Long at = conversation.getLastMessageAtEpochMs();
+            if (at != null) {
+                time.setVisibility(View.VISIBLE);
+                time.setText(ChatUiRules.resolveRelativeTimeLabel(
+                        at,
+                        System.currentTimeMillis(),
+                        justNowLabel,
+                        yesterdayLabel
+                ));
+                int timeColor = resolveThemeColor(
+                        itemView.getContext(),
+                        unread ? androidx.appcompat.R.attr.colorPrimary : com.google.android.material.R.attr.colorOnSurfaceVariant
+                );
+                time.setTextColor(timeColor);
+                InboxRowTypography.applyUnreadWeight(time, unread);
+            } else {
+                time.setVisibility(View.GONE);
+            }
+
+            if (unread) {
+                int count = conversation.getUnreadCount();
+                unreadBadge.setVisibility(View.VISIBLE);
+                unreadBadge.setText(InboxBadgeRules.formatUnreadCount(count));
+                unreadBadge.setContentDescription(itemView.getResources().getQuantityString(
+                        R.plurals.inbox_unread_messages, count, count));
+            } else {
+                unreadBadge.setVisibility(View.GONE);
+                unreadBadge.setContentDescription(null);
+            }
+
+            if (pinIndicator != null) {
+                pinIndicator.setVisibility(conversation.isPinned() ? View.VISIBLE : View.GONE);
+            }
+            if (streakBadge != null) {
+                streakBadge.setStreak(conversation.getStreakCount(), conversation.isStreakAtRisk());
+            }
+            applyGroupCallBadge(conversation, activeGroupCall);
+            bindMuteIndicator(conversation);
+            applyTitleVerticalAlignment();
+
+            if (labelChips != null) {
+                labelChips.removeAllViews();
+                boolean night = (itemView.getResources().getConfiguration().uiMode
+                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+                float density = itemView.getResources().getDisplayMetrics().density;
+                for (String labelId : conversation.getLabelIds()) {
+                    ConversationLabel label = labelDefinitions.stream()
+                            .filter(item -> item.getId().equals(labelId))
+                            .findFirst()
+                            .orElse(null);
+                    if (label == null) continue;
+                    int labelArgb = label.getColor().getBackgroundColor();
+                    Chip chip = new Chip(itemView.getContext());
+                    TextViewCompat.setTextAppearance(chip, R.style.TextAppearance_NexaChat_LabelSmall);
+                    chip.setText(label.getName());
+                    chip.setTextColor(LabelChipColors.textArgb(labelArgb, night));
+                    chip.setChipBackgroundColor(ColorStateList.valueOf(
+                            LabelChipColors.backgroundArgb(labelArgb, night)));
+                    chip.setChipStrokeWidth(0f);
+                    chip.setChipCornerRadius(12f * density);
+                    chip.setEnsureMinTouchTargetSize(false);
+                    chip.setChipMinHeight(24f * density);
+                    chip.setChipStartPadding(8f * density);
+                    chip.setChipEndPadding(8f * density);
+                    chip.setTextStartPadding(0f);
+                    chip.setTextEndPadding(0f);
+                    chip.setClickable(false);
+                    chip.setCheckable(false);
+                    chip.setFocusable(false);
+                    chip.setContentDescription(itemView.getContext().getString(
+                            R.string.label_chip_description, label.getName()));
+                    labelChips.addView(chip, new ChipGroup.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                }
+                labelChips.setVisibility(labelChips.getChildCount() > 0 ? View.VISIBLE : View.GONE);
+            }
+
+            itemView.setContentDescription(rowAccessibilityDescription());
+            itemView.setOnClickListener(v -> listener.onConversationClick(conversation.getId()));
+            itemView.setOnLongClickListener(v -> {
+                listener.onConversationLongClick(conversation);
+                return true;
+            });
+        }
+
+        void bindGroupCallBadge(
+                @NonNull ConversationSummary conversation,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+            boundConversation = conversation;
+            applyGroupCallBadge(conversation, activeGroupCall);
+            applyTitleVerticalAlignment();
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        private void applyGroupCallBadge(
+                @NonNull ConversationSummary conversation,
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+            if (groupCallBadge == null) return;
+            boolean show = conversation.isGroup()
+                    && activeGroupCall != null
+                    && activeGroupCall.isActive()
+                    && activeGroupCall.getParticipants() > 0;
+            if (!show) {
+                groupCallBadge.setVisibility(View.GONE);
+                groupCallBadge.setContentDescription(null);
+                return;
+            }
+            int count = activeGroupCall.getParticipants();
+            groupCallBadge.setVisibility(View.VISIBLE);
+            groupCallBadge.setText(itemView.getResources().getQuantityString(
+                    R.plurals.group_call_inbox_badge, count, count));
+            groupCallBadge.setContentDescription(itemView.getResources().getQuantityString(
+                    activeGroupCall.isVideo()
+                            ? R.plurals.group_call_inbox_cd_video
+                            : R.plurals.group_call_inbox_cd_voice,
+                    count, count));
+        }
+
+        void bindDraft(
+                @NonNull ConversationSummary conversation,
+                @Nullable String currentUserId,
+                @Nullable String composerDraft
+        ) {
+            clearMuteExpiry();
+            boundConversation = conversation;
+            bindPreview(conversation, currentUserId, composerDraft);
+            bindMuteIndicator(conversation);
+            applyTitleVerticalAlignment();
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        private void bindPreview(
+                @NonNull ConversationSummary conversation,
+                @Nullable String currentUserId,
+                @Nullable String composerDraft
+        ) {
+            boolean unread = conversation.getUnreadCount() > 0;
+            boolean deletedPreview = conversation.getLastMessageDeleted();
             boolean hasDraft = composerDraft != null && !composerDraft.isBlank();
             String previewText = ConversationPreviewHelper.previewText(
                     itemView.getContext(),
@@ -188,15 +385,14 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 preview.setVisibility(View.GONE);
                 preview.setText("");
             }
-            applyTitleVerticalAlignment(hasPreviewLine);
             InboxRowTypography.applyPreviewStyle(preview, unread, deletedPreview, hasDraft);
             boolean missedCall = ConversationPreviewHelper.isMissedCall(conversation, currentUserId);
             int previewColor = resolveThemeColor(
                     itemView.getContext(),
                     hasDraft
-                            ? com.google.android.material.R.attr.colorPrimary
+                            ? androidx.appcompat.R.attr.colorPrimary
                             : missedCall
-                                    ? com.google.android.material.R.attr.colorError
+                                    ? androidx.appcompat.R.attr.colorError
                                     : unread && !deletedPreview
                                             ? com.google.android.material.R.attr.colorOnSurface
                                             : com.google.android.material.R.attr.colorOnSurfaceVariant
@@ -223,75 +419,6 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 previewTypeIcon.setImageTintList(android.content.res.ColorStateList.valueOf(previewColor));
                 previewTypeIcon.setVisibility(View.VISIBLE);
             }
-
-            Long at = conversation.getLastMessageAtEpochMs();
-            if (at != null) {
-                time.setVisibility(View.VISIBLE);
-                time.setText(ChatUiRules.resolveRelativeTimeLabel(
-                        at,
-                        System.currentTimeMillis(),
-                        justNowLabel,
-                        yesterdayLabel
-                ));
-                int timeColor = resolveThemeColor(
-                        itemView.getContext(),
-                        unread ? com.google.android.material.R.attr.colorPrimary : com.google.android.material.R.attr.colorOnSurfaceVariant
-                );
-                time.setTextColor(timeColor);
-                InboxRowTypography.applyUnreadWeight(time, unread);
-            } else {
-                time.setVisibility(View.GONE);
-            }
-
-            if (unread) {
-                int count = conversation.getUnreadCount();
-                unreadBadge.setVisibility(View.VISIBLE);
-                unreadBadge.setText(InboxBadgeRules.formatUnreadCount(count));
-                unreadBadge.setContentDescription(itemView.getResources().getQuantityString(
-                        R.plurals.inbox_unread_messages, count, count));
-            } else {
-                unreadBadge.setVisibility(View.GONE);
-                unreadBadge.setContentDescription(null);
-            }
-
-            if (pinIndicator != null) {
-                pinIndicator.setVisibility(conversation.isPinned() ? View.VISIBLE : View.GONE);
-            }
-            if (streakBadge != null) {
-                streakBadge.setStreak(conversation.getStreakCount(), conversation.isStreakAtRisk());
-            }
-            bindMuteIndicator(conversation);
-
-            if (labelChips != null) {
-                labelChips.removeAllViews();
-                for (String labelId : conversation.getLabelIds()) {
-                    ConversationLabel label = labelDefinitions.stream()
-                            .filter(item -> item.getId().equals(labelId))
-                            .findFirst()
-                            .orElse(null);
-                    if (label == null) continue;
-                    Chip chip = new Chip(itemView.getContext());
-                    chip.setText(label.getName());
-                    chip.setTextColor(android.graphics.Color.WHITE);
-                    chip.setChipBackgroundColor(android.content.res.ColorStateList.valueOf(
-                            label.getColor().getBackgroundColor()));
-                    chip.setClickable(false);
-                    chip.setCheckable(false);
-                    chip.setFocusable(false);
-                    chip.setContentDescription(itemView.getContext().getString(
-                            R.string.label_chip_description, label.getName()));
-                    labelChips.addView(chip, new ChipGroup.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                }
-                labelChips.setVisibility(labelChips.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-            }
-
-            itemView.setContentDescription(rowAccessibilityDescription());
-            itemView.setOnClickListener(v -> listener.onConversationClick(conversation.getId()));
-            itemView.setOnLongClickListener(v -> {
-                listener.onConversationLongClick(conversation);
-                return true;
-            });
         }
 
         /**
@@ -310,6 +437,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             addVisibleText(parts, time);
             addVisibleText(parts, preview);
             addVisibleDescription(parts, unreadBadge);
+            addVisibleDescription(parts, groupCallBadge);
             addVisibleDescription(parts, streakBadge);
             addVisibleDescription(parts, pinIndicator);
             addVisibleDescription(parts, muteIcon);
@@ -356,10 +484,16 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                     displayTitle + ", " + itemView.getContext().getString(presenceRes));
         }
 
-        private void applyTitleVerticalAlignment(boolean hasPreviewLine) {
+        private void applyTitleVerticalAlignment() {
+            boolean hasPreviewLine = preview.getVisibility() == View.VISIBLE;
+            boolean hasTrailingBadges = (unreadBadge != null && unreadBadge.getVisibility() == View.VISIBLE)
+                    || (groupCallBadge != null && groupCallBadge.getVisibility() == View.VISIBLE)
+                    || (pinIndicator != null && pinIndicator.getVisibility() == View.VISIBLE)
+                    || (muteIcon != null && muteIcon.getVisibility() == View.VISIBLE)
+                    || (streakBadge != null && streakBadge.getVisibility() == View.VISIBLE);
             ConstraintLayout.LayoutParams titleParams = (ConstraintLayout.LayoutParams) title.getLayoutParams();
             titleParams.topToTop = R.id.avatar;
-            if (hasPreviewLine) {
+            if (hasPreviewLine || hasTrailingBadges) {
                 titleParams.bottomToBottom = ConstraintLayout.LayoutParams.UNSET;
             } else {
                 titleParams.bottomToBottom = R.id.avatar;

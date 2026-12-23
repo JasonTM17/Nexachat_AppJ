@@ -85,6 +85,11 @@ class GroupServiceTest {
     @Mock
     private AvatarReferenceCoordinator avatarReferenceCoordinator;
 
+    @Mock
+    private com.nexachat.user.UserBlockRepository blockRepository;
+    @Mock
+    private GroupCallPresence groupCallPresence;
+
     private GroupService groupService;
 
     private final UUID adminId = UUID.randomUUID();
@@ -100,7 +105,7 @@ class GroupServiceTest {
                 avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000),
                 simpUserRegistry, simpleBrokerMessageHandler, transactionManagerProvider(),
-                mock(com.nexachat.user.UserBlockRepository.class), 100);
+                blockRepository, groupCallPresence, 100);
         lenient().when(userRepository.findByIdForUpdate(adminId)).thenReturn(Optional.of(admin()));
         lenient().when(storageService.exists(anyString())).thenReturn(true);
         // Group writers now take the conversation row at entry; the unit
@@ -188,8 +193,8 @@ class GroupServiceTest {
 
     @Test
     void createGroup_happy_creatorIsAdmin_membersAreMember_systemLineWritten() {
-        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId)))
-                .thenReturn(List.of(admin(), bob()));
+        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId, carolId)))
+                .thenReturn(List.of(admin(), bob(), carol()));
         when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> {
             Conversation c = inv.getArgument(0);
             ReflectionTestUtils.setField(c, "id", conversationId);
@@ -198,15 +203,16 @@ class GroupServiceTest {
         });
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         when(memberRepository.findMemberViews(conversationId)).thenReturn(List.of(
-                new ConversationMemberView(adminId, "Admin Alice", "+84901110001", false),
-                new ConversationMemberView(bobId, "Bob", "+84901110002", false)));
+                new ConversationMemberView(adminId, "Admin Alice", false),
+                new ConversationMemberView(bobId, "Bob", false),
+                new ConversationMemberView(carolId, "Carol", false)));
 
         ConversationResponse response = groupService.createGroup(
-                adminId, new CreateGroupRequest("  Team  ", List.of(bobId)));
+                adminId, new CreateGroupRequest("  Team  ", List.of(bobId, carolId)));
 
         assertThat(response.id()).isEqualTo(conversationId);
         assertThat(response.type()).isEqualTo("GROUP");
-        assertThat(response.members()).hasSize(2);
+        assertThat(response.members()).hasSize(3);
 
         ArgumentCaptor<Conversation> saved = ArgumentCaptor.forClass(Conversation.class);
         verify(conversationRepository).save(saved.capture());
@@ -217,11 +223,13 @@ class GroupServiceTest {
         ArgumentCaptor<List<ConversationMember>> rows =
                 ArgumentCaptor.forClass(List.class);
         verify(memberRepository).saveAll(rows.capture());
-        assertThat(rows.getValue()).hasSize(2);
+        assertThat(rows.getValue()).hasSize(3);
         assertThat(rows.getValue().get(0).getUser().getId()).isEqualTo(adminId);
         assertThat(rows.getValue().get(0).getRole()).isEqualTo(ConversationMember.Role.ADMIN);
         assertThat(rows.getValue().get(1).getUser().getId()).isEqualTo(bobId);
         assertThat(rows.getValue().get(1).getRole()).isEqualTo(ConversationMember.Role.MEMBER);
+        assertThat(rows.getValue().get(2).getUser().getId()).isEqualTo(carolId);
+        assertThat(rows.getValue().get(2).getRole()).isEqualTo(ConversationMember.Role.MEMBER);
 
         verify(messageService).postSystemMessage(
                 eq(adminId), eq(conversationId), contains("created the group"));
@@ -234,8 +242,8 @@ class GroupServiceTest {
 
     @Test
     void createGroup_dedupesMemberIds_andSkipsCreator() {
-        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId)))
-                .thenReturn(List.of(admin(), bob()));
+        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId, carolId)))
+                .thenReturn(List.of(admin(), bob(), carol()));
         when(conversationRepository.save(any(Conversation.class))).thenAnswer(inv -> {
             Conversation c = inv.getArgument(0);
             ReflectionTestUtils.setField(c, "id", conversationId);
@@ -245,14 +253,49 @@ class GroupServiceTest {
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         when(memberRepository.findMemberViews(conversationId)).thenReturn(List.of());
 
-        // creator listed + a duplicate → only bob ends up as a MEMBER row
+        // creator listed + a duplicate must not inflate the count (Bob + Carol only)
         groupService.createGroup(adminId,
-                new CreateGroupRequest("Team", List.of(bobId, bobId, adminId)));
+                new CreateGroupRequest("Team", List.of(bobId, bobId, adminId, carolId)));
 
         ArgumentCaptor<List<ConversationMember>> rows =
                 ArgumentCaptor.forClass(List.class);
         verify(memberRepository).saveAll(rows.capture());
-        assertThat(rows.getValue()).hasSize(2); // creator ADMIN + bob MEMBER
+        assertThat(rows.getValue()).hasSize(3); // creator ADMIN + Bob and Carol MEMBERs
+    }
+
+    @Test
+    void createGroup_onlyOneOtherMember_throwsValidationWithoutWrites() {
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.createGroup(adminId,
+                        new CreateGroupRequest("Too small", List.of(bobId))));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(conversationRepository, never()).save(any());
+        verify(userRepository, never()).findActiveUsersByIdsForUpdate(anyList());
+        verify(memberRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void createGroup_duplicateAndCreatorDoNotSatisfyMinimum() {
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.createGroup(adminId,
+                        new CreateGroupRequest("Too small", List.of(bobId, bobId, adminId))));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(conversationRepository, never()).save(any());
+        verify(userRepository, never()).findActiveUsersByIdsForUpdate(anyList());
+        verify(memberRepository, never()).saveAll(anyList());
+    }
+
+    @Test
+    void createGroup_blockFilterCannotLeaveTwoPersonGroup() {
+        when(blockRepository.findRelatedIdsEitherDirection(eq(adminId), anyList()))
+                .thenReturn(List.of(carolId));
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.createGroup(adminId,
+                        new CreateGroupRequest("Blocked", List.of(bobId, carolId))));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(conversationRepository, never()).save(any());
+        verify(userRepository, never()).findActiveUsersByIdsForUpdate(anyList());
+        verify(memberRepository, never()).saveAll(anyList());
     }
 
     @Test
@@ -295,12 +338,12 @@ class GroupServiceTest {
 
     @Test
     void createGroup_unknownMemberId_throwsUserNotFound() {
-        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId)))
-                .thenReturn(List.of(admin())); // missing bob
+        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId, carolId)))
+                .thenReturn(List.of(admin(), carol())); // missing bob
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> groupService.createGroup(
-                        adminId, new CreateGroupRequest("Team", List.of(bobId))));
+                        adminId, new CreateGroupRequest("Team", List.of(bobId, carolId))));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
@@ -308,18 +351,19 @@ class GroupServiceTest {
     }
 
     /**
-     * Boundary of the creation cap (cap 3): the total roster — creator plus
-     * listed members — landing at cap-1 (2) or exactly cap (3) is accepted;
-     * cap+1 (4) is refused with the same contract error the join paths use.
+     * Boundary of the creation cap (cap 4): the total roster — creator plus
+     * listed members — landing at cap-1 (3) or exactly cap (4) is accepted;
+     * cap+1 (5) is refused with the same contract error the join paths use.
      */
     @ParameterizedTest
-    @CsvSource({"2,true", "3,true", "4,false"})
+    @CsvSource({"3,true", "4,true", "5,false"})
     void createGroup_enforcesTheMemberCapAtTheBoundary(int rosterTotal, boolean allowed) {
         GroupService capped = new GroupService(
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000), simpUserRegistry, simpleBrokerMessageHandler,
-                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class), 3);
+                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class),
+                groupCallPresence, 4);
 
         List<UUID> memberIds = new ArrayList<>();
         List<User> roster = new ArrayList<>();
@@ -359,7 +403,7 @@ class GroupServiceTest {
                             new CreateGroupRequest("Boundary", memberIds)));
 
             assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-            assertThat(ex.getDetails()).containsEntry("limit", 3);
+            assertThat(ex.getDetails()).containsEntry("limit", 4);
             verify(conversationRepository, never()).save(any());
             verify(userRepository, never()).findActiveUsersByIdsForUpdate(anyList());
         }
@@ -391,8 +435,8 @@ class GroupServiceTest {
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(adminId, bobId)); // bob already in
-        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId, carolId)))
-                .thenReturn(List.of(admin(), bob(), carol()));
+        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, carolId)))
+                .thenReturn(List.of(admin(), carol()));
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
 
         groupService.addMembers(adminId, conversationId,
@@ -407,11 +451,10 @@ class GroupServiceTest {
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(adminId, bobId));
-        when(userRepository.findActiveUsersByIdsForUpdate(sortedIds(adminId, bobId)))
-                .thenReturn(List.of(admin(), bob()));
 
         groupService.addMembers(adminId, conversationId, new AddMemberRequest(List.of(bobId)));
 
+        verify(userRepository, never()).findActiveUsersByIdsForUpdate(any());
         verify(memberRepository, never()).save(any(ConversationMember.class));
         verify(messageService, never()).postSystemMessage(any(), any(), anyString());
         verify(eventPublisher, never()).publishEvent(any());
@@ -450,7 +493,8 @@ class GroupServiceTest {
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 new UploadAdmission(16, 1000), simpUserRegistry, simpleBrokerMessageHandler,
-                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class), 3);
+                transactionManagerProvider(), mock(com.nexachat.user.UserBlockRepository.class),
+                groupCallPresence, 3);
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
 
         List<UUID> existingIds = new ArrayList<>(List.of(adminId));
@@ -469,10 +513,10 @@ class GroupServiceTest {
         lockIds.add(adminId);
         List<User> locked = new ArrayList<>(candidates);
         locked.add(admin());
-        when(userRepository.findActiveUsersByIdsForUpdate(
+        lenient().when(userRepository.findActiveUsersByIdsForUpdate(
                         sortedIds(lockIds.toArray(UUID[]::new))))
                 .thenReturn(locked);
-        when(memberRepository.countByConversation_Id(conversationId))
+        lenient().when(memberRepository.countByConversation_Id(conversationId))
                 .thenReturn((long) membersBefore);
         lenient().when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
 
@@ -545,14 +589,33 @@ class GroupServiceTest {
 
     @Test
     void addMembers_directConversation_throwsValidation() {
+        Conversation conversation = directConversation();
         when(conversationRepository.findById(conversationId))
-                .thenReturn(Optional.of(directConversation()));
+                .thenReturn(Optional.of(conversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, adminId))
+                .thenReturn(Optional.of(member(conversation, adminId, "Admin Alice", ConversationMember.Role.ADMIN)));
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> groupService.addMembers(adminId, conversationId,
                         new AddMemberRequest(List.of(bobId))));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(memberRepository, never()).save(any(ConversationMember.class));
+    }
+
+    @Test
+    void addMembers_directConversation_nonMemberGetsNotMemberWithoutTypeOracle() {
+        Conversation conversation = directConversation();
+        when(conversationRepository.findById(conversationId))
+                .thenReturn(Optional.of(conversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, adminId))
+                .thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.addMembers(adminId, conversationId,
+                        new AddMemberRequest(List.of(bobId))));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
         verify(memberRepository, never()).save(any(ConversationMember.class));
     }
 
@@ -584,12 +647,13 @@ class GroupServiceTest {
                 .thenReturn(Optional.of(bobMember));
         when(memberRepository.findMembers(conversationId))
                 .thenReturn(List.of(new MemberResponse(
-                        adminId, "Admin Alice", "+84901110001", null,
+                        adminId, "Admin Alice", null,
                         ConversationMember.Role.ADMIN, Instant.now())));
 
         groupService.removeMember(adminId, conversationId, bobId);
 
         verify(memberRepository).delete(bobMember);
+        verify(groupCallPresence).memberRemoving(conversationId, bobId, "Bob", "Old Name");
         verify(messageService).postSystemMessage(
                 eq(adminId), eq(conversationId), eq("Admin Alice removed Bob"), eq(bobId));
         ConversationUpdatedEvent event = updateEvent().getValue();
@@ -686,6 +750,7 @@ class GroupServiceTest {
         groupService.leave(bobId, conversationId);
 
         verify(memberRepository).delete(bobMember);
+        verify(groupCallPresence).memberRemoving(conversationId, bobId, "Bob", "Old Name");
         verify(messageService).postSystemMessage(
                 eq(bobId), eq(conversationId), eq("Bob left the group"), isNull());
         ConversationUpdatedEvent event = updateEvent().getValue();
@@ -852,6 +917,7 @@ class GroupServiceTest {
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         String storageKey = "attachments/00000000-0000-0000-0000-000000000002.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(true);
         String avatarUrl = "https://nexachat.example/api/v1/files/" + storageKey + "?v=1";
 
@@ -867,6 +933,7 @@ class GroupServiceTest {
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
         String storageKey = "attachments/00000000-0000-0000-0000-000000000003.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -883,6 +950,7 @@ class GroupServiceTest {
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         String storageKey = "attachments/00000000-0000-0000-0000-00000000000a.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(true);
         String encodedUrl = "/api/v1/files/attachments/00000000-0000-0000-0000-00000000000%61.png?v=1";
 
@@ -1047,7 +1115,7 @@ class GroupServiceTest {
                 conversationRepository, memberRepository, userRepository, attachmentRepository,
                 messageService, eventPublisher, storageService, avatarReferenceCoordinator,
                 admission, simpUserRegistry, simpleBrokerMessageHandler, transactionManagerProvider(),
-                mock(com.nexachat.user.UserBlockRepository.class), 100);
+                mock(com.nexachat.user.UserBlockRepository.class), groupCallPresence, 100);
 
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -1080,5 +1148,53 @@ class GroupServiceTest {
             release.countDown();
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void addMembers_oversizeOrAllPreFilteredCandidates_doesNotLockUsers() {
+        groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
+
+        List<UUID> oversized = java.util.stream.IntStream.range(0, 101)
+                .mapToObj(i -> UUID.randomUUID())
+                .toList();
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.addMembers(adminId, conversationId, new AddMemberRequest(oversized)));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        when(memberRepository.findMemberUserIds(conversationId)).thenReturn(List.of(adminId, bobId));
+        when(blockRepository.findRelatedIdsEitherDirection(eq(adminId), any())).thenReturn(List.of(carolId));
+        groupService.addMembers(adminId, conversationId, new AddMemberRequest(List.of(bobId, carolId)));
+        verify(userRepository, never()).findActiveUsersByIdsForUpdate(any());
+        verify(memberRepository, never()).save(any(ConversationMember.class));
+    }
+
+    @Test
+    void updateGroup_unauthorizedAttachmentAvatar_throwsNotFoundWithoutProbingStorage() {
+        groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
+        String storageKey = "attachments/00000000-0000-0000-0000-000000000099.png";
+        when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.updateGroup(adminId, conversationId,
+                        new PatchGroupRequest(null, "/api/v1/files/" + storageKey)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).exists(storageKey);
+    }
+
+    @Test
+    void updateGroup_rejectsMalformedAttachmentAvatarPath() {
+        groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
+        String avatarUrl = "/api/v1/files/attachments/"
+                + "00000000-0000-0000-0000-000000000004.png/extra";
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.updateGroup(adminId, conversationId,
+                        new PatchGroupRequest(null, avatarUrl)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(attachmentRepository, never()).lockStorageKeyForReference(anyString());
+        verify(storageService, never()).exists(anyString());
     }
 }

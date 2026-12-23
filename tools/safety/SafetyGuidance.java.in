@@ -1,0 +1,101 @@
+package com.nexachat.PACKAGE;
+
+import java.text.Normalizer;
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** Local retrieval with constrained generation. No transcript, network, or user text in output. */
+public final class SafetyGuidance {
+    private SafetyGuidance() {}
+
+    private static final Pattern MARKS = Pattern.compile("[\\p{M}\\p{Cf}]+");
+    private static final Pattern BREAKS = Pattern.compile("[^a-z0-9]+");
+    private static final Pattern DIGITS = Pattern.compile("\\b[0-9]{4,19}\\b");
+    private static final Pattern PASSWORD = Pattern.compile("\\b(?:password|mat khau)\\s*(?:[:=]|is |la )\\s*\\S{5,}");
+    private static final Pattern CARD = Pattern.compile("\\b[0-9](?:[ -]?[0-9]){12,18}\\b");
+    private static final Pattern LINK = Pattern.compile("https?://|www\\.|\\b[a-z0-9-]{1,63}\\.(?:com|net|vn|io|org|top|xyz|ly|app)\\b");
+    private static final Pattern EDUCATION = Pattern.compile(
+            " (?:khong|dung|cho nen khong|khong bao gio|dung bao gio|tuyet doi khong|khong nen|never|do not|don t) (?:gui|chia se|cung cap|nhap|chuyen|send|share|give|enter) ");
+
+    private record Guide(String id, String category, String[] topic, String[] evidence,
+                         String examples, String vi, String en) {}
+    private static final Guide[] GUIDES = {
+/* GUIDES */
+    };
+
+    public record Warning(String category, boolean high, String advice) {}
+
+    @FunctionalInterface
+    public interface Ranker {
+        double similarity(String example);
+    }
+
+    public static Warning retrieve(String input, boolean vietnamese, Ranker ranker) {
+        if (input == null || input.isEmpty()) return null;
+        // Keep “gặp” (meet) distinct from “gấp” (urgent) across accent folding.
+        String source = Normalizer.normalize(input.substring(0, Math.min(10000, input.length())),
+                Normalizer.Form.NFC).toLowerCase(Locale.ROOT).replace("gặp", "meet");
+        String folded = MARKS.matcher(Normalizer.normalize(source, Normalizer.Form.NFKD))
+                .replaceAll("").replace('đ', 'd');
+        String text = " " + BREAKS.matcher(folded).replaceAll(" ") + " ";
+        boolean card = validCard(folded);
+        boolean password = PASSWORD.matcher(folded).find();
+        boolean link = LINK.matcher(folded).find();
+        boolean digits = DIGITS.matcher(text).find();
+        if (!link && !digits && EDUCATION.matcher(text).find()) return null;
+        Guide best = null;
+        Guide also = null;
+        double bestScore = 0;
+        boolean high = false;
+        for (Guide guide : GUIDES) {
+            int topics = hits(text, guide.topic, link, digits, card, password);
+            if (topics == 0) continue;
+            int signals = hits(text, guide.evidence, link, digits, card, password);
+            if (signals == 0 && !guide.id.equals("access") && !guide.id.equals("identity")) continue;
+            double score = (signals > 0 ? 10 : 0) + Math.min(3, topics + signals)
+                    + (ranker == null ? 0 : ranker.similarity(guide.examples));
+            if (score > bestScore) {
+                bestScore = score;
+                also = high ? best : null;
+                best = guide;
+                high = signals > 0;
+            } else if (signals > 0 && also == null) {
+                also = guide;
+            }
+        }
+        if (best == null) return null;
+        String advice = vietnamese ? best.vi : best.en;
+        if (also != null) advice += " " + (vietnamese ? also.vi : also.en);
+        return new Warning(best.category, high, advice);
+    }
+
+    private static boolean validCard(String input) {
+        var matcher = CARD.matcher(input);
+        while (matcher.find()) {
+            String number = matcher.group().replace("-", "").replace(" ", "");
+            if (number.chars().distinct().count() == 1) continue;
+            int sum = 0;
+            for (int i = 0; i < number.length(); i++) {
+                int digit = number.charAt(number.length() - 1 - i) - '0';
+                if (i % 2 == 1 && (digit *= 2) > 9) digit -= 9;
+                sum += digit;
+            }
+            if (sum % 10 == 0) return true;
+        }
+        return false;
+    }
+
+    private static int hits(String text, String[] phrases, boolean link, boolean digits, boolean card, boolean password) {
+        int count = 0;
+        for (String phrase : phrases) {
+            if (switch (phrase) {
+                case "@card" -> card;
+                case "@password" -> password;
+                case "@link" -> link;
+                case "@digits" -> digits;
+                default -> text.contains(" " + phrase + " ");
+            }) count++;
+        }
+        return count;
+    }
+}

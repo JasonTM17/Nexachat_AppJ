@@ -7,35 +7,52 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.feature.chat.SharedContentUi;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Starred-message rows: sender, snippet, star time; tap jumps to the message. */
 public final class StarredMessageAdapter
-        extends RecyclerView.Adapter<StarredMessageAdapter.Holder> {
+        extends ListAdapter<SafetyRepository.StarredMessage, StarredMessageAdapter.Holder> {
 
     public interface Listener {
         void onOpen(@NonNull SafetyRepository.StarredMessage row);
     }
 
+    private static final DiffUtil.ItemCallback<SafetyRepository.StarredMessage> DIFF =
+            new DiffUtil.ItemCallback<>() {
+                @Override
+                public boolean areItemsTheSame(
+                        @NonNull SafetyRepository.StarredMessage before,
+                        @NonNull SafetyRepository.StarredMessage after) {
+                    return java.util.Objects.equals(before.message().getId(), after.message().getId());
+                }
+
+                @Override
+                public boolean areContentsTheSame(
+                        @NonNull SafetyRepository.StarredMessage before,
+                        @NonNull SafetyRepository.StarredMessage after) {
+                    return before.equals(after);
+                }
+            };
+
     private final Listener listener;
-    private final List<SafetyRepository.StarredMessage> items = new ArrayList<>();
 
     public StarredMessageAdapter(@NonNull Listener listener) {
+        super(DIFF);
         this.listener = listener;
     }
 
     public void submit(@NonNull List<SafetyRepository.StarredMessage> rows) {
-        items.clear();
-        items.addAll(rows);
-        notifyDataSetChanged();
+        submitList(List.copyOf(rows));
     }
 
     @NonNull
@@ -48,7 +65,7 @@ public final class StarredMessageAdapter
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        SafetyRepository.StarredMessage row = items.get(position);
+        SafetyRepository.StarredMessage row = getItem(position);
         MessageDto message = row.message();
         String sender = message.getSenderDisplayName();
         holder.sender.setText(sender == null || sender.isBlank()
@@ -65,6 +82,7 @@ public final class StarredMessageAdapter
                 holder.itemView.getContext().getString(R.string.inbox_preview_file),
                 holder.itemView.getContext().getString(R.string.message_deleted),
                 holder.itemView.getContext().getString(R.string.e2ee_message_placeholder));
+        PreviewText.STARRED.collapse(holder.snippet);
         holder.snippet.setText(snippet);
         holder.time.setText(formatTime(holder, row.starredAt()));
         // One tap target per row: the announced label names sender and snippet
@@ -89,10 +107,6 @@ public final class StarredMessageAdapter
         } catch (DateTimeParseException ignored) {
             return "";
         }
-    }
-
-    @Override public int getItemCount() {
-        return items.size();
     }
 
     static final class Holder extends RecyclerView.ViewHolder {

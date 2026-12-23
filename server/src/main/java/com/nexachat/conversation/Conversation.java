@@ -87,11 +87,31 @@ public class Conversation {
     private boolean e2eeEnabled;
 
     /**
+     * Wire protocol for new encrypted sends while E2EE is enabled: 1 = the
+     * original E2EE_V1 scheme, 2 = sender-signed E2EE_V2. Chosen on activation
+     * (2 only when every active member device has a signing key).
+     */
+    @Column(name = "e2ee_version", nullable = false)
+    private short e2eeVersion = 1;
+
+    /**
      * Per-conversation disappearing-message timer in seconds; {@code null}
      * means off. Only the allow-listed durations are stored (DDL CHECK).
      */
     @Column(name = "disappearing_seconds")
     private Integer disappearingSeconds;
+
+    /** Shared two-sided wallpaper key ({@code aurora|...|photo:<token>}); {@code null} = default theme. */
+    @Column(name = "wallpaper_key", length = 128)
+    private String wallpaperKey;
+
+    /** Shared 0..100 readability scrim strength. */
+    @Column(name = "wallpaper_dim", nullable = false)
+    private int wallpaperDim;
+
+    /** Internal object storage key ({@code wallpapers/...}) when {@code wallpaperKey} is {@code photo:*}. */
+    @Column(name = "wallpaper_image_key", length = 255)
+    private String wallpaperImageKey;
 
     protected Conversation() {
         // JPA only
@@ -177,6 +197,17 @@ public class Conversation {
         this.e2eeEnabled = e2eeEnabled;
     }
 
+    public int getE2eeVersion() {
+        return e2eeVersion;
+    }
+
+    public void setE2eeVersion(int e2eeVersion) {
+        if (e2eeVersion != 1 && e2eeVersion != 2) {
+            throw new IllegalArgumentException("e2eeVersion must be 1 or 2");
+        }
+        this.e2eeVersion = (short) e2eeVersion;
+    }
+
     public Integer getDisappearingSeconds() {
         return disappearingSeconds;
     }
@@ -193,5 +224,31 @@ public class Conversation {
     /** Admin-only avatar update (GROUP); {@code null} clears the avatar. */
     public void changeAvatarUrl(String avatarUrl) {
         this.avatarUrl = avatarUrl;
+    }
+
+    public String getWallpaperKey() {
+        return wallpaperKey;
+    }
+
+    public int getWallpaperDim() {
+        return wallpaperDim;
+    }
+
+    public String getWallpaperImageKey() {
+        return wallpaperImageKey;
+    }
+
+    /** Updates shared conversation wallpaper key, scrim dim, and backing storage key. */
+    public void setWallpaper(String wallpaperKey, int wallpaperDim, String wallpaperImageKey) {
+        this.wallpaperKey = wallpaperKey;
+        this.wallpaperDim = wallpaperDim;
+        this.wallpaperImageKey = wallpaperImageKey;
+    }
+
+    /** Resets shared conversation wallpaper back to the default theme. */
+    public void clearWallpaper() {
+        this.wallpaperKey = null;
+        this.wallpaperDim = 0;
+        this.wallpaperImageKey = null;
     }
 }

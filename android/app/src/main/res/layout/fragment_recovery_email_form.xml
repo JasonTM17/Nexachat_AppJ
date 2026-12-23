@@ -2,8 +2,7 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
+    android:layout_height="match_parent">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -13,8 +12,9 @@
         <com.google.android.material.appbar.MaterialToolbar
             android:id="@+id/recoveryFormToolbar"
             android:layout_width="match_parent"
-            android:layout_height="?attr/actionBarSize"
+            android:layout_height="wrap_content"
             android:background="?attr/colorSurface"
+            android:minHeight="@dimen/app_bar_min_height"
             app:navigationContentDescription="@string/cd_back"
             app:navigationIcon="@drawable/ic_arrow_back"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
@@ -51,6 +51,30 @@
                         android:maxLines="1" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <com.google.android.material.textfield.TextInputLayout
+                    android:id="@+id/recoveryFormPasswordLayout"
+                    style="@style/Widget.NexaChat.TextInputLayout"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_sm"
+                    android:hint="@string/recovery_email_current_password_label"
+                    app:endIconContentDescription="@string/cd_password_visibility"
+                    app:endIconDrawable="@drawable/ic_visibility"
+                    app:endIconMode="password_toggle">
+
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/recoveryFormPasswordInput"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:autofillHints="password"
+                        android:contentDescription="@string/cd_recovery_email_password"
+                        android:imeOptions="actionDone"
+                        android:importantForAutofill="yes"
+                        android:inputType="textPassword"
+                        android:maxLines="1"
+                        android:saveEnabled="false" />
+                </com.google.android.material.textfield.TextInputLayout>
+
                 <TextView
                     android:id="@+id/recoveryFormError"
                     android:layout_width="match_parent"
@@ -58,8 +82,8 @@
                     android:layout_marginTop="@dimen/space_sm"
                     android:accessibilityLiveRegion="polite"
                     android:background="@drawable/bg_auth_inline_error"
-                    android:drawableStart="@drawable/ic_error_outline"
-                    android:drawableTint="?attr/colorError"
+                    app:drawableStartCompat="@drawable/ic_error_outline"
+                    app:drawableTint="?attr/colorError"
                     android:drawablePadding="@dimen/space_sm"
                     android:padding="@dimen/space_inset"
                     android:textAppearance="?attr/textAppearanceBodyMedium"

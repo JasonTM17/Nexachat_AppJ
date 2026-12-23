@@ -1,6 +1,7 @@
 package com.nexachat.feature.chat;
 
 import android.net.Uri;
+import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModelStore;
@@ -8,27 +9,34 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
 import com.nexachat.core.crypto.KeysetTrustStore;
+import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
+import com.nexachat.core.network.dto.TranslateResponseDto;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.AttachmentRepository;
+import com.nexachat.data.AttachmentSendTicket;
 import com.nexachat.data.AttachmentUploadEvent;
+import com.nexachat.data.LocalAttachment;
 import com.nexachat.data.ChatMessage;
+import com.nexachat.data.ComposerDraftRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupDetail;
 import com.nexachat.data.GroupMember;
-import com.nexachat.data.LocalAttachment;
 import com.nexachat.data.MessageJump;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.MessageSearchResult;
 import com.nexachat.data.PeerPresence;
+import com.nexachat.data.ReadEvent;
+import com.nexachat.data.TranslationRepository;
 import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.media.PendingAttachment;
+import com.nexachat.feature.safety.SafetyRepository;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -39,13 +47,17 @@ import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import com.nexachat.core.network.dto.MessageMention;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -80,8 +92,6 @@ public final class ChatViewModelTest {
 
     private static final String CONVERSATION_ID = "c-1";
     private static final String TARGET_CONVERSATION_ID = "c-target";
-    private static final AttachmentDto ATTACHMENT =
-            new AttachmentDto("att-1", "pic.png", "image/png", 12L);
 
     @Rule
     public final TestRule instantTaskExecutorRule = new InstantTaskExecutorRule();
@@ -101,6 +111,8 @@ public final class ChatViewModelTest {
     private BehaviorProcessor<Boolean> restReachabilityFlow;
     private BehaviorProcessor<List<ChatMessage>> pinsFlow;
     private PublishProcessor<ApiError> interactionFlow;
+    private PublishProcessor<ReadEvent> readEventsFlow;
+    private PublishProcessor<MessageRepository.SendValidationFailure> sendValidationFailures;
     private ChatViewModel viewModel;
     private Uri uri;
 
@@ -122,12 +134,16 @@ public final class ChatViewModelTest {
         restReachabilityFlow = BehaviorProcessor.createDefault(false);
         pinsFlow = BehaviorProcessor.createDefault(List.of());
         interactionFlow = PublishProcessor.create();
+        readEventsFlow = PublishProcessor.create();
+        sendValidationFailures = PublishProcessor.create();
         uri = Mockito.mock(Uri.class);
 
         when(messageRepository.messagesFlow(anyString())).thenReturn(messagesFlow);
         when(messageRepository.getTypingEvents()).thenReturn(typingFlow);
         when(messageRepository.pinsFlow(anyString())).thenReturn(pinsFlow);
         when(messageRepository.getInteractionEvents()).thenReturn(interactionFlow);
+        when(messageRepository.getReadEvents()).thenReturn(readEventsFlow);
+        when(messageRepository.getSendValidationFailures()).thenReturn(sendValidationFailures);
         when(messageRepository.getRestReachability()).thenReturn(restReachabilityFlow);
         doNothing().when(messageRepository).closeConversation(anyString());
         when(messageRepository.openConversation(anyString())).thenReturn(Completable.complete());
@@ -167,14 +183,10 @@ public final class ChatViewModelTest {
                         new GroupMember("me-1", "Me", null, null, GroupMember.ROLE_ADMIN),
                         new GroupMember("u-2", "Lan", null, null, "MEMBER"))))));
 
-        when(attachmentRepository.describe(any(Uri.class))).thenAnswer(invocation -> {
-            Uri picked = invocation.getArgument(0);
-            return Single.just(new LocalAttachment(picked, "pic.png", "image/png", 12L, "IMAGE"));
-        });
-        when(attachmentRepository.upload(any(Uri.class), nullable(String.class)))
-                .thenReturn(Flowable.just(
-                        new AttachmentUploadEvent.Progress(0.4f),
-                        new AttachmentUploadEvent.Uploaded(ATTACHMENT)));
+        when(uri.getLastPathSegment()).thenReturn("pic.png");
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(Completable.complete());
+        when(messageRepository.cancelAttachmentStaging(any())).thenReturn(Single.just(true));
         when(attachmentRepository.downloadToCache(anyString(), nullable(String.class)))
                 .thenReturn(Single.just(Result.failure(new ApiError.Network("down"))));
         when(conversationRepository.conversationFlow(anyString())).thenReturn(conversationFlow);
@@ -205,6 +217,205 @@ public final class ChatViewModelTest {
                 session, tokenStore, trustStore);
         viewModelStore.put("chat-" + (++viewModelCount), created);
         return created;
+    }
+
+    private ChatViewModel newTranslationViewModel(TranslationRepository repository) {
+        ChatViewModel created = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, repository, null);
+        viewModelStore.put("chat-" + (++viewModelCount), created);
+        return created;
+    }
+
+    @Test
+    public void clearingConversationDisposesSearchAndTranslationWithoutLateUpdates() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        SingleSubject<Result<TranslateResponseDto>> pendingTranslation = SingleSubject.create();
+        SingleSubject<Result<MessageSearchResult>> pendingSearch = SingleSubject.create();
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(pendingTranslation);
+        when(messageRepository.searchMessages(eq(CONVERSATION_ID), eq("open"), isNull(), anyInt()))
+                .thenReturn(pendingSearch);
+        ChatViewModel vm = newTranslationViewModel(repository);
+        vm.translateMessage(message("m-1", 1, false));
+        vm.search("open");
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        assertTrue(pendingSearch.hasObservers());
+        assertTrue(pendingTranslation.hasObservers());
+
+        viewModelStore.clear();
+        assertFalse(pendingSearch.hasObservers());
+        assertFalse(pendingTranslation.hasObservers());
+        pendingTranslation.onSuccess(new Result.Success<>(
+                new TranslateResponseDto("late", "en", "vi", false)));
+        pendingSearch.onSuccess(new Result.Success<>(
+                new MessageSearchResult(List.of(message("late", 2, false)), false, null)));
+        assertTrue(vm.getSearchState().getValue().getResults().isEmpty());
+        assertNull(vm.getTranslations().getValue().get("m-1").getText());
+    }
+
+    @Test
+    public void manualTranslationTimeoutCanBeRetried() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.Timeout.INSTANCE)),
+                Single.just(new Result.Success<>(new TranslateResponseDto("xin chào", "en", "vi", false))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+        ChatMessage message = message("m-1", 1, false);
+
+        vm.translateMessage(message);
+        TranslationUiState timeout = vm.getTranslations().getValue().get("m-1");
+        assertEquals(TranslationUiState.Status.ERROR, timeout.getStatus());
+        assertEquals("TIMEOUT", timeout.getErrorCode());
+        vm.retryTranslation(message);
+        assertEquals("xin chào", vm.getTranslations().getValue().get("m-1").getText());
+    }
+
+    @Test
+    public void manualTranslationPreservesConsentRequired() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(403, "AI_CONSENT_REQUIRED"))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.translateMessage(message("m-1", 1, false));
+
+        TranslationUiState denied = vm.getTranslations().getValue().get("m-1");
+        assertEquals(TranslationUiState.Status.ERROR, denied.getStatus());
+        assertEquals("AI_CONSENT_REQUIRED", denied.getErrorCode());
+    }
+
+    @Test
+    public void manualTranslationPreservesPermanentRefusalCodes() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.translate(eq("m-opted-out"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(403, "AI_OPTED_OUT"))));
+        when(repository.translate(eq("m-e2ee"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(400, "E2EE_AI_UNAVAILABLE"))));
+        when(repository.translate(eq("m-unsupported"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(422, "TRANSLATION_UNSUPPORTED"))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.translateMessage(message("m-opted-out", 1, false));
+        vm.translateMessage(message("m-e2ee", 2, false));
+        vm.translateMessage(message("m-unsupported", 3, false));
+
+        assertEquals("AI_OPTED_OUT", vm.getTranslations().getValue().get("m-opted-out").getErrorCode());
+        assertEquals("E2EE_AI_UNAVAILABLE", vm.getTranslations().getValue().get("m-e2ee").getErrorCode());
+        assertEquals("TRANSLATION_UNSUPPORTED",
+                vm.getTranslations().getValue().get("m-unsupported").getErrorCode());
+    }
+
+    @Test
+    public void staleGetTranslateTargetLangResponseDoesNotOverwriteNewerLoad() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        com.nexachat.data.SettingsRepository settings =
+                Mockito.mock(com.nexachat.data.SettingsRepository.class);
+        com.nexachat.core.network.dto.TranslatePrefsDto prefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(prefs.isAutoTranslate()).thenReturn(false);
+        when(prefs.getTargetLang()).thenReturn(null);
+        when(repository.getPrefs(CONVERSATION_ID))
+                .thenReturn(Single.just(new Result.Success<>(prefs)));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+
+        when(settings.getShowSeen())
+                .thenReturn(io.reactivex.rxjava3.core.Flowable.just(true));
+        io.reactivex.rxjava3.processors.PublishProcessor<String> first =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        io.reactivex.rxjava3.processors.PublishProcessor<String> second =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        when(settings.getTranslateTargetLang()).thenReturn(first, second);
+
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, settings, null, null, repository, null);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.loadTranslatePrefs();
+        vm.loadTranslatePrefs();
+        second.onNext("fr");
+        first.onNext("vi");
+
+        assertEquals("fr", vm.effectiveTargetLang());
+    }
+
+    @Test
+    public void dismissedInFlightTranslationCannotReplaceTheNextRequest() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        SingleSubject<Result<TranslateResponseDto>> first = SingleSubject.create();
+        SingleSubject<Result<TranslateResponseDto>> second = SingleSubject.create();
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(first, second);
+        ChatViewModel vm = newTranslationViewModel(repository);
+        ChatMessage message = message("m-1", 1, false);
+
+        vm.translateMessage(message);
+        vm.showOriginal(message);
+        vm.translateMessage(message);
+        first.onSuccess(new Result.Success<>(new TranslateResponseDto("old response", "vi", "en", false)));
+        assertEquals(TranslationUiState.Status.LOADING, vm.getTranslations().getValue().get("m-1").getStatus());
+        second.onSuccess(new Result.Success<>(new TranslateResponseDto("new response", "vi", "en", false)));
+        assertEquals("new response", vm.getTranslations().getValue().get("m-1").getText());
+    }
+
+    @Test
+    public void staleAutoTranslateResponseDoesNotOverwriteAfterLanguageChange() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        com.nexachat.core.network.dto.TranslatePrefsDto enPrefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(enPrefs.isAutoTranslate()).thenReturn(true);
+        when(enPrefs.getTargetLang()).thenReturn("en");
+        com.nexachat.core.network.dto.TranslatePrefsDto viPrefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(viPrefs.isAutoTranslate()).thenReturn(true);
+        when(viPrefs.getTargetLang()).thenReturn("vi");
+        when(repository.getPrefs(CONVERSATION_ID))
+                .thenReturn(Single.just(new Result.Success<>(enPrefs)));
+        when(repository.setPrefs(eq(CONVERSATION_ID), eq(true), eq("vi")))
+                .thenReturn(Single.just(new Result.Success<>(viPrefs)));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+
+        SingleSubject<Result<com.nexachat.core.network.dto.TranslateBatchResponse>> enBatch =
+                SingleSubject.create();
+        SingleSubject<Result<com.nexachat.core.network.dto.TranslateBatchResponse>> viBatch =
+                SingleSubject.create();
+        when(repository.translateBatch(eq(CONVERSATION_ID), any(), eq("en"))).thenReturn(enBatch);
+        when(repository.translateBatch(eq(CONVERSATION_ID), any(), eq("vi"))).thenReturn(viBatch);
+
+        ChatViewModel vm = newTranslationViewModel(repository);
+        messagesFlow.onNext(List.of(message("m-1", 1L, false)));
+        vm.loadTranslatePrefs();
+
+        vm.setTranslateTargetLang("vi");
+
+        com.nexachat.core.network.dto.TranslateBatchResponse.Item staleItem =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.Item.class);
+        when(staleItem.getMessageId()).thenReturn("m-1");
+        when(staleItem.getSourceLang()).thenReturn("en");
+        when(staleItem.getText()).thenReturn("hello");
+        com.nexachat.core.network.dto.TranslateBatchResponse staleResponse =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.class);
+        when(staleResponse.getResults()).thenReturn(List.of(staleItem));
+        enBatch.onSuccess(new Result.Success<>(staleResponse));
+
+        assertFalse(vm.isTranslated("m-1"));
+
+        com.nexachat.core.network.dto.TranslateBatchResponse.Item freshItem =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.Item.class);
+        when(freshItem.getMessageId()).thenReturn("m-1");
+        when(freshItem.getSourceLang()).thenReturn("en");
+        when(freshItem.getText()).thenReturn("xin chao");
+        com.nexachat.core.network.dto.TranslateBatchResponse freshResponse =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.class);
+        when(freshResponse.getResults()).thenReturn(List.of(freshItem));
+        viBatch.onSuccess(new Result.Success<>(freshResponse));
+
+        TranslationUiState translated = vm.getTranslations().getValue().get("m-1");
+        assertEquals("vi", translated.getTargetLang());
+        assertEquals("xin chao", translated.getText());
     }
 
     private static KeysetTrustStore.Record trustRecord(
@@ -258,6 +469,15 @@ public final class ChatViewModelTest {
         isOpenFlow.onNext(true);
 
         assertTrue(state().isConnected());
+    }
+
+    @Test
+    public void realtimeConnectedTracksStompOpenStateForCallReconciliation() {
+        assertEquals(Boolean.TRUE, viewModel.getRealtimeConnected().getValue());
+        isOpenFlow.onNext(false);
+        assertEquals(Boolean.FALSE, viewModel.getRealtimeConnected().getValue());
+        isOpenFlow.onNext(true);
+        assertEquals(Boolean.TRUE, viewModel.getRealtimeConnected().getValue());
     }
 
     private static ChatMessage message(
@@ -328,6 +548,126 @@ public final class ChatViewModelTest {
             int count) {
         verify(repository, times(count)).send(
                 eq(conversationId), eq(content), eq(replyToId), eq(type), eq(attachments));
+    }
+
+    @Test
+    public void composerFlushPersistsLatestDraftImmediately() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("latest draft"));
+        vm.flushComposerDraft();
+
+        verify(drafts, Mockito.atLeastOnce()).save(eq(CONVERSATION_ID),
+                ArgumentMatchers.argThat(d -> "latest draft".equals(d.getContent())));
+    }
+
+    @Test
+    public void composerFlushDeletesRowWhenDraftIsEmpty() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("typed then erased"));
+        vm.onComposerDraftChange(MentionDraft.empty(""));
+        vm.flushComposerDraft();
+
+        verify(drafts, Mockito.atLeastOnce()).save(eq(CONVERSATION_ID),
+                ArgumentMatchers.argThat(d -> d.getContent().isEmpty()));
+    }
+
+    @Test
+    public void composerFlushSkipsWriteWhenNothingWasEverDrafted() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.flushComposerDraft();
+
+        // No row can exist: nothing was typed and the store emitted none, so
+        // the delete is a guaranteed no-op and must not hit Room at all.
+        verify(drafts, never()).save(anyString(), any());
+    }
+
+    @Test
+    public void clearComposerDraftEmptiesInputAndDeletesPersistedRow() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("scheduled soon"));
+        assertEquals("scheduled soon", vm.getUiState().getValue().getInput());
+
+        vm.clearComposerDraft();
+
+        assertEquals("", vm.getUiState().getValue().getInput());
+        assertTrue(vm.getMentionDraft().getMentions().isEmpty());
+        assertNull(vm.getUiState().getValue().getReplyTarget());
+        verify(drafts).clear(CONVERSATION_ID);
+    }
+
+    @Test
+    public void sendClearIsSerializedAfterInFlightDebouncedSave() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        // The save stays in flight until the test commits it, modelling a slow
+        // Room write that cannot be un-committed once it lands.
+        CompletableSubject saveGate = CompletableSubject.create();
+        List<String> order = Collections.synchronizedList(new ArrayList<>());
+        when(drafts.save(anyString(), any()))
+                .thenAnswer(inv -> saveGate.doOnComplete(() -> order.add("save")));
+        when(drafts.clear(anyString()))
+                .thenReturn(Completable.fromAction(() -> order.add("clear")));
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onComposerDraftChange(MentionDraft.empty("sent text"));
+        Assert.assertTrue("debounced save should be in flight", saveGate.hasObservers());
+        vm.send();
+        saveGate.onComplete();
+
+        // If an in-flight or follow-up save can commit after the clear, the
+        // sent text is resurrected as a draft row. send() also flushes a
+        // durable copy, so more than one save is expected; the clear must come
+        // last and only once.
+        long deadline = System.currentTimeMillis() + 2000;
+        while (!order.contains("clear") && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertEquals(1, order.stream().filter("clear"::equals).count());
+        assertEquals("clear", order.get(order.size() - 1));
+        assertEquals("save", order.get(0));
+        assertTrue(order.size() >= 2);
     }
 
     @Test
@@ -428,12 +768,15 @@ public final class ChatViewModelTest {
     public void oneGroupMemberStoppingDoesNotHideAnotherActiveTyper() {
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-other", "Lan"));
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-third", "Minh"));
+        assertEquals(List.of("Lan", "Minh"), viewModel.typingNames());
 
         typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-other", null, false, null));
 
         assertTrue(state().isPeerTyping());
+        assertEquals(List.of("Minh"), viewModel.typingNames());
         timerScheduler.advanceTimeBy(ChatViewModel.PEER_TYPING_TTL_MS + 1, TimeUnit.MILLISECONDS);
         assertFalse(state().isPeerTyping());
+        assertTrue(viewModel.typingNames().isEmpty());
     }
 
     @Test
@@ -481,68 +824,53 @@ public final class ChatViewModelTest {
     }
 
     @Test
-    public void sendAttachmentsStagesPendingRowThenSendsWithAttachmentIds() {
+    public void selectedAttachmentIsPassedToTheDurableQueue() {
         viewModel.sendAttachments(List.of(uri));
 
-        verifySend(messageRepository, CONVERSATION_ID, "pic.png", null,
-                "IMAGE", List.of(ATTACHMENT), 1);
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
         assertTrue(state().getPendingAttachments().isEmpty());
     }
 
     @Test
-    public void recordedVoiceDurationIsPassedThroughTheUpload() {
+    public void recordedVoiceDurationIsPassedThroughTheDurableQueue() {
         long durationMs = 3_200L;
-        AttachmentDto audio = new AttachmentDto(
-                "att-audio", null, "voice.m4a", "audio/mp4", 23_730L,
-                null, null, durationMs, "/api/v1/files/voice.m4a");
-        when(attachmentRepository.describe(uri)).thenReturn(Single.just(
-                new LocalAttachment(uri, "voice.m4a", "audio/mp4", 23_730L, "AUDIO")));
-        when(attachmentRepository.upload(uri, "audio/mp4", durationMs)).thenReturn(Flowable.just(
-                new AttachmentUploadEvent.Uploaded(audio)));
-
         viewModel.sendAttachments(List.of(uri), durationMs);
 
-        verify(attachmentRepository).upload(uri, "audio/mp4", durationMs);
-        verifySend(messageRepository, CONVERSATION_ID, "voice.m4a", null,
-                "AUDIO", List.of(audio), 1);
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(durationMs), eq(null), any(AttachmentSendTicket.class));
     }
 
     @Test
-    public void serverSniffedVideoMimeWinsWhenPickerCannotIdentifyUri() {
-        AttachmentDto video = new AttachmentDto("att-video", "clip.mp4", "video/mp4", 4L);
-        when(attachmentRepository.describe(uri)).thenReturn(Single.just(
-                new LocalAttachment(uri, "clip.mp4", null, 4L, "FILE")));
-        when(attachmentRepository.upload(uri, null)).thenReturn(Flowable.just(
-                new AttachmentUploadEvent.Uploaded(video)));
-
+    public void unidentifiedPickerFileIsPassedToTheQueue() {
+        when(uri.getLastPathSegment()).thenReturn(null);
         viewModel.sendAttachments(List.of(uri));
 
-        verifySend(messageRepository, CONVERSATION_ID, "clip.mp4", null,
-                "VIDEO", List.of(video), 1);
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
     }
 
     @Test
-    public void inFlightUploadShowsPendingRowWithProgress() {
-        when(attachmentRepository.upload(any(Uri.class), nullable(String.class)))
-                .thenReturn(Flowable.concat(
-                        Flowable.just(new AttachmentUploadEvent.Progress(0.3f)),
-                        Flowable.never()));
+    public void preparingFileShowsPendingRowUntilAcceptance() {
+        var staged = io.reactivex.rxjava3.subjects.CompletableSubject.create();
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(staged);
 
         viewModel.sendAttachments(List.of(uri));
 
         PendingAttachment row = state().getPendingAttachments().get(0);
         assertEquals(PendingAttachment.PendingState.UPLOADING, row.getState());
-        assertEquals(0.3f, row.getProgress(), 0.0001f);
         assertEquals("pic.png", row.getDisplayName());
         verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+        staged.onComplete();
+        assertTrue(state().getPendingAttachments().isEmpty());
     }
 
     @Test
     public void failedUploadMarksRowFailedAndNeverSends() {
-        when(attachmentRepository.upload(any(Uri.class), nullable(String.class)))
-                .thenReturn(Flowable.just(
-                        new AttachmentUploadEvent.Progress(0.2f),
-                        new AttachmentUploadEvent.Failed(new ApiError.Network("down"))));
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any()))
+                .thenReturn(Completable.error(new java.io.IOException("unreadable fixture")));
 
         viewModel.sendAttachments(List.of(uri));
 
@@ -552,17 +880,153 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void oversizedAttachmentCannotRestageTheSameFileAndCanBeRemoved() {
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any()))
+                .thenReturn(Completable.error(new EncryptedAttachmentStore.OversizeException()));
+
+        viewModel.onInputChange("Keep this draft");
+        viewModel.sendAttachments(List.of(uri));
+        String localId = state().getPendingAttachments().get(0).getLocalId();
+        viewModel.retryPendingAttachment(localId);
+
+        verify(messageRepository, times(1)).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        PendingAttachment row = state().getPendingAttachments().get(0);
+        assertEquals(localId, row.getLocalId());
+        assertEquals(new ApiError.Unknown(AttachmentRepository.ERROR_TOO_LARGE), row.getError());
+        viewModel.removePendingAttachment(localId);
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertEquals("Keep this draft", state().getInput());
+    }
+
+    @Test
+    public void aTemporaryAttachmentFailureCanRetryTheSameFileWithItsOriginalReply() {
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any()))
+                .thenReturn(Completable.error(new java.io.IOException("temporarily unreadable")))
+                .thenReturn(Completable.complete());
+        viewModel.setReplyTarget(message("m-5", 5L, false));
+        viewModel.onInputChange("Keep this draft");
+        Long durationMs = 3_200L;
+
+        viewModel.sendAttachments(List.of(uri), durationMs);
+        PendingAttachment row = state().getPendingAttachments().get(0);
+        assertTrue(row.getError() instanceof ApiError.Network);
+        viewModel.retryPendingAttachment(row.getLocalId());
+
+        verify(messageRepository, times(2)).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(durationMs), eq("m-5"), any(AttachmentSendTicket.class));
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertEquals("Keep this draft", state().getInput());
+    }
+
+    @Test
     public void removeXDropsPendingRowAndCancelsUpload() {
-        when(attachmentRepository.upload(any(Uri.class), nullable(String.class)))
-                .thenReturn(Flowable.concat(
-                        Flowable.just(new AttachmentUploadEvent.Progress(0.1f)),
-                        Flowable.never()));
+        var staged = io.reactivex.rxjava3.subjects.CompletableSubject.create();
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(staged);
         viewModel.sendAttachments(List.of(uri));
         String localId = state().getPendingAttachments().get(0).getLocalId();
 
         viewModel.removePendingAttachment(localId);
 
         assertTrue(state().getPendingAttachments().isEmpty());
+        assertFalse(staged.hasObservers());
+        var ticket = org.mockito.ArgumentCaptor.forClass(AttachmentSendTicket.class);
+        verify(messageRepository).cancelAttachmentStaging(ticket.capture());
+        assertEquals(localId, ticket.getValue().id());
+    }
+
+    @Test
+    public void cancelRefusalKeepsThePendingFileVisible() {
+        var staged = io.reactivex.rxjava3.subjects.CompletableSubject.create();
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(staged);
+        when(messageRepository.cancelAttachmentStaging(any())).thenReturn(Single.just(false));
+        viewModel.sendAttachments(List.of(uri));
+        String localId = state().getPendingAttachments().get(0).getLocalId();
+
+        viewModel.removePendingAttachment(localId);
+
+        assertTrue(staged.hasObservers());
+        assertEquals(localId, state().getPendingAttachments().get(0).getLocalId());
+    }
+
+    @Test
+    public void multiplePickedImagesUploadIntoSingleAlbumMessage() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(uri1.getLastPathSegment()).thenReturn("a.jpg");
+        when(uri2.getLastPathSegment()).thenReturn("b.png");
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "b.png", "image/png", 200L, MessageDto.TYPE_IMAGE)));
+
+        AttachmentDto att1 = new AttachmentDto("att-1", "a.jpg", "image/jpeg");
+        AttachmentDto att2 = new AttachmentDto("att-2", "b.png", "image/png");
+        when(attachmentRepository.upload(uri1))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att1)));
+        when(attachmentRepository.upload(uri2))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att2)));
+
+        viewModel.setReplyTarget(message("m-5", 5L, false));
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        verify(messageRepository).send(
+                eq(CONVERSATION_ID),
+                isNull(),
+                eq("m-5"),
+                eq(MessageDto.TYPE_IMAGE),
+                eq(List.of(att1, att2)));
+        verify(messageRepository, never()).queueAttachment(
+                anyString(), any(), nullable(Long.class), nullable(String.class), any());
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertNull(state().getReplyTarget());
+    }
+
+    @Test
+    public void mixedAttachmentBatchFallsBackToIndividualDurableQueue() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "clip.mp4", "video/mp4", 400L, MessageDto.TYPE_VIDEO)));
+
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri1),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri2),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    public void queuedAlbumSendClearsPendingRowInsteadOfAllowingDuplicateRetry() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "b.jpg", "image/jpeg", 200L, MessageDto.TYPE_IMAGE)));
+        AttachmentDto att1 = new AttachmentDto("att-1", "a.jpg", "image/jpeg");
+        AttachmentDto att2 = new AttachmentDto("att-2", "b.jpg", "image/jpeg");
+        when(attachmentRepository.upload(uri1))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att1)));
+        when(attachmentRepository.upload(uri2))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att2)));
+        when(messageRepository.send(
+                eq(CONVERSATION_ID), isNull(), isNull(), eq(MessageDto.TYPE_IMAGE), eq(List.of(att1, att2))))
+                .thenReturn(Completable.error(new MessageRepository.QueuedForDeliveryException(
+                        new java.io.IOException("offline"))));
+
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertTrue(state().getError() != null);
     }
 
     @Test
@@ -644,6 +1108,21 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void jumpToMessageWithSeqDelegatesToTargetedLoader() {
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "m-15", 15L, MessageRepository.MAX_JUMP_PAGES))
+                .thenReturn(Single.just(MessageJump.Found.INSTANCE));
+        AtomicReference<ChatSingleLiveEvent.Event<String>> event = new AtomicReference<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<String>> observer = event::set;
+        viewModel.getJumpTargets().observeForever(observer);
+
+        viewModel.jumpToMessage("m-15", 15L);
+
+        assertEquals("m-15", event.get().consume());
+        verify(messageRepository).loadUntilLoaded(CONVERSATION_ID, "m-15", 15L, MessageRepository.MAX_JUMP_PAGES);
+        viewModel.getJumpTargets().removeObserver(observer);
+    }
+
+    @Test
     public void jumpToMessageReportsGoneTarget() {
         when(messageRepository.loadUntilLoaded(anyString(), anyString(), anyInt()))
                 .thenReturn(Single.just(MessageJump.NotFound.INSTANCE));
@@ -657,6 +1136,90 @@ public final class ChatViewModelTest {
                 .thenReturn(Single.just(new MessageJump.Failed(new ApiError.Network("down"))));
         viewModel.jumpToMessage("m-old");
         assertEquals(new ApiError.Network("down"), state().getError());
+    }
+
+    @Test
+    public void citationOutcomesAreSeparateFromTimelineAndPreserveTheComposerDraft() {
+        MessageJump missing = MessageJump.NotFound.INSTANCE;
+        MessageJump failure = new MessageJump.Failed(new ApiError.Network("offline"));
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "m-source", 15L,
+                MessageRepository.MAX_JUMP_PAGES))
+                .thenReturn(Single.just(missing), Single.just(failure),
+                        Single.just(MessageJump.Found.INSTANCE));
+        List<ChatViewModel.CitationJumpResult> results = new ArrayList<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<ChatViewModel.CitationJumpResult>>
+                observer = event -> results.add(event.consume());
+        viewModel.getCitationJumps().observeForever(observer);
+        viewModel.onInputChange("A composer draft");
+        ApiError originalError = state().getError();
+
+        viewModel.jumpToCitation("m-source", 15L);
+        viewModel.jumpToCitation("m-source", 15L);
+        viewModel.jumpToCitation("m-source", 15L);
+
+        assertEquals(List.of(
+                new ChatViewModel.CitationJumpResult("m-source", 15L, missing),
+                new ChatViewModel.CitationJumpResult("m-source", 15L, failure),
+                new ChatViewModel.CitationJumpResult("m-source", 15L, MessageJump.Found.INSTANCE)),
+                results);
+        assertEquals(originalError, state().getError());
+        assertEquals("A composer draft", state().getInput());
+        assertEquals(Boolean.FALSE, viewModel.getJumpInFlight().getValue());
+        verify(messageRepository, times(3)).loadUntilLoaded(
+                CONVERSATION_ID, "m-source", 15L, MessageRepository.MAX_JUMP_PAGES);
+        viewModel.getCitationJumps().removeObserver(observer);
+    }
+
+    @Test
+    public void lateCitationResultDoesNotReplaceTheNewerSource() {
+        SingleSubject<MessageJump> oldSource = SingleSubject.create();
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "old", 3L,
+                MessageRepository.MAX_JUMP_PAGES)).thenReturn(oldSource);
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "new", 4L,
+                MessageRepository.MAX_JUMP_PAGES))
+                .thenReturn(Single.just(MessageJump.Found.INSTANCE));
+        List<ChatViewModel.CitationJumpResult> results = new ArrayList<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<ChatViewModel.CitationJumpResult>>
+                observer = event -> results.add(event.consume());
+        viewModel.getCitationJumps().observeForever(observer);
+
+        viewModel.jumpToCitation("old", 3L);
+        assertEquals(Boolean.TRUE, viewModel.getJumpInFlight().getValue());
+        viewModel.jumpToCitation("new", 4L);
+        oldSource.onSuccess(MessageJump.NotFound.INSTANCE);
+
+        assertEquals(List.of(new ChatViewModel.CitationJumpResult(
+                "new", 4L, MessageJump.Found.INSTANCE)), results);
+        assertEquals(Boolean.FALSE, viewModel.getJumpInFlight().getValue());
+        viewModel.getCitationJumps().removeObserver(observer);
+    }
+
+    @Test
+    public void lateTimelineJumpCannotReplaceANewerAskSource() {
+        SingleSubject<MessageJump> timeline = SingleSubject.create();
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "old-pin",
+                MessageRepository.MAX_JUMP_PAGES)).thenReturn(timeline);
+        when(messageRepository.loadUntilLoaded(CONVERSATION_ID, "source", 4L,
+                MessageRepository.MAX_JUMP_PAGES))
+                .thenReturn(Single.just(MessageJump.Found.INSTANCE));
+        AtomicInteger timelineResults = new AtomicInteger();
+        AtomicReference<ChatViewModel.CitationJumpResult> opened = new AtomicReference<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<String>> timelineObserver =
+                event -> timelineResults.incrementAndGet();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<ChatViewModel.CitationJumpResult>>
+                sourceObserver = event -> opened.set(event.consume());
+        viewModel.getJumpTargets().observeForever(timelineObserver);
+        viewModel.getCitationJumps().observeForever(sourceObserver);
+
+        viewModel.jumpToMessage("old-pin");
+        viewModel.jumpToCitation("source", 4L);
+        timeline.onSuccess(MessageJump.Found.INSTANCE);
+
+        assertEquals(0, timelineResults.get());
+        assertEquals(new ChatViewModel.CitationJumpResult(
+                "source", 4L, MessageJump.Found.INSTANCE), opened.get());
+        viewModel.getJumpTargets().removeObserver(timelineObserver);
+        viewModel.getCitationJumps().removeObserver(sourceObserver);
     }
 
     @Test
@@ -760,7 +1323,7 @@ public final class ChatViewModelTest {
     }
 
     @Test
-    public void forwardSkipsDeletedPendingAndNonTextMessages() {
+    public void forwardSkipsDeletedPendingAndEmptyMediaMessages() {
         messagesFlow.onNext(List.of(
                 changed(message("m-del", 1L, true), MessageDto.TYPE_TEXT, 1L),
                 message("cm-1", null, true, DeliveryStatus.SENDING, "cm-1"),
@@ -776,6 +1339,82 @@ public final class ChatViewModelTest {
         viewModel.forwardMessage("m-file", TARGET_CONVERSATION_ID);
         viewModel.forwardMessage("m-not-loaded", TARGET_CONVERSATION_ID);
         verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+        verify(attachmentRepository, never()).copyAttachmentForForward(anyString());
+    }
+
+    @Test
+    public void forwardClonesAndSendsMediaMessages() {
+        AttachmentDto sourceAtt = new AttachmentDto("att-src", "clip.mp4", "video/mp4", 2048L);
+        AttachmentDto clonedAtt = new AttachmentDto("att-copy", "clip.mp4", "video/mp4", 2048L);
+        ChatMessage videoMsg = new ChatMessage(
+                "m-vid", CONVERSATION_ID, 2L, "me-1", "Me",
+                MessageDto.TYPE_VIDEO, "watch this", null, null, null,
+                1_700_000_000_000L, null, DeliveryStatus.SENT, true,
+                List.of(sourceAtt), List.of(), null, null);
+        when(attachmentRepository.copyAttachmentForForward("att-src"))
+                .thenReturn(Single.just(new Result.Success<>(clonedAtt)));
+        messagesFlow.onNext(List.of(videoMsg));
+        AtomicReference<ChatSingleLiveEvent.Event<ChatActionEvent>> event = new AtomicReference<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<ChatActionEvent>> observer = event::set;
+        viewModel.getActionEvents().observeForever(observer);
+
+        viewModel.forwardMessage("m-vid", TARGET_CONVERSATION_ID);
+
+        verify(attachmentRepository).copyAttachmentForForward("att-src");
+        verifySend(messageRepository, TARGET_CONVERSATION_ID, "watch this", null,
+                MessageDto.TYPE_VIDEO, List.of(clonedAtt), 1);
+        assertEquals(new ChatActionEvent.MessageForwarded(TARGET_CONVERSATION_ID),
+                event.get().consume());
+        viewModel.getActionEvents().removeObserver(observer);
+    }
+
+    @Test
+    public void forwardSkipsEncryptedMediaMessages() {
+        AttachmentDto sourceAtt = new AttachmentDto("att-enc", "secret.bin", "application/octet-stream", 512L);
+        ChatMessage encryptedMedia = new ChatMessage(
+                "m-e2ee", CONVERSATION_ID, 3L, "me-1", "Me",
+                MessageDto.TYPE_IMAGE, null, null, null, null,
+                1_700_000_000_000L, null, DeliveryStatus.SENT, true,
+                List.of(sourceAtt), List.of(), null, null,
+                List.of(), false, true, false, false);
+        messagesFlow.onNext(List.of(encryptedMedia));
+
+        viewModel.forwardMessage("m-e2ee", TARGET_CONVERSATION_ID);
+
+        verify(attachmentRepository, never()).copyAttachmentForForward(anyString());
+        verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    public void uploadProgressFlowUpdatesPendingAttachmentProgress() {
+        PublishProcessor<MessageRepository.UploadProgress> progressFlow = PublishProcessor.create();
+        when(messageRepository.uploadProgressFlow()).thenReturn(progressFlow);
+        CompletableSubject staged = CompletableSubject.create();
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(staged);
+
+        ChatViewModel vm = newViewModel(new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)));
+        vm.sendAttachments(List.of(uri));
+        String localId = vm.getUiState().getValue().getPendingAttachments().get(0).getLocalId();
+
+        progressFlow.onNext(new MessageRepository.UploadProgress(localId, 0.64f));
+
+        assertEquals(0.64f, vm.getUiState().getValue().getPendingAttachments().get(0).getProgress(), 0.001f);
+        staged.onComplete();
+    }
+
+    @Test
+    public void debounceNeverFlashesAnEmptyResultBeforeTheRequest() {
+        viewModel.search("hi");
+        assertTrue(searchState().isLoading());
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS - 1, TimeUnit.MILLISECONDS);
+        assertTrue(searchState().isLoading());
+        viewModel.search("new query");
+        assertTrue(searchState().isLoading());
+        timerScheduler.advanceTimeBy(ChatViewModel.SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS);
+        assertFalse(searchState().isLoading());
+        assertTrue(searchState().getResults().isEmpty());
+        assertEquals("new query", searchState().getQuery());
     }
 
     @Test
@@ -951,13 +1590,36 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void reconnectRetriesFailedInitialHistoryOnceWithCachedMessagesVisible() {
+        isOpenFlow.onNext(false);
+        messagesFlow.onNext(List.of(message("cached", 1L, true)));
+        when(messageRepository.refreshHistory(CONVERSATION_ID, null))
+                .thenReturn(Single.just(Result.failure(new ApiError.Network("down"))),
+                        Single.just(new Result.Success<>(new MessagePageDto())));
+        Mockito.clearInvocations(messageRepository);
+        ChatViewModel failedVm = newViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)));
+        assertEquals(ChatViewModel.ErrorOperation.INITIAL_HISTORY,
+                failedVm.getUiState().getValue().getChatError().getOperation());
+
+        restReachabilityFlow.onNext(true);
+        isOpenFlow.onNext(true);
+
+        verify(messageRepository, times(2)).refreshHistory(CONVERSATION_ID, null);
+        assertTrue(failedVm.getUiState().getValue().isConnected());
+        assertNull(failedVm.getUiState().getValue().getError());
+    }
+
+    @Test
     public void olderPageInlineRetryReusesTheFailedSequenceWhenMessagesChange() {
+        isOpenFlow.onNext(false);
         messagesFlow.onNext(List.of(message("m-8", 8L, true)));
         when(messageRepository.refreshHistory(CONVERSATION_ID, 8L))
                 .thenReturn(Single.just(Result.failure(new ApiError.Network("down"))),
                         Single.just(new Result.Success<>(new MessagePageDto())));
 
         viewModel.loadOlder();
+        restReachabilityFlow.onNext(true);
 
         assertEquals(ChatViewModel.ErrorOperation.OLDER_PAGE,
                 state().getChatError().getOperation());
@@ -994,6 +1656,43 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void sendValidationNoticeIsScopedAndClearsWithTheMatchingAcknowledgement() {
+        String clientId = "cm-7";
+        var failure = new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId);
+        sendValidationFailures.onNext(new MessageRepository.SendValidationFailure(
+                TARGET_CONVERSATION_ID, clientId));
+        assertNull(state().getChatError());
+
+        ChatMessage failed = message("failed", null, true, DeliveryStatus.FAILED, clientId);
+        messagesFlow.onNext(List.of(failed));
+        sendValidationFailures.onNext(failure);
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        assertTrue(state().canRetryError());
+
+        messagesFlow.onNext(List.of(failed, message("other", 8L, true, DeliveryStatus.SENT, "cm-8")));
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        messagesFlow.onNext(List.of(message("sent", 7L, true, DeliveryStatus.SENT, clientId)));
+        assertNull(state().getChatError());
+        sendValidationFailures.onNext(failure);
+        assertNull(state().getChatError());
+    }
+
+    @Test
+    public void repeatValidationFailureDuringRetrySurvivesDispatchCompletion() {
+        String clientId = "cm-7";
+        var failure = new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId);
+        messagesFlow.onNext(List.of(message("failed", null, true, DeliveryStatus.FAILED, clientId)));
+        sendValidationFailures.onNext(failure);
+        when(messageRepository.retry(clientId)).thenReturn(
+                Completable.fromAction(() -> sendValidationFailures.onNext(failure)));
+
+        viewModel.retryFailed(clientId);
+
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        assertTrue(state().canRetryError());
+    }
+
+    @Test
     public void failedMessageRetryIsHiddenWhenItsMessageIsNoLongerFailed() {
         messagesFlow.onNext(List.of(message("m-7", 7L, true, DeliveryStatus.SENT, "cm-7")));
         when(messageRepository.retry("cm-7"))
@@ -1022,6 +1721,45 @@ public final class ChatViewModelTest {
         assertNull(state().getChatError().getClientMessageId());
         assertFalse(state().getChatError().canRetry());
         assertFalse(state().canRetryError());
+    }
+
+    @Test
+    public void sendKeepsThePersistedDraftUntilTheSendCompletes() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        CompletableSubject sendResult = CompletableSubject.create();
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(sendResult);
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onInputChange("durable text");
+        vm.send();
+
+        verify(drafts).save(eq(CONVERSATION_ID),
+                ArgumentMatchers.argThat(d -> "durable text".equals(d.getContent())));
+        Mockito.verify(drafts, Mockito.never()).clear(CONVERSATION_ID);
+
+        sendResult.onComplete();
+
+        verify(drafts).clear(CONVERSATION_ID);
+    }
+
+    @Test
+    public void refusedSendRestoresTheComposerText() {
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(Completable.error(new IllegalStateException("offline")));
+        viewModel.onInputChange("keep me");
+
+        viewModel.send();
+
+        assertEquals("keep me", state().getInput());
+        assertEquals(ChatViewModel.ErrorOperation.SEND, state().getChatError().getOperation());
     }
 
     @Test
@@ -1068,6 +1806,133 @@ public final class ChatViewModelTest {
         conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
         assertTrue(messagesFlow.getValue().isEmpty());
         assertEquals("u-peer", state().getOtherUserId());
+    }
+
+    @Test
+    public void blockConfirmationRunsOnlyAfterTheServerConfirms() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        CompletableSubject blockResult = CompletableSubject.create();
+        when(safety.blockUser("u-peer")).thenReturn(blockResult);
+        when(safety.blockStatus("u-peer")).thenReturn(Single.just(false));
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, safety, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+
+        AtomicInteger confirmed = new AtomicInteger();
+        vm.blockPeer(confirmed::incrementAndGet);
+        assertEquals("no confirmation before the server answers", 0, confirmed.get());
+
+        blockResult.onComplete();
+        assertEquals("confirmation once the block committed", 1, confirmed.get());
+    }
+
+    @Test
+    public void groupAvatarPickerOnlyWritesForAnAdmin() {
+        when(conversationRepository.setGroupAvatar(CONVERSATION_ID, uri))
+                .thenReturn(Single.just(new Result.Success<>(null)));
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, null, null)));
+        viewModel.updateGroupAvatar(uri);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "MEMBER", null, null)));
+        viewModel.updateGroupAvatar(uri);
+        verify(conversationRepository, never()).setGroupAvatar(CONVERSATION_ID, uri);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        viewModel.updateGroupAvatar(uri);
+        verify(conversationRepository).setGroupAvatar(CONVERSATION_ID, uri);
+    }
+
+    @Test
+    public void refreshingGroupSummaryRetainsTheLoadedTypingRoster() {
+        EphemeralStateRouter router = Mockito.mock(EphemeralStateRouter.class);
+        when(router.selectionChanges()).thenReturn(Flowable.never());
+        ChatViewModel chat = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, router, null, null, null, null, null);
+        viewModelStore.put("chat-" + (++viewModelCount), chat);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        chat.loadGroupMembers();
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("me-1", "u-2"));
+        Mockito.clearInvocations(router);
+        conversationFlow.onNext(Optional.of(summary("GROUP", "ADMIN", null, null)));
+        verify(router, never()).setTypingScope(CONVERSATION_ID, java.util.Set.of());
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("me-1", "u-2"));
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "peer", null)));
+        verify(router).setTypingScope(CONVERSATION_ID, java.util.Set.of("peer"));
+    }
+
+    @Test
+    public void typingResolvesNamelessEventsFromTheRosterWithoutLeakingIdentifiers() {
+        conversationFlow.onNext(Optional.of(summary("GROUP", "MEMBER", null, null)));
+        typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "u-2", null));
+        typingFlow.onNext(new TypingEvent(CONVERSATION_ID, "unknown", null));
+        assertTrue(viewModel.typingNames().isEmpty());
+        viewModel.loadGroupMembers();
+        assertEquals(List.of("Lan"), viewModel.typingNames());
+    }
+
+    @Test
+    public void groupReadEventsAdvanceVisibleMembersMonotonicallyAndIgnoreHiddenOrForeign() {
+        when(messageRepository.currentUserId()).thenReturn(Maybe.just("me-1"));
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("me-1", "Me", null, null, GroupMember.ROLE_ADMIN, 99L, null),
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", 5L, 5L),
+                        new GroupMember("u-3", "Minh", null, null, "MEMBER", null, null))))));
+        ChatViewModel chat = newViewModel(new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)));
+        chat.loadGroupMembers();
+        assertEquals(Long.valueOf(5L), groupMember(chat, "u-2").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-2", 9L));
+        assertEquals(Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+        assertEquals(Long.valueOf(5L), groupMember(chat, "u-2").getLastDeliveredSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-2", 7L));
+        assertEquals("stale events never move a watermark backwards",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-3", 9L));
+        assertNull("hidden members stay hidden", groupMember(chat, "u-3").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "me-1", 100L));
+        assertEquals("self events are ignored",
+                Long.valueOf(99L), groupMember(chat, "me-1").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "ghost", 9L));
+        readEventsFlow.onNext(new ReadEvent("c-other", "u-2", 50L));
+        assertEquals("other-conversation events are ignored",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", 6L, 5L),
+                        new GroupMember("u-3", "Minh", null, null, "MEMBER", null, null))))));
+        chat.loadGroupMembers();
+        assertEquals("refetch merges visible watermarks monotonically",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", null, null))))));
+        chat.loadGroupMembers();
+        assertNull("a hidden refetch clears the visible watermark",
+                groupMember(chat, "u-2").getLastReadSeq());
+    }
+
+    private static GroupMember groupMember(ChatViewModel vm, String userId) {
+        List<GroupMember> members = vm.getGroupMembers().getValue();
+        assertTrue("expected loaded members", members != null);
+        for (GroupMember member : members) {
+            if (userId.equals(member.getUserId())) return member;
+        }
+        throw new AssertionError("missing member " + userId);
     }
 
     @Test

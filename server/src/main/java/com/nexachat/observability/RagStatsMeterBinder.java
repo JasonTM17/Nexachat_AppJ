@@ -35,6 +35,10 @@ public class RagStatsMeterBinder {
         FunctionCounter.builder(PREFIX + "llm_failures", stats, value -> value.snapshot().llmFailures())
                 .description("RAG LLM failures")
                 .register(registry);
+        FunctionCounter.builder(PREFIX + "llm_bulkhead_rejections", stats,
+                        value -> value.snapshot().llmBulkheadRejections())
+                .description("RAG LLM calls rejected by the concurrency bulkhead")
+                .register(registry);
         FunctionCounter.builder(PREFIX + "embedding_calls", stats, value -> value.snapshot().embeddingCalls())
                 .description("Embedding calls")
                 .register(registry);
@@ -43,6 +47,15 @@ public class RagStatsMeterBinder {
                 .register(registry);
         FunctionCounter.builder(PREFIX + "indexed_messages", stats, value -> value.snapshot().indexedMessages())
                 .description("Messages indexed for RAG")
+                .register(registry);
+        FunctionCounter.builder(PREFIX + "prompt_tokens", stats, value -> value.snapshot().promptTokens())
+                .description("LLM prompt tokens used across AI lanes")
+                .register(registry);
+        FunctionCounter.builder(PREFIX + "completion_tokens", stats, value -> value.snapshot().completionTokens())
+                .description("LLM completion tokens used across AI lanes")
+                .register(registry);
+        FunctionCounter.builder(PREFIX + "total_tokens", stats, value -> value.snapshot().totalTokens())
+                .description("Total LLM tokens used across AI lanes")
                 .register(registry);
     }
 }

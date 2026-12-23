@@ -662,32 +662,63 @@ def run_idempotency_scenario(
     """Verifies that sending the same clientMessageId twice returns the same message."""
     try:
         cid = str(uuid.uuid4())
-        # First send -> 201 Created
-        r1 = client.post(
-            f"/api/v1/conversations/{conv_id}/messages",
-            token=user_a["token"],
-            body={"clientMessageId": cid, "type": "TEXT", "content": "Idempotency test payload", "attachmentIds": []},
-        )
-        if r1.status not in (200, 201):
-            log.fail_test("idempotency_send", f"First send returned {r1.status}")
+        body = {"clientMessageId": cid, "type": "TEXT", "content": "Idempotency test payload", "attachmentIds": []}
+        path = f"/api/v1/conversations/{conv_id}/messages"
+
+        def send():
+            response = client.post(path, token=user_a["token"], body=body)
+            # The shared send bucket is consumed before the dedup handler.
+            # Retry only a typed throttle, with a bounded server-supplied delay.
+            if response.status == 429:
+                payload = response.json()
+                error = payload.get("error") if isinstance(payload, dict) else None
+                details = error.get("details") if isinstance(error, dict) else None
+                delay = details.get("retryAfterSeconds") if isinstance(details, dict) else None
+                if (isinstance(error, dict) and error.get("code") == "RATE_LIMITED"
+                        and type(delay) is int and 1 <= delay <= 15):
+                    print(f"[WAIT] idempotency send budget: {delay}s", flush=True)
+                    time.sleep(delay + 1)
+                    response = client.post(path, token=user_a["token"], body=body)
+            return response
+
+        def message_identity(payload):
+            # A matching pair of malformed or unrelated rows is not a replay.
+            if not isinstance(payload, dict):
+                return None
+            message_id, seq = payload.get("id"), payload.get("seq")
+            if not isinstance(message_id, str) or type(seq) is not int or seq <= 0:
+                return None
+            try:
+                uuid.UUID(message_id)
+            except ValueError:
+                return None
+            if (payload.get("clientMessageId") != cid
+                    or payload.get("conversationId") != conv_id
+                    or payload.get("senderId") != user_a["id"]):
+                return None
+            return message_id, seq
+
+        r1 = send()
+        # The key is freshly generated for this run, so its first use must create.
+        if r1.status != 201:
+            log.fail_test("idempotency_send", f"Expected 201 on first send, got {r1.status}")
             return
-        m1 = r1.json()
+        m1 = message_identity(r1.json())
+        if m1 is None:
+            log.fail_test("idempotency_send", "Created row has an invalid or unrelated identity")
+            return
 
         # Second send with identical clientMessageId -> 200 OK with identical row
-        r2 = client.post(
-            f"/api/v1/conversations/{conv_id}/messages",
-            token=user_a["token"],
-            body={"clientMessageId": cid, "type": "TEXT", "content": "Idempotency test payload", "attachmentIds": []},
-        )
+        r2 = send()
         if r2.status != 200:
             log.fail_test("idempotency_send", f"Expected 200 on dedup, got {r2.status}")
             return
-        m2 = r2.json()
+        m2 = message_identity(r2.json())
 
-        if m1["id"] == m2["id"] and m1["seq"] == m2["seq"]:
-            log.pass_test("idempotency_dedup", f"Duplicate send returned same message (id={mask_id(m1['id'])})")
+        if m1 == m2:
+            log.pass_test("idempotency_dedup", f"Duplicate send returned same message (id={mask_id(m1[0])})")
         else:
-            log.fail_test("idempotency_dedup", f"Duplicate send returned different message: {m1} vs {m2}")
+            log.fail_test("idempotency_dedup", "Duplicate send returned a different or invalid message identity")
 
     except Exception as e:
         log.fail_test("idempotency_scenario", f"Exception during idempotency scenario: {e}")
@@ -846,6 +877,7 @@ def main() -> int:
     parser.add_argument("--base-url", default="http://localhost:8080", help="HTTP backend base URL")
     parser.add_argument("--ws-url", default="", help="STOMP WebSocket URL (defaults to base-url with ws:// /ws)")
     parser.add_argument("--sync-count", type=int, default=120, help="Number of messages to send for sync pagination test")
+    parser.add_argument("--idempotency-only", action="store_true", help="Run only message dedup with fresh accounts")
     parser.add_argument("--timeout", type=float, default=15.0, help="HTTP client timeout in seconds")
     parser.add_argument(
         "--allow-skip", action="store_true",
@@ -906,15 +938,21 @@ def main() -> int:
         log.fail_test("fixture_setup", f"Failed to initialize throwaway test accounts: {e}")
         return log.summary()
 
+    if args.idempotency_only:
+        run_idempotency_scenario(log, client, user_a, conv_id)
+        return log.summary()
+
     # 4. Execute test scenarios
     print("--- 1. STOMP Receipts & Monotonic Watermark ---")
     run_receipts_scenario(log, client, ws_url, user_a, user_b, conv_id)
 
-    print("\n--- 2. Batch Delta Sync (N=120 Messages, 50+50+20 Pagination) ---")
-    run_sync_scenario(log, client, user_a, user_b, conv_id, n_messages=args.sync_count)
-
-    print("\n--- 3. Message Idempotency ---")
+    # Dedup needs two sends by the same actor. Run it before the sync burst;
+    # run_sync_scenario already measures all earlier messages via its probe.
+    print("\n--- 2. Message Idempotency ---")
     run_idempotency_scenario(log, client, user_a, conv_id)
+
+    print("\n--- 3. Batch Delta Sync (N=120 Messages, 50+50+20 Pagination) ---")
+    run_sync_scenario(log, client, user_a, user_b, conv_id, n_messages=args.sync_count)
 
     print("\n--- 4. FCM Device Token Lifecycle & Validation ---")
     run_fcm_scenario(log, client, user_a, user_b)

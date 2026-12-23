@@ -11,6 +11,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Removes only expired attachment rows whose server-owned files are unreferenced. */
 @Component
@@ -69,18 +70,27 @@ class RetentionAttachmentCleaner {
             """;
 
     private final JdbcTemplate jdbcTemplate;
-    private final StorageService storageService;
+    private final RetentionStorageDeleteQueue storageDeleteQueue;
     private final RetentionProperties properties;
 
     RetentionAttachmentCleaner(JdbcTemplate jdbcTemplate,
                                StorageService storageService,
                                RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageService = storageService;
+        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
         this.properties = properties;
     }
 
     RetentionJobRunner.JobRunResult run(boolean dryRun) {
+        return run(dryRun, null, 0L);
+    }
+
+    RetentionJobRunner.JobRunResult run(TransactionTemplate transactionTemplate, long statementTimeoutMs) {
+        return run(false, transactionTemplate, statementTimeoutMs);
+    }
+
+    private RetentionJobRunner.JobRunResult run(
+            boolean dryRun, TransactionTemplate transactionTemplate, long statementTimeoutMs) {
         OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
         OffsetDateTime unboundCutoff = now.minusHours(properties.getJobs().getAttachments().getUnboundHours());
         OffsetDateTime tombstoneCutoff = now.minusDays(
@@ -95,36 +105,47 @@ class RetentionAttachmentCleaner {
             return new RetentionJobRunner.JobRunResult(count == null ? 0 : count, 0, 0);
         }
 
-        String sql = """
-                WITH candidates AS MATERIALIZED (
-                    SELECT a.ctid, a.id, a.storage_key
-                    FROM message_attachments a
-                    LEFT JOIN messages m ON m.id = a.message_id
-                    WHERE %s
-                    ORDER BY a.created_at, a.id
-                    LIMIT ?
-                    FOR UPDATE OF a SKIP LOCKED
-                )
-                SELECT id, storage_key FROM candidates
-                """.formatted(CANDIDATE_PREDICATE);
-        List<FileRow> candidates = jdbcTemplate.query(sql,
+        String candidateSql = transactionTemplate == null
+                ? """
+                    WITH candidates AS MATERIALIZED (
+                        SELECT a.ctid, a.id, a.storage_key
+                        FROM message_attachments a
+                        LEFT JOIN messages m ON m.id = a.message_id
+                        WHERE %s
+                        ORDER BY a.created_at, a.id
+                        LIMIT ?
+                        FOR UPDATE OF a SKIP LOCKED
+                    )
+                    SELECT id, storage_key FROM candidates
+                    """.formatted(CANDIDATE_PREDICATE)
+                : SELECT_CANDIDATES.formatted(CANDIDATE_PREDICATE);
+        List<FileRow> candidates = jdbcTemplate.query(candidateSql,
                 (rs, rowNum) -> new FileRow(rs.getObject("id", UUID.class), rs.getString("storage_key")),
                 unboundCutoff, tombstoneCutoff, batchSize);
 
         int rows = 0;
         int files = 0;
         int errors = 0;
+        int[] retried = storageDeleteQueue.drain("attachments/", batchSize);
+        files += retried[0];
+        errors += retried[1];
         for (FileRow row : candidates) {
             try {
-                boolean fileDeleted = storageService.deleteIfExists(row.storageKey());
-                int rowDeleted = jdbcTemplate.update("""
-                        DELETE FROM message_attachments a
-                        WHERE a.id = ? AND a.storage_key = ?
-                        """ + REFERENCE_GUARD, row.id(), row.storageKey());
-                if (rowDeleted == 1) {
+                String deletedKey;
+                if (transactionTemplate != null) {
+                    deletedKey = transactionTemplate.execute(status -> {
+                        jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                        return deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
+                    });
+                } else {
+                    deletedKey = deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
+                }
+                if (deletedKey != null) {
                     rows++;
-                    if (fileDeleted) {
+                    if (storageDeleteQueue.deletePending(deletedKey)) {
                         files++;
+                    } else {
+                        errors++;
                     }
                 }
             } catch (RuntimeException failure) {
@@ -134,6 +155,42 @@ class RetentionAttachmentCleaner {
             }
         }
         return new RetentionJobRunner.JobRunResult(rows, files, errors);
+    }
+
+    private String deleteAttachmentInTransaction(
+            FileRow row, OffsetDateTime unboundCutoff, OffsetDateTime tombstoneCutoff) {
+        List<String> lockedKeys = jdbcTemplate.query("""
+                SELECT a.storage_key
+                FROM message_attachments a
+                LEFT JOIN messages m ON m.id = a.message_id
+                WHERE a.id = ? AND a.storage_key = ?
+                  AND %s
+                FOR UPDATE OF a SKIP LOCKED
+                """.formatted(CANDIDATE_PREDICATE),
+                (rs, n) -> rs.getString(1), row.id(), row.storageKey(), unboundCutoff, tombstoneCutoff);
+        if (lockedKeys.isEmpty()) {
+            return null;
+        }
+        int updated = jdbcTemplate.update("""
+                DELETE FROM message_attachments a
+                WHERE a.id = ? AND a.storage_key = ?
+                  AND (
+                      (a.message_id IS NULL AND a.created_at <= ?)
+                      OR EXISTS (
+                          SELECT 1 FROM messages m
+                          WHERE m.id = a.message_id AND m.deleted_at IS NOT NULL AND m.deleted_at <= ?
+                      )
+                  )
+                  %s
+                """.formatted(REFERENCE_GUARD),
+                row.id(), row.storageKey(), unboundCutoff, tombstoneCutoff);
+        if (updated != 1) {
+            return null;
+        }
+        // Enqueue in the deleting transaction so the cleanup obligation commits
+        // with the row; the object is removed only after this commit returns.
+        storageDeleteQueue.enqueue(lockedKeys.get(0));
+        return lockedKeys.get(0);
     }
 
     private record FileRow(UUID id, String storageKey) {

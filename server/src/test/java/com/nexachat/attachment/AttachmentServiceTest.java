@@ -1,5 +1,8 @@
 package com.nexachat.attachment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.auth.JwtProperties;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
@@ -331,6 +334,80 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void loadContent_memberOfConversationUsingAttachmentAsGroupAvatar_allowed() throws Exception {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar.png", true);
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar.png", requesterId)).thenReturn(true);
+        when(storageService.open("attachments/group-avatar.png")).thenReturn(handle(PNG_BYTES));
+
+        try (AttachmentService.AttachmentContent content =
+                     attachmentService.loadContent(attachment.getId(), requesterId)) {
+            assertThat(content.content().content().readAllBytes()).containsExactly(PNG_BYTES);
+        }
+    }
+
+    @Test
+    void loadContent_groupAvatarReference_doesNotBypassDeletedMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-deleted.png", true);
+        attachment.getMessage().softDelete(java.time.Instant.now());
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-deleted.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-deleted.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-deleted.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void loadContent_groupAvatarReference_doesNotBypassExpiredMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-expired.png", true);
+        attachment.getMessage().setExpiresAt(java.time.Instant.now().minusSeconds(1));
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-expired.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-expired.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-expired.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void loadContent_groupAvatarReference_doesNotBypassSuppressedMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-suppressed.png", true);
+        ReflectionTestUtils.setField(attachment.getMessage(), "peerSuppressed", true);
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-suppressed.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-suppressed.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-suppressed.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
     void loadContent_nonMemberOfBoundConversation_forbidden() {
         MessageAttachment attachment = attachment(ownerId, "attachments/x.png", true);
         UUID conversationId = attachment.getMessage().getConversation().getId();
@@ -424,5 +501,191 @@ class AttachmentServiceTest {
         attachmentService.assertStorageKeyReadable("attachments/x.png", ownerId);
 
         verify(memberRepository, never()).existsAdmittedAt(any(), any(), any());
+    }
+
+    @Test
+    void loadContent_peerSuppressedMessage_nonOwnerMemberGetsNotFoundWhileOwnerPasses() throws Exception {
+        MessageAttachment attachment = attachment(ownerId, "attachments/suppressed.png", true);
+        ReflectionTestUtils.setField(attachment.getMessage(), "peerSuppressed", true);
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/suppressed.png"))
+                .thenReturn(Optional.of(attachment));
+        when(storageService.open("attachments/suppressed.png")).thenReturn(handle(PNG_BYTES));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        assertThat(ex.getHttpStatus()).isEqualTo(404);
+        verify(storageService, never()).open(anyString());
+        verify(memberRepository, never()).existsAdmittedAt(any(), any(), any());
+
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable("attachments/suppressed.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+
+        try (AttachmentService.AttachmentContent ownerContent =
+                     attachmentService.loadContent(attachment.getId(), ownerId)) {
+            assertThat(ownerContent.content().content().readAllBytes()).containsExactly(PNG_BYTES);
+        }
+        attachmentService.assertStorageKeyReadable("attachments/suppressed.png", ownerId);
+    }
+
+    @Test
+    void upload_unboundCapReached_throwsRateLimitedBeforeStoringBytes() {
+        AttachmentService cappedService = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(UploadAdmission.DEFAULT_MAX_CONCURRENT,
+                        UploadAdmission.DEFAULT_ACQUIRE_TIMEOUT_MILLIS),
+                transactionManagerProvider(),
+                2);
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(2L);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png", PNG_BYTES);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> cappedService.upload(ownerId, file, 100, 100, null, null));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(ex.getHttpStatus()).isEqualTo(429);
+        verify(storageService, never()).store(any(), any(), any(), any());
+    }
+
+    @Test
+    void upload_longEmojiFilename_truncatesWithoutSplittingSurrogatePair() {
+        String rawName = "a".repeat(254) + "\uD83D\uDE00.png";
+        MockMultipartFile file = new MockMultipartFile("file", rawName, "image/png", PNG_BYTES);
+        when(storageService.store(eq("attachments"), eq(rawName), eq("image/png"), eq(PNG_BYTES)))
+                .thenReturn(new StorageService.StoredFile("attachments/emoji.png", PNG_BYTES.length, "image/png"));
+
+        AttachmentResponse response = attachmentService.upload(ownerId, file, 100, 100, null, null);
+
+        assertThat(response.originalName().length()).isEqualTo(254);
+        assertThat(Character.isHighSurrogate(
+                response.originalName().charAt(response.originalName().length() - 1))).isFalse();
+    }
+
+    @Test
+    void presignAndFinalize_validPng_bindsRowWithoutHeapBuffer() {
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules());
+        AttachmentService svc = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(4, 100), transactionManagerProvider(), 20, tokens);
+        when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        when(storageService.createPresignedPutUrl(eq("attachments"), eq("image/png"), eq((long) PNG_BYTES.length), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "attachments/presigned.png",
+                        "https://s3.example/upload",
+                        "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        java.time.Instant.now().plusSeconds(300)));
+
+        var presign = svc.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
+                "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
+        assertThat(presign.directUploadSupported()).isTrue();
+        assertThat(presign.uploadToken()).isNotBlank();
+
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("attachments/presigned.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), PNG_BYTES.length, "image/png"));
+        when(storageService.headObject(anyString()))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+
+        AttachmentResponse finalized = svc.finalizeUpload(ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
+        assertThat(finalized.mimeType()).isEqualTo("image/png");
+        assertThat(finalized.sizeBytes()).isEqualTo(PNG_BYTES.length);
+        org.mockito.ArgumentCaptor<MessageAttachment> saved =
+                org.mockito.ArgumentCaptor.forClass(MessageAttachment.class);
+        verify(attachmentRepository).save(saved.capture());
+        String finalKey = destination.getValue();
+        assertThat(finalKey).startsWith("attachments/").isNotEqualTo("attachments/presigned.png");
+        verify(storageService).headObject(finalKey);
+        verify(storageService).readPrefix(finalKey, 64 * 1024);
+        assertThat(saved.getValue().getPresignUploadId()).isEqualTo(presign.uploadId());
+        assertThat(saved.getValue().getStorageKey()).isEqualTo(finalKey);
+    }
+
+    @Test
+    void finalize_bogusObject_deletesObjectAndRejectsMime() {
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules());
+        AttachmentService svc = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(4, 100), transactionManagerProvider(), 20, tokens);
+        when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        when(storageService.createPresignedPutUrl(anyString(), anyString(), eq(10L), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "attachments/bad.png", "https://s3.example/bad", "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        java.time.Instant.now().plusSeconds(300)));
+
+        var presign = svc.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
+                "bad.png", "image/png", 10L, null, null, null, null));
+        var destination = org.mockito.ArgumentCaptor.forClass(String.class);
+        when(storageService.copyStoredObjectTo(eq("attachments/bad.png"), destination.capture(), eq("image/png")))
+                .thenAnswer(i -> new StorageService.StoredFile(i.getArgument(1), 10L, "image/png"));
+        when(storageService.headObject(anyString()))
+                .thenReturn(new StorageService.ObjectMetadata(10L, "image/png"));
+        when(storageService.readPrefix(anyString(), eq(64 * 1024)))
+                .thenReturn(new StorageService.PrefixRead("MZexecutable".getBytes(), 10L));
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> svc.finalizeUpload(
+                ownerId, presign.uploadId(), new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken())));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.MIME_NOT_ALLOWED);
+        verify(storageService, org.mockito.Mockito.atLeastOnce()).deleteIfExists(destination.getValue());
+    }
+
+    @Test
+    void copyForForward_clonesMemberAttachmentAndBlocksOutsiderAndEncrypted() {
+        MessageAttachment memberReadable = attachment(ownerId, "attachments/src.png", true);
+        when(attachmentRepository.findById(memberReadable.getId())).thenReturn(Optional.of(memberReadable));
+        when(memberRepository.existsAdmittedAt(any(), eq(requesterId), any())).thenReturn(true);
+        when(userRepository.findById(requesterId)).thenReturn(Optional.of(user(requesterId)));
+        when(userRepository.findByIdForUpdate(requesterId)).thenReturn(Optional.of(user(requesterId)));
+        when(storageService.copyStoredObject("attachments/src.png", "attachments", "image/png"))
+                .thenReturn(new StorageService.StoredFile("attachments/cloned.png", 16L, "image/png"));
+
+        AttachmentResponse copied = attachmentService.copyForForward(memberReadable.getId(), requesterId);
+        assertThat(copied.url()).isEqualTo("/api/v1/files/attachments/cloned.png");
+
+        ReflectionTestUtils.setField(memberReadable.getMessage(), "encryption", "E2EE_V1");
+        ApiException e2eeBlocked = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.copyForForward(memberReadable.getId(), requesterId));
+        assertThat(e2eeBlocked.getCode()).isEqualTo(ApiErrorCode.E2EE_MEDIA_UNSUPPORTED);
+    }
+
+    @Test
+    void loadAttachmentMetadata_skipsGroupAvatarScanForOwnerAndAdmittedMember() {
+        MessageAttachment owned = attachment(ownerId, "attachments/owned.png", true);
+        when(attachmentRepository.findById(owned.getId())).thenReturn(Optional.of(owned));
+        AttachmentService.LoadedAttachment ownerLoaded = attachmentService.loadAttachmentMetadata(owned.getId(), ownerId);
+        assertThat(ownerLoaded.storageKey()).isEqualTo("attachments/owned.png");
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), eq(ownerId));
+        verify(memberRepository, never()).existsAdmittedAt(any(), eq(ownerId), any());
+
+        when(memberRepository.existsAdmittedAt(any(), eq(requesterId), any())).thenReturn(true);
+        AttachmentService.LoadedAttachment memberLoaded = attachmentService.loadAttachmentMetadata(owned.getId(), requesterId);
+        assertThat(memberLoaded.storageKey()).isEqualTo("attachments/owned.png");
+        verify(memberRepository, never()).isGroupAvatarReferenceForMember(anyString(), eq(requesterId));
+    }
+
+    @Test
+    void openContent_reusesAuthorizedMetadataWithoutSecondLookup() throws Exception {
+        MessageAttachment owned = attachment(ownerId, "attachments/reused.png", true);
+        when(attachmentRepository.findById(owned.getId())).thenReturn(Optional.of(owned));
+        StorageService.StreamHandle handle = new StorageService.StreamHandle(
+                new java.io.ByteArrayInputStream(new byte[]{1, 2, 3}), 3L);
+        when(storageService.open("attachments/reused.png")).thenReturn(handle);
+
+        AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(owned.getId(), ownerId);
+        try (AttachmentService.AttachmentContent content = attachmentService.openContent(meta)) {
+            assertThat(content.attachment()).isSameAs(owned);
+        }
+        verify(attachmentRepository, org.mockito.Mockito.times(1)).findById(owned.getId());
     }
 }

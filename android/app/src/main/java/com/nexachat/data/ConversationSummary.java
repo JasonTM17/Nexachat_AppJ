@@ -18,6 +18,11 @@ public final class ConversationSummary {
     @Nullable private final String title;
     @Nullable private final String lastMessageContent;
     @Nullable private final String lastMessageSenderName;
+    /**
+     * Sender id of the last message when the inbox payload or a live event
+     * exposed it; used to distinguish the caller's own preview from a peer's.
+     */
+    @Nullable private final String lastMessageSenderId;
     @Nullable private final Long lastMessageAtEpochMs;
     private final long lastMessageSeq;
     private final int unreadCount;
@@ -65,6 +70,10 @@ public final class ConversationSummary {
     private final int streakCount;
     /** The streak is alive but the caller has not completed today. */
     private final boolean streakAtRisk;
+    /** Synced per-member wallpaper preset key (V57, R3); null = default theme. */
+    @Nullable private final String wallpaperKey;
+    /** 0..100 scrim strength drawn over the wallpaper for bubble legibility. */
+    private final int wallpaperDim;
 
     public ConversationSummary(
             String id,
@@ -235,6 +244,93 @@ public final class ConversationSummary {
             int disappearingSeconds,
             int streakCount,
             boolean streakAtRisk) {
+        this(id, type, title, lastMessageContent, lastMessageSenderName, lastMessageAtEpochMs,
+                lastMessageSeq, unreadCount, myLastReadSeq, otherUserName, otherUserAvatar,
+                avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId, lastMessageDeleted,
+                peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut, pinned,
+                pinnedAtEpochMs, labelIds, e2eeEnabled, lastMessageEncrypted, lastMessageType,
+                disappearingSeconds, streakCount, streakAtRisk, null, 0);
+    }
+
+    public ConversationSummary(
+            String id,
+            String type,
+            @Nullable String title,
+            @Nullable String lastMessageContent,
+            @Nullable String lastMessageSenderName,
+            @Nullable Long lastMessageAtEpochMs,
+            long lastMessageSeq,
+            int unreadCount,
+            long myLastReadSeq,
+            @Nullable String otherUserName,
+            @Nullable String otherUserAvatar,
+            @Nullable String avatarUrl,
+            long peerReadSeq,
+            long peerDeliveredSeq,
+            @Nullable String myRole,
+            @Nullable String otherUserId,
+            boolean lastMessageDeleted,
+            @Nullable PeerPresence peerPresence,
+            boolean muted,
+            @Nullable Long mutedUntilEpochMs,
+            boolean archived,
+            boolean aiOptOut,
+            boolean pinned,
+            @Nullable Long pinnedAtEpochMs,
+            List<String> labelIds,
+            boolean e2eeEnabled,
+            boolean lastMessageEncrypted,
+            @Nullable String lastMessageType,
+            int disappearingSeconds,
+            int streakCount,
+            boolean streakAtRisk,
+            @Nullable String wallpaperKey,
+            int wallpaperDim) {
+        this(id, type, title, lastMessageContent, lastMessageSenderName, lastMessageAtEpochMs,
+                lastMessageSeq, unreadCount, myLastReadSeq, otherUserName, otherUserAvatar,
+                avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId, lastMessageDeleted,
+                peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut, pinned,
+                pinnedAtEpochMs, labelIds, e2eeEnabled, lastMessageEncrypted, lastMessageType,
+                disappearingSeconds, streakCount, streakAtRisk, wallpaperKey, wallpaperDim, null);
+    }
+
+    public ConversationSummary(
+            String id,
+            String type,
+            @Nullable String title,
+            @Nullable String lastMessageContent,
+            @Nullable String lastMessageSenderName,
+            @Nullable Long lastMessageAtEpochMs,
+            long lastMessageSeq,
+            int unreadCount,
+            long myLastReadSeq,
+            @Nullable String otherUserName,
+            @Nullable String otherUserAvatar,
+            @Nullable String avatarUrl,
+            long peerReadSeq,
+            long peerDeliveredSeq,
+            @Nullable String myRole,
+            @Nullable String otherUserId,
+            boolean lastMessageDeleted,
+            @Nullable PeerPresence peerPresence,
+            boolean muted,
+            @Nullable Long mutedUntilEpochMs,
+            boolean archived,
+            boolean aiOptOut,
+            boolean pinned,
+            @Nullable Long pinnedAtEpochMs,
+            List<String> labelIds,
+            boolean e2eeEnabled,
+            boolean lastMessageEncrypted,
+            @Nullable String lastMessageType,
+            int disappearingSeconds,
+            int streakCount,
+            boolean streakAtRisk,
+            @Nullable String wallpaperKey,
+            int wallpaperDim,
+            @Nullable String lastMessageSenderId) {
+        this.wallpaperKey = wallpaperKey == null || wallpaperKey.isBlank() ? null : wallpaperKey;
+        this.wallpaperDim = Math.max(0, Math.min(100, wallpaperDim));
         this.streakCount = Math.max(0, streakCount);
         this.streakAtRisk = streakAtRisk;
         this.disappearingSeconds = disappearingSeconds;
@@ -246,6 +342,8 @@ public final class ConversationSummary {
         this.title = title;
         this.lastMessageContent = lastMessageContent;
         this.lastMessageSenderName = lastMessageSenderName;
+        this.lastMessageSenderId = lastMessageSenderId == null || lastMessageSenderId.isBlank()
+                ? null : lastMessageSenderId;
         this.lastMessageAtEpochMs = lastMessageAtEpochMs;
         this.lastMessageSeq = lastMessageSeq;
         this.unreadCount = unreadCount;
@@ -399,6 +497,7 @@ public final class ConversationSummary {
     @Nullable public String getTitle() { return title; }
     @Nullable public String getLastMessageContent() { return lastMessageContent; }
     @Nullable public String getLastMessageSenderName() { return lastMessageSenderName; }
+    @Nullable public String getLastMessageSenderId() { return lastMessageSenderId; }
     @Nullable public Long getLastMessageAtEpochMs() { return lastMessageAtEpochMs; }
     public long getLastMessageSeq() { return lastMessageSeq; }
     public int getUnreadCount() { return unreadCount; }
@@ -426,6 +525,22 @@ public final class ConversationSummary {
     public int getDisappearingSeconds() { return disappearingSeconds; }
     public int getStreakCount() { return streakCount; }
     public boolean isStreakAtRisk() { return streakAtRisk; }
+    @Nullable public String getWallpaperKey() { return wallpaperKey; }
+    public int getWallpaperDim() { return wallpaperDim; }
+
+    /** Copy carrying the last-message sender identity resolved outside Room. */
+    public ConversationSummary withLastMessageSenderId(@Nullable String senderId) {
+        if (Objects.equals(lastMessageSenderId, senderId)) {
+            return this;
+        }
+        return new ConversationSummary(id, type, title, lastMessageContent, lastMessageSenderName,
+                lastMessageAtEpochMs, lastMessageSeq, unreadCount, myLastReadSeq, otherUserName,
+                otherUserAvatar, avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId,
+                lastMessageDeleted, peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut,
+                pinned, pinnedAtEpochMs, labelIds, e2eeEnabled, lastMessageEncrypted,
+                lastMessageType, disappearingSeconds, streakCount, streakAtRisk, wallpaperKey,
+                wallpaperDim, senderId);
+    }
 
     /**
      * A timed mute expires lazily: the stored flag stays true while the expiry
@@ -497,6 +612,7 @@ public final class ConversationSummary {
                 && Objects.equals(title, that.title)
                 && Objects.equals(lastMessageContent, that.lastMessageContent)
                 && Objects.equals(lastMessageSenderName, that.lastMessageSenderName)
+                && Objects.equals(lastMessageSenderId, that.lastMessageSenderId)
                 && Objects.equals(lastMessageAtEpochMs, that.lastMessageAtEpochMs)
                 && Objects.equals(otherUserName, that.otherUserName)
                 && Objects.equals(otherUserAvatar, that.otherUserAvatar)
@@ -508,16 +624,19 @@ public final class ConversationSummary {
                 && Objects.equals(lastMessageType, that.lastMessageType)
                 && disappearingSeconds == that.disappearingSeconds
                 && streakCount == that.streakCount
-                && streakAtRisk == that.streakAtRisk;
+                && streakAtRisk == that.streakAtRisk
+                && Objects.equals(wallpaperKey, that.wallpaperKey)
+                && wallpaperDim == that.wallpaperDim;
     }
 
     @Override
     public int hashCode() {
         return Objects.hash(id, type, title, lastMessageContent, lastMessageSenderName,
+                lastMessageSenderId,
                 lastMessageAtEpochMs, lastMessageSeq, unreadCount, myLastReadSeq, otherUserName,
                 otherUserAvatar, avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId,
                 lastMessageDeleted, peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAtEpochMs, labelIds, lastMessageType, e2eeEnabled, lastMessageEncrypted,
-                disappearingSeconds, streakCount, streakAtRisk);
+                disappearingSeconds, streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 }

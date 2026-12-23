@@ -73,8 +73,7 @@ class SystemMessageTest {
         lenient().when(messageRepository.findAdmittedReplyRefsByIdIn(any(), any())).thenReturn(List.of());
         lenient().when(conversationRepository.findByIdForUpdate(any()))
                 .thenReturn(Optional.of(mock(Conversation.class)));
-        lenient().when(conversationRepository.incrementChangeVersion(any())).thenReturn(1);
-        lenient().when(conversationRepository.findChangeVersion(any())).thenReturn(1L);
+        lenient().when(conversationRepository.incrementAndGetChangeVersion(any())).thenReturn(1L);
     }
 
     @Test
@@ -105,7 +104,7 @@ class SystemMessageTest {
         assertThat(type.getValue()).isEqualTo("SYSTEM");
 
         verify(conversationRepository).advanceLastMessage(conversationId, stored.id(), 77L);
-        verify(conversationRepository).incrementChangeVersion(conversationId);
+        verify(conversationRepository).incrementAndGetChangeVersion(conversationId);
         verify(memberRepository).advanceReadWatermark(conversationId, actorId, 77L);
 
         ArgumentCaptor<MessageCreatedEvent> event = ArgumentCaptor.forClass(MessageCreatedEvent.class);
@@ -114,6 +113,11 @@ class SystemMessageTest {
         assertThat(event.getValue().message().type()).isEqualTo("SYSTEM");
         assertThat(event.getValue().subjectUserId()).isNull();
         assertThat(event.getValue().replay()).isFalse();
+        // GH#313: SYSTEM lines are published inside the caller's locked
+        // transaction, so they also carry the fan-out snapshot (a SYSTEM row
+        // is never peer-suppressed).
+        assertThat(event.getValue().admittedUserIds()).isNotNull();
+        assertThat(event.getValue().peerSuppressedSenderId()).isNull();
     }
 
     @Test
@@ -130,12 +134,23 @@ class SystemMessageTest {
         when(messageRepository.findRowBySenderAndClientMessageId(eq(actorId), any()))
                 .thenReturn(Optional.of(stored));
 
+        // Freeze the deliberate fan-out divergence: the SYSTEM removal row is
+        // posted BEFORE the member row is deleted, so the in-transaction
+        // snapshot still contains the member being removed - their inbox
+        // queue keeps receiving the removal line (an old post-commit re-read
+        // could never send it because the row was already gone).
+        var stillAdmitted = List.of(actorId, subjectId, UUID.randomUUID());
+        when(memberRepository.findAdmittedUserIds(eq(conversationId), any()))
+                .thenReturn(stillAdmitted);
+
         messageService.postSystemMessage(actorId, conversationId, "Admin removed Bob", subjectId);
 
         ArgumentCaptor<MessageCreatedEvent> event = ArgumentCaptor.forClass(MessageCreatedEvent.class);
         verify(eventPublisher).publishEvent(event.capture());
         assertThat(event.getValue().subjectUserId()).isEqualTo(subjectId);
         assertThat(event.getValue().replay()).isFalse();
+        assertThat(event.getValue().admittedUserIds()).isNotNull();
+        assertThat(event.getValue().admittedUserIds()).contains(subjectId);
     }
 
     @Test
@@ -158,7 +173,7 @@ class SystemMessageTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
-        verify(conversationRepository, never()).incrementChangeVersion(any());
+        verify(conversationRepository, never()).incrementAndGetChangeVersion(any());
         verify(messageRepository, never()).insertIgnoringDuplicateKey(
                 any(), any(), any(), any(), any(), any(), anyBoolean());
     }

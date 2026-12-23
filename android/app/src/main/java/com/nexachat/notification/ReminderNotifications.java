@@ -29,40 +29,39 @@ public final class ReminderNotifications {
     }
 
     public boolean isEnabled() {
-        ensureChannel();
-        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false;
+        Context localized = localized();
+        ensureChannel(localized);
+        if (!NotificationManagerCompat.from(localized).areNotificationsEnabled()) return false;
         if (Build.VERSION.SDK_INT >= 33
-                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                && ContextCompat.checkSelfPermission(localized, Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
-            return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
-        }
-        return true;
+        NotificationManager manager = localized.getSystemService(NotificationManager.class);
+        NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
+        return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
     }
 
     public boolean show(@NonNull NotificationWorkRequest request) {
         if (!isEnabled()) return false;
+        Context localized = localized();
         int notificationId = MessageNotifications.stableId(request.occurrenceKey());
-        Intent intent = new Intent(context, NotificationOpenActivity.class)
+        Intent intent = new Intent(localized, NotificationOpenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         request.putInIntent(intent);
-        PendingIntent contentIntent = PendingIntent.getActivity(context, notificationId, intent,
+        PendingIntent contentIntent = PendingIntent.getActivity(localized, notificationId, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(localized, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_hourglass_top)
-                .setContentTitle(context.getString(R.string.reminder_notification_title))
-                .setContentText(context.getString(R.string.reminder_notification_generic))
+                .setContentTitle(localized.getString(R.string.reminder_notification_title))
+                .setContentText(localized.getString(R.string.reminder_notification_generic))
                 .setCategory(NotificationCompat.CATEGORY_EVENT)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setOnlyAlertOnce(true)
                 .setAutoCancel(true)
                 .setContentIntent(contentIntent);
         try {
-            NotificationManagerCompat.from(context).notify(notificationId, builder.build());
+            NotificationManagerCompat.from(localized).notify(notificationId, builder.build());
             return true;
         } catch (SecurityException permissionRevoked) {
             return false;
@@ -73,8 +72,7 @@ public final class ReminderNotifications {
         MessageNotifications.dismissChannel(context, CHANNEL_ID);
     }
 
-    private void ensureChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+    private void ensureChannel(@NonNull Context context) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
         NotificationChannel channel = new NotificationChannel(
@@ -83,5 +81,10 @@ public final class ReminderNotifications {
                 NotificationManager.IMPORTANCE_DEFAULT);
         channel.setDescription(context.getString(R.string.reminder_notification_channel_description));
         manager.createNotificationChannel(channel);
+    }
+
+    @NonNull
+    private Context localized() {
+        return NotificationChannelLabels.localizedContext(context);
     }
 }
