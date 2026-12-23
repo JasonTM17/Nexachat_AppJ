@@ -82,7 +82,7 @@ Each task was committed atomically on owned paths only:
 1. **Task 1: Owner profile/commands/credential lifecycle** - `558395449` (feat)
 2. **Task 2: Header-only getMe/current owner real-DB** - `4f7aa2b1d` (feat)
 
-_Note: No STATE.md, ROADMAP.md, REQUIREMENTS.md, shared dirty files or unrelated untracked files were staged or committed by this executor; root/shared metadata is committed separately after SUMMARY.md. SUMMARY.md is committed separately._
+_Note: Task commits touched only owned plan paths; no shared dirty files or unrelated untracked files were staged. SUMMARY.md and tracking metadata were committed separately after the task commits: `912125962` (summary) and `a08f8c723` (STATE/ROADMAP/REQUIREMENTS)._
 
 ## Files Created/Modified
 
@@ -196,4 +196,4 @@ None - no external service configuration or manual data change required.
 - Created files exist on disk: `server/src/main/java/com/nexachat/bot/security/BotPrincipal.java`, `server/src/main/java/com/nexachat/bot/security/BotTokenAuthFilter.java`, `server/src/main/java/com/nexachat/bot/BotApiController.java`, `server/src/test/java/com/nexachat/bot/BotTokenSecurityTest.java`, `server/src/test/java/com/nexachat/bot/BotOwnerFlowIT.java` (verified).
 - Both owned task commits exist in git: `558395449`, `4f7aa2b1d` (verified via `git log`/`git show --stat`).
 - Named gates: Task 1 unit gate PASS (10 tests), Task 2 combined verify gate PASS (17 unit + 6 IT = 23 distinct tests); `git diff --check` on owned paths PASS; DB stray check 0.
-- No STATE.md, ROADMAP.md, REQUIREMENTS.md, shared metadata or unrelated dirty files were staged or committed by this executor.
+- Task commits `558395449` and `4f7aa2b1d` contain only owned plan paths; unrelated dirty baseline files were not modified, staged or committed. SUMMARY (`912125962`) and tracking metadata (`a08f8c723`) were committed separately per the resumed task instruction.
