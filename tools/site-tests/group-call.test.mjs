@@ -181,6 +181,7 @@ function fixture({
     constructor(config) {
       this.config = config;
       this.connectionState = 'new';
+      this.signalingState = 'stable';
       this.iceGatheringState = 'new';
       this.remoteDescription = null;
       this.localDescription = null;
@@ -208,22 +209,71 @@ function fixture({
     }
     addTransceiver(kind, options) { this.transceivers.push({ kind, options }); }
     async createOffer(options) {
+      if (this.signalingState !== 'stable' && this.signalingState !== 'have-local-offer') {
+        throw new Error('InvalidStateError: cannot create offer in ' + this.signalingState);
+      }
       this.offerOptions.push(options || {});
       return { type: 'offer', sdp: 'offer-sdp' };
     }
-    async createAnswer() { return { type: 'answer', sdp: 'answer-sdp' }; }
-    async setLocalDescription(description) { this.localDescription = { ...description }; }
-    async setRemoteDescription(description) { this.remoteDescription = description; }
+    async createAnswer() {
+      if (this.signalingState !== 'have-remote-offer') {
+        throw new Error('InvalidStateError: cannot create answer in ' + this.signalingState);
+      }
+      return { type: 'answer', sdp: 'answer-sdp' };
+    }
+    async setLocalDescription(description) {
+      if (description.type === 'offer') {
+        if (this.signalingState !== 'stable' && this.signalingState !== 'have-local-offer') {
+          throw new Error('InvalidStateError: cannot set local offer in ' + this.signalingState);
+        }
+        this.localDescription = { ...description };
+        this.signalingState = 'have-local-offer';
+      } else if (description.type === 'answer') {
+        if (this.signalingState !== 'have-remote-offer') {
+          throw new Error('InvalidStateError: cannot set local answer in ' + this.signalingState);
+        }
+        this.localDescription = { ...description };
+        this.signalingState = 'stable';
+      } else {
+        throw new Error('Unsupported local description type ' + description.type);
+      }
+    }
+    async setRemoteDescription(description) {
+      if (description.type === 'answer') {
+        // Chrome accepts an answer only while a local offer is outstanding.
+        if (this.signalingState !== 'have-local-offer') {
+          throw new Error('InvalidStateError: answer requires have-local-offer, got ' + this.signalingState);
+        }
+        this.remoteDescription = description;
+        this.signalingState = 'stable';
+      } else if (description.type === 'offer') {
+        if (this.signalingState === 'closed' || this.signalingState === 'have-local-offer') {
+          throw new Error('InvalidStateError: cannot set remote offer in ' + this.signalingState);
+        }
+        this.remoteDescription = description;
+        this.signalingState = 'have-remote-offer';
+      } else {
+        throw new Error('Unsupported remote description type ' + description.type);
+      }
+    }
     async addIceCandidate(candidate) { this.addedCandidates.push(candidate); }
     getSenders() { return this.senders; }
-    close() { this.closed = true; this.connectionState = 'closed'; }
+    close() {
+      this.closed = true;
+      this.connectionState = 'closed';
+      this.signalingState = 'closed';
+    }
     emitCandidate(candidate) { this.onicecandidate?.({ candidate }); }
     emitTrack(track) { this.ontrack?.({ track }); }
     completeGathering() {
       this.iceGatheringState = 'complete';
       this.onicegatheringstatechange?.();
     }
-    setState(state) { this.connectionState = state; this.onconnectionstatechange?.(); }
+    setState(state) {
+      this.connectionState = state;
+      if (state === 'closed') this.signalingState = 'closed';
+      this.onconnectionstatechange?.();
+    }
   }
   const mediaDevices = {
     getUserMedia: getMedia
@@ -529,9 +579,16 @@ test('exhausted signal retries drop only the signal and never fail the room', as
   });
   await flush();
   assert.equal(f.opCount('signal'), 1);
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
   // 6 retries per message are bounded; polling keeps the lease alive throughout.
-  await f.clock.advance(60000);
-  assert.equal(signalCalls, 14, 'two messages, seven attempts each');
+  // At t=28s the offer description has also exhausted its budget, and the
+  // dropped flags message is automatically re-sent with the latest media state.
+  await f.clock.advance(28000);
+  assert.equal(payloads().filter(p => typeof p.muted === 'boolean').length, 8,
+    'seven flags attempts plus one automatic resend after the drop');
+  assert.equal(payloads().filter(p => p.description?.type === 'offer').length, 7,
+    'dropped description is not retried beyond its budget');
+  assert.equal(signalCalls, 15);
   assert.equal(f.audio.stopped, false);
   assert.equal(f.dialog.open, true);
   assert.equal(f.opCount('leave'), 0);
@@ -543,7 +600,7 @@ test('exhausted signal retries drop only the signal and never fail the room', as
   await f.clock.advance(2000);
   assert.equal(signalCalls, before + 1);
   assert.ok(f.opCount('signal') > before);
-  const latest = JSON.parse(f.requests.filter(r => r.op === 'signal').at(-1).body.payload);
+  const latest = payloads().at(-1);
   assert.deepEqual(latest, { muted: true, camera: false, batch: true });
   assert.equal(f.audio.stopped, false);
   f.close();
@@ -1931,7 +1988,8 @@ test('video join requests a crisp camera frame and keeps resolution under uplink
   assert.equal(constraints.video.facingMode, 'user');
   assert.ok(constraints.video.width.ideal >= 1280, 'requests at least 720p width');
   assert.ok(constraints.video.height.ideal >= 720, 'requests at least 720p height');
-  assert.ok(constraints.video.frameRate.ideal >= 24, 'requests a smooth frame rate');
+  assert.equal(constraints.video.frameRate.ideal, 24, 'requests a phone-safe frame rate');
+  assert.equal(constraints.video.frameRate.max, 30);
   assert.equal(f.cameraTrack.contentHint, 'motion');
   const pc = f.instances[0];
   const sender = pc.senders.find(item => item.track.kind === 'video');
@@ -2142,15 +2200,22 @@ test('resume during signal handling waits for the active poll instead of overlap
 
 test('offerer waits out the disconnected grace period, then sends a bounded ICE restart offer', async () => {
   const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
   const f = fixture({
     handler: ({ op }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
       return undefined;
     },
   });
   await flush();
   const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable', 'initial handshake completed');
   const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
   const offerSignals = () => f.requests.filter(r => r.op === 'signal')
     .map(r => JSON.parse(r.body.payload)).filter(p => p.description?.type === 'offer');
@@ -2166,21 +2231,29 @@ test('offerer waits out the disconnected grace period, then sends a bounded ICE 
   assert.equal(f.remoteNotice(), 'Disconnected');
   assert.equal(offers(), 1, 'persistent disconnected triggers one ICE restart offer');
   assert.equal(offerSignals().length, 2);
+  assert.equal(offerSignals()[1].offerSeq, 2, 'restart offer carries its generation');
   f.close();
   await flush();
 });
 
 test('reconnecting inside the disconnected grace window cancels ICE recovery', async () => {
   const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
   const f = fixture({
     handler: ({ op }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
       return undefined;
     },
   });
   await flush();
   const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable', 'initial handshake completed');
   const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
   pc.setState('disconnected');
   await f.clock.advance(4000);
@@ -2196,37 +2269,56 @@ test('reconnecting inside the disconnected grace window cancels ICE recovery', a
   await flush();
 });
 
-test('offerer ICE restart attempts are bounded with backoff and reset after reconnecting', async () => {
+test('offerer ICE restart offers wait for answers, back off after answered failures, and reset after reconnecting', async () => {
   const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
   const f = fixture({
     handler: ({ op }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
       return undefined;
     },
   });
   await flush();
   const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable', 'initial handshake completed');
   const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
   pc.setState('failed');
   await flush();
   assert.equal(offers(), 1);
   assert.equal(f.remoteNotice(), 'Disconnected');
-  await f.clock.advance(1999);
-  assert.equal(offers(), 1);
+  // No second restart offer while the first answer is still outstanding.
+  await f.clock.advance(7999);
+  assert.equal(offers(), 1, 'second offer waits for the 8s answer timeout');
+  // Unanswered attempt times out and immediately retries while still failed.
   await f.clock.advance(1);
   await flush();
+  assert.equal(offers(), 2);
+  // Answer the second offer (generation 3); ICE is still failed, so the next
+  // retry waits for backoff(2) = 4s after the answer.
+  deliver({ description: { type: 'answer', sdp: 'restart-answer-2' }, answerTo: 3, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
   assert.equal(offers(), 2);
   await f.clock.advance(3999);
   assert.equal(offers(), 2);
   await f.clock.advance(1);
   await flush();
   assert.equal(offers(), 3);
-  // Exhausted: further timers and failed events never storm.
+  // Unanswered third attempt times out at 8s and exhausts the budget.
   await f.clock.advance(8000);
-  pc.setState('failed');
   await flush();
   assert.equal(offers(), 3);
+  assert.equal(f.remoteNotice(), 'Disconnected');
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 3, 'exhausted: further failed events never storm');
   // Connecting again clears the failure budget.
   pc.setState('connected');
   await flush();
@@ -2283,45 +2375,353 @@ test('answerer sends rate-limited {restart:true} requests and never creates offe
   await flush();
 });
 
-test('offerer answers a peer {restart:true} request with a rate-limited ICE restart offer', async () => {
+test('offerer answers a peer {restart:true} request with a pending-gated, rate-limited ICE restart offer', async () => {
   const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
-  let inject = false;
+  const inbox = [];
   let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
   const f = fixture({
     handler: ({ op }) => {
       if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
-      if (op === 'poll') {
-        if (inject) {
-          inject = false;
-          seq += 1;
-          return { peers: [peer], signals: [{ seq, from: 'z-peer', payload: JSON.stringify({ restart: true }) }] };
-        }
-        return { peers: [peer], signals: [] };
-      }
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
       return undefined;
     },
   });
   await flush();
   const pc = f.instances[0];
-  pc.setState('connected');
-  const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
-  // Initial poll cadence is 1s while the peer is still connecting.
-  inject = true;
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
   await f.clock.advance(1000);
   await flush();
-  assert.equal(offers(), 1, 'restart request triggers an ICE restart offer even while our side is connected');
-  // Duplicate request inside the backoff window is ignored.
-  inject = true;
+  assert.equal(pc.signalingState, 'stable', 'initial handshake completed');
+  pc.setState('connected');
+  const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
+  deliver({ restart: true });
   f.dispatchWin('online');
   await flush();
-  assert.equal(offers(), 1, 'duplicate restart request is rate-limited');
-  // After the window, a new request is allowed, bounded by the attempt cap.
-  await f.clock.advance(2000);
+  assert.equal(offers(), 1, 'restart request triggers an ICE restart offer even while our side is connected');
+  assert.equal(pc.signalingState, 'have-local-offer', 'restart offer awaits its answer');
+  // A duplicate request while the answer is pending must not replace the offer.
+  await f.clock.advance(1000);
+  deliver({ restart: true });
+  f.dispatchWin('online');
   await flush();
-  inject = true;
-  await f.clock.advance(2000);
+  assert.equal(offers(), 1, 'duplicate request while awaiting the answer is ignored');
+  // Answer the restart offer (generation 2), still connected on our side.
+  deliver({ description: { type: 'answer', sdp: 'restart-answer' }, answerTo: 2, batch: true });
+  await f.clock.advance(1000);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
+  assert.equal(offers(), 1);
+  // Inside the post-answer backoff window another request stays rate-limited.
+  deliver({ restart: true });
+  await f.clock.advance(1000);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(offers(), 1, 'duplicate restart request inside the backoff window is ignored');
+  // After the window a new request is allowed.
+  await f.clock.advance(1000);
+  deliver({ restart: true });
+  f.dispatchWin('online');
   await flush();
   assert.equal(offers(), 2);
+  f.close();
+  await flush();
+});
+
+test('delayed restart answer never allows a second offer before the timeout and then completes negotiation', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  pc.setState('failed');
+  await flush();
+  const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
+  assert.equal(offers(), 1);
+  assert.equal(pc.signalingState, 'have-local-offer');
+  // No answer for 5s: poll cadence speeds up but no second offer is created.
+  await f.clock.advance(5000);
+  assert.equal(offers(), 1, 'no replacement offer while the first one is unanswered');
+  // A delayed valid answer arrives at t=6s (still before the 8s timeout).
+  deliver({ description: { type: 'answer', sdp: 'delayed-answer' }, answerTo: 2, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.remoteDescription?.sdp, 'delayed-answer');
+  assert.equal(pc.signalingState, 'stable', 'delayed answer advances signaling state');
+  assert.equal(offers(), 1);
+  // The answer cancels the 8s timeout; still failed means retry after backoff(1)=2s.
+  await f.clock.advance(1999);
+  assert.equal(offers(), 1);
+  await f.clock.advance(1);
+  await flush();
+  assert.equal(offers(), 2, 'backoff retry after the answered-but-still-failed restart');
+  // The second offer can also be answered; connection recovery clears the notice.
+  deliver({ description: { type: 'answer', sdp: 'second-answer' }, answerTo: 3, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
+  pc.setState('connected');
+  await flush();
+  assert.equal(f.remoteNotice(), '', 'connection state recovers cleanly');
+  f.close();
+  await flush();
+});
+
+test('stale restart answer for a superseded offer is ignored and the valid answer recovers signaling', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
+  // First restart offer (generation 2) is never answered, so the 8s timeout
+  // creates a replacement offer (generation 3).
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 1);
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(offers(), 2);
+  assert.equal(pc.signalingState, 'have-local-offer');
+  // The stale answer to generation 2 arrives while generation 3 is pending.
+  deliver({ description: { type: 'answer', sdp: 'stale-answer' }, answerTo: 2, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'have-local-offer', 'stale answer never moves signaling state');
+  assert.equal(pc.remoteDescription?.sdp, 'initial-answer', 'stale answer was not applied');
+  // The valid answer to the latest generation 3 is still accepted.
+  deliver({ description: { type: 'answer', sdp: 'fresh-answer' }, answerTo: 3, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.remoteDescription?.sdp, 'fresh-answer');
+  assert.equal(pc.signalingState, 'stable');
+  pc.setState('connected');
+  await flush();
+  assert.equal(f.remoteNotice(), '');
+  // A duplicate/late answer after recovery is ignored quietly.
+  deliver({ description: { type: 'answer', sdp: 'duplicate-answer' }, answerTo: 3, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.remoteDescription?.sdp, 'fresh-answer');
+  assert.equal(pc.signalingState, 'stable');
+  assert.equal(f.remoteNotice(), '', 'connected peer keeps its clean notice on a late answer');
+  assert.equal(offers(), 2);
+  f.close();
+  await flush();
+});
+
+test('restart answer apply failure while connected keeps the live notice, and a valid answer still recovers', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
+  const f = fixture({
+    onPC: pc => {
+      const original = pc.setRemoteDescription.bind(pc);
+      pc.setRemoteDescription = async description => {
+        if (description.sdp === 'bad-answer') throw new Error('invalid answer');
+        return original(description);
+      };
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  pc.setState('connected');
+  await flush();
+  assert.equal(f.remoteNotice(), '');
+  deliver({ restart: true });
+  f.dispatchWin('online');
+  await flush();
+  const offers = () => f.instances.flatMap(item => item.offerOptions).filter(o => o.iceRestart === true).length;
+  assert.equal(offers(), 1);
+  assert.equal(pc.signalingState, 'have-local-offer');
+  // Malformed answer is rejected by the apply step while the peer is connected.
+  deliver({ description: { type: 'answer', sdp: 'bad-answer' }, answerTo: 2, batch: true });
+  await f.clock.advance(1000);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(f.remoteNotice(), '', 'apply failure never flashes Disconnected on a live peer');
+  assert.equal(pc.signalingState, 'have-local-offer');
+  // The pending offer is still answerable with the valid description.
+  deliver({ description: { type: 'answer', sdp: 'good-answer' }, answerTo: 2, batch: true });
+  await f.clock.advance(1000);
+  f.dispatchWin('online');
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
+  assert.equal(pc.remoteDescription?.sdp, 'good-answer');
+  assert.equal(f.remoteNotice(), '');
+  f.close();
+  await flush();
+});
+
+test('remote restart request bypasses an exhausted local offerer attempt cap while staying rate-limited', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  const offers = () => pc.offerOptions.filter(o => o.iceRestart === true).length;
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 1);
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(offers(), 2);
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(offers(), 3);
+  await f.clock.advance(8000);
+  await flush();
+  assert.equal(offers(), 3, 'unanswered third attempt exhausts the local budget');
+  pc.setState('failed');
+  await flush();
+  assert.equal(offers(), 3, 'local failed events cannot exceed the cap');
+  // A remote restart request still triggers an offer (generation 5).
+  deliver({ restart: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(offers(), 4, 'remote request bypasses the local attempt cap');
+  // Duplicate while that offer awaits its answer is ignored.
+  deliver({ restart: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(offers(), 4, 'remote request is gated by the pending answer');
+  // Answer it while still failed: cooldown is backoff(4)=8s.
+  deliver({ description: { type: 'answer', sdp: 'remote-answer' }, answerTo: 5, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
+  deliver({ restart: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(offers(), 4, 'remote requests stay rate-limited during the cooldown');
+  await f.clock.advance(7000);
+  await flush();
+  assert.equal(offers(), 4, 'local retry stays capped after the cooldown');
+  deliver({ restart: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(offers(), 5, 'a later remote request recovers again after the cooldown');
+  f.close();
+  await flush();
+});
+
+test('poll cadence speeds up to 1s while a peer is disconnected or failed', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  const inbox = [];
+  let seq = 0;
+  const deliver = payload => inbox.push({ seq: ++seq, from: 'z-peer', payload: JSON.stringify(payload) });
+  const f = fixture({
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: inbox.splice(0) };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  deliver({ description: { type: 'answer', sdp: 'initial-answer' }, answerTo: 1, batch: true });
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(pc.signalingState, 'stable');
+  pc.setState('connected');
+  await flush();
+  // Next poll still runs on the 1s connecting timer, then settles to 2s.
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(f.clock.nextDelay, 2000, 'stable connected cadence stays 2s');
+  // Disconnected: the pending 2s wait is shortened to 1s immediately.
+  pc.setState('disconnected');
+  assert.equal(f.clock.nextDelay, 1000, 'disconnected peer shortens the waiting poll to 1s');
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(f.clock.nextDelay, 1000, 'disconnected peer polls every 1s');
+  // Failed: flips to 1s cadence while a restart is pending.
+  pc.setState('failed');
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(f.clock.nextDelay, 1000, 'failed peer polls every 1s');
+  f.close();
+  await flush();
+});
+
+test('dropped flags resend the latest media state and dropped descriptions show failure', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: false };
+  let flagFailures = 7;
+  let descriptionFailures = 7;
+  const f = fixture({
+    handler: ({ op, body }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      if (op === 'signal') {
+        const payload = JSON.parse(body.payload);
+        if (typeof payload.muted === 'boolean' && flagFailures > 0) {
+          flagFailures -= 1;
+          throw { status: 429, retryAfterSeconds: 1 };
+        }
+        if (payload.description && descriptionFailures > 0) {
+          descriptionFailures -= 1;
+          throw { status: 429, retryAfterSeconds: 1 };
+        }
+        return null;
+      }
+      return undefined;
+    },
+  });
+  await flush();
+  const payloads = () => f.requests.filter(r => r.op === 'signal').map(r => JSON.parse(r.body.payload));
+  // 7 flags attempts drop at 14s, 7 description attempts drop at 28s, then the
+  // dropped flags state is re-sent with the latest flags and succeeds.
+  await f.clock.advance(28000);
+  await flush();
+  const flags = payloads().filter(p => typeof p.muted === 'boolean');
+  assert.equal(flags.length, 8, 'seven failed attempts plus one successful resend');
+  assert.deepEqual(flags.at(-1), { muted: false, camera: false, batch: true });
+  assert.equal(payloads().filter(p => p.description?.type === 'offer').length, 7,
+    'dropped description is bounded and not re-sent');
+  assert.equal(f.remoteNotice(), 'Disconnected', 'dropped description surfaces a failure notice');
   f.close();
   await flush();
 });
