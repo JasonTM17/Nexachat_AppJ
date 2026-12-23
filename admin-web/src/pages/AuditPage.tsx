@@ -25,7 +25,7 @@ import {
   AuditGovernancePanel,
   AuditSavedViewsPanel,
 } from '../components/AuditPanels';
-import { Chip, Empty, ErrorBlock, Loading, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
+import { Chip, DateRangeBlocked, Empty, ErrorBlock, Loading, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
 
 const PAGE_SIZE = 25;
 const SEARCH_DEBOUNCE_MS = 300;
@@ -654,7 +654,17 @@ export default function AuditPage() {
         {failed && (!data || staleData) ? (
           <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
         ) : !data ? (
-          <Loading />
+          dateRangeInvalid ? (
+            <DateRangeBlocked
+              onClear={() => {
+                fromDraft.reset('');
+                toDraft.reset('');
+                updateUrl({ from: '', to: '', page: '0', cursor: '' }, { replace: true });
+              }}
+            />
+          ) : (
+            <Loading />
+          )
         ) : (
           <>
             {failed && (

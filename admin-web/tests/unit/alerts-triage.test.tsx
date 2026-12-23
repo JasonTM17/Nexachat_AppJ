@@ -115,6 +115,7 @@ const baseStub = (handlers: {
 
 describe('AlertsPage triage additions', () => {
   it('converts datetime-local range filters to ISO and blocks inverted ranges', async () => {
+    const user = userEvent.setup();
     baseStub();
     const rendered = renderPage();
     await screen.findByText('send me your password');
@@ -142,6 +143,14 @@ describe('AlertsPage triage additions', () => {
     renderPage('/alerts?from=2026-11-18T08:00&to=2026-11-17T08:00');
     expect(await screen.findByRole('alert')).toHaveTextContent('Check the date range.');
     expect(apiMock.mock.calls.some(([p]) => String(p).startsWith('/api/v1/admin/alerts?'))).toBe(false);
+    // The blocked range must be a recoverable state, not a permanent spinner.
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('Invalid date range')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear dates' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/alerts?status=OPEN&page=0&size=25'),
+    );
+    expect(await screen.findByText('send me your password')).toBeInTheDocument();
   });
 
   it('assigns staff, unassigns, uses revision guards and shows conflict errors', async () => {

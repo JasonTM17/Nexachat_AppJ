@@ -389,6 +389,76 @@ describe('AuditPage compliance UI', () => {
     expect(screen.getByText('Saved views')).toBeInTheDocument();
   });
 
+  it('recovers failed saved-view and governance loads with retry', async () => {
+    const user = userEvent.setup();
+    let viewLoads = 0;
+    let policyLoads = 0;
+    let batchLoads = 0;
+    baseStub((path, opts) => {
+      if (path === '/api/v1/admin/audit/views' && !opts?.method) {
+        viewLoads += 1;
+        return viewLoads === 1
+          ? Promise.reject(new ApiException(503, 'UNAVAILABLE', 'down'))
+          : Promise.resolve([view()]);
+      }
+      if (path === '/api/v1/admin/audit/governance' && !opts?.method) {
+        policyLoads += 1;
+        return policyLoads === 1
+          ? Promise.reject(new ApiException(503, 'UNAVAILABLE', 'down'))
+          : Promise.resolve({
+              retentionDays: 365,
+              archiveEnabled: true,
+              archiveAfterDays: 30,
+              revision: 2,
+              updatedBy: 'me-admin',
+              updatedAt: '2026-11-17T08:00:00Z',
+            });
+      }
+      if (path === '/api/v1/admin/audit/archive/batches?limit=25') {
+        batchLoads += 1;
+        return batchLoads === 1
+          ? Promise.reject(new ApiException(503, 'UNAVAILABLE', 'down'))
+          : Promise.resolve([
+              {
+                id: 'batch-1',
+                requestedBy: 'me-admin',
+                fromId: 1,
+                toId: 50,
+                rowCount: 50,
+                manifestHash: 'abcdef1234567890abcdef1234567890',
+                createdAt: '2026-11-17T08:00:00Z',
+                expiresAt: null,
+              },
+            ]);
+      }
+      return undefined;
+    });
+    renderAudit();
+    await screen.findByText('u-admin');
+
+    const viewsPanel = screen.getByText('Saved views').closest('details') as HTMLElement;
+    await user.click(screen.getByText('Saved views'));
+    expect(await within(viewsPanel).findByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request',
+    );
+    await user.click(within(viewsPanel).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(viewLoads).toBe(2));
+    expect(await within(viewsPanel).findByLabelText('Saved view')).toBeInTheDocument();
+    expect(within(viewsPanel).getByRole('option', { name: 'Suspicious' })).toBeInTheDocument();
+
+    const govPanel = screen.getByText('Governance & archive').closest('details') as HTMLElement;
+    await user.click(screen.getByText('Governance & archive'));
+    await waitFor(() => expect(policyLoads).toBe(1));
+    await waitFor(() => expect(batchLoads).toBe(1));
+    await waitFor(() => expect(within(govPanel).getAllByRole('alert')).toHaveLength(2));
+    await user.click(within(govPanel).getAllByRole('button', { name: 'Retry' })[0]);
+    expect(await within(govPanel).findByRole('heading', { name: 'Retention policy' })).toBeInTheDocument();
+    await waitFor(() => expect(policyLoads).toBe(2));
+    await user.click(within(govPanel).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(batchLoads).toBe(2));
+    expect((await within(govPanel).findAllByText('abcdef1234567890…')).length).toBeGreaterThanOrEqual(1);
+  });
+
   it('edits governance with revision guard and reloads on conflict, archives and verifies chain', async () => {
     const user = userEvent.setup();
     let policy = {
@@ -513,13 +583,22 @@ describe('AuditPage compliance UI', () => {
     );
     expect(await within(archiveSection).findByText('12 rows eligible')).toBeInTheDocument();
     const batchBefore = batchGets;
+    const archiveCalls = () =>
+      apiMock.mock.calls.filter(
+        ([p, o]) => p === '/api/v1/admin/audit/archive' && (o as { method?: string } | undefined)?.method === 'POST',
+      );
     await user.click(within(archiveSection).getByRole('button', { name: 'Run archive' }));
+    const archiveConfirm = await screen.findByRole('alertdialog', { name: 'Archive audit rows?' });
+    expect(archiveConfirm).toHaveTextContent('12 rows eligible');
+    expect(archiveCalls()).toHaveLength(0);
+    await user.click(within(archiveConfirm).getByRole('button', { name: 'Confirm' }));
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit/archive', {
         method: 'POST',
         body: { reason: 'archive old', maxRows: 100 },
       }),
     );
+    expect(archiveCalls()).toHaveLength(1);
     expect(await within(archiveSection).findByText(/Archived 100 rows/)).toBeInTheDocument();
     await waitFor(() => expect(batchGets).toBeGreaterThan(batchBefore));
     expect((await within(archiveSection).findAllByText('abcdef1234567890…')).length).toBeGreaterThanOrEqual(1);

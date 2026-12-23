@@ -172,11 +172,19 @@ describe('ModerationPage', () => {
     });
   });
 
-  it('rejects an inverted date range before requesting the queue', async () => {
+  it('rejects an inverted date range before requesting the queue and lets the operator clear it', async () => {
+    const user = userEvent.setup();
     stub();
     renderPage('/moderation?from=2026-11-18T08:00&to=2026-11-17T08:00');
     expect(await screen.findByRole('alert')).toHaveTextContent('Check the date range.');
     expect(apiMock.mock.calls.some(([p]) => String(p).startsWith('/api/v1/admin/moderation/queue?'))).toBe(false);
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(screen.getByText('Invalid date range')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Clear dates' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/moderation/queue?page=0&size=25'),
+    );
+    expect(await screen.findByText('SAFETY_REPORT MESSAGE')).toBeInTheDocument();
   });
 
   it('hydrates multi-source filters from the URL', async () => {

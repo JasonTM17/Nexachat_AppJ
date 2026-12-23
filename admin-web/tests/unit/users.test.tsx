@@ -131,6 +131,52 @@ describe('UsersPage', () => {
     expect(container.textContent).not.toMatch(/\b(users|common)\.[a-z]/);
   });
 
+  it('shows email for email-only accounts in the list and detail drawer', async () => {
+    const userEvt = userEvent.setup();
+    const emailUser = user({
+      id: 'u-email',
+      displayName: 'Email Only',
+      phone: null,
+      email: 'only.email@example.com',
+    });
+    stubRoutes({
+      list: page([emailUser]),
+      userDetail: detail({
+        id: 'u-email',
+        displayName: 'Email Only',
+        phone: null,
+        email: 'only.email@example.com',
+      }),
+    });
+    renderPage();
+    const row = (await screen.findByText('Email Only')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('only.email@example.com')).toBeInTheDocument();
+    await userEvt.click(within(row).getByText('Email Only'));
+    const drawer = await screen.findByRole('dialog', { name: 'Email Only' });
+    expect(await within(drawer).findByText('only.email@example.com')).toBeInTheDocument();
+    expect(within(drawer).getByText('Email')).toBeInTheDocument();
+  });
+
+  it('shows email in the deleted accounts view', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes({
+      list: page([]),
+      deleted: [
+        user({
+          id: 'u-deleted-email',
+          displayName: 'Deleted Email',
+          phone: null,
+          email: 'deleted@example.com',
+          deletedAt: '2026-11-02T00:00:00Z',
+        }),
+      ],
+    });
+    renderPage();
+    await screen.findByText('No users found');
+    await userEvt.click(screen.getByRole('button', { name: 'Deleted accounts' }));
+    expect(await screen.findByText('deleted@example.com')).toBeInTheDocument();
+  });
+
   it('shows the empty state', async () => {
     stubRoutes({ list: page([]) });
     renderPage();

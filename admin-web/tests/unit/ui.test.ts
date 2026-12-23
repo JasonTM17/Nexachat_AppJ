@@ -46,4 +46,15 @@ describe('admin-web responsive & scaling CSS invariants', () => {
     expect(navBlock).toBeDefined();
     expect(navBlock).toMatch(/\.navlink\s*\{[^}]*width:\s*auto/);
   });
+
+  it('gives unlabeled selection cells and expanded case rows the full mobile card width', () => {
+    const mediaBlocks = css.match(/@media \(max-width: 1024px\) \{[\s\S]*?\n\}/g) ?? [];
+    const cardsBlock = mediaBlocks.find((block) => block.includes('.responsive-cards'));
+    expect(cardsBlock).toBeDefined();
+    expect(cardsBlock).toContain('.responsive-cards td.col-select,');
+    expect(cardsBlock).toContain('.responsive-cards .case-row > td {');
+    expect(cardsBlock).toMatch(/\.responsive-cards td\.col-select,[\s\S]*?grid-template-columns:\s*minmax\(0, 1fr\)/);
+    expect(cardsBlock).toMatch(/\.responsive-cards td\.col-select > \*,\s*\.responsive-cards \.case-row > td > \*\s*\{[^}]*grid-column:\s*1/);
+    expect(cardsBlock).toMatch(/\.responsive-cards td\.col-select::before,\s*\.responsive-cards \.case-row > td::before\s*\{[^}]*display:\s*none/);
+  });
 });

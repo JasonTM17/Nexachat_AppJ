@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { parseDateTimeLocal } from './datetime';
 
 // Validated, shareable URL query state for queue pages. Every page declares
 // its owned keys with a parser + default; defaults are never written to the
@@ -59,10 +60,14 @@ export function pageParam(fallback = '0'): UrlParamSpec<string> {
 }
 
 export function dateTimeLocalParam(): UrlParamSpec<string> {
-  const pattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/;
   return {
     fallback: '',
-    parse: (raw) => (raw && pattern.test(raw) ? raw : ''),
+    parse: (raw) => {
+      if (!raw) return '';
+      // Shape-only checks let impossible calendar values (e.g. 2026-02-31)
+      // through, which every queue then rejects as an invalid range forever.
+      return parseDateTimeLocal(raw).invalid ? '' : raw;
+    },
   };
 }
 

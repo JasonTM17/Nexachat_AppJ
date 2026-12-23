@@ -33,6 +33,22 @@ export function Empty({
   );
 }
 
+// Queue pages block requests while From/To is inverted or impossible. Show a
+// recoverable state instead of leaving the page on its loading spinner.
+export function DateRangeBlocked({ onClear }: { onClear: () => void }) {
+  const { t } = useI18n();
+  return (
+    <div className="empty">
+      <div className="state-icon" aria-hidden="true">!</div>
+      <p className="state-title">{t('common.dateRange.title')}</p>
+      <p className="state-hint">{t('common.dateRange.hint')}</p>
+      <button type="button" className="btn ghost" onClick={onClear}>
+        {t('common.dateRange.clear')}
+      </button>
+    </div>
+  );
+}
+
 // Convert API errors into localized guidance without printing a raw code,
 // HTTP status, or server message in an operator's workflow.
 export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation') {

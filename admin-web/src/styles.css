@@ -1157,7 +1157,21 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
     letter-spacing: 0.05em;
     color: var(--text-2);
   }
+  /* Selection cells and expanded case rows have no label, so they must not
+     reserve the empty label column or push their content into column two. */
   .responsive-cards td > * { grid-column: 2; min-width: 0; max-width: 100%; }
+  .responsive-cards td.col-select,
+  .responsive-cards .case-row > td {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .responsive-cards td.col-select::before,
+  .responsive-cards .case-row > td::before {
+    display: none;
+  }
+  .responsive-cards td.col-select > *,
+  .responsive-cards .case-row > td > * {
+    grid-column: 1;
+  }
   .responsive-cards td.col-time { white-space: normal; overflow-wrap: anywhere; }
   .responsive-cards td.col-actions {
     position: static;

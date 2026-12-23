@@ -261,6 +261,7 @@ export function AuditSavedViewsPanel({
 
   const loadViews = useCallback(async () => {
     setListBusy(true);
+    setListError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/views');
       const rows = expectRecords<AuditSavedView>(res, 'saved views');
@@ -372,7 +373,17 @@ export function AuditSavedViewsPanel({
     <details className="card audit-panel" onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>{t('audit.views.title')}</summary>
       {listError !== null && (
-        <div className="form-error" role="alert">{formatError(listError)}</div>
+        <div className="form-error" role="alert">
+          {formatError(listError)}{' '}
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => void loadViews()}
+            disabled={listBusy}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
       )}
       {actionError && <div className="form-error" role="alert">{actionError}</div>}
       {notice && <p className="muted meta-copy" role="status">{notice}</p>}
@@ -495,6 +506,9 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   const [archiveEnabled, setArchiveEnabled] = useState(false);
   const [policyReason, setPolicyReason] = useState('');
   const [loadError, setLoadError] = useState<unknown>(null);
+  const [policyBusy, setPolicyBusy] = useState(false);
+  const [batchesBusy, setBatchesBusy] = useState(false);
+  const [confirmArchive, setConfirmArchive] = useState(false);
   const [saveBusy, setSaveBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -523,22 +537,30 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   };
 
   const loadPolicy = useCallback(async () => {
+    setPolicyBusy(true);
+    setLoadError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/governance');
       applyPolicy(normalizePolicy(res));
       setLoadError(null);
     } catch (err) {
       setLoadError(err);
+    } finally {
+      setPolicyBusy(false);
     }
   }, []);
 
   const loadBatches = useCallback(async () => {
+    setBatchesBusy(true);
+    setBatchesError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/archive/batches?limit=25');
       setBatches(normalizeBatches(res));
       setBatchesError(null);
     } catch (err) {
       setBatchesError(err);
+    } finally {
+      setBatchesBusy(false);
     }
   }, []);
 
@@ -643,19 +665,31 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
     }
   };
 
+  const requestArchive = () => {
+    if (archiveBusy) return;
+    setArchiveError(null);
+    if (!archiveBody()) return;
+    setConfirmArchive(true);
+  };
+
   const runArchive = async () => {
     if (archiveBusy) return;
     setArchiveError(null);
     const body = archiveBody();
-    if (!body) return;
+    if (!body) {
+      setConfirmArchive(false);
+      return;
+    }
     setArchiveBusy(true);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/archive', { method: 'POST', body });
       if (!isRecord(res)) throw malformedResponse('archive result');
       setRunResult(res as unknown as AuditArchiveRunResult);
       setArchiveReason('');
+      setConfirmArchive(false);
       void loadBatches();
     } catch (err) {
+      setConfirmArchive(false);
       setArchiveError(formatError(err));
     } finally {
       setArchiveBusy(false);
@@ -702,10 +736,20 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
     <details className="card audit-panel" onToggle={(e) => onToggle(e.currentTarget.open)}>
       <summary>{t('audit.gov.title')}</summary>
       {loadError !== null && (
-        <div className="form-error" role="alert">{formatError(loadError)}</div>
+        <div className="form-error" role="alert">
+          {formatError(loadError)}{' '}
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => void loadPolicy()}
+            disabled={policyBusy}
+          >
+            {t('common.retry')}
+          </button>
+        </div>
       )}
       {!policy && loadError === null && loaded && (
-        <p className="muted meta-copy">{t('common.loading')}</p>
+        <p className="muted meta-copy" role="status">{t('common.loading')}</p>
       )}
       {policy && (
         <form onSubmit={(e) => void savePolicy(e)} className="audit-gov-section">
@@ -810,7 +854,7 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
             type="button"
             className="btn danger"
             disabled={archiveBusy}
-            onClick={() => void runArchive()}
+            onClick={requestArchive}
           >
             {t('audit.archive.run')}
           </button>
@@ -841,7 +885,17 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
           </p>
         )}
         {batchesError !== null && (
-          <div className="form-error" role="alert">{formatError(batchesError)}</div>
+          <div className="form-error" role="alert">
+            {formatError(batchesError)}{' '}
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={() => void loadBatches()}
+              disabled={batchesBusy}
+            >
+              {t('common.retry')}
+            </button>
+          </div>
         )}
         {batches && batches.length > 0 && (
           <div className="table-wrap">
@@ -933,6 +987,22 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
           </div>
         )}
       </section>
+      {confirmArchive && (
+        <ConfirmDialog
+          title={t('audit.archive.confirmTitle')}
+          confirmDanger
+          busy={archiveBusy}
+          onConfirm={() => void runArchive()}
+          onCancel={() => setConfirmArchive(false)}
+        >
+          <p className="muted meta-copy">{t('audit.archive.confirmHint')}</p>
+          {preview && (
+            <p className="muted meta-copy">
+              {t('audit.archive.previewResult', { n: fmtNum(preview.eligibleRows) })}
+            </p>
+          )}
+        </ConfirmDialog>
+      )}
     </details>
   );
 }

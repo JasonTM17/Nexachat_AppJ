@@ -29,6 +29,7 @@ import {
 import {
   Chip,
   ConfirmDialog,
+  DateRangeBlocked,
   Empty,
   ErrorBlock,
   Loading,
@@ -380,7 +381,13 @@ export default function ModerationPage() {
       {failed && (!data || !stale) ? (
         <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
-        <Loading />
+        dateRangeInvalid ? (
+          <DateRangeBlocked
+            onClear={() => updateUrl({ from: '', to: '', page: '0' }, { replace: true })}
+          />
+        ) : (
+          <Loading />
+        )
       ) : data.items.length === 0 ? (
         <Empty
           hint={filtered ? t('common.empty.filtered') : t('moderation.empty.hint')}

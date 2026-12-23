@@ -39,9 +39,9 @@ const page = (items: AuditEntry[]): Page<AuditEntry> => ({
   hasMore: false,
 });
 
-const renderPage = () =>
+const renderPage = (initialEntry = '/') =>
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <I18nProvider>
         <AuditPage />
       </I18nProvider>
@@ -183,6 +183,21 @@ describe('AuditPage', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(exportMock).not.toHaveBeenCalled();
     expect(apiMock.mock.calls.length).toBe(callsWhileInvalid);
+  });
+
+  it('shows a recoverable blocked state when a deep-linked date range is inverted', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    renderPage('/audit?from=2026-12-22T12:00&to=2026-12-21T12:00');
+    expect(await screen.findByText('Invalid date range')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).toBeNull();
+    expect(apiMock.mock.calls.some(([p]) => String(p).startsWith('/api/v1/admin/audit?'))).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Clear dates' }));
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+    expect(apiMock).toHaveBeenLastCalledWith('/api/v1/admin/audit?page=0&size=25&purpose=routine_review');
+    expect(screen.getByLabelText('From')).toHaveValue('');
+    expect(screen.getByLabelText('To')).toHaveValue('');
   });
 
   it('debounces a complete actor UUID into the query', async () => {

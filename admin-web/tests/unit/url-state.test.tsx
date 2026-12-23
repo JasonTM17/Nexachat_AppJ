@@ -73,6 +73,9 @@ describe('url-state helpers', () => {
     expect(parseUrlState(new URLSearchParams(`user=${UUID.toUpperCase()}`), SPECS).user).toBe(UUID);
     expect(dateTimeLocalParam().parse?.('garbage')).toBe('');
     expect(dateTimeLocalParam().parse?.('2026-12-23T10:30')).toBe('2026-12-23T10:30');
+    expect(dateTimeLocalParam().parse?.('2026-12-23T10:30:15')).toBe('2026-12-23T10:30:15');
+    expect(dateTimeLocalParam().parse?.('2026-02-31T10:30')).toBe('');
+    expect(dateTimeLocalParam().parse?.('2026-13-01T10:30')).toBe('');
   });
 
   it('applies patches atomically, removes defaults, preserves unrelated params, and skips no-ops', () => {

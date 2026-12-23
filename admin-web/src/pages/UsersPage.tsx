@@ -83,6 +83,18 @@ function statusOf(u: UserSummary): StringKey {
   return 'users.status.active';
 }
 
+// Email-only accounts (Google or email OTP sign-up) have no phone number, so
+// both contacts must stay visible to identify the account in lists.
+function UserContact({ phone, email }: { phone: string | null; email: string | null }) {
+  if (!phone && !email) return <div className="muted mono">—</div>;
+  return (
+    <>
+      {phone && <div className="muted mono">{phone}</div>}
+      {email && <div className="muted" style={{ overflowWrap: 'anywhere' }}>{email}</div>}
+    </>
+  );
+}
+
 function normalizeUserDetail(value: unknown): UserDetail {
   if (!isRecord(value) || !isRecord(value.user)) throw malformedResponse('user detail');
   return value as unknown as UserDetail;
@@ -547,7 +559,7 @@ export default function UsersPage() {
                   <tr className="plain" key={u.id}>
                     <td data-label={t('users.col.user')}>
                       <div>{u.displayName ?? '—'}</div>
-                      <div className="muted mono">{u.phone ?? '—'}</div>
+                      <UserContact phone={u.phone} email={u.email} />
                     </td>
                     <td data-label={t('users.col.joined')} className="col-time">{fmtTime(u.createdAt)}</td>
                     <td data-label={t('users.col.status')}>
@@ -630,7 +642,7 @@ export default function UsersPage() {
                     <td data-label={t('users.col.user')}>
                       <div>
                         <div>{u.displayName ?? '—'}</div>
-                        <div className="muted mono">{u.phone ?? '—'}</div>
+                        <UserContact phone={u.phone} email={u.email} />
                       </div>
                       {detailBusy === u.id && (
                         <div className="muted meta-copy">
@@ -669,7 +681,7 @@ export default function UsersPage() {
       {selected && (
         <Drawer
           key={selected.user.id}
-          title={selected.user.displayName ?? selected.user.phone ?? selected.user.id}
+          title={selected.user.displayName ?? selected.user.phone ?? selected.user.email ?? selected.user.id}
           sub={selected.user.id}
           onClose={() => closeDetail(true)}
         >
@@ -817,6 +829,14 @@ export default function UsersPage() {
                   <td className="muted">{t('users.detail.alerts')}</td>
                   <td>{fmtNum(selected.alertCount)}</td>
                 </tr>
+                <tr className="plain">
+                  <td className="muted">{t('users.detail.phone')}</td>
+                  <td className="mono">{selected.user.phone ?? '—'}</td>
+                </tr>
+                <tr className="plain">
+                  <td className="muted">{t('users.detail.email')}</td>
+                  <td style={{ overflowWrap: 'anywhere' }}>{selected.user.email ?? '—'}</td>
+                </tr>
                 {/* Joined/Last seen are dropped from the table on narrow
                     screens; the drawer must still carry them. */}
                 <tr className="plain">
@@ -882,8 +902,10 @@ export default function UsersPage() {
         >
           {selected && (
             <p className="muted meta-copy">
-              {selected.user.displayName ?? selected.user.phone ?? selected.user.id}
-              {selected.user.phone && selected.user.displayName ? ` · ${selected.user.phone}` : ''}
+              {selected.user.displayName ?? selected.user.phone ?? selected.user.email ?? selected.user.id}
+              {selected.user.displayName && (selected.user.phone || selected.user.email)
+                ? ` · ${[selected.user.phone, selected.user.email].filter(Boolean).join(' · ')}`
+                : ''}
             </p>
           )}
         </ConfirmDialog>

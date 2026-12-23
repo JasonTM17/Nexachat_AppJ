@@ -34,6 +34,7 @@ import { parseDateTimeLocal } from '../lib/datetime';
 import {
   Chip,
   ConfirmDialog,
+  DateRangeBlocked,
   Drawer,
   Empty,
   ErrorBlock,
@@ -878,7 +879,13 @@ export default function AlertsPage() {
       {failed ? (
         <ErrorBlock onRetry={load} error={loadError} />
       ) : !data ? (
-        <Loading />
+        dateRangeInvalid ? (
+          <DateRangeBlocked
+            onClear={() => updateUrl({ from: '', to: '', page: '0' }, { replace: true })}
+          />
+        ) : (
+          <Loading />
+        )
       ) : data.items.length === 0 ? (
         <Empty
           title={status === 'OPEN' && !severity && !category ? t('alerts.empty.open.title') : undefined}
