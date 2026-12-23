@@ -45,7 +45,5 @@ export function resolveIdleWarningMs(override: number | undefined, timeoutMs: nu
   return Math.min(DEFAULT_IDLE_WARNING_MS, Math.max(0, timeoutMs - 1000));
 }
 
-/** Staff roles allowed into the admin console. */
-export function isStaffRole(role: unknown): role is 'ADMIN' | 'MODERATOR' {
-  return role === 'ADMIN' || role === 'MODERATOR';
-}
+/** Staff roles allowed into the admin console (ADMIN, MODERATOR, AUDITOR, SUPPORT). */
+export { isStaffRole, type StaffRole, type AdminRole } from './roles';

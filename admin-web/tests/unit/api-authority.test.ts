@@ -123,6 +123,27 @@ describe('global 403 NOT_ADMIN authority verification', () => {
     expect(tokenStore.access).toBe('access-a');
   });
 
+  it('keeps AUDITOR and SUPPORT sessions active when their /me probe still reports a staff role', async () => {
+    for (const role of ['AUDITOR', 'SUPPORT']) {
+      tokenStore.clear();
+      sessionStorage.clear();
+      tokenStore.set('access-a', 'refresh-a');
+      const fetchMock = vi.fn().mockImplementation((url: string) => {
+        if (url === '/api/v1/admin/rules') {
+          return Promise.resolve(jsonResponse(403, { error: { code: 'NOT_ADMIN', message: 'no' } }));
+        }
+        if (url === '/api/v1/admin/me') {
+          return Promise.resolve(jsonResponse(200, { userId: 'u1', role, displayName: 'Staff' }));
+        }
+        return Promise.reject(new Error(`unstubbed ${url}`));
+      });
+      vi.stubGlobal('fetch', fetchMock);
+      await expect(api('/api/v1/admin/rules')).rejects.toMatchObject({ status: 403, code: 'NOT_ADMIN' });
+      expect(tokenStore.access).toBe('access-a');
+      expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
+    }
+  });
+
   it('does not verify authority for unauthenticated requests or other 403 codes', async () => {
     const fetchMock = vi.fn().mockImplementation((url: string) => {
       if (url === '/x' || url === '/y') {

@@ -239,9 +239,12 @@ export function AuditExportsPanel({
 export function AuditSavedViewsPanel({
   currentFilters,
   onApply,
+  canMutate = true,
 }: {
   currentFilters: Record<string, string>;
   onApply: (filters: Record<string, unknown>) => void;
+  /** Saved-view writes are limited to ADMIN/MODERATOR; read-only staff apply only. */
+  canMutate?: boolean;
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
@@ -405,44 +408,51 @@ export function AuditSavedViewsPanel({
           >
             {t('audit.views.apply')}
           </button>
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={busy || !selectedId}
-            onClick={() => void update()}
-          >
-            {t('audit.views.update')}
-          </button>
-          <button
-            type="button"
-            className="btn danger sm"
-            disabled={busy || !selectedId}
-            onClick={() => {
-              const view = views.find((item) => item.id === selectedId);
-              if (view) setDeleteTarget(view);
-            }}
-          >
-            {t('common.delete')}
-          </button>
+          {canMutate && (
+            <>
+              <button
+                type="button"
+                className="btn ghost sm"
+                disabled={busy || !selectedId}
+                onClick={() => void update()}
+              >
+                {t('audit.views.update')}
+              </button>
+              <button
+                type="button"
+                className="btn danger sm"
+                disabled={busy || !selectedId}
+                onClick={() => {
+                  const view = views.find((item) => item.id === selectedId);
+                  if (view) setDeleteTarget(view);
+                }}
+              >
+                {t('common.delete')}
+              </button>
+            </>
+          )}
         </div>
       )}
-      <form className="action-row audit-panel-actions" onSubmit={(e) => void save(e)}>
-        <label className="filter-field">
-          <span>{t('audit.views.name')}</span>
-          <input
-            className="input"
-            maxLength={100}
-            value={name}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <button type="submit" className="btn primary sm" disabled={busy} aria-busy={busy || undefined}>
-          {t('audit.views.save')}
-        </button>
-        {listBusy && <span className="muted meta-copy">{t('common.loading')}</span>}
-      </form>
-      {deleteTarget && (
+      {canMutate && (
+        <form className="action-row audit-panel-actions" onSubmit={(e) => void save(e)}>
+          <label className="filter-field">
+            <span>{t('audit.views.name')}</span>
+            <input
+              className="input"
+              maxLength={100}
+              value={name}
+              disabled={busy}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <button type="submit" className="btn primary sm" disabled={busy} aria-busy={busy || undefined}>
+            {t('audit.views.save')}
+          </button>
+          {listBusy && <span className="muted meta-copy">{t('common.loading')}</span>}
+        </form>
+      )}
+      {!canMutate && listBusy && <span className="muted meta-copy">{t('common.loading')}</span>}
+      {canMutate && deleteTarget && (
         <ConfirmDialog
           title={t('audit.views.deleteTitle')}
           busy={busy}

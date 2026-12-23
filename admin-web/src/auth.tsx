@@ -33,6 +33,7 @@ import {
   resolveIdleWarningMs,
 } from './lib/sessionPolicy';
 import { IdleWarningDialog } from './components/SessionDialogs';
+import { StepUpPromptHost } from './components/StepUpDialog';
 
 interface SessionState {
   me: MeResponse | null;
@@ -478,6 +479,7 @@ export function SessionProvider({
   return (
     <SessionContext.Provider value={value}>
       {children}
+      <StepUpPromptHost />
       {idleWarningOpen && me && (
         <IdleWarningDialog
           secondsLeft={idleSecondsLeft}

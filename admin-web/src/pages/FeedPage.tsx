@@ -17,6 +17,7 @@ import {
   type ReportQueueSummary,
 } from '../api';
 import { useSession } from '../auth';
+import { canOperate } from '../lib/roles';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectPage, expectRecords, isRecord } from '../lib/shape';
@@ -138,6 +139,7 @@ function normalizeReportPage(value: unknown): ReportPage<FeedReport> {
 export default function FeedPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
+  const canOperateUi = me === null ? true : canOperate(me.role);
   const [url, updateUrl] = useUrlState(FEED_URL_PARAMS);
   const status = url.status as FeedReportStatus;
   const content = url.content as FeedContentFilter;
@@ -552,30 +554,34 @@ export default function FeedPage() {
         />
       ) : (
         <>
-          <ReportBulkActions
-            family="feed"
-            selectedIds={selectedIds}
-            assignees={assignees}
-            isAdmin={isAdmin}
-            selectedHasNote={selectedHasNote}
-            onCompleted={() => {
-              setSelected(new Set());
-              load(true);
-            }}
-          />
+          {canOperateUi && (
+            <ReportBulkActions
+              family="feed"
+              selectedIds={selectedIds}
+              assignees={assignees}
+              isAdmin={isAdmin}
+              selectedHasNote={selectedHasNote}
+              onCompleted={() => {
+                setSelected(new Set());
+                load(true);
+              }}
+            />
+          )}
           <div className="table-wrap feed-table responsive-cards">
             <table>
               <thead>
                 <tr>
-                  <th scope="col" className="col-select">
-                    <SelectAllCheckbox
-                      checked={allSelected}
-                      indeterminate={someSelected && !allSelected}
-                      onChange={toggleSelectAll}
-                      label={t('common.selectAll')}
-                      disabled={actionableItems.length === 0}
-                    />
-                  </th>
+                  {canOperateUi && (
+                    <th scope="col" className="col-select">
+                      <SelectAllCheckbox
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onChange={toggleSelectAll}
+                        label={t('common.selectAll')}
+                        disabled={actionableItems.length === 0}
+                      />
+                    </th>
+                  )}
                   <th scope="col" className="col-lo">{t('feed.col.type')}</th>
                   <th scope="col">{t('feed.col.content')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reason')}</th>
@@ -618,16 +624,18 @@ export default function FeedPage() {
                         className={caseOpen ? 'plain row-highlight' : 'plain'}
                         data-report-id={r.id}
                       >
-                        <td className="col-select">
-                          <input
-                            type="checkbox"
-                            className="checkbox"
-                            aria-label={`${t('common.select')} ${r.id}`}
-                            disabled={r.status !== 'OPEN'}
-                            checked={selected.has(r.id)}
-                            onChange={() => toggleSelected(r.id)}
-                          />
-                        </td>
+                        {canOperateUi && (
+                          <td className="col-select">
+                            <input
+                              type="checkbox"
+                              className="checkbox"
+                              aria-label={`${t('common.select')} ${r.id}`}
+                              disabled={r.status !== 'OPEN'}
+                              checked={selected.has(r.id)}
+                              onChange={() => toggleSelected(r.id)}
+                            />
+                          </td>
+                        )}
                         <td data-label={t('feed.col.type')} className="col-lo">
                           {typeLabel}
                         </td>
@@ -653,7 +661,7 @@ export default function FeedPage() {
                               {t(open ? 'feed.collapse' : 'feed.expand')}
                             </button>
                           )}
-                          {r.targetHasVideo && !r.targetDeleted && (
+                          {canOperateUi && r.targetHasVideo && !r.targetDeleted && (
                             <ReportVideoPreview key={r.id} reportId={r.id} />
                           )}
                           {r.targetChanged && <div className="muted feed-report-details">{t('feed.note.changed')}</div>}
@@ -738,7 +746,7 @@ export default function FeedPage() {
                             >
                               {t(caseOpen ? 'case.close' : 'case.open')}
                             </button>
-                            {targetState === 'VISIBLE' && !r.targetChanged && (
+                            {canOperateUi && targetState === 'VISIBLE' && !r.targetChanged && (
                               <button
                                 className="btn danger sm"
                                 disabled={busyIds.has(r.id)}
@@ -747,7 +755,7 @@ export default function FeedPage() {
                                 {t('feed.action.hide')}
                               </button>
                             )}
-                            {targetState === 'HIDDEN' && !r.targetChanged && (
+                            {canOperateUi && targetState === 'HIDDEN' && !r.targetChanged && (
                               <button
                                 className="btn sm"
                                 disabled={busyIds.has(r.id)}
@@ -756,21 +764,21 @@ export default function FeedPage() {
                                 {t('feed.action.unhide')}
                               </button>
                             )}
-                            {canAssign && isAdmin && (
+                            {canOperateUi && canAssign && isAdmin && (
                               <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
                                 setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
                               }}>
                                 {t('feed.assignment.edit')}
                               </button>
                             )}
-                            {canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
+                            {canOperateUi && canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
                               <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
                                 assign(r, assignedToMe ? null : me.userId);
                               }}>
                                 {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
                               </button>
                             )}
-                            {r.status === 'OPEN' && (
+                            {canOperateUi && r.status === 'OPEN' && (
                               <>
                                 <button
                                   className="btn ghost sm"
@@ -793,11 +801,12 @@ export default function FeedPage() {
                       </tr>
                       {caseOpen && (
                         <tr className="plain case-row">
-                          <td colSpan={10}>
+                          <td colSpan={canOperateUi ? 10 : 9}>
                             <ReportCasePanel
                               family="feed"
                               reportId={r.id}
                               refreshToken={updatedAt?.getTime()}
+                              canNote={canOperateUi}
                             />
                           </td>
                         </tr>

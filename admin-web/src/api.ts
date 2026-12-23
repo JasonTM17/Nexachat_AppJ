@@ -2,6 +2,9 @@
 // HttpOnly cookie. Existing sessions keep their native refresh path until login.
 
 import { broadcastSessionEnd, rememberSessionBaseline } from './lib/sessionSync';
+import { isStaffRole, type AdminRole, type StaffRole } from './lib/roles';
+
+export type { AdminRole, StaffRole };
 
 export const API_BASE: string =
   (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') ?? '';
@@ -119,6 +122,7 @@ export const tokenStore = {
   set(access: string, refresh: string) {
     sessionGeneration += 1;
     hadSession = true;
+    clearStepUpTokens();
     sessionStorage.removeItem(IDEMPOTENCY_KEY);
     // A fresh login invalidates any stale "session expired" notice.
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
@@ -128,12 +132,254 @@ export const tokenStore = {
   clear() {
     sessionGeneration += 1;
     hadSession = false;
+    clearStepUpTokens();
     sessionStorage.removeItem(ACCESS_KEY);
     sessionStorage.removeItem(PROOF_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
     sessionStorage.removeItem(IDEMPOTENCY_KEY);
   },
 };
+
+// ---- Step-up re-authentication for dangerous admin actions ----
+// A step-up token is opaque, single-use, short-lived (five minutes), and bound
+// by the server to actor + purpose + access token. Only the token is cached
+// (memory + sessionStorage keyed by session generation and purpose), never the
+// password, TOTP, or recovery code. The cache is cleared on login/logout and
+// every token is removed from the cache as soon as it is presented.
+export type StepUpPurpose = 'ROLE_CHANGE' | 'USER_SUSPEND' | 'E2EE_ADMIN' | 'SOCIAL_SETTINGS' | 'CONTENT_REVEAL';
+export const STEP_UP_HEADER = 'X-Admin-Step-Up';
+const STEP_UP_STORAGE_PREFIX = 'admin.stepUp.';
+
+export interface StepUpCredentials {
+  password: string;
+  totpCode?: string;
+  recoveryCode?: string;
+}
+
+export interface StepUpGrant {
+  token: string;
+  expiresAt: string;
+  purpose: StepUpPurpose;
+  mfaRequired: boolean;
+}
+
+interface StepUpCacheEntry {
+  generation: number;
+  purpose: StepUpPurpose;
+  token: string;
+  expiresAt: number;
+}
+
+const stepUpMemory = new Map<string, StepUpCacheEntry>();
+
+function stepUpKey(generation: number, purpose: StepUpPurpose): string {
+  return `${STEP_UP_STORAGE_PREFIX}${generation}.${purpose}`;
+}
+
+function readStepUpEntry(key: string): StepUpCacheEntry | null {
+  const memory = stepUpMemory.get(key);
+  if (memory) return memory;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StepUpCacheEntry>;
+    if (
+      typeof parsed.token !== 'string' || !parsed.token
+      || typeof parsed.expiresAt !== 'number' || !Number.isFinite(parsed.expiresAt)
+      || typeof parsed.generation !== 'number'
+      || typeof parsed.purpose !== 'string'
+    ) {
+      sessionStorage.removeItem(key);
+      return null;
+    }
+    const entry: StepUpCacheEntry = {
+      generation: parsed.generation,
+      purpose: parsed.purpose as StepUpPurpose,
+      token: parsed.token,
+      expiresAt: parsed.expiresAt,
+    };
+    stepUpMemory.set(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+function removeStepUpEntry(key: string) {
+  stepUpMemory.delete(key);
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    // Storage can be unavailable in restricted contexts; memory was cleared.
+  }
+}
+
+function storeStepUpToken(generation: number, purpose: StepUpPurpose, token: string, expiresAt: number) {
+  const key = stepUpKey(generation, purpose);
+  const entry: StepUpCacheEntry = { generation, purpose, token, expiresAt };
+  stepUpMemory.set(key, entry);
+  try {
+    sessionStorage.setItem(key, JSON.stringify(entry));
+  } catch {
+    // Memory cache still covers this tab.
+  }
+}
+
+export function clearStepUpTokens(): void {
+  stepUpMemory.clear();
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const key = sessionStorage.key(i);
+      if (key && key.startsWith(STEP_UP_STORAGE_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) sessionStorage.removeItem(key);
+  } catch {
+    // Ignore unavailable storage.
+  }
+}
+
+function clearStepUpToken(purpose: StepUpPurpose): void {
+  removeStepUpEntry(stepUpKey(sessionGeneration, purpose));
+}
+
+/** Peek at a cached, unexpired step-up token for the current session generation. */
+export function cachedStepUpToken(purpose: StepUpPurpose): string | null {
+  const key = stepUpKey(sessionGeneration, purpose);
+  const entry = readStepUpEntry(key);
+  if (!entry || entry.generation !== sessionGeneration || entry.purpose !== purpose) return null;
+  if (!entry.token || entry.expiresAt <= Date.now()) return null;
+  return entry.token;
+}
+
+function takeValidStepUpToken(purpose: StepUpPurpose): string | null {
+  const key = stepUpKey(sessionGeneration, purpose);
+  const entry = readStepUpEntry(key);
+  removeStepUpEntry(key);
+  if (!entry || entry.generation !== sessionGeneration || entry.purpose !== purpose) return null;
+  if (!entry.token || entry.expiresAt <= Date.now()) return null;
+  return entry.token;
+}
+
+function normalizeAdminPath(path: string): string {
+  const clean = path.split('?')[0].split('#')[0].replace(/\/+$/, '');
+  return clean.startsWith('/api/v1/') ? clean.slice('/api/v1'.length) : clean;
+}
+
+/**
+ * Map a request method + path to the server's step-up purpose. Mirrors the
+ * controllers that call AdminStepUpService.require; unknown paths return null
+ * and never prompt.
+ */
+export function stepUpPurposeFor(method: string, path: string): StepUpPurpose | null {
+  const m = method.toUpperCase();
+  const p = normalizeAdminPath(path);
+  if (m === 'PATCH' && /^\/admin\/users\/[^/]+\/role$/.test(p)) return 'ROLE_CHANGE';
+  if (m === 'POST' && /^\/admin\/users\/[^/]+\/suspend$/.test(p)) return 'USER_SUSPEND';
+  if (m === 'PATCH' && p === '/admin/e2ee/settings') return 'E2EE_ADMIN';
+  if (
+    m === 'POST'
+    && /^\/admin\/e2ee\/(conversations\/[^/]+\/disable|devices\/[^/]+\/revoke|users\/[^/]+\/revoke-all)$/.test(p)
+  ) {
+    return 'E2EE_ADMIN';
+  }
+  if (m === 'PATCH' && p === '/admin/social/settings/flags') return 'SOCIAL_SETTINGS';
+  if (
+    m === 'POST'
+    && /^\/admin\/social\/settings\/announcement\/(publish|unpublish)$/.test(p)
+  ) {
+    return 'SOCIAL_SETTINGS';
+  }
+  if (
+    m === 'POST'
+    && (
+      /^\/admin\/alerts\/[^/]+\/reveal$/.test(p)
+      || /^\/admin\/users\/[^/]+\/messages\/[^/]+\/reveal$/.test(p)
+      || /^\/admin\/feed\/reports\/[^/]+\/video$/.test(p)
+      || /^\/admin\/reports\/[^/]+\/evidence$/.test(p)
+    )
+  ) {
+    return 'CONTENT_REVEAL';
+  }
+  return null;
+}
+
+export interface StepUpPromptRequest {
+  purpose: StepUpPurpose;
+  verify: (credentials: StepUpCredentials) => Promise<StepUpGrant>;
+  signal?: AbortSignal;
+}
+export type StepUpPromptHandler = (request: StepUpPromptRequest) => Promise<StepUpGrant | null>;
+
+let stepUpPromptHandler: StepUpPromptHandler | null = null;
+let stepUpPromptChain: Promise<unknown> = Promise.resolve();
+
+/** Register the global modal host. Returns an unregister callback. */
+export function setStepUpPromptHandler(handler: StepUpPromptHandler | null): () => void {
+  stepUpPromptHandler = handler;
+  return () => {
+    if (stepUpPromptHandler === handler) stepUpPromptHandler = null;
+  };
+}
+
+/** Serialize prompts so concurrent 428 responses never stack dialogs. */
+function promptForStepUp(request: StepUpPromptRequest): Promise<StepUpGrant | null> {
+  const invoke = () => {
+    const handler = stepUpPromptHandler;
+    return handler ? handler(request) : Promise.resolve(null);
+  };
+  const run = stepUpPromptChain.then(invoke, invoke);
+  stepUpPromptChain = run.then(() => undefined, () => undefined);
+  return run;
+}
+
+/**
+ * Explicit step-up helper: verifies the current password (+ TOTP or recovery
+ * code when MFA is confirmed), caches the single-use grant, and returns it.
+ * Callers that only need the grant for the next mapped request can rely on
+ * the api wrapper picking it up from the cache automatically.
+ */
+export async function requestAdminStepUp(
+  purpose: StepUpPurpose,
+  credentials: StepUpCredentials,
+  options: { signal?: AbortSignal } = {},
+): Promise<StepUpGrant> {
+  if (!tokenStore.access) {
+    throw new ApiException(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  const body: Record<string, string> = { purpose, password: credentials.password };
+  const totp = credentials.totpCode?.trim();
+  const recovery = credentials.recoveryCode?.trim();
+  if (totp) body.totpCode = totp;
+  if (recovery) body.recoveryCode = recovery;
+  const response = await api<unknown>('/api/v1/admin/step-up', {
+    method: 'POST',
+    body,
+    noStore: true,
+    signal: options.signal,
+    verifyAuthority: false,
+  });
+  if (typeof response !== 'object' || response === null) {
+    throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected step-up response');
+  }
+  const raw = response as Record<string, unknown>;
+  const token = typeof raw.token === 'string' ? raw.token : '';
+  const expiresRaw = raw.expiresAt;
+  const expiresAtMs = typeof expiresRaw === 'number'
+    ? expiresRaw
+    : typeof expiresRaw === 'string' ? Date.parse(expiresRaw) : Number.NaN;
+  if (!token || !Number.isFinite(expiresAtMs)) {
+    throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected step-up response');
+  }
+  const generation = sessionGeneration;
+  storeStepUpToken(generation, purpose, token, expiresAtMs);
+  return {
+    token,
+    expiresAt: typeof expiresRaw === 'string' ? expiresRaw : new Date(expiresAtMs).toISOString(),
+    purpose,
+    mfaRequired: raw.mfaRequired === true,
+  };
+}
 
 export function requireCurrentSession(generation: number) {
   if (generation !== sessionGeneration) {
@@ -318,6 +564,8 @@ export interface ApiOptions {
   signal?: AbortSignal;
   /** Internal: set false on the authority probe itself to avoid recursion. */
   verifyAuthority?: boolean;
+  /** Explicit single-use step-up token (otherwise a cached token is attached). */
+  stepUpToken?: string;
 }
 
 /**
@@ -339,7 +587,7 @@ async function verifyStaffAuthority(generation: number): Promise<void> {
     try {
       const me = await api<MeResponse>('/api/v1/admin/me', { verifyAuthority: false });
       if (generation !== sessionGeneration) return;
-      if (!me || (me.role !== 'ADMIN' && me.role !== 'MODERATOR')) {
+      if (!me || !isStaffRole(me.role)) {
         expireSession(generation);
       }
     } catch (err) {
@@ -374,12 +622,19 @@ async function apiRequest<T>(
   path: string,
   options: ApiOptions = {},
 ): Promise<T> {
-  const { method = 'GET', body, auth = true, asBlob = false, noStore = false, signal } = options;
+  const {
+    method = 'GET', body, auth = true, asBlob = false, noStore = false, signal, stepUpToken,
+  } = options;
   const generation = auth ? sessionGeneration : null;
+  const purpose = auth && generation !== null ? stepUpPurposeFor(method, path) : null;
+  // Attach a cached/explicit step-up token up front; taking it consumes the
+  // cache entry so the single-use token can never be replayed by this client.
+  const initialStepUpToken = stepUpToken ?? (purpose ? takeValidStepUpToken(purpose) ?? undefined : undefined);
   const callerAborted = () => Boolean(signal?.aborted);
   const executeFetchWithBody = async <R>(
     readBody: (res: Response) => Promise<R>,
     allowRefreshShortcut = false,
+    extraHeaders: Record<string, string> = {},
   ): Promise<{ res: Response; data: R | undefined }> => {
     const controller = new AbortController();
     // Bind a caller-supplied signal to this attempt's controller: aborting either
@@ -398,6 +653,7 @@ async function apiRequest<T>(
       const attemptRes = await fetch(`${API_BASE}${path}`, {
         method,
         headers: {
+          ...extraHeaders,
           ...(protectedLogin ? { 'X-NexaChat-Admin-Session': 'protected' } : {}),
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
           ...(auth && tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {}),
@@ -443,35 +699,93 @@ async function apiRequest<T>(
     return (value ? JSON.parse(value) : undefined) as T;
   };
 
-  let attempt = await executeFetchWithBody(readAttempt, generation !== null);
-  if (generation !== null) requireCurrentSession(generation);
-  // A caller abort must never start a refresh or a retry.
-  if (attempt.res.status === 401 && generation !== null && !callerAborted()) {
-    const refreshed = await tryRefresh(generation);
-    if (refreshed === 'ok') {
-      if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
-      requireCurrentSession(generation);
-      attempt = await executeFetchWithBody(async (retryRes) => {
-        try {
-          // Read (and parse) the retry response first: the 401 error body
-          // must be consumed while generation is still current. Expiring
-          // first would bump the generation and turn the parsed error into
-          // ABORTED, losing the server envelope and the logout rollback.
-          return await readAttempt(retryRes);
-        } catch (err) {
-          if (retryRes.status === 401 && generation !== null) {
-            expireSession(generation);
-          }
-          throw err;
-        }
-      }, false);
-      requireCurrentSession(generation);
-    } else if (refreshed === 'transient') {
-      throw new ApiException(503, 'TRANSIENT_REFRESH_FAILED', 'Unable to verify session; please retry');
+  const retryWithStepUp = async (): Promise<T> => {
+    if (purpose === null || generation === null) {
+      throw new ApiException(428, 'STEP_UP_REQUIRED', 'Step-up authentication required or expired');
     }
-  }
-  if (attempt.res.status === 401 && !attempt.res.ok) {
-    throw await parseError(attempt.res);
+    // A 428 means any cached token for this purpose was rejected or expired.
+    clearStepUpToken(purpose);
+    if (!stepUpPromptHandler) {
+      // No UI host is mounted (non-UI caller): surface the original condition.
+      throw new ApiException(428, 'STEP_UP_REQUIRED', 'Step-up authentication required or expired');
+    }
+    let grant: StepUpGrant | null = null;
+    try {
+      grant = await promptForStepUp({
+        purpose,
+        signal,
+        verify: (credentials) => requestAdminStepUp(purpose, credentials),
+      });
+    } catch (err) {
+      if (err instanceof ApiException && (err.status === 401 || err.status === 403)) throw err;
+      grant = null;
+    }
+    if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+    if (!grant) throw new ApiException(428, 'STEP_UP_CANCELLED', 'Step-up verification was cancelled');
+    requireCurrentSession(generation);
+    // requestAdminStepUp cached the token; consume it now so it is presented
+    // exactly once and never reused even if the retry fails.
+    const token = takeValidStepUpToken(purpose) ?? grant.token;
+    try {
+      const retried = await executeFetchWithBody(
+        readAttempt,
+        false,
+        { [STEP_UP_HEADER]: token },
+      );
+      return retried.data as T;
+    } finally {
+      clearStepUpToken(purpose);
+    }
+  };
+
+  let attempt: { res: Response; data: T | undefined };
+  try {
+    attempt = await executeFetchWithBody(
+      readAttempt,
+      generation !== null,
+      initialStepUpToken ? { [STEP_UP_HEADER]: initialStepUpToken } : {},
+    );
+    if (generation !== null) requireCurrentSession(generation);
+    // A caller abort must never start a refresh or a retry.
+    if (attempt.res.status === 401 && generation !== null && !callerAborted()) {
+      const refreshed = await tryRefresh(generation);
+      if (refreshed === 'ok') {
+        if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+        requireCurrentSession(generation);
+        attempt = await executeFetchWithBody(async (retryRes) => {
+          try {
+            // Read (and parse) the retry response first: the 401 error body
+            // must be consumed while generation is still current. Expiring
+            // first would bump the generation and turn the parsed error into
+            // ABORTED, losing the server envelope and the logout rollback.
+            return await readAttempt(retryRes);
+          } catch (err) {
+            if (retryRes.status === 401 && generation !== null) {
+              expireSession(generation);
+            }
+            throw err;
+          }
+        }, false);
+        requireCurrentSession(generation);
+      } else if (refreshed === 'transient') {
+        throw new ApiException(503, 'TRANSIENT_REFRESH_FAILED', 'Unable to verify session; please retry');
+      }
+    }
+    if (attempt.res.status === 401 && !attempt.res.ok) {
+      throw await parseError(attempt.res);
+    }
+  } catch (err) {
+    if (
+      err instanceof ApiException
+      && err.status === 428
+      && err.code === 'STEP_UP_REQUIRED'
+      && purpose !== null
+      && generation !== null
+      && !callerAborted()
+    ) {
+      return retryWithStepUp();
+    }
+    throw err;
   }
   return attempt.data as T;
 }
@@ -870,6 +1184,7 @@ export interface E2eePolicy {
   maxActiveDevices: number;
   updatedBy: string | null;
   updatedAt: string | null;
+  updatedReason?: string | null;
 }
 
 export interface E2eeOverviewStats {
@@ -896,6 +1211,8 @@ export interface E2eeDeviceMetadata {
   supportsV2: boolean;
   createdAt: string | null;
   revokedAt: string | null;
+  revokedBy?: string | null;
+  revokeReason?: string | null;
 }
 
 export interface E2eeDeviceRosterEntry {
@@ -907,6 +1224,104 @@ export interface E2eeDeviceRosterEntry {
   supportsV2: boolean;
   createdAt: string | null;
   revokedAt: string | null;
+  revokedBy?: string | null;
+  revokeReason?: string | null;
+}
+
+/** Safe public device metadata for an over-cap user (never key material). */
+export interface E2eeOverCapDevice {
+  id: string;
+  fingerprint: string;
+  signingKeyFingerprint: string | null;
+  supportsV2: boolean;
+  createdAt: string | null;
+}
+
+export interface E2eeOverCapUser {
+  userId: string;
+  userName: string | null;
+  activeDeviceCount: number;
+  overBy: number;
+  devices: E2eeOverCapDevice[];
+}
+
+export interface E2eeOverCapPage {
+  maxActiveDevices: number;
+  items: E2eeOverCapUser[];
+  page: number;
+  size: number;
+  total: number;
+  hasMore: boolean;
+}
+
+export interface E2eePolicyHistoryEntry {
+  id: number;
+  revision: number;
+  actorId: string | null;
+  actorName: string | null;
+  actorRole: string | null;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  reason: string | null;
+  createdAt: string | null;
+}
+
+export interface E2eeRevokeAllResult {
+  userId: string;
+  revokedCount: number;
+  revokedDeviceIds: string[];
+  revokedAt: string | null;
+}
+
+export interface E2eeConversationDeviceView {
+  id: string;
+  fingerprint: string;
+  signingKeyFingerprint: string | null;
+  supportsV2: boolean;
+  createdAt: string | null;
+  revokedAt: string | null;
+  revokedBy: string | null;
+  revokeReason: string | null;
+}
+
+export interface E2eeConversationMemberDevices {
+  userId: string;
+  displayName: string | null;
+  activeDeviceCount: number;
+  revokedDeviceCount: number;
+  hasActiveDevice: boolean;
+  allActiveSupportV2: boolean;
+  devices: E2eeConversationDeviceView[];
+}
+
+export interface E2eeConversationDeviceSummary {
+  activeDevices: number;
+  revokedDevices: number;
+  v2CapableActiveDevices: number;
+  allMembersHaveActiveDevice: boolean;
+  allActiveDevicesSupportV2: boolean;
+}
+
+export interface E2eeConversationRevocationSummary {
+  revokedDevices: number;
+  activeDevices: number;
+  membersWithRevokedDevices: number;
+  lastRevokedAt: string | null;
+}
+
+export interface E2eeConversationDetail {
+  conversationId: string;
+  type: string;
+  title: string | null;
+  e2eeEnabled: boolean;
+  e2eeVersion: number;
+  memberCount: number;
+  members: E2eeConversationMemberDevices[];
+  deviceSummary: E2eeConversationDeviceSummary;
+  revocationSummary: E2eeConversationRevocationSummary;
+  encryptedMessageCount: number;
+  createdAt: string | null;
+  lastMessageAt: string | null;
 }
 
 export interface E2eeMemberSummary {
@@ -947,12 +1362,62 @@ export function e2eeDevicesPath(opts: {
   status?: E2eeDeviceStatus;
   supportsV2?: boolean;
   userId?: string;
+  deviceId?: string;
+  q?: string;
 }): string {
   const params = new URLSearchParams({ page: String(opts.page), size: String(opts.size) });
   if (opts.status) params.set('status', opts.status);
   if (opts.supportsV2 !== undefined) params.set('supportsV2', String(opts.supportsV2));
   if (opts.userId) params.set('userId', opts.userId);
+  if (opts.deviceId) params.set('deviceId', opts.deviceId);
+  if (opts.q) params.set('q', opts.q);
   return `/api/v1/admin/e2ee/devices?${params.toString()}`;
+}
+
+export function e2eeOverCapPath(opts: { page: number; size: number; q?: string }): string {
+  const params = new URLSearchParams({ page: String(opts.page), size: String(opts.size) });
+  if (opts.q) params.set('q', opts.q);
+  return `/api/v1/admin/e2ee/over-cap?${params.toString()}`;
+}
+
+export function e2eeConversationDetailPath(conversationId: string): string {
+  return `/api/v1/admin/e2ee/conversations/${encodeURIComponent(conversationId)}`;
+}
+
+export function e2eePolicyHistoryPath(opts: { page: number; size: number }): string {
+  const params = new URLSearchParams({ page: String(opts.page), size: String(opts.size) });
+  return `/api/v1/admin/e2ee/policy/history?${params.toString()}`;
+}
+
+export function e2eeDeviceRevokePath(deviceId: string): string {
+  return `/api/v1/admin/e2ee/devices/${encodeURIComponent(deviceId)}/revoke`;
+}
+
+export function e2eeUserRevokeAllPath(userId: string): string {
+  return `/api/v1/admin/e2ee/users/${encodeURIComponent(userId)}/revoke-all`;
+}
+
+export function e2eeConversationDisablePath(conversationId: string): string {
+  return `/api/v1/admin/e2ee/conversations/${encodeURIComponent(conversationId)}/disable`;
+}
+
+// ---- Staff self-service MFA (TOTP) ----
+
+export interface AdminMfaStatus {
+  enrolled: boolean;
+  confirmed: boolean;
+  recoveryCodesRemaining: number;
+}
+
+export interface AdminMfaSetup {
+  secret: string;
+  otpauthUri: string;
+}
+
+export interface AdminMfaDisableRequest {
+  password: string;
+  totpCode?: string;
+  recoveryCode?: string;
 }
 
 export function feedReportsPath(

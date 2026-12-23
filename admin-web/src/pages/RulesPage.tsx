@@ -13,6 +13,7 @@ import { expectRecords } from '../lib/shape';
 import { enumParam, textParam, useUrlDraft, useUrlState } from '../lib/url-state';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
 import { useSession } from '../auth';
+import { canOperate } from '../lib/roles';
 
 const SEVERITIES = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
 const CATEGORIES = [
@@ -99,7 +100,8 @@ function buildEditBody(rule: AlertRule, form: RuleFormState): Record<string, unk
 
 export default function RulesPage() {
   const { t } = useI18n();
-  const { isAdmin } = useSession();
+  const { isAdmin, me } = useSession();
+  const canOperateUi = me === null ? true : canOperate(me.role);
   const [rules, setRules] = useState<AlertRule[] | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -795,14 +797,16 @@ export default function RulesPage() {
                   </td>
                   <td data-label={t('common.actions')} className="col-actions">
                     <div className="action-row">
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        aria-label={`${t('rules.action.test')} ${r.name}`}
-                        onClick={() => prefillTest(r)}
-                      >
-                        {t('rules.action.test')}
-                      </button>
+                      {canOperateUi && (
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          aria-label={`${t('rules.action.test')} ${r.name}`}
+                          onClick={() => prefillTest(r)}
+                        >
+                          {t('rules.action.test')}
+                        </button>
+                      )}
                       {isAdmin && !r.builtIn && (
                         <>
                           <button
@@ -832,6 +836,7 @@ export default function RulesPage() {
         </div>
       )}
 
+      {canOperateUi && (
       <section
         ref={testCardRef}
         tabIndex={-1}
@@ -902,6 +907,7 @@ export default function RulesPage() {
           </div>
         )}
       </section>
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

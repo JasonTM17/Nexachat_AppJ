@@ -21,6 +21,7 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/rules', key: 'nav.rules', icon: 'rules' },
   { to: '/audit', key: 'nav.audit', icon: 'audit' },
   { to: '/system', key: 'nav.system', icon: 'system' },
+  { to: '/security', key: 'nav.security', icon: 'security' },
   { to: '/ops', key: 'nav.ops', icon: 'ops' },
 ];
 
@@ -40,5 +41,6 @@ export const ROUTE_BLURBS: Record<string, StringKey> = {
   '/rules': 'page.rules',
   '/audit': 'page.audit',
   '/system': 'page.system',
+  '/security': 'page.security',
   '/ops': 'page.ops',
 };

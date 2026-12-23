@@ -13,6 +13,7 @@ import {
 } from '../api';
 import { ALERT_CATEGORY_KEYS, SEVERITY_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useSession } from '../auth';
+import { canAddAlertNote, canOperate } from '../lib/roles';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import {
   expectPage,
@@ -215,6 +216,8 @@ function normalizeAlertDetail(value: unknown): AlertDetail {
 export default function AlertsPage() {
   const { t } = useI18n();
   const { me, isAdmin } = useSession();
+  const canOperateUi = me === null ? true : canOperate(me.role);
+  const canNoteUi = me === null ? true : canAddAlertNote(me.role);
   const [url, updateUrl] = useUrlState(ALERT_URL_PARAMS);
   const status = url.status;
   const severity = url.severity;
@@ -723,17 +726,19 @@ export default function AlertsPage() {
                       >
                         {t('alerts.content.openAuthor')}
                       </Link>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={() => setPending({ kind: 'hideContent', signal })}
-                      >
-                        {t(
-                          signal.sourceType === 'POST'
-                            ? 'alerts.content.hidePost'
-                            : 'alerts.content.hideComment',
-                        )}
-                      </button>
+                      {canOperateUi && (
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          onClick={() => setPending({ kind: 'hideContent', signal })}
+                        >
+                          {t(
+                            signal.sourceType === 'POST'
+                              ? 'alerts.content.hidePost'
+                              : 'alerts.content.hideComment',
+                          )}
+                        </button>
+                      )}
                     </div>
                   </li>
                 );
@@ -852,7 +857,7 @@ export default function AlertsPage() {
             </button>
           </span>
         )}
-        {checked.size > 0 && (
+        {canOperateUi && checked.size > 0 && (
           <button
             className="btn danger sm"
             onClick={() => setPending({ kind: 'bulk', ids: [...checked] })}
@@ -905,20 +910,22 @@ export default function AlertsPage() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col" aria-label={t('common.select')}>
-                    {actionableItems.length > 0 && (
-                      <label className="check-hit">
-                        <input
-                          type="checkbox"
-                          className="checkbox"
-                          aria-label={t('common.selectAll')}
-                          checked={allSelected}
-                          onChange={toggleAll}
-                        />
-                        <span>{t('common.selectAll')}</span>
-                      </label>
-                    )}
-                  </th>
+                  {canOperateUi && (
+                    <th scope="col" aria-label={t('common.select')}>
+                      {actionableItems.length > 0 && (
+                        <label className="check-hit">
+                          <input
+                            type="checkbox"
+                            className="checkbox"
+                            aria-label={t('common.selectAll')}
+                            checked={allSelected}
+                            onChange={toggleAll}
+                          />
+                          <span>{t('common.selectAll')}</span>
+                        </label>
+                      )}
+                    </th>
+                  )}
                   <th scope="col">{t('alerts.col.severity')}</th>
                   <th scope="col" className="col-lo">{t('alerts.col.category')}</th>
                   <th scope="col">{t('alerts.col.snippet')}</th>
@@ -943,19 +950,21 @@ export default function AlertsPage() {
                       openDetail(a.id, { syncUrl: true });
                     }}
                   >
-                    <td className="alert-select" onClick={(e) => e.stopPropagation()}>
-                      <label className="check-hit">
-                        <input
-                          type="checkbox"
-                          className="checkbox"
-                          aria-label={`${t('common.select')} ${a.id}`}
-                          disabled={a.status === 'RESOLVED' || a.status === 'DISMISSED'}
-                          checked={checked.has(a.id)}
-                          onChange={() => toggle(a.id)}
-                        />
-                        <span>{t('common.select')}</span>
-                      </label>
-                    </td>
+                    {canOperateUi && (
+                      <td className="alert-select" onClick={(e) => e.stopPropagation()}>
+                        <label className="check-hit">
+                          <input
+                            type="checkbox"
+                            className="checkbox"
+                            aria-label={`${t('common.select')} ${a.id}`}
+                            disabled={a.status === 'RESOLVED' || a.status === 'DISMISSED'}
+                            checked={checked.has(a.id)}
+                            onChange={() => toggle(a.id)}
+                          />
+                          <span>{t('common.select')}</span>
+                        </label>
+                      </td>
+                    )}
                     <td data-label={t('alerts.col.severity')}>
                       <Chip tone={a.severity.toLowerCase()}>{labelFromMap(SEVERITY_KEYS, a.severity, t)}</Chip>
                       {detailBusy === a.id && (
@@ -1021,7 +1030,7 @@ export default function AlertsPage() {
             <p className="state-hint" role="status">{t('common.loading')}</p>
           )}
           <div className="action-row" aria-busy={drawerBusy || undefined}>
-            {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
+            {canOperateUi && (detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
               <button
                 className="btn ghost sm"
                 onClick={assignMe}
@@ -1030,7 +1039,7 @@ export default function AlertsPage() {
                 {t('alerts.action.assign')}
               </button>
             )}
-            {detail.alert.status === 'OPEN' && (
+            {canOperateUi && detail.alert.status === 'OPEN' && (
               <button
                 className="btn ghost sm"
                 disabled={drawerBusy}
@@ -1039,7 +1048,7 @@ export default function AlertsPage() {
                 {t('alerts.action.ack')}
               </button>
             )}
-            {(detail.alert.status === 'RESOLVED' || detail.alert.status === 'DISMISSED') && (
+            {canOperateUi && (detail.alert.status === 'RESOLVED' || detail.alert.status === 'DISMISSED') && (
               <button
                 className="btn ghost sm"
                 disabled={drawerBusy}
@@ -1048,7 +1057,7 @@ export default function AlertsPage() {
                 {t('alerts.action.reopen')}
               </button>
             )}
-            {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
+            {canOperateUi && (detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
               <>
                 <button
                   className="btn primary sm"
@@ -1080,16 +1089,17 @@ export default function AlertsPage() {
                 >
                   {t('alerts.action.warnUser')}
                 </button>
-                {isAdmin && (data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
-                  <button
-                    className="btn ghost sm"
-                    disabled={drawerBusy}
-                    onClick={() => setPending({ kind: 'reveal' })}
-                  >
-                    {t('alerts.action.reveal')}
-                  </button>
-                )}
               </>
+            )}
+            {isAdmin && (detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED')
+              && (data?.legacyRevealEnabled ?? data?.safetySignals === undefined) && (
+              <button
+                className="btn ghost sm"
+                disabled={drawerBusy}
+                onClick={() => setPending({ kind: 'reveal' })}
+              >
+                {t('alerts.action.reveal')}
+              </button>
             )}
           </div>
 
@@ -1119,7 +1129,7 @@ export default function AlertsPage() {
                 {t('alerts.resolutionReason')}: {detail.alert.resolutionReason}
               </div>
             )}
-            {!drawerBusy && (
+            {!drawerBusy && canOperateUi && (
               <div className="alerts-assignee-picker">
                 <label className="field">
                   <span>{t('alerts.assignee.pick')}</span>
@@ -1223,24 +1233,28 @@ export default function AlertsPage() {
                 </div>
               </div>
             ))}
-            <div className="field" style={{ marginTop: 10 }}>
-              <textarea
-                className="textarea"
-                rows={2}
-                maxLength={1000}
-                placeholder={t('alerts.note.placeholder')}
-                aria-label={t('alerts.note.placeholder')}
-                value={noteText}
-                onChange={(e) => setNoteText(e.target.value)}
-              />
-            </div>
-            <button
-              className="btn ghost sm"
-              onClick={addNote}
-              disabled={!noteText.trim() || noteBusy}
-            >
-              {t('alerts.note.add')}
-            </button>
+            {canNoteUi && (
+              <>
+                <div className="field" style={{ marginTop: 10 }}>
+                  <textarea
+                    className="textarea"
+                    rows={2}
+                    maxLength={1000}
+                    placeholder={t('alerts.note.placeholder')}
+                    aria-label={t('alerts.note.placeholder')}
+                    value={noteText}
+                    onChange={(e) => setNoteText(e.target.value)}
+                  />
+                </div>
+                <button
+                  className="btn ghost sm"
+                  onClick={addNote}
+                  disabled={!noteText.trim() || noteBusy}
+                >
+                  {t('alerts.note.add')}
+                </button>
+              </>
+            )}
           </section>
         </Drawer>
       )}

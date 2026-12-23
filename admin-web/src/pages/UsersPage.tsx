@@ -16,6 +16,13 @@ import UserNotices from '../components/UserNotices';
 import UserSessions from '../components/UserSessions';
 import { UserDataTools } from '../components/UserDataTools';
 import { useSession } from '../auth';
+import {
+  ASSIGNABLE_ROLES,
+  canModerateTarget,
+  canOperate,
+  canRevokeSessionsFor,
+  isAdmin as isAdminRole,
+} from '../lib/roles';
 import { useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
 import {
@@ -50,7 +57,7 @@ const PAGE_SIZE = 25;
 const USER_URL_PARAMS = {
   q: textParam('', 254),
   status: enumParam(['', 'active', 'suspended', 'deleted'] as const, ''),
-  role: enumParam(['', 'USER', 'MODERATOR', 'ADMIN'] as const, ''),
+  role: enumParam(['', 'USER', 'MODERATOR', 'ADMIN', 'AUDITOR', 'SUPPORT'] as const, ''),
   page: pageParam(),
   user: uuidParam(),
   userId: uuidParam(),
@@ -84,6 +91,10 @@ function normalizeUserDetail(value: unknown): UserDetail {
 export default function UsersPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
+  const actorRole = me?.role;
+  // Isolated renders without a session keep the legacy operator layout;
+  // once /me resolves (always before routing in the real app) role gating applies.
+  const canBulk = me === null ? true : canOperate(actorRole);
   const [url, updateUrl] = useUrlState(USER_URL_PARAMS);
   const commitSearch = useCallback(
     (next: string) => updateUrl({ q: next, page: '0' }, { replace: true }),
@@ -364,7 +375,10 @@ export default function UsersPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
-  const selectable = data ? data.items.filter((u) => !u.deletedAt) : [];
+  // Only ADMIN/MODERATOR can bulk-moderate; non-admins stop at plain USER accounts.
+  const selectable = data && canBulk
+    ? data.items.filter((u) => !u.deletedAt && canModerateTarget(actorRole, u.role))
+    : [];
   const allSelected = selectable.length > 0 && selectable.every((u) => selectedIds.has(u.id));
   const someSelected = selectable.some((u) => selectedIds.has(u.id));
   const toggleSelectAll = () => {
@@ -431,9 +445,9 @@ export default function UsersPage() {
             }}
           >
             <option value="">{t('common.all')}</option>
-            <option value="USER">{labelFromMap(ROLE_KEYS, 'USER', t)}</option>
-            <option value="MODERATOR">{labelFromMap(ROLE_KEYS, 'MODERATOR', t)}</option>
-            <option value="ADMIN">{labelFromMap(ROLE_KEYS, 'ADMIN', t)}</option>
+            {ASSIGNABLE_ROLES.map((value) => (
+              <option key={value} value={value}>{labelFromMap(ROLE_KEYS, value, t)}</option>
+            ))}
           </select>
         </label>
         <button className="btn ghost" onClick={toggleDeleted} disabled={deletedBusy} aria-pressed={showDeleted}>
@@ -441,7 +455,7 @@ export default function UsersPage() {
         </button>
       </div>
 
-      {selectedIds.size > 0 && (
+      {canBulk && selectedIds.size > 0 && (
         <div className="bulk-toolbar" role="group" aria-label={t('users.bulk.toolbar')}>
           <span className="muted meta-copy">
             {t('common.selected', { n: selectedIds.size })}
@@ -568,15 +582,17 @@ export default function UsersPage() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col" className="col-select">
-                    <SelectAllCheckbox
-                      checked={allSelected}
-                      indeterminate={someSelected && !allSelected}
-                      onChange={toggleSelectAll}
-                      label={t('common.selectAll')}
-                      disabled={selectable.length === 0}
-                    />
-                  </th>
+                  {canBulk && (
+                    <th scope="col" className="col-select">
+                      <SelectAllCheckbox
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onChange={toggleSelectAll}
+                        label={t('common.selectAll')}
+                        disabled={selectable.length === 0}
+                      />
+                    </th>
+                  )}
                   <th scope="col">{t('users.col.user')}</th>
                   <th scope="col" className="col-lo">{t('users.col.role')}</th>
                   <th scope="col">{t('users.col.status')}</th>
@@ -599,16 +615,18 @@ export default function UsersPage() {
                       openDetail(u.id, { syncUrl: true });
                     }}
                   >
-                    <td className="col-select" onClick={(e) => e.stopPropagation()}>
-                      <input
-                        type="checkbox"
-                        className="checkbox"
-                        aria-label={`${t('common.select')} ${u.id}`}
-                        disabled={Boolean(u.deletedAt)}
-                        checked={selectedIds.has(u.id)}
-                        onChange={() => toggleSelected(u.id)}
-                      />
-                    </td>
+                    {canBulk && (
+                      <td className="col-select" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          className="checkbox"
+                          aria-label={`${t('common.select')} ${u.id}`}
+                          disabled={Boolean(u.deletedAt) || !canModerateTarget(actorRole, u.role)}
+                          checked={selectedIds.has(u.id)}
+                          onChange={() => toggleSelected(u.id)}
+                        />
+                      </td>
+                    )}
                     <td data-label={t('users.col.user')}>
                       <div>
                         <div>{u.displayName ?? '—'}</div>
@@ -661,33 +679,46 @@ export default function UsersPage() {
             </div>
           )}
           {detailBusy && <Loading />}
-          {!detailBusy && !selected.user.deletedAt &&
-            (!me || selected.user.id !== me.userId) &&
-            (isAdmin || selected.user.role === 'USER') && (
-            <div className="action-row">
-              {!selected.user.suspendedAt ? (
-                <button
-                  className="btn danger sm"
-                  onClick={() => setAction({ kind: 'suspend' })}
-                >
-                  {t('users.action.suspend')}
-                </button>
-              ) : (
-                <button
-                  className="btn primary sm"
-                  onClick={() => setAction({ kind: 'unsuspend' })}
-                >
-                  {t('users.action.unsuspend')}
-                </button>
-              )}
-              <button
-                className="btn ghost sm"
-                onClick={() => setAction({ kind: 'revoke' })}
-              >
-                {t('users.action.revoke')}
-              </button>
-              {isAdmin && (
-                <>
+          {(() => {
+            if (detailBusy || selected.user.deletedAt) return null;
+            if (me && selected.user.id === me.userId) return null;
+            const knownSession = me !== null;
+            const canOperateTarget = knownSession
+              ? canOperate(actorRole) && (isAdminRole(actorRole) || selected.user.role === 'USER')
+              : selected.user.role === 'USER';
+            const canRevokeTarget = knownSession
+              ? canRevokeSessionsFor(actorRole, selected.user.role)
+              : selected.user.role === 'USER';
+            const canChangeRoleTarget = isAdmin;
+            if (!canOperateTarget && !canRevokeTarget && !canChangeRoleTarget) return null;
+            return (
+              <div className="action-row">
+                {canOperateTarget && (
+                  !selected.user.suspendedAt ? (
+                    <button
+                      className="btn danger sm"
+                      onClick={() => setAction({ kind: 'suspend' })}
+                    >
+                      {t('users.action.suspend')}
+                    </button>
+                  ) : (
+                    <button
+                      className="btn primary sm"
+                      onClick={() => setAction({ kind: 'unsuspend' })}
+                    >
+                      {t('users.action.unsuspend')}
+                    </button>
+                  )
+                )}
+                {canRevokeTarget && (
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => setAction({ kind: 'revoke' })}
+                  >
+                    {t('users.action.revoke')}
+                  </button>
+                )}
+                {canChangeRoleTarget && (
                   <select
                     className="select sm"
                     style={{ width: 'auto' }}
@@ -699,22 +730,24 @@ export default function UsersPage() {
                     }}
                   >
                     <option value="">{t('users.action.role')}</option>
-                    {['USER', 'MODERATOR', 'ADMIN']
+                    {ASSIGNABLE_ROLES
                       .filter((r) => r !== selected.user.role)
                       .map((r) => (
                         <option key={r} value={r}>{labelFromMap(ROLE_KEYS, r, t)}</option>
                       ))}
                   </select>
-                </>
-              )}
-              <button
-                className="btn ghost sm"
-                onClick={() => setAction({ kind: 'warn' })}
-              >
-                {t('users.action.warn')}
-              </button>
-            </div>
-          )}
+                )}
+                {canOperateTarget && (
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => setAction({ kind: 'warn' })}
+                  >
+                    {t('users.action.warn')}
+                  </button>
+                )}
+              </div>
+            );
+          })()}
           <section>
             <h3>{t('users.col.status')}</h3>
             <div>

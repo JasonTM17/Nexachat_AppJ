@@ -124,6 +124,12 @@ describe('E2eePage', () => {
         });
         return Promise.resolve(current);
       }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
 
@@ -181,6 +187,12 @@ describe('E2eePage', () => {
       if (path === '/api/v1/admin/e2ee/settings' && opts?.method === 'PATCH') {
         return Promise.reject(new ApiException(409, 'E2EE_SETTINGS_CONFLICT', 'stale'));
       }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
 
@@ -219,6 +231,12 @@ describe('E2eePage', () => {
       }
       if (path === '/api/v1/admin/e2ee/conversations/conv-1/disable' && opts?.method === 'POST') {
         return Promise.resolve(undefined);
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
       }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
@@ -269,6 +287,12 @@ describe('E2eePage', () => {
         convCalls.push(path);
         if (path.includes('state=DISABLED')) return Promise.resolve(convPage([disabled]));
         return Promise.resolve(convPage([enabled], { total: 60, hasMore: true }));
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
       }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
@@ -323,6 +347,12 @@ describe('E2eePage', () => {
           ? Promise.reject(new ApiException(500, 'X', 'boom'))
           : Promise.resolve(convPage([enabled]));
       }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
     renderPage();
@@ -364,6 +394,12 @@ describe('E2eePage', () => {
       if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
         deviceCalls.push(path);
         return Promise.resolve(devicePage([device]));
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
       }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
@@ -407,6 +443,12 @@ describe('E2eePage', () => {
       }
       if (path.startsWith('/api/v1/admin/e2ee/conversations?')) return Promise.resolve(convPage());
       if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
 
@@ -423,6 +465,12 @@ describe('E2eePage', () => {
       if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
       if (path.startsWith('/api/v1/admin/e2ee/conversations?')) return Promise.resolve(convPage());
       if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });
 
@@ -464,6 +512,12 @@ describe('E2eePage', () => {
       }
       if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
         return Promise.resolve(devicePage());
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
       }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
     });

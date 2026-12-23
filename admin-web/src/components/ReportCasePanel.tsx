@@ -55,10 +55,13 @@ export function ReportCasePanel({
   family,
   reportId,
   refreshToken,
+  canNote = true,
 }: {
   family: ReportFamily;
   reportId: string;
   refreshToken?: number;
+  /** Only ADMIN/MODERATOR may add report notes; read-only staff see notes only. */
+  canNote?: boolean;
 }) {
   const { t } = useI18n();
   const formatError = useApiErrorMessage();
@@ -158,33 +161,35 @@ export function ReportCasePanel({
           )}
         </>
       )}
-      <form className="case-note-form" onSubmit={(e) => void addNote(e)}>
-        <label className="field">
-          <span>{t('case.note.label')}</span>
-          <textarea
-            className="textarea"
-            rows={2}
-            maxLength={MAX_NOTE}
-            value={noteText}
-            disabled={noteBusy}
-            onChange={(e) => {
-              setNoteText(e.target.value);
-              if (noteError !== null) setNoteError(null);
-            }}
-          />
-        </label>
-        {noteError !== null && (
-          <div className="form-error" role="alert">{formatError(noteError)}</div>
-        )}
-        <button
-          type="submit"
-          className="btn ghost sm"
-          disabled={noteBusy || !noteText.trim()}
-          aria-busy={noteBusy || undefined}
-        >
-          {t('case.note.add')}
-        </button>
-      </form>
+      {canNote && (
+        <form className="case-note-form" onSubmit={(e) => void addNote(e)}>
+          <label className="field">
+            <span>{t('case.note.label')}</span>
+            <textarea
+              className="textarea"
+              rows={2}
+              maxLength={MAX_NOTE}
+              value={noteText}
+              disabled={noteBusy}
+              onChange={(e) => {
+                setNoteText(e.target.value);
+                if (noteError !== null) setNoteError(null);
+              }}
+            />
+          </label>
+          {noteError !== null && (
+            <div className="form-error" role="alert">{formatError(noteError)}</div>
+          )}
+          <button
+            type="submit"
+            className="btn ghost sm"
+            disabled={noteBusy || !noteText.trim()}
+            aria-busy={noteBusy || undefined}
+          >
+            {t('case.note.add')}
+          </button>
+        </form>
+      )}
     </div>
   );
 }

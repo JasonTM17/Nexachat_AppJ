@@ -66,6 +66,12 @@ export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation')
       if (error.code === 'ADMIN_OPS_SETTINGS_CONFLICT') return t('ops.error.conflict');
       if (error.code === 'E2EE_SETTINGS_CONFLICT') return t('e2ee.conflict');
       if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
+      if (error.code === 'STEP_UP_CANCELLED') return t('stepUp.cancelled');
+      if (error.code === 'STEP_UP_REQUIRED' || error.status === 428) return t('stepUp.required');
+      if (error.code === 'WRONG_PASSWORD') return t('stepUp.error.wrongPassword');
+      if (error.code === 'MFA_CODE_INVALID') return t('mfa.codeInvalid');
+      if (error.code === 'MFA_NOT_ENROLLED') return t('mfa.notEnrolled');
+      if (error.code === 'MFA_ALREADY_ENABLED') return t('mfa.alreadyEnabled');
       if (error.code === 'MALFORMED_RESPONSE') return t('common.error.malformed');
       if (error.status === 400 || error.status === 422) return t('common.error.badRequest');
       if (error.status === 401) return t('common.error.unauthorized');

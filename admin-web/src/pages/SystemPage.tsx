@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, type RagStatsSnapshot, type SystemHealth } from '../api';
 import { useI18n, type StringKey } from '../i18n';
 import { useSession } from '../auth';
+import { isAdmin as isAdminRole } from '../lib/roles';
 import { AdminSystemTools } from '../components/AdminSystemTools';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { timeLocale } from '../lib/locale';
@@ -283,7 +284,7 @@ function RagStatsSection() {
 export default function SystemPage() {
   const { t } = useI18n();
   const { me } = useSession();
-  const canUseAdminTools = me ? me.role === 'ADMIN' : true;
+  const canUseAdminTools = me ? isAdminRole(me.role) : true;
   const formatError = useApiErrorMessage();
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [failed, setFailed] = useState(false);

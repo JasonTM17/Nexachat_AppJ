@@ -14,6 +14,7 @@ import {
   type RescanTargetType,
 } from '../api';
 import { useSession } from '../auth';
+import { canOperate } from '../lib/roles';
 import { ALERT_CATEGORY_KEYS, FEED_REASON_KEYS, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { parseDateTimeLocal } from '../lib/datetime';
@@ -139,7 +140,7 @@ export default function ModerationPage() {
   const dateRangeInvalid = Boolean(
     fromParsed.invalid || toParsed.invalid || (fromIso && toIso && fromIso > toIso),
   );
-  const canRescan = me ? (me.role === 'ADMIN' || me.role === 'MODERATOR') : true;
+  const canRescan = me === null ? true : canOperate(me.role);
 
   const [data, setData] = useState<Page<ModerationQueueItem> | null>(null);
   const [failed, setFailed] = useState(false);

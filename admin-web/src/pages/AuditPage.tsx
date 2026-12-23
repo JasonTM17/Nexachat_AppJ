@@ -6,6 +6,7 @@ import {
   type AuditPageResult,
 } from '../api';
 import { useSession } from '../auth';
+import { canOperate, isAdmin as isAdminRole } from '../lib/roles';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { isoToDateTimeLocal, parseDateTimeLocal } from '../lib/datetime';
@@ -123,10 +124,12 @@ export default function AuditPage() {
   const { me } = useSession();
   // Export is ADMIN-only on the server; hide the control from known staff
   // without that role (isolated unit renders without a session stay neutral).
-  const canExport = me ? me.role === 'ADMIN' : true;
-  // User activity is an ADMIN-only endpoint; hide the tab from moderators
+  const canExport = me ? isAdminRole(me.role) : true;
+  // User activity is an ADMIN-only endpoint; hide the tab from non-admins
   // instead of letting them fill the form and collect a guaranteed 403.
-  const canUseHistory = me ? me.role === 'ADMIN' : true;
+  const canUseHistory = canExport;
+  // Saved-view mutations are write routes; AUDITOR/SUPPORT stay read-only.
+  const canMutateViews = me ? canOperate(me.role) : true;
   const formatError = useApiErrorMessage();
   const [url, updateUrl] = useUrlState(AUDIT_URL_PARAMS);
   const tab: 'audit' | 'history' = canUseHistory ? url.tab : 'audit';
@@ -815,6 +818,7 @@ export default function AuditPage() {
           <AuditSavedViewsPanel
             currentFilters={rawFilterRecord}
             onApply={applySavedView}
+            canMutate={canMutateViews}
           />
           {canExport && (
             <AuditExportsPanel

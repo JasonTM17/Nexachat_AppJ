@@ -13,6 +13,7 @@ import E2eePage from './pages/E2eePage';
 import RulesPage from './pages/RulesPage';
 import AuditPage from './pages/AuditPage';
 import SystemPage from './pages/SystemPage';
+import SecurityPage from './pages/SecurityPage';
 import OpsPage from './pages/OpsPage';
 import { useI18n } from './i18n';
 import { ErrorBlock } from './components/ui';
@@ -29,6 +30,7 @@ const adminRoutes = [
   { path: '/rules', Component: RulesPage },
   { path: '/audit', Component: AuditPage },
   { path: '/system', Component: SystemPage },
+  { path: '/security', Component: SecurityPage },
   { path: '/ops', Component: OpsPage },
 ];
 

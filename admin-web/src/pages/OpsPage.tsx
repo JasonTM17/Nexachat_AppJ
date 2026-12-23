@@ -7,6 +7,7 @@ import {
   type OpsStatus,
 } from '../api';
 import { useSession } from '../auth';
+import { isAdmin as isAdminRole } from '../lib/roles';
 import { useI18n } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectRecord } from '../lib/shape';
@@ -57,7 +58,7 @@ function Metric({ label, value }: { label: string; value: string | number | null
 export default function OpsPage() {
   const { t } = useI18n();
   const { me } = useSession();
-  const canManage = me?.role === 'ADMIN';
+  const canManage = isAdminRole(me?.role);
   const formatError = useApiErrorMessage();
   const toast = useToast();
   const latest = useLatestRequest();

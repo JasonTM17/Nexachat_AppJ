@@ -14,6 +14,7 @@ import {
   type SafetyReportTargetType,
 } from '../api';
 import { useSession } from '../auth';
+import { canOperate } from '../lib/roles';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectPage, expectRecords, isRecord } from '../lib/shape';
@@ -133,6 +134,7 @@ function normalizeReportPage(value: unknown): ReportPage<SafetyReport> {
 export default function ReportsPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
+  const canOperateUi = me === null ? true : canOperate(me.role);
   const [url, updateUrl] = useUrlState(REPORTS_URL_PARAMS);
   const status = url.status as FeedReportStatus;
   const targetType = url.targetType as SafetyReportTargetType | '';
@@ -585,29 +587,33 @@ export default function ReportsPage() {
         />
       ) : (
         <>
-          <ReportBulkActions
-            family="safety"
-            selectedIds={actionableItems.filter((r) => selected.has(r.id)).map((r) => r.id)}
-            assignees={assignees}
-            isAdmin={isAdmin}
-            onCompleted={() => {
-              setSelected(new Set());
-              load(true);
-            }}
-          />
+          {canOperateUi && (
+            <ReportBulkActions
+              family="safety"
+              selectedIds={actionableItems.filter((r) => selected.has(r.id)).map((r) => r.id)}
+              assignees={assignees}
+              isAdmin={isAdmin}
+              onCompleted={() => {
+                setSelected(new Set());
+                load(true);
+              }}
+            />
+          )}
           <div className="table-wrap feed-table responsive-cards">
             <table>
               <thead>
                 <tr>
-                  <th scope="col" className="col-select">
-                    <SelectAllCheckbox
-                      checked={allSelected}
-                      indeterminate={someSelected && !allSelected}
-                      onChange={toggleSelectAll}
-                      label={t('common.selectAll')}
-                      disabled={actionableItems.length === 0}
-                    />
-                  </th>
+                  {canOperateUi && (
+                    <th scope="col" className="col-select">
+                      <SelectAllCheckbox
+                        checked={allSelected}
+                        indeterminate={someSelected && !allSelected}
+                        onChange={toggleSelectAll}
+                        label={t('common.selectAll')}
+                        disabled={actionableItems.length === 0}
+                      />
+                    </th>
+                  )}
                   <th scope="col" className="col-lo">{t('reports.col.type')}</th>
                   <th scope="col">{t('reports.col.target')}</th>
                   <th scope="col" className="col-lo">{t('reports.col.reason')}</th>
@@ -638,16 +644,18 @@ export default function ReportsPage() {
                         className={caseOpen ? 'plain row-highlight' : 'plain'}
                         data-report-id={report.id}
                       >
-                        <td className="col-select">
-                          <input
-                            type="checkbox"
-                            className="checkbox"
-                            aria-label={`${t('common.select')} ${report.id}`}
-                            disabled={report.status !== 'OPEN'}
-                            checked={selected.has(report.id)}
-                            onChange={() => toggleSelected(report.id)}
-                          />
-                        </td>
+                        {canOperateUi && (
+                          <td className="col-select">
+                            <input
+                              type="checkbox"
+                              className="checkbox"
+                              aria-label={`${t('common.select')} ${report.id}`}
+                              disabled={report.status !== 'OPEN'}
+                              checked={selected.has(report.id)}
+                              onChange={() => toggleSelected(report.id)}
+                            />
+                          </td>
+                        )}
                         <td data-label={t('reports.col.type')} className="col-lo">
                           {t(TYPE_KEY[report.targetType])}
                         </td>
@@ -738,7 +746,7 @@ export default function ReportsPage() {
                                 {t('evidence.action')}
                               </button>
                             )}
-                            {canAssign && isAdmin && (
+                            {canOperateUi && canAssign && isAdmin && (
                               <button
                                 type="button"
                                 className="btn ghost sm"
@@ -754,7 +762,7 @@ export default function ReportsPage() {
                                 {t('feed.assignment.edit')}
                               </button>
                             )}
-                            {canAssign && !isAdmin && me && (!report.assigneeId || assignedToMe) && (
+                            {canOperateUi && canAssign && !isAdmin && me && (!report.assigneeId || assignedToMe) && (
                               <button
                                 type="button"
                                 className="btn ghost sm"
@@ -764,7 +772,7 @@ export default function ReportsPage() {
                                 {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
                               </button>
                             )}
-                            {report.status === 'OPEN' && (
+                            {canOperateUi && report.status === 'OPEN' && (
                               <>
                                 <button
                                   className="btn ghost sm"
@@ -787,11 +795,12 @@ export default function ReportsPage() {
                       </tr>
                       {caseOpen && (
                         <tr className="plain case-row">
-                          <td colSpan={8}>
+                          <td colSpan={canOperateUi ? 8 : 7}>
                             <ReportCasePanel
                               family="safety"
                               reportId={report.id}
                               refreshToken={updatedAt?.getTime()}
+                              canNote={canOperateUi}
                             />
                           </td>
                         </tr>
