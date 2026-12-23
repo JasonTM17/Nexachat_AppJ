@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -46,6 +47,35 @@ public class BotDeliveryRepository {
 
     /** Result of an authoritative optimistic-free generation bump on the bot row. */
     public record BumpedGeneration(long generation) {
+    }
+
+    /** Due webhook head (bot id + oldest pending update id) captured before locks. */
+    public record WebhookHead(UUID botId, long updateId) {
+    }
+
+    /** Locked current webhook material needed for one publication attempt. */
+    public record WebhookPublicationConfig(String url, byte[] ciphertext, byte[] nonce,
+                                           int keyVersion) {
+        public WebhookPublicationConfig {
+            ciphertext = ciphertext == null ? null : ciphertext.clone();
+            nonce = nonce == null ? null : nonce.clone();
+        }
+
+        @Override
+        public byte[] ciphertext() {
+            return ciphertext == null ? null : ciphertext.clone();
+        }
+
+        @Override
+        public byte[] nonce() {
+            return nonce == null ? null : nonce.clone();
+        }
+
+        @Override
+        public String toString() {
+            return "WebhookPublicationConfig[url=" + url
+                    + ", secret=<redacted>, keyVersion=" + keyVersion + "]";
+        }
     }
 
     private record BotPollRow(String kind, boolean enabled, boolean deleted,
@@ -276,6 +306,106 @@ public class BotDeliveryRepository {
                 """, botId);
     }
 
+    /**
+     * Non-locking due-head capture for the webhook worker. Only the oldest live
+     * pending row per eligible bot is considered: a younger READY row is never
+     * exposed while the head is in backoff or an active CLAIMED lease. Eligibility
+     * requires current external HUMAN ownership, active token, WEBHOOK mode, URL
+     * and complete encrypted secret material.
+     */
+    public List<WebhookHead> captureDueWebhookHeads(int limit) {
+        int bounded = Math.max(1, Math.min(limit, 32));
+        return jdbc.query("""
+                SELECT b.id AS bot_id, head.update_id
+                FROM bots b
+                JOIN users o ON o.id = b.owner_id
+                JOIN bot_delivery d ON d.bot_id = b.id
+                JOIN LATERAL (
+                    SELECT u.update_id, u.state, u.next_attempt_at, u.lease_until
+                    FROM bot_updates u
+                    WHERE u.bot_id = b.id AND u.state IN ('READY', 'CLAIMED')
+                      AND u.expires_at > now()
+                    ORDER BY u.update_id
+                    LIMIT 1
+                ) head ON TRUE
+                WHERE b.kind = 'EXTERNAL' AND b.deleted_at IS NULL AND b.enabled
+                  AND b.token_hash IS NOT NULL
+                  AND o.account_kind = 'HUMAN' AND o.deleted_at IS NULL
+                  AND o.suspended_at IS NULL
+                  AND d.mode = 'WEBHOOK' AND d.webhook_url IS NOT NULL
+                  AND d.webhook_secret_ciphertext IS NOT NULL
+                  AND d.webhook_secret_nonce IS NOT NULL
+                  AND d.webhook_key_version IS NOT NULL
+                  AND ((head.state = 'READY' AND head.next_attempt_at <= now())
+                       OR (head.state = 'CLAIMED' AND head.lease_until IS NOT NULL
+                           AND head.lease_until <= now()))
+                ORDER BY head.update_id, b.id
+                LIMIT ?
+                """, (rs, rowNum) -> new WebhookHead(
+                rs.getObject("bot_id", UUID.class), rs.getLong("update_id")), bounded);
+    }
+
+    /**
+     * Locks and returns the current webhook publication config only when the
+     * bot is still in WEBHOOK mode with a complete secret and the expected
+     * authoritative delivery generation. Callers already hold the bot row share
+     * lock (users -> bot -> delivery lock order).
+     */
+    public Optional<WebhookPublicationConfig> currentWebhookForPublication(
+            UUID botId, long expectedDeliveryGeneration) {
+        if (botId == null) {
+            return Optional.empty();
+        }
+        List<WebhookPublicationConfig> rows = jdbc.query("""
+                SELECT d.webhook_url, d.webhook_secret_ciphertext,
+                       d.webhook_secret_nonce, d.webhook_key_version
+                FROM bot_delivery d
+                JOIN bots b ON b.id = d.bot_id
+                WHERE d.bot_id = ? AND d.mode = 'WEBHOOK' AND d.webhook_url IS NOT NULL
+                  AND d.webhook_secret_ciphertext IS NOT NULL
+                  AND d.webhook_secret_nonce IS NOT NULL
+                  AND d.webhook_key_version IS NOT NULL
+                  AND b.delivery_generation = ?
+                FOR SHARE OF d
+                """, (rs, rowNum) -> new WebhookPublicationConfig(
+                rs.getString("webhook_url"),
+                rs.getBytes("webhook_secret_ciphertext"),
+                rs.getBytes("webhook_secret_nonce"),
+                rs.getInt("webhook_key_version")), botId, expectedDeliveryGeneration);
+        return rows.isEmpty() ? Optional.empty() : Optional.of(rows.getFirst());
+    }
+
+    /** Fenced success status update for the current webhook generation. */
+    @Transactional
+    public void markSuccess(UUID botId, long deliveryGeneration) {
+        jdbc.update("""
+                UPDATE bot_delivery d
+                SET last_success_at = now(), last_error_at = NULL, last_error_code = NULL,
+                    next_retry_at = NULL, updated_at = now()
+                FROM bots b
+                WHERE d.bot_id = b.id AND d.bot_id = ? AND d.mode = 'WEBHOOK'
+                  AND b.delivery_generation = ?
+                """, botId, deliveryGeneration);
+    }
+
+    /** Fenced failure status/backoff update for the current webhook generation. */
+    @Transactional
+    public void markFailure(UUID botId, long deliveryGeneration, String errorCode,
+                            java.time.Instant nextRetryAt) {
+        String code = safeErrorCode(errorCode);
+        jdbc.update("""
+                UPDATE bot_delivery d
+                SET last_error_at = now(), last_error_code = ?, next_retry_at = ?,
+                    updated_at = now()
+                FROM bots b
+                WHERE d.bot_id = b.id AND d.bot_id = ? AND d.mode = 'WEBHOOK'
+                  AND b.delivery_generation = ?
+                """, code,
+                nextRetryAt == null ? null : java.time.OffsetDateTime.ofInstant(
+                        nextRetryAt, java.time.ZoneOffset.UTC),
+                botId, deliveryGeneration);
+    }
+
     /** Increments the authoritative delivery generation on the locked bot row. */
     @Transactional
     public long bumpDeliveryGeneration(UUID botId) {
@@ -422,6 +552,18 @@ public class BotDeliveryRepository {
                 rs.getString("mode"),
                 rs.getObject("poll_lease_id", UUID.class),
                 rs.getBoolean("lease_active")), botId);
+    }
+
+    private static String safeErrorCode(String raw) {
+        String value = raw == null ? "" : raw.trim().toUpperCase(java.util.Locale.ROOT);
+        StringBuilder safe = new StringBuilder(value.length());
+        for (int i = 0; i < value.length() && safe.length() < 64; i++) {
+            char ch = value.charAt(i);
+            boolean allowed = (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9')
+                    || ch == '_' || ch == '-';
+            safe.append(allowed ? ch : '_');
+        }
+        return safe.length() == 0 ? "DELIVERY_FAILED" : safe.toString();
     }
 
     private void lockUsersForShare(Collection<UUID> userIds) {

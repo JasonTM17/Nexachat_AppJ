@@ -50,6 +50,11 @@ public class BotUpdateRepository {
                                 Instant expiresAt) {
     }
 
+    public record ClaimedWebhook(UUID botId, long updateId, UUID leaseId, long claimGeneration,
+                                 int attempts, long credentialGeneration, long deliveryGeneration,
+                                 String url, Instant leaseUntil, Instant expiresAt) {
+    }
+
     public record UpdateRow(UUID botId, long updateId, UUID sourceMessageId,
                             UUID conversationId, UUID sourceSenderId, long sourceRevision,
                             UUID installationEpoch, UUID requesterMembershipEpoch,
@@ -64,6 +69,17 @@ public class BotUpdateRepository {
     }
 
     private record ConversationState(String type, String directKey, boolean e2eeEnabled) {
+    }
+
+    private record WebhookEligibility(long credentialGeneration, long deliveryGeneration,
+                                      String url) {
+    }
+
+    private record Head(long updateId, String state, boolean readyDue, boolean leaseExpired) {
+    }
+
+    private record ClaimRow(int attempts, long claimGeneration, Instant leaseUntil,
+                            Instant expiresAt) {
     }
 
     private record SourceEligibility(UUID conversationId, UUID senderId, String type,
@@ -297,6 +313,111 @@ public class BotUpdateRepository {
                 candidate.sourceSenderId(), candidate.sourceRevision(),
                 candidate.installationEpoch(), candidate.requesterMembershipEpoch(),
                 nextAttempts, leaseId, leaseUntil, nextGeneration, candidate.expiresAt()));
+    }
+
+    /**
+     * Ordered webhook head claim: reserves only the bot row (SKIP LOCKED) and
+     * the oldest live pending row. A younger READY row is never published while
+     * an older READY row is in backoff or an older CLAIMED row still holds an
+     * active lease. An expired CLAIMED lease is reclaimed with a new lease UUID
+     * and incremented claim generation; a still-running old worker can no
+     * longer ACK or retry because every fence predicate fails.
+     */
+    @Transactional
+    public Optional<ClaimedWebhook> claimOldestWebhook(UUID botId, long expectedUpdateId,
+                                                       UUID leaseId, int leaseSeconds) {
+        if (botId == null || leaseId == null || leaseSeconds < 1) {
+            return Optional.empty();
+        }
+        List<WebhookEligibility> bots = jdbc.query("""
+                SELECT b.credential_generation, b.delivery_generation, d.webhook_url
+                FROM bots b
+                JOIN users o ON o.id = b.owner_id
+                JOIN bot_delivery d ON d.bot_id = b.id
+                WHERE b.id = ? AND b.kind = 'EXTERNAL' AND b.deleted_at IS NULL
+                  AND b.enabled AND b.token_hash IS NOT NULL
+                  AND o.account_kind = 'HUMAN' AND o.deleted_at IS NULL
+                  AND o.suspended_at IS NULL
+                  AND d.mode = 'WEBHOOK' AND d.webhook_url IS NOT NULL
+                  AND char_length(d.webhook_url) > 0
+                  AND d.webhook_secret_ciphertext IS NOT NULL
+                  AND d.webhook_secret_nonce IS NOT NULL
+                  AND d.webhook_key_version IS NOT NULL
+                FOR NO KEY UPDATE OF b SKIP LOCKED
+                """, (rs, rowNum) -> new WebhookEligibility(
+                rs.getLong("credential_generation"),
+                rs.getLong("delivery_generation"),
+                rs.getString("webhook_url")), botId);
+        if (bots.isEmpty()) {
+            return Optional.empty();
+        }
+        WebhookEligibility eligible = bots.getFirst();
+        List<Head> heads = jdbc.query("""
+                SELECT update_id, state,
+                       (next_attempt_at <= now()) AS ready_due,
+                       (lease_until IS NOT NULL AND lease_until <= now()) AS lease_expired
+                FROM bot_updates
+                WHERE bot_id = ? AND state IN ('READY', 'CLAIMED') AND expires_at > now()
+                ORDER BY update_id
+                LIMIT 1
+                FOR UPDATE
+                """, (rs, rowNum) -> new Head(
+                rs.getLong("update_id"), rs.getString("state"),
+                rs.getBoolean("ready_due"), rs.getBoolean("lease_expired")), botId);
+        if (heads.isEmpty()) {
+            return Optional.empty();
+        }
+        Head head = heads.getFirst();
+        if (head.updateId() != expectedUpdateId) {
+            return Optional.empty();
+        }
+        if ("READY".equals(head.state()) && !head.readyDue()) {
+            return Optional.empty();
+        }
+        if ("CLAIMED".equals(head.state()) && !head.leaseExpired()) {
+            return Optional.empty();
+        }
+        List<ClaimRow> claimed = jdbc.query("""
+                UPDATE bot_updates
+                SET state = 'CLAIMED', lease_id = ?,
+                    lease_until = now() + CAST(? AS integer) * INTERVAL '1 second',
+                    attempts = attempts + 1, claim_generation = claim_generation + 1
+                WHERE bot_id = ? AND update_id = ?
+                  AND expires_at > now()
+                  AND ((state = 'READY' AND next_attempt_at <= now())
+                       OR (state = 'CLAIMED' AND lease_until IS NOT NULL
+                           AND lease_until <= now()))
+                RETURNING attempts, claim_generation, lease_until, expires_at
+                """, (rs, rowNum) -> new ClaimRow(
+                rs.getInt("attempts"), rs.getLong("claim_generation"),
+                instant(rs, "lease_until"), instant(rs, "expires_at")),
+                leaseId, leaseSeconds, botId, head.updateId());
+        if (claimed.isEmpty()) {
+            return Optional.empty();
+        }
+        ClaimRow row = claimed.getFirst();
+        return Optional.of(new ClaimedWebhook(botId, head.updateId(), leaseId,
+                row.claimGeneration(), row.attempts(), eligible.credentialGeneration(),
+                eligible.deliveryGeneration(), eligible.url(), row.leaseUntil(),
+                row.expiresAt()));
+    }
+
+    /** Fenced drop of the currently claimed update; stale lease/generation is a no-op. */
+    @Transactional
+    public int dropClaimed(UUID botId, long updateId, UUID leaseId, long claimGeneration,
+                           long deliveryGeneration, String reason) {
+        if (botId == null || leaseId == null) {
+            return 0;
+        }
+        return jdbc.update("""
+                UPDATE bot_updates u
+                SET state = 'DROPPED', drop_reason = ?, lease_id = NULL, lease_until = NULL
+                FROM bots b
+                WHERE u.bot_id = b.id AND u.bot_id = ? AND u.update_id = ?
+                  AND u.state = 'CLAIMED' AND u.lease_id = ? AND u.claim_generation = ?
+                  AND b.delivery_generation = ?
+                """, boundedReason(reason), botId, updateId, leaseId, claimGeneration,
+                deliveryGeneration);
     }
 
     /** Fenced ACK: only the current lease/claim and delivery generation can ACK. */
