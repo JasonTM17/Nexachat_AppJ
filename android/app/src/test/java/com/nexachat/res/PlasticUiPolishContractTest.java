@@ -32,6 +32,20 @@ public final class PlasticUiPolishContractTest {
     }
 
     @Test
+    public void dockTabDrawableInsetsActivePillToPreventClipping() throws Exception {
+        Document doc = parse("drawable/bg_dock_tab.xml");
+        NodeList items = doc.getElementsByTagName("item");
+        assertEquals(2, items.getLength());
+        for (int i = 0; i < items.getLength(); i++) {
+            Element item = (Element) items.item(i);
+            assertEquals("10dp", item.getAttributeNS(ANDROID, "top"));
+            assertEquals("10dp", item.getAttributeNS(ANDROID, "bottom"));
+            assertEquals("6dp", item.getAttributeNS(ANDROID, "left"));
+            assertEquals("6dp", item.getAttributeNS(ANDROID, "right"));
+        }
+    }
+
+    @Test
     public void dockContainerDoesNotClipRoundedTabCorners() throws Exception {
         Document doc = parse("layout/activity_nexa_host.xml");
         Element bottomNav = findById(doc, "bottomNav");
