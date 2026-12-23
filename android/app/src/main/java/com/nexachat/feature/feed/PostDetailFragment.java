@@ -18,6 +18,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.ui.components.A11yContainerRules;
@@ -205,6 +206,13 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                     viewModel.loadMoreComments();
                 }
             }
+
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    autoplayVisiblePostVideo();
+                }
+            }
         });
         binding.detailSend.setOnClickListener(ignored -> sendComment());
         binding.detailInput.addTextChangedListener(new android.text.TextWatcher() {
@@ -274,7 +282,14 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         FeedRepository.Post post = state.getPost();
         PostAdapter adapter = postAdapter;
         adapter.submitList(post == null ? List.of() : List.of(post),
-                post != null && placeNewPostAtTop ? () -> showPostFromTop(adapter) : null);
+                post == null ? null : () -> {
+                    if (placeNewPostAtTop) {
+                        showPostFromTop(adapter);
+                    }
+                    if (binding != null) {
+                        binding.detailList.post(this::autoplayVisiblePostVideo);
+                    }
+                });
         boolean scrollToSentComment = pendingSentCommentScroll && sentCommentBaseline >= 0
                 && state.getComments().size() > sentCommentBaseline;
         if (scrollToSentComment) {
@@ -739,11 +754,52 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (binding != null) {
+            binding.detailList.post(this::autoplayVisiblePostVideo);
+        }
+    }
+
+    @Override
     public void onPause() {
         if (videoController != null) {
             videoController.pause();
         }
         super.onPause();
+    }
+
+    private void autoplayVisiblePostVideo() {
+        if (binding == null || videoController == null || postAdapter == null || !isResumed()) {
+            return;
+        }
+        List<FeedRepository.Post> posts = postAdapter.getCurrentList();
+        if (posts.isEmpty()) {
+            return;
+        }
+        FeedRepository.Post post = posts.get(0);
+        if (post.video() == null) {
+            return;
+        }
+        RecyclerView.ViewHolder raw = binding.detailList.findViewHolderForAdapterPosition(0);
+        if (!(raw instanceof PostAdapter.Holder holder)) {
+            return;
+        }
+        android.graphics.Rect rect = new android.graphics.Rect();
+        if (holder.videoContainer.getVisibility() != View.VISIBLE
+                || holder.videoContainer.getHeight() <= 0
+                || !holder.videoContainer.getGlobalVisibleRect(rect)) {
+            return;
+        }
+        if (rect.height() * 2 > holder.videoContainer.getHeight()) {
+            String url = AppConfig.absoluteMediaUrl(post.video().url());
+            if (url != null) {
+                videoController.autoplayIfNeeded(
+                        holder, post.id(), url, holder.videoPlayer,
+                        holder.videoPlayPause, holder.videoMute,
+                        holder.videoBuffering, holder.videoError);
+            }
+        }
     }
 
     @Override

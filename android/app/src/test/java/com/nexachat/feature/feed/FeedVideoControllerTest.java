@@ -259,7 +259,7 @@ public final class FeedVideoControllerTest {
     }
 
     @Test
-    public void feedCardStillShowsTheCenterControlWhilePlaying() {
+    public void feedCardHidesCenterControlWhilePlayingAndShowsItWhenPaused() {
         SlotViews slot = new SlotViews();
         bindSlot(slot, "feed", "post-1");
         slot.playClick.get().onClick(slot.playPause);
@@ -269,7 +269,13 @@ public final class FeedVideoControllerTest {
 
         playerListener.onIsPlayingChanged(true);
 
-        verify(slot.playPause).setVisibility(View.VISIBLE);
+        verify(slot.playPause, atLeastOnce()).setVisibility(View.GONE);
+
+        clearInvocations(slot.playPause);
+        fakePlayer.playing = false;
+        playerListener.onIsPlayingChanged(false);
+
+        verify(slot.playPause, atLeastOnce()).setVisibility(View.VISIBLE);
     }
 
     @Test

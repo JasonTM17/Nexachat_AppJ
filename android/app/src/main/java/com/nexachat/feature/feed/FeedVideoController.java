@@ -777,7 +777,7 @@ public final class FeedVideoController {
         boolean showBuffering = !hasError && (state == Player.STATE_BUFFERING || waitingForFrame);
         activeSlot.errorOverlay.setVisibility(hasError ? View.VISIBLE : View.GONE);
         activeSlot.buffering.setVisibility(showBuffering ? View.VISIBLE : View.GONE);
-        boolean hideCenterControl = hasError || showBuffering || (tapToPauseSurface != null && playing);
+        boolean hideCenterControl = hasError || showBuffering || playing;
         activeSlot.playPause.setVisibility(hideCenterControl ? View.GONE : View.VISIBLE);
         activeSlot.playPause.setImageResource(
                 playing ? R.drawable.ic_pause : R.drawable.ic_play_arrow);

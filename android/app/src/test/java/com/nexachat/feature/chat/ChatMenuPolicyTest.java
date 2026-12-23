@@ -144,9 +144,9 @@ public final class ChatMenuPolicyTest {
     }
 
     @Test
-    public void askLeavesTheToolbarBelowFourHundredDp() {
-        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 320));
-        assertFalse(ChatToolbarPolicy.askToolbarAvailable(false, 399));
+    public void askStaysOnToolbarForNonEncryptedChatsAcrossWidths() {
+        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 320));
+        assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 399));
         assertTrue(ChatToolbarPolicy.askToolbarAvailable(false, 400));
         assertFalse(ChatToolbarPolicy.askToolbarAvailable(true, 480));
     }
@@ -156,7 +156,7 @@ public final class ChatMenuPolicyTest {
         ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(null, false, false, true, NOW);
         List<ChatMenuPolicy.Item> items = ChatMenuPolicy.items(flags,
                 new ChatMenuPolicy.Controls(false, true, "peer", true),
-                ChatToolbarPolicy.videoCallInOverflow(320, 2f), true, LocalInbox.HIDDEN);
+                true, true, LocalInbox.HIDDEN);
 
         assertEquals(new ChatMenuPolicy.Item(R.string.cd_video_call, Action.VIDEO_CALL), items.get(0));
         assertTrue(items.contains(new ChatMenuPolicy.Item(R.string.unblock_user, Action.UNBLOCK_PEER)));

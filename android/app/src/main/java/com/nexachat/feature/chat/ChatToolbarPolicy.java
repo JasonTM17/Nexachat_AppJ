@@ -35,12 +35,11 @@ final class ChatToolbarPolicy {
     }
 
     /**
-     * Ask is duplicated in the overflow; at large type on phone widths it yields its slot so
-     * the title and presence lines have room. E2EE chats never show Ask at all.
+     * Ask stays visible on the toolbar for both direct and group chats whenever
+     * the conversation is not E2EE. E2EE chats never show Ask at all.
      */
     static boolean askToolbarAvailable(boolean e2ee, int widthDp, float fontScale) {
-        return askAvailable(e2ee) && !compactToolbarActions(widthDp)
-                && !largeTypeToolbar(widthDp, fontScale);
+        return askAvailable(e2ee);
     }
 
     /** Both direct and group chats surface voice/video call actions on the toolbar. */
@@ -79,23 +78,15 @@ final class ChatToolbarPolicy {
     }
 
     /**
-     * Video call stays beside the call button for both direct and group chats on
-     * standard phone widths (>= 384dp, including common 390-393dp devices). Only
-     * on narrower phones do three 48dp actions crowd out the title, so the video
-     * call moves into overflow there and stays reachable from the menu.
+     * Video call always stays beside the voice call button on the toolbar for both
+     * direct and group chats; it is never demoted into the overflow menu.
      */
     static boolean videoCallToolbarAvailable(int widthDp, float fontScale) {
         return !videoCallInOverflow(widthDp, fontScale);
     }
 
     static boolean videoCallInOverflow(int widthDp, float fontScale) {
-        if (widthDp <= 0) return false;
-        // Below 384dp three 48dp actions (call, video, overflow) leave too little
-        // room for the title/subtitle; keep video call reachable in overflow.
-        if (widthDp < 384) return true;
-        // Large accessibility type on 384-399dp phones keeps video in overflow so
-        // the wrapped title/subtitle retain their measured width.
-        return fontScale >= 1.5f && widthDp < 400;
+        return false;
     }
 
     /** Normal type keeps one ellipsized line; large type may wrap title and presence to two. */
@@ -137,8 +128,9 @@ final class ChatToolbarPolicy {
 
     /**
      * Width left for the title/presence lines once the trailing actions rail is reserved.
-     * Each visible toolbar action is a 48dp touch target; the overflow button is always on
-     * the bar, call/video for both direct and group chats, and Ask only when its policy allows it.
+     * Each visible toolbar action is a 48dp touch target; the overflow, call, and video
+     * call buttons stay on the bar for both direct and group chats, and Ask only when its
+     * policy allows it.
      */
     static int titleViewportDp(int widthDp, boolean group, boolean e2ee, float fontScale) {
         if (widthDp <= 0) {

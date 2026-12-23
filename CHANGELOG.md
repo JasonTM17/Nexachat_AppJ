@@ -8,10 +8,11 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [1.2.107] - 2026-12-23
 
-- Android: the chat header now shows the video call button beside the voice
-  call button for group chats as well as direct chats on standard phone widths
-  (from 384dp), opening a group video call; on narrower screens or with large
-  accessibility text the action remains reachable from the overflow menu.
+- Android chat toolbar: keep voice call, video call, and AI Ask buttons visible
+  for both direct and group chats across phone widths (AI Ask remains hidden on
+  E2EE chats).
+- Android feed & post detail: auto-play video posts when opening or resuming
+  post detail, and hide the center pause overlay while video is playing.
 
 See [the release notes](docs/release-notes/v1.2.107.md).
 
