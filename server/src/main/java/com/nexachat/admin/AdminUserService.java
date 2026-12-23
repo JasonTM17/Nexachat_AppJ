@@ -270,7 +270,7 @@ public class AdminUserService {
         // included in the ORDER BY id lock set when lockedAdminCount runs, and
         // authoritative state for both is verified under the lock.
         int activeAdmins = isAdminTarget(targetId) ? lockedAdminCount(actorId, targetId) : -1;
-        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        ActionContext ctx = requireActionableTarget(targetId, actorId, false);
         User actor = ctx.actor();
         User target = ctx.target();
         // The final administrator cannot lose their account — demotion has the
@@ -300,7 +300,7 @@ public class AdminUserService {
     @Transactional
     public void unsuspend(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
         AdminText.rejectNul(reason, "reason");
-        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        ActionContext ctx = requireActionableTarget(targetId, actorId, false);
         User target = ctx.target();
         if (target.isSuspended()) {
             target.unsuspend();
@@ -318,7 +318,8 @@ public class AdminUserService {
         AdminText.rejectNul(reason, "reason");
         requireNonSelfIds(targetId, actorId);
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
-        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        // SUPPORT may force-logout plain USER accounts only; staff targets stay ADMIN-only.
+        ActionContext ctx = requireActionableTarget(targetId, actorId, true);
         User target = ctx.target();
         tokenService.revokeAllForUser(targetId);
         accessTokenRevocationService.revoke(targetId);
@@ -342,6 +343,9 @@ public class AdminUserService {
         }
         if (targetId == null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (newRole == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown role");
         }
         if (targetId.equals(actorId)) {
             denyAudit(actorId, actorRole, "USER_CHANGE_ROLE", targetId, reason, ip,
@@ -433,7 +437,7 @@ public class AdminUserService {
     public NoticeResult warnUser(UUID targetId, UUID alertId, String reason,
                                  UUID actorId, User.Role actorRole, String ip) {
         requireReason(reason);
-        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        ActionContext ctx = requireActionableTarget(targetId, actorId, false);
         // The cited alert must be the target's own: a warning notice bound to
         // an alert raised on someone else's message would mislink evidence.
         if (alertId != null && !Boolean.TRUE.equals(jdbcTemplate.queryForObject(
@@ -468,7 +472,7 @@ public class AdminUserService {
         }
     }
 
-    private ActionContext requireActionableTarget(UUID targetId, UUID actorId) {
+    private ActionContext requireActionableTarget(UUID targetId, UUID actorId, boolean allowSupport) {
         requireNonSelfIds(targetId, actorId);
         ActionContext ctx = lockActorAndTarget(actorId, targetId);
         User actor = ctx.actor();
@@ -478,16 +482,20 @@ public class AdminUserService {
         if (actor.isSuspended()) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Account is suspended");
         }
-        if (actor.getRole() != User.Role.ADMIN && actor.getRole() != User.Role.MODERATOR) {
+        User.Role liveRole = actor.getRole();
+        boolean allowed = liveRole == User.Role.ADMIN || liveRole == User.Role.MODERATOR
+                || (allowSupport && liveRole == User.Role.SUPPORT);
+        if (!allowed) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
         }
         User target = ctx.target();
         if (target == null || target.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        // A moderator's reach stops at plain accounts: staff accounts always
-        // require an ADMIN actor, otherwise a moderator could silence an admin.
-        if (actor.getRole() == User.Role.MODERATOR && target.getRole() != User.Role.USER) {
+        // Non-admin staff reach stops at plain accounts: any staff target
+        // (ADMIN, MODERATOR, AUDITOR, SUPPORT) requires an ADMIN actor, so a
+        // moderator/support operator can never silence a colleague.
+        if (liveRole != User.Role.ADMIN && target.getRole() != User.Role.USER) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required for staff accounts");
         }
         return ctx;

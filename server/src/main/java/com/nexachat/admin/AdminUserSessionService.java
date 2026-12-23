@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -43,23 +44,26 @@ public class AdminUserSessionService {
 
     private final JdbcTemplate jdbc;
     private final AdminAuditService audit;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
     private final UserRepository userRepository;
     private final AccessTokenRevocationService accessTokenRevocationService;
     private final StompRevocationFence revocationFence;
+    private final AdminAuthorityService authority;
 
     public AdminUserSessionService(JdbcTemplate jdbc,
                                    AdminAuditService audit,
-                                   RateLimitService limits,
+                                   QuotaStore limits,
                                    UserRepository userRepository,
                                    AccessTokenRevocationService accessTokenRevocationService,
-                                   StompRevocationFence revocationFence) {
+                                   StompRevocationFence revocationFence,
+                                   AdminAuthorityService authority) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.limits = limits;
         this.userRepository = userRepository;
         this.accessTokenRevocationService = accessTokenRevocationService;
         this.revocationFence = revocationFence;
+        this.authority = authority;
     }
 
     public record SessionItem(UUID id, String deviceLabel, Instant createdAt, Instant expiresAt) {
@@ -71,14 +75,14 @@ public class AdminUserSessionService {
 
     @Transactional
     public List<SessionItem> list(UUID actorId, UUID userId, String purpose, String ip) {
-        requireLiveAdmin(actorId);
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         String cleanPurpose = requirePurpose(purpose);
         consume("user-sessions:" + actorId, LIST_PER_MINUTE, "Too many session requests");
         if (!Boolean.TRUE.equals(jdbc.queryForObject(
                 "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)", Boolean.class, userId))) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        audit.record(actorId, User.Role.ADMIN, "USER_SESSIONS_VIEW", "USER",
+        audit.record(actorId, liveRole, "USER_SESSIONS_VIEW", "USER",
                 userId.toString(), cleanPurpose, Map.of("activeOnly", true), ip);
         return jdbc.query("""
                 SELECT id, device_label, created_at, expires_at
@@ -105,6 +109,10 @@ public class AdminUserSessionService {
         // STOMP handler holds a stripe read lease while waiting for that row,
         // and accessTokenRevocationService.revoke() also needs the write fence.
         revocationFence.holdWriteUntilTransactionCompletion(userId);
+        // Authoritative live-admin check under lock, in canonical UUID order
+        // with the target account, before locking refresh_tokens.
+        User.Role liveRole = authority.lockActiveStaffWithUser(
+                actorId, userId, true, User.Role.ADMIN);
         // Lock canonical parent order: users before refresh_tokens, matching TokenService.
         User target = userRepository.findByIdForUpdate(userId)
                 .filter(user -> user.getDeletedAt() == null)
@@ -150,7 +158,7 @@ public class AdminUserSessionService {
         detail.put("wasActive", wasActive);
         detail.put("accessTokensInvalidated", wasActive);
         detail.put("purpose", cleanPurpose);
-        audit.record(actorId, User.Role.ADMIN, "USER_SESSION_REVOKE", "USER",
+        audit.record(actorId, liveRole, "USER_SESSION_REVOKE", "USER",
                 userId.toString(), cleanReason, detail, ip);
     }
 
@@ -178,6 +186,8 @@ public class AdminUserSessionService {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
         }
     }
+
+
 
     private void consume(String bucket, long capacity, String message) {
         RateLimitService.Consumption consumption = limits.tryConsume(

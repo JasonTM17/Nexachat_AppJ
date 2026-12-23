@@ -1,6 +1,7 @@
 package com.nexachat.social;
 
 import com.nexachat.admin.AdminGuard;
+import com.nexachat.admin.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -49,11 +50,14 @@ public class AdminSocialSettingsController {
     }
 
     private final SocialSettingsService settings;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
 
     public AdminSocialSettingsController(SocialSettingsService settings,
+                                         AdminStepUpService stepUpService,
                                          ClientIpResolver clientIpResolver) {
         this.settings = settings;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -67,6 +71,7 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState updateFlags(@Valid @RequestBody FlagsRequest body,
                                                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         return settings.updateFlags(body.expectedRevision(), body.webEnabled(), body.videoUploadsEnabled(),
                 body.shortVideosVisible(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -83,6 +88,7 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState publish(@Valid @RequestBody RevisionRequest body,
                                                     HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         boolean sendEmail = !Boolean.FALSE.equals(body.sendEmail());
         return settings.publish(body.expectedRevision(), sendEmail, body.emailCategory(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
@@ -92,6 +98,7 @@ public class AdminSocialSettingsController {
     public SocialSettingsService.AdminState unpublish(@Valid @RequestBody RevisionRequest body,
                                                       HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_SOCIAL_SETTINGS);
         return settings.unpublish(body.expectedRevision(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 

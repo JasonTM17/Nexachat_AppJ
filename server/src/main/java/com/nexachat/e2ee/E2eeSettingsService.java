@@ -1,6 +1,7 @@
 package com.nexachat.e2ee;
 
 import com.nexachat.admin.AdminAuditService;
+import com.nexachat.admin.AdminAuthorityService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
@@ -151,6 +152,7 @@ public class E2eeSettingsService {
     private final E2eeDeviceRepository deviceRepository;
     private final MessageService messageService;
     private final ApplicationEventPublisher eventPublisher;
+    private final AdminAuthorityService authority;
     private final Clock clock;
 
     @Autowired
@@ -163,9 +165,11 @@ public class E2eeSettingsService {
             UserRepository userRepository,
             E2eeDeviceRepository deviceRepository,
             MessageService messageService,
-            ApplicationEventPublisher eventPublisher) {
+            ApplicationEventPublisher eventPublisher,
+            AdminAuthorityService authority) {
         this(jdbcTemplate, e2eeProperties, auditService, conversationRepository, memberRepository,
-                userRepository, deviceRepository, messageService, eventPublisher, Clock.systemUTC());
+                userRepository, deviceRepository, messageService, eventPublisher, authority,
+                Clock.systemUTC());
     }
 
     E2eeSettingsService(
@@ -178,6 +182,7 @@ public class E2eeSettingsService {
             E2eeDeviceRepository deviceRepository,
             MessageService messageService,
             ApplicationEventPublisher eventPublisher,
+            AdminAuthorityService authority,
             Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.e2eeProperties = e2eeProperties;
@@ -188,6 +193,7 @@ public class E2eeSettingsService {
         this.deviceRepository = deviceRepository;
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
+        this.authority = authority;
         this.clock = clock;
     }
 
@@ -268,6 +274,7 @@ public class E2eeSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         String cleanReason = requireReason(reason);
         if (maxActiveDevices < MIN_MAX_ACTIVE_DEVICES || maxActiveDevices > MAX_CONFIGURABLE_DEVICES) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -293,7 +300,7 @@ public class E2eeSettingsService {
                 actorId,
                 expectedRevision);
         if (updated == 0) {
-            auditService.recordAttempt(actorId, actorRole, "E2EE_SETTINGS_UPDATE",
+            auditService.recordAttempt(actorId, liveRole, "E2EE_SETTINGS_UPDATE",
                     "e2ee_settings", "1", cleanReason,
                     Map.of("outcome", "conflict", "expectedRevision", expectedRevision), ip);
             throw ApiException.of(ApiErrorCode.E2EE_SETTINGS_CONFLICT,
@@ -309,7 +316,7 @@ public class E2eeSettingsService {
         detail.put("beforeMaxActiveDevices", before.maxActiveDevices());
         detail.put("afterMaxActiveDevices", maxActiveDevices);
         detail.put("newRevision", expectedRevision + 1);
-        auditService.record(actorId, actorRole, "E2EE_SETTINGS_UPDATE",
+        auditService.record(actorId, liveRole, "E2EE_SETTINGS_UPDATE",
                 "e2ee_settings", "1", cleanReason, detail, ip);
         return adminSnapshot();
     }
@@ -539,6 +546,9 @@ public class E2eeSettingsService {
                 SELECT user_id FROM e2ee_devices WHERE id = ?
                 """, (rs, row) -> rs.getObject(1, UUID.class), deviceId).stream().findFirst()
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
+        // Live-check the actor and lock actor + owner in canonical UUID order
+        // before taking the owner row FOR UPDATE (matches canonical admin lock order).
+        User.Role liveRole = authority.lockActiveStaffWithUser(actorId, ownerId, true, User.Role.ADMIN);
         // Match user-side lock order so concurrent signing-key upgrades cannot overwrite revoked_at.
         userRepository.findByIdForUpdate(ownerId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
@@ -554,7 +564,7 @@ public class E2eeSettingsService {
         detail.put("fingerprint", fingerprint(locked.getPublicKey()));
         detail.put("supportsV2", locked.getSigningPublicKey() != null);
         detail.put("wasActive", wasActive);
-        auditService.record(actorId, actorRole, "E2EE_DEVICE_REVOKE",
+        auditService.record(actorId, liveRole, "E2EE_DEVICE_REVOKE",
                 "e2ee_device", deviceId.toString(), cleanReason, detail, ip);
     }
 
@@ -562,6 +572,7 @@ public class E2eeSettingsService {
     public void adminDisableConversationE2ee(
             UUID conversationId, String reason, UUID actorId, User.Role actorRole, String ip) {
         String cleanReason = requireReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
@@ -588,7 +599,7 @@ public class E2eeSettingsService {
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("wasEnabled", wasEnabled);
         detail.put("previousVersion", previousVersion);
-        auditService.record(actorId, actorRole, "E2EE_CONVERSATION_DISABLE",
+        auditService.record(actorId, liveRole, "E2EE_CONVERSATION_DISABLE",
                 "conversation", conversationId.toString(), cleanReason, detail, ip);
     }
 

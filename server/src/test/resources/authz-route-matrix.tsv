@@ -360,3 +360,9 @@ GET	/api/v1/admin/users/{userId}/deletion-status	ADMIN_STAFF	admin_staff	rest-35
 POST	/api/v1/admin/notifications/test-push	ADMIN_STAFF	admin_staff	rest-359
 GET	/api/v1/admin/notifications/history	ADMIN_STAFF	admin_staff	rest-360
 GET	/api/v1/admin/retention/preview	ADMIN_STAFF	admin_staff	rest-361
+POST	/api/v1/admin/step-up	ADMIN_STAFF	admin_staff	rest-362
+GET	/api/v1/admin/mfa/status	ADMIN_STAFF	admin_staff	rest-363
+POST	/api/v1/admin/mfa/totp/setup	ADMIN_STAFF	admin_staff	rest-364
+POST	/api/v1/admin/mfa/totp/confirm	ADMIN_STAFF	admin_staff	rest-365
+POST	/api/v1/admin/mfa/totp/disable	ADMIN_STAFF	admin_staff	rest-366
+POST	/api/v1/admin/mfa/status	ADMIN_STAFF	admin_staff	rest-367

@@ -28,13 +28,16 @@ public class AlertRuleService {
     private final AlertRuleRepository repository;
     private final SensitiveMessageScanner scanner;
     private final AdminAuditService auditService;
+    private final AdminAuthorityService authority;
 
     public AlertRuleService(AlertRuleRepository repository,
                             SensitiveMessageScanner scanner,
-                            AdminAuditService auditService) {
+                            AdminAuditService auditService,
+                            AdminAuthorityService authority) {
         this.repository = repository;
         this.scanner = scanner;
         this.auditService = auditService;
+        this.authority = authority;
     }
 
     @Transactional(readOnly = true)
@@ -47,7 +50,7 @@ public class AlertRuleService {
                                String patternType, String pattern, String locale,
                                String description, Boolean enabled, String reason,
                                UUID actorId, User.Role actorRole, String ip) {
-        requireAdmin(actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         rejectNul(reason, "reason");
         AlertCategory cat = AlertCategory.parse(category);
         AlertSeverity sev = AlertSeverity.parse(severity);
@@ -74,7 +77,7 @@ public class AlertRuleService {
         // keep the operator's confirmation reason and the effective rule
         // definition on the audit row. Older clients can omit reason and still
         // audit null exactly as before.
-        auditService.record(actorId, actorRole, "RULE_CREATE", "alert_rule", id.toString(),
+        auditService.record(actorId, liveRole, "RULE_CREATE", "alert_rule", id.toString(),
                 reason, ruleDetail(normalizedName, cat.name(), sev.name(), type, normalizedPattern,
                         normalizedLocale, normalizedDescription, newEnabled), ip);
         return repository.findById(id).orElseThrow();
@@ -85,7 +88,7 @@ public class AlertRuleService {
                                String patternType, String pattern, String locale,
                                String description, Boolean enabled, String reason,
                                UUID actorId, User.Role actorRole, String ip) {
-        requireAdmin(actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         rejectNul(reason, "reason");
         AlertRuleRow existing = requireRule(ruleId);
         if (existing.builtIn() && (name != null || category != null || patternType != null
@@ -125,7 +128,7 @@ public class AlertRuleService {
         // row instead of the fixed null: old clients that send no reason keep
         // auditing exactly as before. Record the full effective definition so
         // a pattern/category/locale edit is reconstructable from the audit log.
-        auditService.record(actorId, actorRole, "RULE_UPDATE", "alert_rule", ruleId.toString(),
+        auditService.record(actorId, liveRole, "RULE_UPDATE", "alert_rule", ruleId.toString(),
                 reason, ruleDetail(newName, newCategory, newSeverity, newType, newPattern,
                         newLocale, newDescription, newEnabled), ip);
         return repository.findById(ruleId).orElseThrow();
@@ -133,7 +136,7 @@ public class AlertRuleService {
 
     @Transactional
     public void delete(UUID ruleId, String reason, UUID actorId, User.Role actorRole, String ip) {
-        requireAdmin(actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         rejectNul(reason, "reason");
         AlertRuleRow existing = requireRule(ruleId);
         if (existing.builtIn()) {
@@ -143,13 +146,13 @@ public class AlertRuleService {
             // row instead of the fixed null — same contract as the PATCH
             // reason above: body-less deletes (curl, old clients) keep
             // auditing exactly as before.
-            auditService.record(actorId, actorRole, "RULE_UPDATE", "alert_rule", ruleId.toString(),
+            auditService.record(actorId, liveRole, "RULE_UPDATE", "alert_rule", ruleId.toString(),
                     reason, Map.of("enabled", false, "severity", existing.severity(),
                             "name", existing.name()), ip);
             return;
         }
         repository.delete(ruleId);
-        auditService.record(actorId, actorRole, "RULE_DELETE", "alert_rule", ruleId.toString(),
+        auditService.record(actorId, liveRole, "RULE_DELETE", "alert_rule", ruleId.toString(),
                 reason, Map.of("name", existing.name()), ip);
     }
 
@@ -187,12 +190,6 @@ public class AlertRuleService {
         return repository.findById(ruleId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.ALERT_RULE_NOT_FOUND,
                         "Rule not found"));
-    }
-
-    private void requireAdmin(User.Role actorRole) {
-        if (actorRole != User.Role.ADMIN) {
-            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
-        }
     }
 
     private static String normalizeType(String patternType) {

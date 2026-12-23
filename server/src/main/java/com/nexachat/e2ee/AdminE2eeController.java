@@ -2,6 +2,7 @@ package com.nexachat.e2ee;
 
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminGuard;
+import com.nexachat.admin.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,10 +55,13 @@ public class AdminE2eeController {
     }
 
     private final E2eeSettingsService settingsService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
 
-    public AdminE2eeController(E2eeSettingsService settingsService, ClientIpResolver clientIpResolver) {
+    public AdminE2eeController(E2eeSettingsService settingsService, AdminStepUpService stepUpService,
+                               ClientIpResolver clientIpResolver) {
         this.settingsService = settingsService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -72,6 +76,7 @@ public class AdminE2eeController {
             @Valid @RequestBody UpdateSettingsRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         return settingsService.updatePolicy(
                 body.expectedRevision(),
                 body.activationEnabled(),
@@ -115,6 +120,7 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         settingsService.adminDisableConversationE2ee(
                 conversationId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -132,6 +138,7 @@ public class AdminE2eeController {
             @Valid @RequestBody ReasonRequest body,
             HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_E2EE_ADMIN);
         settingsService.adminRevokeDevice(
                 deviceId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }

@@ -110,15 +110,20 @@ public class User {
     private Instant deletedAt;
 
     /**
-     * Global account role (V36). {@code USER} is the default and carries no
-     * extra privileges; {@code MODERATOR} and {@code ADMIN} reach
-     * {@code /api/v1/admin/**}. Stored per account — never read from the JWT,
-     * so a demotion or suspension takes effect on the next request.
+     * Global account role (V36, extended in V90). {@code USER} is the default
+     * and carries no extra privileges. {@code ADMIN} has full console access,
+     * {@code MODERATOR} keeps the existing staff moderation capabilities,
+     * {@code AUDITOR} is read-only across the console and {@code SUPPORT} is
+     * read-only plus alert notes and force-logout of plain user accounts.
+     * Stored per account — never read from the JWT, so a demotion or
+     * suspension takes effect on the next request.
      */
     public enum Role {
         USER,
         MODERATOR,
-        ADMIN
+        ADMIN,
+        AUDITOR,
+        SUPPORT
     }
 
     @Enumerated(EnumType.STRING)

@@ -40,12 +40,15 @@ public class AdminUserController {
 
     private final AdminUserService service;
     private final AdminBulkUserService bulkService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
 
     public AdminUserController(AdminUserService service, AdminBulkUserService bulkService,
+                               AdminStepUpService stepUpService,
                                ClientIpResolver clientIpResolver) {
         this.service = service;
         this.bulkService = bulkService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -116,6 +119,14 @@ public class AdminUserController {
                         @Valid @RequestBody ReasonRequest body,
                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        // Suspending any staff account is a dangerous action requiring fresh
+        // step-up from the ADMIN actor; plain-account suspensions keep their
+        // existing moderation flow. Self-suspension falls through to the
+        // service's explicit self-guard (403).
+        if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
+            stepUpService.requireIfTargetIsStaff(request, actor, userId,
+                    AdminStepUpService.PURPOSE_USER_SUSPEND);
+        }
         service.suspend(userId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
@@ -144,6 +155,12 @@ public class AdminUserController {
                                                 @Valid @RequestBody RoleRequest body,
                                                 HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        // Only an ADMIN can change roles; require step-up before the mutation.
+        // Non-admin callers fall through to the service's NOT_ADMIN denial and
+        // self-changes fall through to its self-guard.
+        if (AdminGuard.role() == User.Role.ADMIN && !actor.userId().equals(userId)) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_ROLE_CHANGE);
+        }
         service.changeRole(userId, parseRole(body.role()), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
         return service.detail(userId);

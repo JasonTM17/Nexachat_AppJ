@@ -160,6 +160,23 @@ abstract class SecurityITBase {
         return false;
     }
 
+    /** Issues a single-use step-up token for a registered staff account (password "secret123"). */
+    protected String adminStepUp(Registered actor, String purpose) throws Exception {
+        var result = postJson("/api/v1/admin/step-up",
+                Map.of("purpose", purpose, "password", "secret123"), actor.accessToken())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
+    }
+
+    /** Adds the {@code X-Admin-Step-Up} header to a MockMvc request. */
+    protected static RequestPostProcessor withStepUp(String token) {
+        return request -> {
+            request.addHeader("X-Admin-Step-Up", token);
+            return request;
+        };
+    }
+
     protected ResultActions postJson(String path, Object body) throws Exception {
         return postJson(path, body, null);
     }
@@ -201,6 +218,16 @@ abstract class SecurityITBase {
         return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
                 .patch(path)
                 .header("Authorization", "Bearer " + accessToken)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
+    }
+
+    protected ResultActions patchWithAuthAndStepUp(String path, Object body, String accessToken,
+                                                   String stepUpToken) throws Exception {
+        return mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .patch(path)
+                .header("Authorization", "Bearer " + accessToken)
+                .header("X-Admin-Step-Up", stepUpToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(body)));
     }

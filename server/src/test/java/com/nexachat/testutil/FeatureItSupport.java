@@ -88,6 +88,11 @@ public abstract class FeatureItSupport {
     @Autowired
     private RateLimitService rateLimitService;
 
+    /** Shared valid bcrypt hash for {@code secret123} so admin step-up works in feed/social tests. */
+    private static final String TEST_PASSWORD = "secret123";
+    private static final String TEST_PASSWORD_HASH =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(TEST_PASSWORD);
+
     @BeforeEach
     void resetSharedState() {
         for (int attempt = 1; ; attempt++) {
@@ -144,8 +149,37 @@ public abstract class FeatureItSupport {
 
     protected Actor newUser(String name) {
         User user = userRepository.saveAndFlush(
-                User.create(ItPhoneRanges.nextPhone(getClass()), "x".repeat(60), name));
+                User.create(ItPhoneRanges.nextPhone(getClass()), TEST_PASSWORD_HASH, name));
         return new Actor(user.getId(), jwtService.generateAccessToken(user), name);
+    }
+
+    /** Issues a single-use step-up token for an admin actor created by {@link #newUser}. */
+    protected String adminStepUp(Actor actor, String purpose) throws Exception {
+        MvcResult result = postAs(actor, "/api/v1/admin/step-up",
+                Map.of("purpose", purpose, "password", TEST_PASSWORD))
+                .andExpect(status().isOk())
+                .andReturn();
+        return json(result).path("token").asText();
+    }
+
+    protected ResultActions postAsWithStepUp(Actor actor, String path, Object body, String purpose)
+            throws Exception {
+        MockHttpServletRequestBuilder request = post(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", adminStepUp(actor, purpose));
+        if (body != null) {
+            request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
+        }
+        return mockMvc.perform(request);
+    }
+
+    protected ResultActions patchAsWithStepUp(Actor actor, String path, Object body, String purpose)
+            throws Exception {
+        return mockMvc.perform(patch(path)
+                .header(HttpHeaders.AUTHORIZATION, bearer(actor))
+                .header("X-Admin-Step-Up", adminStepUp(actor, purpose))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(body)));
     }
 
     /** Opts the test into the runtime-enabled Social surface (both switches on). */

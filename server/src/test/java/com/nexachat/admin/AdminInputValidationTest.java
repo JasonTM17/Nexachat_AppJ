@@ -3,6 +3,7 @@ package com.nexachat.admin;
 import com.nexachat.admin.AlertRepository;
 import com.nexachat.admin.AlertRuleRepository;
 import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.TokenService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -50,7 +51,7 @@ class AdminInputValidationTest {
         AlertService service = new AlertService(
                 alerts, mock(AlertRuleRepository.class), mock(AdminAuditService.class),
                 mock(AdminUserService.class), mock(ConversationRepository.class), jdbc,
-                mock(AdminProperties.class));
+                mock(AdminProperties.class), mock(AdminAuthorityService.class), mock(QuotaStore.class));
         ApiException ex = catchThrowableOfType(
                 () -> service.addNote(UUID.randomUUID(), "bad\0note", UUID.randomUUID(),
                         User.Role.ADMIN, "127.0.0.1"),
@@ -67,7 +68,7 @@ class AdminInputValidationTest {
         AlertService service = new AlertService(
                 alerts, mock(AlertRuleRepository.class), mock(AdminAuditService.class),
                 mock(AdminUserService.class), mock(ConversationRepository.class), jdbc,
-                mock(AdminProperties.class));
+                mock(AdminProperties.class), mock(AdminAuthorityService.class), mock(QuotaStore.class));
         UUID alertId = UUID.randomUUID();
         ApiException update = catchThrowableOfType(
                 () -> service.update(alertId, "RESOLVED", null, "bad\0reason",

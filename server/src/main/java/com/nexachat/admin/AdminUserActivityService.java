@@ -3,6 +3,7 @@ package com.nexachat.admin;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -199,11 +200,11 @@ public class AdminUserActivityService {
     private final ObjectMapper objectMapper;
     private final AdminAuditService audit;
     private final ClientIpResolver resolver;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
 
     public AdminUserActivityService(JdbcTemplate jdbc, ObjectMapper objectMapper,
                                     AdminAuditService audit, ClientIpResolver resolver,
-                                    RateLimitService limits) {
+                                    QuotaStore limits) {
         this.jdbc = jdbc;
         this.named = new NamedParameterJdbcTemplate(jdbc);
         this.objectMapper = objectMapper;
@@ -221,7 +222,7 @@ public class AdminUserActivityService {
         int safePage = Math.max(0, page);
         int safeSize = Math.min(MAX_SIZE, Math.max(1, size));
 
-        var consumption = limits.tryConsume("user-activity:" + actor,
+        RateLimitService.Consumption consumption = limits.tryConsume("user-activity:" + actor,
                 RATE_LIMIT_PER_MINUTE, Duration.ofMinutes(1));
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many activity requests");

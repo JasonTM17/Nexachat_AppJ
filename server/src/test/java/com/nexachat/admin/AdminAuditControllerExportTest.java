@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
@@ -40,7 +41,7 @@ class AdminAuditControllerExportTest {
     @Mock
     private JdbcTemplate jdbc;
     @Mock
-    private RateLimitService limits;
+    private QuotaStore limits;
     @Mock
     private ClientIpResolver resolver;
 
@@ -58,7 +59,7 @@ class AdminAuditControllerExportTest {
         when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
                 .thenReturn(List.of(actor));
         when(limits.tryConsume(eq("audit-export:" + actor), eq(10L), any(Duration.class)))
-                .thenReturn(new RateLimitService.Consumption(true, 0));
+                .thenReturn(new RateLimitService.Consumption(true, 0)); // QuotaStore returns the same record
         when(auditService.newest(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
                 isNull(), eq(AdminAuditService.EXPORT_MAX_ROWS))).thenReturn(List.of());
         MockHttpServletRequest request = new MockHttpServletRequest(

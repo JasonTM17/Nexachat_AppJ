@@ -1,5 +1,7 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.ConversationRepository;
@@ -9,14 +11,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
@@ -40,8 +40,8 @@ public class AlertService {
     private final ConversationRepository conversationRepository;
     private final JdbcTemplate jdbcTemplate;
     private final AdminProperties properties;
-    private static final int REVEAL_WINDOW_SWEEP_THRESHOLD = 256;
-    private final Map<UUID, Deque<Instant>> revealWindows = new ConcurrentHashMap<>();
+    private final AdminAuthorityService authority;
+    private final QuotaStore quotaStore;
 
     public AlertService(AlertRepository alertRepository,
                         AlertRuleRepository ruleRepository,
@@ -49,7 +49,9 @@ public class AlertService {
                         AdminUserService userService,
                         ConversationRepository conversationRepository,
                         JdbcTemplate jdbcTemplate,
-                        AdminProperties properties) {
+                        AdminProperties properties,
+                        AdminAuthorityService authority,
+                        QuotaStore quotaStore) {
         this.alertRepository = alertRepository;
         this.ruleRepository = ruleRepository;
         this.auditService = auditService;
@@ -57,6 +59,8 @@ public class AlertService {
         this.conversationRepository = conversationRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
+        this.authority = authority;
+        this.quotaStore = quotaStore;
     }
 
     /** Queue row plus the display names of the rules that matched. */
@@ -144,15 +148,19 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
                     "The alert changed. Reload and try again");
         }
-        if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
-            // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
-            // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
-            if (jdbcTemplate.queryForList("""
-                    SELECT id FROM users
+        boolean assigneeChanged = assigneeId != null && !assigneeId.equals(row.assigneeId());
+        User.Role liveRole = assigneeChanged && !assigneeId.equals(actorId)
+                ? authority.lockActiveStaffWithUser(actorId, assigneeId, false,
+                        User.Role.ADMIN, User.Role.MODERATOR)
+                : authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
+        if (assigneeChanged) {
+            List<User.Role> assigneeRoles = jdbcTemplate.query("""
+                    SELECT role FROM users
                     WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL
-                      AND role IN ('ADMIN', 'MODERATOR')
-                    FOR SHARE
-                    """, UUID.class, assigneeId).isEmpty()) {
+                    """, (rs, rowNum) -> User.Role.valueOf(rs.getString(1)), assigneeId);
+            if (assigneeRoles.isEmpty()
+                    || (assigneeRoles.getFirst() != User.Role.ADMIN
+                    && assigneeRoles.getFirst() != User.Role.MODERATOR)) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Assignee must be an active staff account");
             }
@@ -164,7 +172,7 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
                     "The alert changed. Reload and try again");
         }
-        auditService.record(actorId, actorRole, "ALERT_ASSIGN", "alert", alertId.toString(),
+        auditService.record(actorId, liveRole, "ALERT_ASSIGN", "alert", alertId.toString(),
                 cleanReason, Map.of(
                         "fromAssigneeId", row.assigneeId() == null ? "" : row.assigneeId().toString(),
                         "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
@@ -189,15 +197,25 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A reason between 1 and 500 characters is required for a status change");
         }
-        // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
-        // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
-        if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
-            if (jdbcTemplate.queryForList("""
-                    SELECT id FROM users
+        boolean assigneeChanged = assigneeId != null && !assigneeId.equals(row.assigneeId());
+        // Lock the live actor FOR SHARE; when assigning another staff member,
+        // lock both users in canonical UUID order before touching message_alerts
+        // (users -> message_alerts matches account deletion lock ordering).
+        User.Role liveRole;
+        if (assigneeChanged && !assigneeId.equals(actorId)) {
+            liveRole = authority.lockActiveStaffWithUser(actorId, assigneeId, false,
+                    User.Role.ADMIN, User.Role.MODERATOR);
+        } else {
+            liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN, User.Role.MODERATOR);
+        }
+        if (assigneeChanged) {
+            List<User.Role> assigneeRoles = jdbcTemplate.query("""
+                    SELECT role FROM users
                     WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL
-                      AND role IN ('ADMIN', 'MODERATOR')
-                    FOR SHARE
-                    """, UUID.class, assigneeId).isEmpty()) {
+                    """, (rs, rowNum) -> User.Role.valueOf(rs.getString(1)), assigneeId);
+            if (assigneeRoles.isEmpty()
+                    || (assigneeRoles.getFirst() != User.Role.ADMIN
+                    && assigneeRoles.getFirst() != User.Role.MODERATOR)) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Assignee must be an active staff account");
             }
@@ -208,12 +226,12 @@ public class AlertService {
             alertRepository.updateStatus(alertId, next.name(), actorId, resolved, cleanReason);
             changes.add("status=" + next.name());
         }
-        if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
+        if (assigneeChanged) {
             alertRepository.assign(alertId, assigneeId);
             changes.add("assignee=" + assigneeId);
         }
         if (!changes.isEmpty()) {
-            auditService.record(actorId, actorRole, "ALERT_UPDATE", "alert", alertId.toString(),
+            auditService.record(actorId, liveRole, "ALERT_UPDATE", "alert", alertId.toString(),
                     cleanReason, Map.of("changes", String.join(",", changes)), ip);
         }
         return detail(alertId);
@@ -226,9 +244,12 @@ public class AlertService {
                     "A note between 1 and 1000 characters is required");
         }
         AdminText.rejectNul(body, "body");
+        // SUPPORT may add internal alert notes; AUDITOR remains read-only.
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR, User.Role.SUPPORT);
         requireAlert(alertId);
         alertRepository.addNote(alertId, actorId, body.trim());
-        auditService.record(actorId, actorRole, "ALERT_NOTE", "alert", alertId.toString(),
+        auditService.record(actorId, liveRole, "ALERT_NOTE", "alert", alertId.toString(),
                 null, Map.of(), ip);
     }
 
@@ -253,12 +274,18 @@ public class AlertService {
         AlertRepository.AlertRow row = requireAlert(alertId);
         switch (action == null ? "" : action.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "ESCALATE" -> {
+                User.Role liveRole = authority.lockActiveStaff(actorId,
+                        User.Role.ADMIN, User.Role.MODERATOR);
                 alertRepository.escalate(alertId, true, cleanReason);
-                auditService.record(actorId, actorRole, "ALERT_ESCALATE", "alert",
+                auditService.record(actorId, liveRole, "ALERT_ESCALATE", "alert",
                         alertId.toString(), cleanReason, Map.of(), ip);
             }
             case "WARN_USER" -> {
-                userService.warnUser(row.senderId(), alertId, cleanReason, actorId, actorRole, ip);
+                // Lock actor + target sender in canonical order before the nested
+                // warnUser path re-locks the same rows (users -> user_notices).
+                User.Role liveRole = authority.lockActiveStaffWithUser(actorId, row.senderId(),
+                        true, User.Role.ADMIN, User.Role.MODERATOR);
+                userService.warnUser(row.senderId(), alertId, cleanReason, actorId, liveRole, ip);
             }
             default -> throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown action");
         }
@@ -283,6 +310,8 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A dismissal reason is required");
         }
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         int dismissed = alertRepository.bulkDismiss(ids, actorId, cleanReason);
         List<String> idStrings = ids.stream().map(UUID::toString).toList();
         // Keep target_id well under PostgreSQL's 2704-byte B-tree index limit while
@@ -290,7 +319,7 @@ public class AlertService {
         String auditTargetId = idStrings.size() <= 50
                 ? String.join(",", idStrings)
                 : "bulk:" + idStrings.size() + ":" + idStrings.get(0);
-        auditService.record(actorId, actorRole, "ALERT_BULK_DISMISS", "alert",
+        auditService.record(actorId, liveRole, "ALERT_BULK_DISMISS", "alert",
                 auditTargetId,
                 cleanReason, Map.of("dismissed", dismissed, "alertIds", idStrings), ip);
         return dismissed;
@@ -322,15 +351,21 @@ public class AlertService {
      */
     public RevealResult reveal(UUID alertId, String reason, UUID actorId,
                                User.Role actorRole, String ip) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
         // Plaintext disclosure is an ADMIN-only investigation power. The
         // controller already gates on the request-scoped authority; this
-        // second check uses the live database row so a cached/demoted or
-        // suspended administrator on another node cannot reveal content.
-        if (actorRole != User.Role.ADMIN || !Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
-                SELECT EXISTS (SELECT 1 FROM users
-                               WHERE id = ? AND role = 'ADMIN'
-                                 AND suspended_at IS NULL AND deleted_at IS NULL)
-                """, Boolean.class, actorId))) {
+        // second check uses the live database row (FOR SHARE) so a cached,
+        // demoted or suspended administrator on another node cannot reveal content.
+        if (actorRole != User.Role.ADMIN) {
+            denyReveal(actorId, actorRole, alertId, reason, ip, "not-admin");
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
+        final User.Role liveRole;
+        try {
+            liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
+        } catch (ApiException notAdmin) {
             denyReveal(actorId, actorRole, alertId, reason, ip, "not-admin");
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
         }
@@ -374,11 +409,16 @@ public class AlertService {
             denyReveal(actorId, actorRole, alertId, reason, ip, "reference-only");
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Message disclosure is disabled");
         }
-        if (!consumeRevealToken(actorId)) {
-            auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
+        int revealLimit = (int) Math.max(1, properties.reveal().perMinute());
+        // Durable per-actor budget shared with the message-monitor reveal path.
+        RateLimitService.Consumption revealBudget = quotaStore.tryConsume(
+                "admin:content-reveal:" + actorId, revealLimit, Duration.ofMinutes(1));
+        if (!revealBudget.allowed()) {
+            auditService.recordAttempt(actorId, liveRole, "ALERT_REVEAL", "alert",
                     alertId.toString(), reason, Map.of("denied", "rate-limited"), ip);
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
-                    "Too many reveal requests — try again later");
+                    "Too many reveal requests — try again later",
+                    Map.of("retryAfterSeconds", revealBudget.retryAfterSeconds()));
         }
         int radius = Math.max(0, properties.alerts().revealContextRadius());
         List<RevealedMessage> messages = jdbcTemplate.query("""
@@ -416,7 +456,7 @@ public class AlertService {
                 row.conversationId(), row.messageSeq(), row.conversationId(), radius + 1,
                 row.conversationId(), row.messageSeq(), row.conversationId(), radius);
         // Audit log persists synchronously in its own transaction without holding a reader connection open.
-        auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
+        auditService.recordAttempt(actorId, liveRole, "ALERT_REVEAL", "alert",
                 alertId.toString(), reason.trim(), Map.of("revealed", messages.size()), ip);
         return new RevealResult(alertId, messages);
     }
@@ -428,34 +468,6 @@ public class AlertService {
         String auditReason = reason == null ? null : reason.replace("\0", "\\0");
         auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
                 alertId.toString(), auditReason, Map.of("denied", denial), ip);
-    }
-
-    /** Sliding-window token bucket over the configured per-minute reveal cap. */
-    private boolean consumeRevealToken(UUID actorId) {
-        int limit = (int) Math.max(1, properties.reveal().perMinute());
-        Instant cutoff = Instant.now().minusSeconds(60);
-        if (revealWindows.size() > REVEAL_WINDOW_SWEEP_THRESHOLD) {
-            // Idle staff accounts leave drained windows behind; drop them so the map stays small.
-            revealWindows.values().removeIf(idle -> {
-                synchronized (idle) {
-                    while (!idle.isEmpty() && idle.peekFirst().isBefore(cutoff)) {
-                        idle.pollFirst();
-                    }
-                    return idle.isEmpty();
-                }
-            });
-        }
-        Deque<Instant> window = revealWindows.computeIfAbsent(actorId, key -> new ArrayDeque<>());
-        synchronized (window) {
-            while (!window.isEmpty() && window.peekFirst().isBefore(cutoff)) {
-                window.pollFirst();
-            }
-            if (window.size() >= limit) {
-                return false;
-            }
-            window.addLast(Instant.now());
-            return true;
-        }
     }
 
     private AlertRepository.AlertRow requireAlert(UUID alertId) {

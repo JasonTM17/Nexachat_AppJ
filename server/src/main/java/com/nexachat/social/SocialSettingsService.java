@@ -1,6 +1,7 @@
 package com.nexachat.social;
 
 import com.nexachat.admin.AdminAuditService;
+import com.nexachat.admin.AdminAuthorityService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.mail.AnnouncementEmailCategory;
@@ -87,16 +88,19 @@ public class SocialSettingsService {
     private final AdminAuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final @Nullable AppUpdateProperties appUpdateProperties;
+    private final AdminAuthorityService authority;
 
     @Autowired
     public SocialSettingsService(JdbcTemplate jdbcTemplate,
                                  AdminAuditService auditService,
                                  ApplicationEventPublisher eventPublisher,
-                                 @Nullable AppUpdateProperties appUpdateProperties) {
+                                 @Nullable AppUpdateProperties appUpdateProperties,
+                                 AdminAuthorityService authority) {
         this.jdbcTemplate = jdbcTemplate;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.appUpdateProperties = appUpdateProperties;
+        this.authority = authority;
     }
 
     /** What the public page may bootstrap with; {@code videoUploadsEnabled} is masked off when the web surface is. */
@@ -134,6 +138,7 @@ public class SocialSettingsService {
     @Transactional
     public AdminState updateFlags(long expectedRevision, boolean webEnabled, boolean videoUploadsEnabled,
                                   Boolean shortVideosVisible, UUID actorId, User.Role actorRole, String ip) {
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         int updated = jdbcTemplate.update("""
                 UPDATE social_settings
                 SET web_enabled = ?, video_uploads_enabled = ?,
@@ -143,7 +148,7 @@ public class SocialSettingsService {
                 """, webEnabled, videoUploadsEnabled, shortVideosVisible, expectedRevision);
         requireUpdated(updated);
         AdminState state = requireRow().toAdminState();
-        auditService.record(actorId, actorRole, "SOCIAL_FLAGS_UPDATE", "social_settings", "1",
+        auditService.record(actorId, liveRole, "SOCIAL_FLAGS_UPDATE", "social_settings", "1",
                 null, Map.of("webEnabled", webEnabled, "videoUploadsEnabled", videoUploadsEnabled,
                         "shortVideosVisible", state.shortVideosVisible(), "revision", state.revision()), ip);
         return state;
@@ -154,6 +159,7 @@ public class SocialSettingsService {
     public AdminState saveDraft(long expectedRevision, String titleVi, String bodyVi,
                                 String titleEn, String bodyEn,
                                 UUID actorId, User.Role actorRole, String ip) {
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         Announcement draft = validated(titleVi, bodyVi, titleEn, bodyEn);
         int updated = jdbcTemplate.update("""
                 UPDATE social_settings
@@ -163,7 +169,7 @@ public class SocialSettingsService {
                 """, draft.titleVi(), draft.bodyVi(), draft.titleEn(), draft.bodyEn(), expectedRevision);
         requireUpdated(updated);
         long newRevision = expectedRevision + 1;
-        auditService.record(actorId, actorRole, "SOCIAL_CMS_DRAFT_SAVE", "social_settings", "1",
+        auditService.record(actorId, liveRole, "SOCIAL_CMS_DRAFT_SAVE", "social_settings", "1",
                 null, Map.of("revision", newRevision), ip);
         return requireRow().toAdminState();
     }
@@ -182,6 +188,7 @@ public class SocialSettingsService {
     @Transactional
     public AdminState publish(long expectedRevision, boolean sendEmail, @Nullable String emailCategory,
                               UUID actorId, User.Role actorRole, String ip) {
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         if (emailCategory != null && !emailCategory.isBlank()) {
             AnnouncementEmailCategory.parseOrDefault(emailCategory);
         }
@@ -200,7 +207,7 @@ public class SocialSettingsService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No draft to publish");
         }
         long newRevision = expectedRevision + 1;
-        auditService.record(actorId, actorRole, "SOCIAL_CMS_PUBLISH", "social_settings", "1",
+        auditService.record(actorId, liveRole, "SOCIAL_CMS_PUBLISH", "social_settings", "1",
                 null, Map.of("revision", newRevision), ip);
         AdminState state = requireRow().toAdminState();
         if (sendEmail && state.published() != null) {
@@ -219,6 +226,7 @@ public class SocialSettingsService {
     /** Takes the live announcement down. Always succeeds when the revision matches — takedown must never be blocked. */
     @Transactional
     public AdminState unpublish(long expectedRevision, UUID actorId, User.Role actorRole, String ip) {
+        User.Role liveRole = authority.lockActiveStaff(actorId, User.Role.ADMIN);
         int updated = jdbcTemplate.update("""
                 UPDATE social_settings
                 SET published_title_vi = NULL, published_body_vi = NULL,
@@ -228,7 +236,7 @@ public class SocialSettingsService {
                 """, expectedRevision);
         requireUpdated(updated);
         long newRevision = expectedRevision + 1;
-        auditService.record(actorId, actorRole, "SOCIAL_CMS_UNPUBLISH", "social_settings", "1",
+        auditService.record(actorId, liveRole, "SOCIAL_CMS_UNPUBLISH", "social_settings", "1",
                 null, Map.of("revision", newRevision), ip);
         return requireRow().toAdminState();
     }

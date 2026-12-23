@@ -1,6 +1,8 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.config.ClientIpResolver;
@@ -53,15 +55,18 @@ public class AdminMessageMonitorController {
     private final JdbcTemplate jdbc;
     private final AdminAuditService audit;
     private final ClientIpResolver resolver;
-    private final RateLimitService limits;
+    private final QuotaStore quotaStore;
+    private final AdminStepUpService stepUpService;
     private final AdminProperties properties;
 
     public AdminMessageMonitorController(JdbcTemplate jdbc, AdminAuditService audit,
-            ClientIpResolver resolver, RateLimitService limits, AdminProperties properties) {
+            ClientIpResolver resolver, QuotaStore quotaStore, AdminStepUpService stepUpService,
+            AdminProperties properties) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.resolver = resolver;
-        this.limits = limits;
+        this.quotaStore = quotaStore;
+        this.stepUpService = stepUpService;
         this.properties = properties;
     }
 
@@ -77,8 +82,9 @@ public class AdminMessageMonitorController {
     @Transactional
     public ResponseEntity<Page> timeline(@PathVariable UUID userId, @Valid @RequestBody Query query,
                                          HttpServletRequest request) {
-        UUID actor = requireLiveAdmin();
-        if (!limits.tryConsume("message-list:" + actor, 30, Duration.ofMinutes(1)).allowed()) {
+        JwtPrincipal principal = requireLiveAdmin();
+        UUID actor = principal.userId();
+        if (!quotaStore.tryConsume("admin:message-list:" + actor, 30, Duration.ofMinutes(1)).allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many timeline requests");
         }
         long before = query.before() == null ? Long.MAX_VALUE : query.before();
@@ -101,14 +107,21 @@ public class AdminMessageMonitorController {
     @Transactional
     public ResponseEntity<Body> reveal(@PathVariable UUID userId, @PathVariable UUID messageId,
                                         @Valid @RequestBody Reveal input, HttpServletRequest request) {
-        UUID actor = requireLiveAdmin();
+        JwtPrincipal principal = requireLiveAdmin();
+        UUID actor = principal.userId();
+        stepUpService.require(request, principal, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         String ip = resolver.loginClientIp(request);
         String reason = input.reason().strip();
         AdminText.rejectNul(reason, "reason");
-        if (!limits.tryConsume("message-reveal:" + actor, Math.max(1, properties.reveal().perMinute()),
-                Duration.ofMinutes(1)).allowed()) {
+        // Same durable per-actor bucket as AlertService.reveal: both plaintext
+        // disclosure surfaces share one configurable per-minute reveal budget.
+        RateLimitService.Consumption revealBudget = quotaStore.tryConsume(
+                "admin:content-reveal:" + actor, Math.max(1, properties.reveal().perMinute()),
+                Duration.ofMinutes(1));
+        if (!revealBudget.allowed()) {
             deny(request, actor, userId, messageId, input.purpose(), reason, ip, "rate-limited");
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reveals");
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reveals",
+                    Map.of("retryAfterSeconds", revealBudget.retryAfterSeconds()));
         }
         List<Body> rows = eligibleBody(userId, messageId);
         if (rows.isEmpty()) {
@@ -133,13 +146,13 @@ public class AdminMessageMonitorController {
         request.setAttribute(MessageMonitorDenialFilter.RECORDED, true);
     }
 
-    private UUID requireLiveAdmin() {
+    private JwtPrincipal requireLiveAdmin() {
         var principal = AdminGuard.requireAdmin();
         // The filter can cache a prior session. A concurrent revocation must win
         // before any metadata or body is returned, even when the role is unchanged.
         if (!AdminMessageDisclosure.isLiveAdmin(jdbc, principal)) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
         }
-        return principal.userId();
+        return principal;
     }
 }

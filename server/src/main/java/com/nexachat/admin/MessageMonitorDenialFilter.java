@@ -1,5 +1,6 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
@@ -25,13 +26,31 @@ public final class MessageMonitorDenialFilter extends OncePerRequestFilter {
             + "/messages(?:/" + ID + "/reveal)?");
 
     private final AdminAuditService audit;
-    private final RateLimitService limits;
+    private final QuotaStore quotaStore;
+    private final RateLimitService fallbackLimits;
     private final ClientIpResolver resolver;
 
+    public MessageMonitorDenialFilter(AdminAuditService audit, QuotaStore limits, ClientIpResolver resolver) {
+        this.audit = audit;
+        this.quotaStore = limits;
+        this.fallbackLimits = null;
+        this.resolver = resolver;
+    }
+
+    /** Slice-test constructor when the durable store is not part of the web slice. */
     public MessageMonitorDenialFilter(AdminAuditService audit, RateLimitService limits, ClientIpResolver resolver) {
         this.audit = audit;
-        this.limits = limits;
+        this.quotaStore = null;
+        this.fallbackLimits = limits;
         this.resolver = resolver;
+    }
+
+    private boolean allow(String bucketKey, long capacity, Duration period) {
+        if (quotaStore != null) {
+            return quotaStore.tryConsume(bucketKey, capacity, period).allowed();
+        }
+        return fallbackLimits != null
+                && fallbackLimits.tryConsume(bucketKey, capacity, period).allowed();
     }
 
     @Override
@@ -48,8 +67,8 @@ public final class MessageMonitorDenialFilter extends OncePerRequestFilter {
             return;
         }
         var path = PATH.matcher(RequestPaths.normalizedPath(request));
-        if (!path.matches() || !limits.tryConsume("monitor-denials:" + actor.userId(),
-                30, Duration.ofMinutes(1)).allowed()) {
+        if (!path.matches() || !allow("monitor-denials:" + actor.userId(),
+                30, Duration.ofMinutes(1))) {
             return;
         }
         UUID sender = UUID.fromString(path.group(1));

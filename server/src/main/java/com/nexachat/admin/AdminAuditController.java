@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -54,12 +55,12 @@ public class AdminAuditController {
 
     private final AdminAuditService auditService;
     private final JdbcTemplate jdbc;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
     private final ClientIpResolver clientIpResolver;
     private final ObjectMapper objectMapper;
 
     public AdminAuditController(AdminAuditService auditService, JdbcTemplate jdbc,
-                                RateLimitService limits, ClientIpResolver clientIpResolver,
+                                QuotaStore limits, ClientIpResolver clientIpResolver,
                                 ObjectMapper objectMapper) {
         this.auditService = auditService;
         this.jdbc = jdbc;

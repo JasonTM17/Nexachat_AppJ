@@ -58,9 +58,18 @@ class E2eeSettingsServiceTest {
             E2eeDeviceRepository deviceRepo,
             MessageService messageService,
             ApplicationEventPublisher publisher) {
+        com.nexachat.admin.AdminAuthorityService authority =
+                mock(com.nexachat.admin.AdminAuthorityService.class);
+        org.mockito.Mockito.lenient().when(
+                        authority.lockActiveStaff(any(), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
+        org.mockito.Mockito.lenient().when(
+                        authority.lockActiveStaffWithUser(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(),
+                                any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
         return new E2eeSettingsService(
                 jdbc, props, audit, convRepo, memberRepo, userRepo, deviceRepo,
-                messageService, publisher, FIXED_CLOCK);
+                messageService, publisher, authority, FIXED_CLOCK);
     }
 
     @Test

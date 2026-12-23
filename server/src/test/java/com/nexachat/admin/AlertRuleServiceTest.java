@@ -37,6 +37,8 @@ class AlertRuleServiceTest {
     private SensitiveMessageScanner scanner;
     @Mock
     private AdminAuditService auditService;
+    @Mock
+    private AdminAuthorityService authority;
 
     private AlertRuleService service;
 
@@ -45,7 +47,9 @@ class AlertRuleServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new AlertRuleService(repository, scanner, auditService);
+        org.mockito.Mockito.lenient().when(authority.lockActiveStaff(any(), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
+        service = new AlertRuleService(repository, scanner, auditService, authority);
     }
 
     @Test

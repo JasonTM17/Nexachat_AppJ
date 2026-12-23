@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.nexachat.auth.LoginEventStore;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -36,11 +37,11 @@ public class AdminLoginAuditController {
     private final JdbcTemplate jdbc;
     private final AdminAuditService audit;
     private final ClientIpResolver resolver;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
     private final AdminProperties properties;
 
     public AdminLoginAuditController(JdbcTemplate jdbc, AdminAuditService audit, ClientIpResolver resolver,
-                                     RateLimitService limits, AdminProperties properties) {
+                                     QuotaStore limits, AdminProperties properties) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.resolver = resolver;

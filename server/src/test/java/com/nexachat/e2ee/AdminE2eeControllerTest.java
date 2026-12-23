@@ -1,5 +1,6 @@
 package com.nexachat.e2ee;
 
+import com.nexachat.admin.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -37,7 +38,8 @@ class AdminE2eeControllerTest {
     void moderatorAndUserAreForbiddenOnAllAdminE2eeRoutes() {
         E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
-        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        AdminE2eeController controller = new AdminE2eeController(settingsService, stepUp, ipResolver);
         HttpServletRequest req = mock(HttpServletRequest.class);
         UUID id = UUID.randomUUID();
         var update = new AdminE2eeController.UpdateSettingsRequest(1L, true, true, true, 10, "reason");
@@ -87,7 +89,8 @@ class AdminE2eeControllerTest {
                 new JwtPrincipal(UUID.randomUUID()), null, List.of(() -> "ROLE_ADMIN")));
         E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
-        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        AdminE2eeController controller = new AdminE2eeController(
+                settingsService, mock(AdminStepUpService.class), ipResolver);
         UUID userId = UUID.randomUUID();
 
         controller.conversations(1, 50, "DISABLED", 2, "an");
@@ -107,10 +110,12 @@ class AdminE2eeControllerTest {
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
         HttpServletRequest req = mock(HttpServletRequest.class);
         when(ipResolver.rateLimitClientIp(req)).thenReturn("203.0.113.5");
-        AdminE2eeController controller = new AdminE2eeController(settingsService, ipResolver);
+        AdminStepUpService stepUp = mock(AdminStepUpService.class);
+        AdminE2eeController controller = new AdminE2eeController(settingsService, stepUp, ipResolver);
 
         var body = new AdminE2eeController.UpdateSettingsRequest(2L, Boolean.TRUE, true, Boolean.TRUE, 8, "pilot");
         controller.updateSettings(body, req);
+        verify(stepUp).require(req, new JwtPrincipal(actorId), AdminStepUpService.PURPOSE_E2EE_ADMIN);
 
         verify(settingsService).updatePolicy(
                 2L, Boolean.TRUE, true, Boolean.TRUE, 8, "pilot", actorId, User.Role.ADMIN, "203.0.113.5");

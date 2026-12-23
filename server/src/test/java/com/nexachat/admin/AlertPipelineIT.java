@@ -111,6 +111,8 @@ class AlertPipelineIT {
     private AlertService alertService;
     @Autowired
     private AdminAuditService auditService;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
+    private AdminAuditService auditSpy;
     @Autowired
     private com.nexachat.user.AccountDeletionService accountDeletionService;
     @Autowired
@@ -129,6 +131,10 @@ class AlertPipelineIT {
     @Autowired
     private SensitiveMessageScanner scanner;
 
+    private static final String TEST_ADMIN_PASSWORD = "secret123";
+    private static final String TEST_ADMIN_HASH =
+            new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(TEST_ADMIN_PASSWORD);
+
     private User admin;
     private User sender;
     private User peer;
@@ -138,7 +144,8 @@ class AlertPipelineIT {
     @BeforeEach
     void createFixture() {
         admin = createUser("Admin Probe");
-        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", admin.getId());
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN', password_hash = ? WHERE id = ?",
+                TEST_ADMIN_HASH, admin.getId());
         sender = createUser("Sender Probe");
         peer = createUser("Peer Probe");
         Conversation conversation = conversationRepository.save(
@@ -358,6 +365,17 @@ class AlertPipelineIT {
         assertThat(auditRows).isGreaterThanOrEqualTo(2);
     }
 
+    private String stepUpFor(String accessToken, String purpose) throws Exception {
+        var result = mockMvc.perform(post("/api/v1/admin/step-up")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("purpose", purpose, "password", TEST_ADMIN_PASSWORD))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
+    }
+
     @Test
     void revealReturnsContextIsAuditedAndRateLimited() throws Exception {
         send(sender, "nothing sensitive here");
@@ -367,6 +385,7 @@ class AlertPipelineIT {
 
         var reveal = mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "case 1"))))
                 .andExpect(status().isOk())
@@ -385,12 +404,14 @@ class AlertPipelineIT {
         for (int i = 2; i <= 3; i++) {
             mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("reason", "case " + i))))
                     .andExpect(status().isOk());
         }
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "over limit"))))
                 .andExpect(status().isTooManyRequests())
@@ -415,9 +436,11 @@ class AlertPipelineIT {
                 1, ALERT_WAIT).get(0).get("id");
         jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?",
                 direct.getId());
+        String token = token(admin);
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "e2ee probe"))))
                 .andExpect(status().isForbidden());
@@ -429,9 +452,11 @@ class AlertPipelineIT {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         optOutService.optOut(conversationId, peer.getId());
+        String token = token(admin);
 
         var reveal = mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "context probe"))))
                 .andExpect(status().isOk())
@@ -446,9 +471,11 @@ class AlertPipelineIT {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         optOutService.optOut(conversationId, sender.getId());
+        String token = token(admin);
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "opt-out probe"))))
                 .andExpect(status().isForbidden());
@@ -465,12 +492,14 @@ class AlertPipelineIT {
         for (int i = 0; i < 4; i++) {
             mockMvc.perform(post("/api/v1/admin/alerts/" + UUID.randomUUID() + "/reveal")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                            .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("reason", "probe"))))
                     .andExpect(status().isNotFound());
         }
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/reveal")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .header("X-Admin-Step-Up", stepUpFor(token, "CONTENT_REVEAL"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "real case"))))
                 .andExpect(status().isOk());
@@ -681,11 +710,17 @@ class AlertPipelineIT {
         List<UUID> ids = awaitAlerts(2).stream()
                 .map(alert -> (UUID) alert.get("id")).toList();
 
-        // actor_id is NOT NULL in admin_audit_log: a null actor makes the
-        // audit insert fail, and the dismissal must roll back with it.
-        assertThatThrownBy(() -> alertService.bulkDismiss(ids, "rollback probe", null,
+        // An audit write failure must roll the dismissal back with it.
+        org.mockito.Mockito.doThrow(new IllegalStateException("audit down"))
+                .when(auditSpy).record(org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.eq("ALERT_BULK_DISMISS"),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.any());
+        assertThatThrownBy(() -> alertService.bulkDismiss(ids, "rollback probe", admin.getId(),
                 User.Role.ADMIN, "127.0.0.1"))
-                .isInstanceOf(DataAccessException.class);
+                .isInstanceOf(IllegalStateException.class);
 
         Integer stillOpen = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM message_alerts WHERE status = 'OPEN' AND id IN (?, ?)",

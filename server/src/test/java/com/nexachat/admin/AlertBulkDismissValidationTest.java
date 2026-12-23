@@ -1,5 +1,6 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.ConversationRepository;
@@ -35,7 +36,9 @@ class AlertBulkDismissValidationTest {
                 mock(AdminUserService.class),
                 mock(ConversationRepository.class),
                 mock(JdbcTemplate.class),
-                mock(AdminProperties.class));
+                mock(AdminProperties.class),
+                mock(AdminAuthorityService.class),
+                mock(QuotaStore.class));
 
         assertThatThrownBy(() -> service.bulkDismiss(
                 Arrays.asList((UUID) null), "cleanup", UUID.randomUUID(), User.Role.ADMIN, "127.0.0.1"))

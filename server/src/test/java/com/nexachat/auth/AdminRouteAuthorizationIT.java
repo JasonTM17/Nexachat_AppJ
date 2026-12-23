@@ -98,9 +98,10 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
 
-        // The configured admin performs both.
-        patchWithAuth("/api/v1/admin/users/" + target.userId() + "/role",
-                Map.of("role", "MODERATOR", "reason", "promote probe"), admin.accessToken())
+        // The configured admin performs both; role change requires step-up.
+        patchWithAuthAndStepUp("/api/v1/admin/users/" + target.userId() + "/role",
+                Map.of("role", "MODERATOR", "reason", "promote probe"), admin.accessToken(),
+                adminStepUp(admin, "ROLE_CHANGE"))
                 .andExpect(status().isOk());
         postJson("/api/v1/admin/rules",
                 Map.of("name", "probe rule", "category", "CUSTOM", "severity", "LOW",
@@ -242,8 +243,11 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
                 Map.of("reason", "moderator overreach probe"), moderator.accessToken())
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+        // Suspending staff requires ADMIN step-up; the moderator attempt above
+        // still gets the live NOT_ADMIN denial without a step-up prompt.
         postJson("/api/v1/admin/users/" + secondAdmin.userId() + "/suspend",
-                Map.of("reason", "admin probe"), admin.accessToken())
+                Map.of("reason", "admin probe"), admin.accessToken(),
+                withStepUp(adminStepUp(admin, "USER_SUSPEND")))
                 .andExpect(status().isNoContent());
     }
 

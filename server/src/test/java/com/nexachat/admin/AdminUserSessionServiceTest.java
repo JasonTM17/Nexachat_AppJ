@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -33,12 +34,13 @@ class AdminUserSessionServiceTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
-    private final RateLimitService limits = mock(RateLimitService.class);
+    private final QuotaStore limits = mock(QuotaStore.class);
     private final UserRepository users = mock(UserRepository.class);
     private final AccessTokenRevocationService accessRevocation = mock(AccessTokenRevocationService.class);
     private final StompRevocationFence revocationFence = mock(StompRevocationFence.class);
+    private final AdminAuthorityService authority = mock(AdminAuthorityService.class);
     private final AdminUserSessionService service =
-            new AdminUserSessionService(jdbc, audit, limits, users, accessRevocation, revocationFence);
+            new AdminUserSessionService(jdbc, audit, limits, users, accessRevocation, revocationFence, authority);
 
     private final UUID actor = UUID.randomUUID();
     private final UUID target = UUID.randomUUID();
@@ -51,8 +53,8 @@ class AdminUserSessionServiceTest {
 
     @Test
     void rejectsNonAdminBeforeAnyAuditLimitOrSessionQuery() {
-        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
-                .thenReturn(false);
+        when(authority.lockActiveStaff(eq(actor), any(User.Role[].class)))
+                .thenThrow(ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required"));
 
         ApiException failure = catchThrowableOfType(ApiException.class,
                 () -> service.list(actor, target, "FRAUD", "127.0.0.1"));
@@ -63,8 +65,8 @@ class AdminUserSessionServiceTest {
 
     @Test
     void listValidatesPurposeAndAuditsThePurposeBoundRead() {
-        when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
-                .thenReturn(true);
+        when(authority.lockActiveStaff(eq(actor), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
         ApiException invalid = catchThrowableOfType(ApiException.class,
                 () -> service.list(actor, target, "BOGUS", "127.0.0.1"));
         assertThat(invalid.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -88,6 +90,8 @@ class AdminUserSessionServiceTest {
     void revokeMarksTheRefreshRowDeadAndInvalidatesAccessTokens() throws Exception {
         when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
                 .thenReturn(true);
+        when(authority.lockActiveStaffWithUser(eq(actor), eq(target), eq(true), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
         User user = User.create("+84900000123", "hash", "Target");
         ReflectionTestUtils.setField(user, "id", target);
         when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));
@@ -132,6 +136,8 @@ class AdminUserSessionServiceTest {
     void revokeUnknownSessionIsNotFoundAndAuditFree() throws Exception {
         when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
                 .thenReturn(true);
+        when(authority.lockActiveStaffWithUser(eq(actor), eq(target), eq(true), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
         User user = User.create("+84900000124", "hash", "Target");
         ReflectionTestUtils.setField(user, "id", target);
         when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));
@@ -150,6 +156,8 @@ class AdminUserSessionServiceTest {
     void revokeFollowsARotatedPredecessorToTheLiveSuccessor() throws Exception {
         when(jdbc.queryForObject(contains("role = 'ADMIN'"), eq(Boolean.class), eq(actor)))
                 .thenReturn(true);
+        when(authority.lockActiveStaffWithUser(eq(actor), eq(target), eq(true), any(User.Role[].class)))
+                .thenReturn(User.Role.ADMIN);
         User user = User.create("+84900000125", "hash", "Target");
         ReflectionTestUtils.setField(user, "id", target);
         when(users.findByIdForUpdate(target)).thenReturn(Optional.of(user));

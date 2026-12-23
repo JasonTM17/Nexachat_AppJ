@@ -280,7 +280,7 @@ public class AdminSafetyReportService {
         if (liveActor == null) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
         }
-        if (liveActor == User.Role.USER) {
+        if (liveActor != User.Role.ADMIN && liveActor != User.Role.MODERATOR) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
         }
         if (role == User.Role.ADMIN && liveActor != User.Role.ADMIN) {
@@ -567,7 +567,9 @@ public class AdminSafetyReportService {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
         }
         User.Role live = roles.getFirst();
-        if (live == User.Role.USER) {
+        // AUDITOR and SUPPORT are staff for read-only console routes but never
+        // mutate the safety-report triage queue; only live operators pass.
+        if (live != User.Role.ADMIN && live != User.Role.MODERATOR) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
         }
         if (claimedRole == User.Role.ADMIN && live != User.Role.ADMIN) {

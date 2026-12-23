@@ -105,7 +105,7 @@ public class AdminSafetyReportController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void assign(@PathVariable UUID reportId, @Valid @RequestBody AssignmentRequest body,
                        HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         service.assign(actor.userId(), AdminGuard.role(), reportId, body.assigneeId(),
                 body.expectedRevision(), clientIpResolver.rateLimitClientIp(request));
     }
@@ -114,7 +114,7 @@ public class AdminSafetyReportController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resolve(@PathVariable UUID reportId, @Valid @RequestBody ResolveRequest body,
                         HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         service.resolve(actor.userId(), AdminGuard.role(), reportId, body.status(), body.reason(),
                 body.expectedRevision(), body.expectedStatus(),
                 clientIpResolver.rateLimitClientIp(request));

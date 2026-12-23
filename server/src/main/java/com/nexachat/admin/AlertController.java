@@ -37,19 +37,22 @@ import java.util.UUID;
 public class AlertController {
 
     private final AlertService alertService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
     private final AdminProperties properties;
 
     private final SafetySignalRepository signals;
     private final ContentSafetySignalRepository contentSignals;
 
-    public AlertController(AlertService alertService, ClientIpResolver clientIpResolver,
+    public AlertController(AlertService alertService, AdminStepUpService stepUpService,
+                           ClientIpResolver clientIpResolver,
                            SafetySignalRepository signals,
                            ContentSafetySignalRepository contentSignals,
                            AdminProperties properties) {
         this.signals = signals;
         this.contentSignals = contentSignals;
         this.alertService = alertService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
         this.properties = properties;
     }
@@ -116,7 +119,7 @@ public class AlertController {
     public AlertService.AlertDetail update(@PathVariable UUID alertId,
                                            @Valid @RequestBody UpdateRequest body,
                                            HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         return alertService.update(alertId, body.status(), body.assigneeId(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -145,7 +148,7 @@ public class AlertController {
     public AlertService.AlertDetail action(@PathVariable UUID alertId,
                                            @Valid @RequestBody ActionRequest body,
                                            HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         return alertService.action(alertId, body.action(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
@@ -158,7 +161,12 @@ public class AlertController {
         // login/activity investigation. The service enforces the live ADMIN
         // check and audits not-admin refusals, so a moderator's 403 leaves an
         // ALERT_REVEAL denial row instead of being rejected silently here.
+        // A request-scoped ADMIN authority must also present a fresh step-up
+        // token; non-admin callers fall through to the audited NOT_ADMIN denial.
         JwtPrincipal actor = AdminGuard.requireStaff();
+        if (AdminGuard.role() == com.nexachat.user.User.Role.ADMIN) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
+        }
         return alertService.reveal(alertId, body.reason(), actor.userId(), AdminGuard.role(),
                 clientIp(request));
     }
@@ -166,7 +174,7 @@ public class AlertController {
     @PostMapping("/bulk-dismiss")
     public Map<String, Integer> bulkDismiss(@Valid @RequestBody BulkDismissRequest body,
                                             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         int dismissed = alertService.bulkDismiss(body.ids(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
         return Map.of("dismissed", dismissed);

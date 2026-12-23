@@ -110,6 +110,17 @@ class AdminE2eeControlIT {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
+    private String stepUp(TestUser admin) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/admin/step-up")
+                        .header("Authorization", "Bearer " + admin.token())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("purpose", "E2EE_ADMIN", "password", "secret123"))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString()).path("token").asText();
+    }
+
     @Test
     void fullAdminE2eeControlLifecycleEnforcesAuthPolicyConcurrencyAndAudits() throws Exception {
         TestUser admin = register("E2ee Admin", "ADMIN");
@@ -143,6 +154,7 @@ class AdminE2eeControlIT {
                 "reason", "Enable signed v2 pilot"));
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updateBody))
                 .andExpect(status().isOk())
@@ -165,6 +177,7 @@ class AdminE2eeControlIT {
         // Stale expectedRevision fails with E2EE_SETTINGS_CONFLICT (409).
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updateBody))
                 .andExpect(status().isConflict())
@@ -255,6 +268,7 @@ class AdminE2eeControlIT {
         // Admin disables conversation E2EE and revokes Alice's device (both audited).
         mockMvc.perform(post("/api/v1/admin/e2ee/conversations/" + convId + "/disable")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Incident response"))))
                 .andExpect(status().isNoContent());
@@ -314,6 +328,7 @@ class AdminE2eeControlIT {
 
         mockMvc.perform(post("/api/v1/admin/e2ee/devices/" + aliceDev + "/revoke")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Lost device"))))
                 .andExpect(status().isNoContent());
@@ -386,6 +401,7 @@ class AdminE2eeControlIT {
         // Over-cap users count follows the effective maxActiveDevices policy (Carol has 2 active).
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "expectedRevision", 2,

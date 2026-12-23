@@ -34,6 +34,12 @@ class AdminMessageMonitorIT extends SecurityITBase {
                 """, UUID.class, chat, user.userId(), TEXT);
     }
 
+    private org.springframework.test.web.servlet.ResultActions reveal(
+            Registered actor, String path, Object body) throws Exception {
+        return postJson(path, body, actor.accessToken(),
+                withStepUp(adminStepUp(actor, "CONTENT_REVEAL")));
+    }
+
     @Test
     void listIsMetadataOnlyAndRevealIsBoundToSenderRoleReasonAndAudit() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
@@ -60,8 +66,8 @@ class AdminMessageMonitorIT extends SecurityITBase {
         postJson(reveal, LIST, admin.accessToken()).andExpect(status().isBadRequest());
         postJson(reveal, Map.of("purpose", "FRAUD", "reason", "  "), admin.accessToken())
                 .andExpect(status().isBadRequest());
-        postJson(path + "/" + other + "/reveal", REVEAL, admin.accessToken()).andExpect(status().isForbidden());
-        postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isOk())
+        reveal(admin, path + "/" + other + "/reveal", REVEAL).andExpect(status().isForbidden());
+        reveal(admin, reveal, REVEAL).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.content").value(TEXT));
         assertThat(jdbcTemplate.queryForObject("""
@@ -126,11 +132,11 @@ class AdminMessageMonitorIT extends SecurityITBase {
         String reveal = url(user) + "/" + id + "/reveal";
         postJson(url(user), LIST, admin.accessToken()).andExpect(status().isOk());
         jdbcTemplate.update("UPDATE conversations SET e2ee_enabled=true WHERE id=?", chat);
-        postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
+        reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
         jdbcTemplate.update("UPDATE conversations SET e2ee_enabled=false WHERE id=?", chat);
         jdbcTemplate.update("INSERT INTO conversation_ai_opt_outs(conversation_id,user_id) VALUES (?,?)",
                 chat, user.userId());
-        postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
+        reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
         jdbcTemplate.update("DELETE FROM conversation_ai_opt_outs WHERE conversation_id=?", chat);
         for (String change : new String[]{
                 "peer_suppressed=true", "peer_suppressed=false, expires_at=now()",
@@ -138,7 +144,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
                 "encryption='E2EE_V2', content='e2ee2:opaque'",
                 "encryption=null, e2ee_envelopes=null, deleted_at=now(), content=null"}) {
             jdbcTemplate.update("UPDATE messages SET " + change + " WHERE id=?", id);
-            postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
+            reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
         }
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM admin_audit_log WHERE target_id=? AND action='MESSAGE_REVEAL'
@@ -165,12 +171,12 @@ class AdminMessageMonitorIT extends SecurityITBase {
             var pending = new org.springframework.jdbc.core.JdbcTemplate(
                     new org.springframework.jdbc.datasource.SingleConnectionDataSource(gate, true));
             com.nexachat.summary.SafetyConsentLock.beforeConsentChange(pending, chat, user.userId());
-            postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
+            reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
             pending.update("INSERT INTO conversation_ai_opt_outs(conversation_id,user_id) VALUES (?,?)",
                     chat, user.userId());
             gate.commit();
         }
-        postJson(reveal, REVEAL, admin.accessToken()).andExpect(status().isForbidden());
+        reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
         assertThat(jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM admin_audit_log WHERE target_id=? AND action='MESSAGE_REVEAL'
                 AND detail->>'denied'='unavailable'

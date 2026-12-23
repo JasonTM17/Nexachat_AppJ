@@ -3,12 +3,14 @@ package com.nexachat.config;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminProperties;
 import com.nexachat.admin.MessageMonitorDenialFilter;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.BcryptBoundedPasswordEncoder;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.social.SocialSessionController;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -105,7 +107,13 @@ public class SecurityConfig {
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, AdminAuditService audit,
-                                                   RateLimitService limits, ClientIpResolver resolver) throws Exception {
+                                                   RateLimitService fallbackLimits,
+                                                   ObjectProvider<QuotaStore> quotaStoreProvider,
+                                                   ClientIpResolver resolver) throws Exception {
+        QuotaStore quotaStore = quotaStoreProvider != null ? quotaStoreProvider.getIfAvailable() : null;
+        MessageMonitorDenialFilter monitorDenialFilter = quotaStore != null
+                ? new MessageMonitorDenialFilter(audit, quotaStore, resolver)
+                : new MessageMonitorDenialFilter(audit, fallbackLimits, resolver);
         http
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
@@ -157,10 +165,26 @@ public class SecurityConfig {
                         // The admin console requires a staff ROLE_* authority;
                         // the JwtAuthFilter carries it from the users.role
                         // column so a demotion applies on the next request.
-                        // Finer ADMIN-vs-MODERATOR splits are enforced inside
-                        // the admin services; anything reaching here without a
-                        // staff role fails closed.
-                        .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "MODERATOR")
+                        // Matrix: all four staff roles may read (GET); only
+                        // ADMIN/MODERATOR may write, except the explicit
+                        // self-service MFA/step-up routes (all staff) and the
+                        // two low-risk SUPPORT actions (alert note, revoke
+                        // sessions of plain users — target role re-checked in
+                        // AdminUserService). Finer ADMIN/MODERATOR/AUDITOR/
+                        // SUPPORT splits and live actor checks are enforced in
+                        // the admin services; anything else fails closed.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/admin/**")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/admin/step-up",
+                                "/api/v1/admin/mfa/**")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/admin/alerts/*/notes",
+                                "/api/v1/admin/users/*/revoke-sessions")
+                            .hasAnyRole("ADMIN", "MODERATOR", "SUPPORT")
+                        .requestMatchers("/api/v1/admin/**")
+                            .hasAnyRole("ADMIN", "MODERATOR")
                         // Aggregate RAG counters and actuator endpoints are
                         // operator telemetry, not user data: only a staff
                         // role with an allow-listed phone/email may read them.
@@ -173,7 +197,7 @@ public class SecurityConfig {
                         .accessDeniedHandler(securityErrorHandler))
                 .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class)
                 // Observe the translated HTTP status while the authenticated principal is still available.
-                .addFilterBefore(new MessageMonitorDenialFilter(audit, limits, resolver), ExceptionTranslationFilter.class)
+                .addFilterBefore(monitorDenialFilter, ExceptionTranslationFilter.class)
                 // After HeaderWriterFilter so the auth-only no-store policy can
                 // override the global cache header for credential responses.
                 .addFilterAfter(securityHeadersFilter, HeaderWriterFilter.class);

@@ -356,11 +356,14 @@ class FeedAdminFlowIT extends FeatureItSupport {
                 .andExpect(status().isForbidden());
 
         // Unknown report, comment report, and text-only post report: 404, no audit.
-        postAs(moderator, "/api/v1/admin/feed/reports/" + UUID.randomUUID() + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + UUID.randomUUID() + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isNotFound());
-        postAs(moderator, "/api/v1/admin/feed/reports/" + commentReportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + commentReportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isNotFound());
-        postAs(moderator, "/api/v1/admin/feed/reports/" + textReportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + textReportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isNotFound());
         assertThat(auditRows("FEED_REPORT_VIDEO_VIEW", reportId)).isZero();
 
@@ -370,7 +373,8 @@ class FeedAdminFlowIT extends FeatureItSupport {
                 .andExpect(status().isNoContent());
         getAs(reader, "/api/social/v1/videos/" + videoId).andExpect(status().isNotFound());
 
-        postAs(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isOk())
                 .andExpect(result -> {
                     assertThat(result.getResponse().getContentType()).isEqualTo("video/mp4");
@@ -391,7 +395,8 @@ class FeedAdminFlowIT extends FeatureItSupport {
         postAs(moderator, "/api/v1/admin/feed/posts/" + postId + "/unhide", null)
                 .andExpect(status().isNoContent());
         deleteAs(author, "/api/v1/feed/posts/" + postId).andExpect(status().isNoContent());
-        postAs(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isNotFound());
         assertThat(auditRows("FEED_REPORT_VIDEO_VIEW", reportId)).isEqualTo(1);
     }
@@ -419,7 +424,8 @@ class FeedAdminFlowIT extends FeatureItSupport {
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any());
 
-        postAs(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().is5xxServerError());
         assertThat(auditRows("FEED_REPORT_VIDEO_VIEW", reportId)).isZero();
     }
@@ -471,7 +477,8 @@ class FeedAdminFlowIT extends FeatureItSupport {
         getAs(author, "/api/v1/files/" + videoKey).andExpect(status().isNotFound());
 
         // Staff preview on the hidden reported video still works.
-        postAs(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null)
+        postAsWithStepUp(moderator, "/api/v1/admin/feed/reports/" + reportId + "/video", null,
+                "CONTENT_REVEAL")
                 .andExpect(status().isOk());
 
         // Comment delete/edit under the hidden post yields 404 (never 403).

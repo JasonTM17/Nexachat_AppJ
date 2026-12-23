@@ -43,8 +43,9 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     }
 
     private void patchFlags(Actor admin, long revision, boolean web, boolean video) throws Exception {
-        patchAs(admin, "/api/v1/admin/social/settings/flags", Map.of(
-                "expectedRevision", revision, "webEnabled", web, "videoUploadsEnabled", video))
+        patchAsWithStepUp(admin, "/api/v1/admin/social/settings/flags", Map.of(
+                "expectedRevision", revision, "webEnabled", web, "videoUploadsEnabled", video),
+                "SOCIAL_SETTINGS")
                 .andExpect(status().isOk());
     }
 
@@ -175,8 +176,9 @@ class SocialSettingsFlowIT extends FeatureItSupport {
         assertThat(publicConfig().get("videoUploadsEnabled").asBoolean()).isTrue();
 
         // A stale expected revision changes nothing and writes no audit row.
-        patchAs(admin, "/api/v1/admin/social/settings/flags", Map.of(
-                "expectedRevision", rev, "webEnabled", false, "videoUploadsEnabled", false))
+        patchAsWithStepUp(admin, "/api/v1/admin/social/settings/flags", Map.of(
+                "expectedRevision", rev, "webEnabled", false, "videoUploadsEnabled", false),
+                "SOCIAL_SETTINGS")
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("SOCIAL_SETTINGS_CONFLICT"));
         assertThat(auditRows("SOCIAL_FLAGS_UPDATE")).isEqualTo(1);
@@ -196,8 +198,9 @@ class SocialSettingsFlowIT extends FeatureItSupport {
                         org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(),
                         org.mockito.ArgumentMatchers.any());
 
-        patchAs(admin, "/api/v1/admin/social/settings/flags", Map.of(
-                "expectedRevision", rev, "webEnabled", true, "videoUploadsEnabled", true))
+        patchAsWithStepUp(admin, "/api/v1/admin/social/settings/flags", Map.of(
+                "expectedRevision", rev, "webEnabled", true, "videoUploadsEnabled", true),
+                "SOCIAL_SETTINGS")
                 .andExpect(status().is5xxServerError());
         assertThat(auditRows("SOCIAL_FLAGS_UPDATE")).isZero();
         assertThat(publicConfig().get("webEnabled").asBoolean()).isFalse();
@@ -223,8 +226,8 @@ class SocialSettingsFlowIT extends FeatureItSupport {
         assertThat(auditRows("SOCIAL_CMS_DRAFT_SAVE")).isEqualTo(1);
 
         // Publishing the draft snapshot makes exactly those strings public.
-        postAs(admin, "/api/v1/admin/social/settings/announcement/publish",
-                Map.of("expectedRevision", currentRevision(admin)))
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/announcement/publish",
+                Map.of("expectedRevision", currentRevision(admin)), "SOCIAL_SETTINGS")
                 .andExpect(status().isOk());
         JsonNode announcement = publicConfig().get("announcement");
         assertThat(announcement.get("titleVi").asText()).isEqualTo("Bảo trì định kỳ");
@@ -241,8 +244,8 @@ class SocialSettingsFlowIT extends FeatureItSupport {
                 .isEqualTo("Bảo trì định kỳ");
 
         // Unpublish takes the live copy down and keeps the draft.
-        postAs(admin, "/api/v1/admin/social/settings/announcement/unpublish",
-                Map.of("expectedRevision", currentRevision(admin)))
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/announcement/unpublish",
+                Map.of("expectedRevision", currentRevision(admin)), "SOCIAL_SETTINGS")
                 .andExpect(status().isOk());
         JsonNode config = publicConfig();
         assertThat(config.hasNonNull("announcement")).isFalse();
@@ -268,8 +271,8 @@ class SocialSettingsFlowIT extends FeatureItSupport {
                 "titleEn", "title", "bodyEn", "body"))
                 .andExpect(status().isBadRequest());
 
-        postAs(admin, "/api/v1/admin/social/settings/announcement/publish",
-                Map.of("expectedRevision", currentRevision(admin)))
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/announcement/publish",
+                Map.of("expectedRevision", currentRevision(admin)), "SOCIAL_SETTINGS")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         assertThat(auditRows("SOCIAL_CMS_PUBLISH")).isZero();

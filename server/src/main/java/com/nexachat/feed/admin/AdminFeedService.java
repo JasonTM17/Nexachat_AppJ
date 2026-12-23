@@ -1,7 +1,8 @@
 package com.nexachat.feed.admin;
 
 import com.nexachat.admin.AdminAuditService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.admin.AdminAuthorityService;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.FeedImageService;
@@ -134,14 +135,16 @@ public class AdminFeedService {
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
     private final AdminAuditService auditService;
-    private final RateLimitService rateLimitService;
+    private final QuotaStore quotaStore;
+    private final AdminAuthorityService authority;
 
     public AdminFeedService(JdbcTemplate jdbc, AdminAuditService auditService,
-                            RateLimitService rateLimitService) {
+                            QuotaStore quotaStore, AdminAuthorityService authority) {
         this.jdbc = jdbc;
         this.named = new NamedParameterJdbcTemplate(jdbc);
         this.auditService = auditService;
-        this.rateLimitService = rateLimitService;
+        this.quotaStore = quotaStore;
+        this.authority = authority;
     }
 
     private static MapSqlParameterSource videoParams() {
@@ -244,17 +247,21 @@ public class AdminFeedService {
     public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
                        long expectedRevision, String ip) {
         // Lock canonical parent order: users (FOR SHARE) before reports (FOR UPDATE)
-        // to avoid AB-BA deadlocks with account deletion.
+        // to avoid AB-BA deadlocks with account deletion. Actor and assignee are
+        // locked together in canonical UUID order and the live actor role is used
+        // for the moderator claim restriction.
+        User.Role liveRole = authority.lockActiveStaffWithUser(actorId, assigneeId, false,
+                User.Role.ADMIN, User.Role.MODERATOR);
         boolean validAssignee = assigneeId == null || !jdbc.queryForList("""
                 SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
-                AND deleted_at IS NULL AND suspended_at IS NULL FOR SHARE
+                AND deleted_at IS NULL AND suspended_at IS NULL
                 """, UUID.class, assigneeId).isEmpty();
         LockedReport report = lockSocialReport(reportId);
         UUID previous = report.assignee();
         if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
             throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT, "The report changed. Reload and try again");
         }
-        if (role == User.Role.MODERATOR && !(actorId.equals(assigneeId)
+        if (liveRole == User.Role.MODERATOR && !(actorId.equals(assigneeId)
                 ? previous == null || previous.equals(actorId)
                 : assigneeId == null && actorId.equals(previous))) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Moderators can claim unassigned reports or release their own");
@@ -267,7 +274,7 @@ public class AdminFeedService {
         }
         jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1, "
                 + "updated_at = now() WHERE id = ?", assigneeId, reportId);
-        auditService.record(actorId, role, "FEED_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
+        auditService.record(actorId, liveRole, "FEED_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
                 Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
                         "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
                         "assignmentRevision", expectedRevision + 1), ip);
@@ -277,6 +284,8 @@ public class AdminFeedService {
     public void setNoteHidden(UUID actorId, User.Role role, UUID reportId, boolean hidden,
                               String reason, String ip) {
         String cleanReason = requireReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         LockedReport report = lockSocialReport(reportId);
         if (report.type() != Report.TargetType.NOTE) {
             throw ApiException.of(ApiErrorCode.NOT_FOUND, "Note report not found");
@@ -305,7 +314,7 @@ public class AdminFeedService {
                     WHERE kind = 'NOTE_REPLY' AND NOT superseded AND secondary_id = ?
                     """, report.targetId());
         }
-        auditService.record(actorId, role, hidden ? "NOTE_REPORT_HIDE" : "NOTE_REPORT_UNHIDE",
+        auditService.record(actorId, liveRole, hidden ? "NOTE_REPORT_HIDE" : "NOTE_REPORT_UNHIDE",
                 "NOTE", report.targetId().toString(), cleanReason, Map.of("reportId", reportId), ip);
     }
 
@@ -345,6 +354,8 @@ public class AdminFeedService {
     @Transactional
     public void hidePost(UUID actorId, User.Role actorRole, UUID postId, String reason, String ip) {
         String cleanReason = requireReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         int updated = jdbc.update("""
                         UPDATE public_posts
                         SET hidden_at = now(), hidden_by = ?, hidden_reason = ?
@@ -362,7 +373,7 @@ public class AdminFeedService {
                     DELETE FROM activity_notifications
                     WHERE target_id = ? AND kind IN ('POST_REACTION', 'POST_COMMENT')
                     """, postId);
-            auditService.record(actorId, actorRole, "FEED_POST_HIDE", "POST", postId.toString(),
+            auditService.record(actorId, liveRole, "FEED_POST_HIDE", "POST", postId.toString(),
                     cleanReason, Map.of("reason", cleanReason), ip);
             log.info("Feed post {} hidden by {}", postId, actorId);
         }
@@ -372,6 +383,8 @@ public class AdminFeedService {
     @Transactional
     public void unhidePost(UUID actorId, User.Role actorRole, UUID postId, String reason, String ip) {
         String cleanReason = optionalReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         int updated = jdbc.update("""
                         UPDATE public_posts
                         SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL
@@ -379,7 +392,7 @@ public class AdminFeedService {
                         """, postId);
         requireTargetExists(updated, "public_posts", postId, ApiErrorCode.POST_NOT_FOUND);
         if (updated == 1) {
-            auditService.record(actorId, actorRole, "FEED_POST_UNHIDE", "POST", postId.toString(),
+            auditService.record(actorId, liveRole, "FEED_POST_UNHIDE", "POST", postId.toString(),
                     cleanReason, null, ip);
             log.info("Feed post {} unhidden by {}", postId, actorId);
         }
@@ -394,6 +407,8 @@ public class AdminFeedService {
     public void hideComment(UUID actorId, User.Role actorRole, UUID commentId, String reason,
                             String ip) {
         String cleanReason = requireReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         List<UUID> changed = jdbc.queryForList("""
                         UPDATE public_comments
                         SET hidden_at = now(), hidden_by = ?, hidden_reason = ?
@@ -417,7 +432,7 @@ public class AdminFeedService {
                         DELETE FROM activity_notifications
                         WHERE kind = 'POST_COMMENT' AND secondary_id = ?
                         """, commentId);
-        auditService.record(actorId, actorRole, "FEED_COMMENT_HIDE", "COMMENT",
+        auditService.record(actorId, liveRole, "FEED_COMMENT_HIDE", "COMMENT",
                 commentId.toString(), cleanReason, Map.of("reason", cleanReason), ip);
         log.info("Feed comment {} hidden by {}", commentId, actorId);
     }
@@ -430,6 +445,8 @@ public class AdminFeedService {
     public void unhideComment(UUID actorId, User.Role actorRole, UUID commentId, String reason,
                               String ip) {
         String cleanReason = optionalReason(reason);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         List<UUID> changed = jdbc.queryForList("""
                         UPDATE public_comments
                         SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL
@@ -442,7 +459,7 @@ public class AdminFeedService {
         }
         jdbc.update("UPDATE public_posts SET comment_count = comment_count + 1 WHERE id = ?",
                 changed.get(0));
-        auditService.record(actorId, actorRole, "FEED_COMMENT_UNHIDE", "COMMENT",
+        auditService.record(actorId, liveRole, "FEED_COMMENT_UNHIDE", "COMMENT",
                 commentId.toString(), cleanReason, null, ip);
         log.info("Feed comment {} unhidden by {}", commentId, actorId);
     }
@@ -461,7 +478,8 @@ public class AdminFeedService {
         String prelimReason = optionalReason(reason);
         Report.Status expected = parseExpectedStatus(expectedStatus);
         validateExpectedRevision(expectedRevision);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         LockedResolution report = lockResolution(reportId);
         String cleanReason = report.type() == Report.TargetType.NOTE
                 ? requireReason(reason) : prelimReason;
@@ -474,7 +492,7 @@ public class AdminFeedService {
             throw ApiException.of(ApiErrorCode.REPORT_RESOLUTION_CONFLICT,
                     "The report changed. Reload and try again");
         }
-        applyResolution(actorId, actorRole, "FEED_REPORT_RESOLVE", reportId, report.type(),
+        applyResolution(actorId, liveRole, "FEED_REPORT_RESOLVE", reportId, report.type(),
                 report.status(), report.resolutionRevision(), target, cleanReason, ip);
         log.info("Feed report {} resolved as {} by {}", reportId, target, actorId);
     }
@@ -489,7 +507,8 @@ public class AdminFeedService {
         String prelimReason = optionalReason(reason);
         Report.Status expected = parseExpectedStatus(expectedStatus);
         validateExpectedRevision(expectedRevision);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         List<LockedResolution> locked = named.query("""
                 SELECT id, target_id, target_type, status, note_revision, assignee_id,
                        assignment_revision, resolution_revision
@@ -529,7 +548,7 @@ public class AdminFeedService {
                         "The report changed. Reload and try again"));
                 continue;
             }
-            applyResolution(actorId, actorRole, "FEED_REPORT_RESOLVE", id, report.type(),
+            applyResolution(actorId, liveRole, "FEED_REPORT_RESOLVE", id, report.type(),
                     report.status(), report.resolutionRevision(), target, cleanReason, ip);
             results.add(ReportBulkResult.Item.succeeded(id, "RESOLVED"));
             log.info("Feed report {} bulk-resolved as {} by {}", id, target, actorId);
@@ -674,26 +693,6 @@ public class AdminFeedService {
         return new StaffLock(liveActor, validAssignee);
     }
 
-    private void requireLiveActor(UUID actorId, User.Role claimedRole) {
-        if (actorId == null) {
-            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
-        }
-        List<User.Role> roles = jdbc.query("""
-                SELECT role FROM users
-                WHERE id = ? AND suspended_at IS NULL AND deleted_at IS NULL FOR SHARE
-                """, (rs, row) -> User.Role.valueOf(rs.getString(1)), actorId);
-        if (roles.isEmpty()) {
-            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
-        }
-        User.Role live = roles.getFirst();
-        if (live == User.Role.USER) {
-            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
-        }
-        if (claimedRole == User.Role.ADMIN && live != User.Role.ADMIN) {
-            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
-        }
-    }
-
     /** Report timeline: workflow events plus staff notes. */
     @Transactional(readOnly = true)
     public ReportTimelineResponse timeline(UUID reportId) {
@@ -705,9 +704,10 @@ public class AdminFeedService {
     public ReportTimelineResponse.Note addNote(UUID actorId, User.Role actorRole,
                                                UUID reportId, String body, String ip) {
         ReportWorkflowSupport.cleanNoteBody(body);
-        requireLiveActor(actorId, actorRole);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
         return ReportWorkflowSupport.addNote(jdbc, auditService, FEED_TARGETS,
-                "FEED_REPORT_NOTE", actorId, actorRole, reportId, body, ip);
+                "FEED_REPORT_NOTE", actorId, liveRole, reportId, body, ip);
     }
 
     private static void validateExpectedRevision(Long expectedRevision) {
@@ -736,7 +736,9 @@ public class AdminFeedService {
      */
     @Transactional
     public String authorizeVideoPreview(UUID actorId, User.Role actorRole, UUID reportId, String ip) {
-        var consumption = rateLimitService.tryConsume("admin:feed:video:" + actorId, 20, Duration.ofMinutes(1));
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
+        var consumption = quotaStore.tryConsume("admin:feed:video:" + actorId, 20, Duration.ofMinutes(1));
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many video preview requests",
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
@@ -751,7 +753,7 @@ public class AdminFeedService {
         if (keys.isEmpty()) {
             throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
         }
-        auditService.record(actorId, actorRole, "FEED_REPORT_VIDEO_VIEW", "REPORT", reportId.toString(), null, null, ip);
+        auditService.record(actorId, liveRole, "FEED_REPORT_VIDEO_VIEW", "REPORT", reportId.toString(), null, null, ip);
         return keys.getFirst();
     }
 
