@@ -266,7 +266,7 @@ class E2eeConversationServiceTest {
     void runtimePolicyOverridesEnvAndEnforcesRequireV2() {
         E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
         when(settingsService.effectivePolicy()).thenReturn(new E2eeSettingsService.EffectivePolicy(
-                2L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null));
+                2L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null, null));
         E2eeConversationService managedService = new E2eeConversationService(
                 conversationRepository, memberRepository, userRepository, null,
                 deviceService, messageService, eventPublisher, properties, null, null, settingsService);
@@ -291,7 +291,7 @@ class E2eeConversationServiceTest {
     void serverManagedActivationEnablesAndExposesPolicyFields() {
         E2eeSettingsService settingsService = mock(E2eeSettingsService.class);
         when(settingsService.effectivePolicy()).thenReturn(new E2eeSettingsService.EffectivePolicy(
-                3L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null));
+                3L, true, Boolean.TRUE, false, true, true, Boolean.TRUE, 10, null, null, null));
         E2eeConversationService managedService = new E2eeConversationService(
                 conversationRepository, memberRepository, userRepository, null,
                 deviceService, messageService, eventPublisher, properties, null, null, settingsService);

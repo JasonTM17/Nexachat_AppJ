@@ -262,7 +262,7 @@ public class E2eeConversationService {
         boolean envDefault = e2eeProperties != null && e2eeProperties.isV1ActivationEnabled();
         return new E2eeSettingsService.EffectivePolicy(
                 0L, envDefault, null, envDefault, false, false, null,
-                E2eeDeviceService.MAX_ACTIVE_DEVICES, null, null);
+                E2eeDeviceService.MAX_ACTIVE_DEVICES, null, null, null);
     }
 
     private void enforceDirectBlockPolicyOnSet(UUID conversationId, UUID userId, boolean enabled) {

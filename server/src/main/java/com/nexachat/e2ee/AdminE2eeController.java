@@ -67,7 +67,8 @@ public class AdminE2eeController {
 
     @GetMapping
     public E2eeSettingsService.AdminSnapshot snapshot() {
-        AdminGuard.requireAdmin();
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
         return settingsService.adminSnapshot();
     }
 
@@ -96,8 +97,19 @@ public class AdminE2eeController {
             @RequestParam(defaultValue = "ENABLED") String state,
             @RequestParam(required = false) Integer version,
             @RequestParam(required = false) @Size(max = E2eeSettingsService.MAX_SEARCH_LENGTH) String q) {
-        AdminGuard.requireAdmin();
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
         return settingsService.listConversations(page, size, state, version, q);
+    }
+
+    @GetMapping("/conversations/{conversationId}")
+    public ResponseEntity<E2eeSettingsService.ConversationDetail> conversationDetail(
+            @PathVariable UUID conversationId) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.conversationDetail(conversationId));
     }
 
     @GetMapping("/devices")
@@ -106,11 +118,38 @@ public class AdminE2eeController {
             @RequestParam(defaultValue = "25") int size,
             @RequestParam(defaultValue = "ACTIVE") String status,
             @RequestParam(required = false) Boolean supportsV2,
-            @RequestParam(required = false) UUID userId) {
-        AdminGuard.requireAdmin();
+            @RequestParam(required = false) UUID userId,
+            @RequestParam(required = false) UUID deviceId,
+            @RequestParam(required = false) @Size(max = E2eeSettingsService.MAX_SEARCH_LENGTH) String q) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(settingsService.listDevices(page, size, status, supportsV2, userId));
+                .body(settingsService.listDevices(page, size, status, supportsV2, userId,
+                        deviceId, q));
+    }
+
+    @GetMapping("/over-cap")
+    public ResponseEntity<E2eeSettingsService.OverCapPage> overCap(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) @Size(max = E2eeSettingsService.MAX_SEARCH_LENGTH) String q) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.listOverCap(page, size, q));
+    }
+
+    @GetMapping("/policy/history")
+    public ResponseEntity<AdminAuditService.Page<E2eeSettingsService.PolicyHistoryEntry>> policyHistory(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.listPolicyHistory(page, size));
     }
 
     @PostMapping("/conversations/{conversationId}/disable")
@@ -127,8 +166,22 @@ public class AdminE2eeController {
 
     @GetMapping("/users/{userId}/devices")
     public List<E2eeSettingsService.DeviceMetadata> userDevices(@PathVariable UUID userId) {
-        AdminGuard.requireAdmin();
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        settingsService.requireLiveAdmin(actor.userId());
         return settingsService.listUserDevices(userId);
+    }
+
+    @PostMapping("/users/{userId}/revoke-all")
+    public ResponseEntity<E2eeSettingsService.RevokeAllResult> revokeAllDevices(
+            @PathVariable UUID userId,
+            @Valid @RequestBody ReasonRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        E2eeSettingsService.RevokeAllResult result = settingsService.adminRevokeAllDevices(
+                userId, body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(result);
     }
 
     @PostMapping("/devices/{deviceId}/revoke")

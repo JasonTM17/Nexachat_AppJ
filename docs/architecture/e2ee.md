@@ -145,16 +145,34 @@ Admin policy changes are not retroactive: `requireV2` gates new activations and
 does not reject sends in conversations already enabled at v1, and lowering
 `maxActiveDevices` only blocks new device registrations (existing active devices
 remain valid until revoked). The combined device roster of a direct chat may
-contain up to 2 × `maxActiveDevices` envelopes (maximum 40).
+contain up to 2 × `maxActiveDevices` envelopes (maximum 40). Every successful
+policy update inserts an append-only `e2ee_policy_history` row (V93) with
+revision, actor, reason and before/after JSONB snapshots, and persists
+`updated_reason` alongside `updated_by`/`updated_at`; operators read the
+newest-first history via `GET /api/v1/admin/e2ee/policy/history` (`no-store`,
+paginated).
 - **Visibility & emergency controls:** aggregate device/conversation counts
   (`GET /api/v1/admin/e2ee`), encrypted conversation metadata and emergency
   disablement (`GET /api/v1/admin/e2ee/conversations`,
   `POST /api/v1/admin/e2ee/conversations/{conversationId}/disable` — audited as
-  `E2EE_CONVERSATION_DISABLE`, historical ciphertext remains encrypted), and
-  public key SHA-256 fingerprints / device revocation
+  `E2EE_CONVERSATION_DISABLE`, historical ciphertext remains encrypted),
+  a `no-store` conversation detail drawer
+  (`GET /api/v1/admin/e2ee/conversations/{conversationId}`: type, title,
+  member/device status, fingerprint-only device metadata and revocation
+  summary; never keys, envelopes or plaintext), and public key SHA-256
+  fingerprints / device revocation
   (`GET /api/v1/admin/e2ee/users/{userId}/devices`,
+  `GET /api/v1/admin/e2ee/devices?status=&supportsV2=&userId=&deviceId=&q=`,
   `POST /api/v1/admin/e2ee/devices/{deviceId}/revoke` — audited as
-  `E2EE_DEVICE_REVOKE`).
+  `E2EE_DEVICE_REVOKE`, first revoke persists `revoked_by`/`revoke_reason`, and
+  `POST /api/v1/admin/e2ee/users/{userId}/revoke-all` — audited as
+  `E2EE_USER_DEVICES_REVOKE`, revokes all active devices under the canonical
+  user-then-devices lock order and returns `revokedCount`/`revokedDeviceIds`).
+  `GET /api/v1/admin/e2ee/over-cap` lists users above the effective
+  `maxActiveDevices` cap with safe device fingerprints. All E2EE admin
+  mutations and reads recheck a live active `ADMIN` role under `FOR SHARE`;
+  device revocation is idempotent and never overwrites the original
+  `revoked_at`/`revoked_by`/`revoke_reason`.
 - **No private keys or decryption:** the server and admin console never store,
   expose, or decrypt message content or device private keys.
 - **Release build compatibility:** `BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` and

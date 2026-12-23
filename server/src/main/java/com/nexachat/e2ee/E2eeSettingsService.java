@@ -1,5 +1,8 @@
 package com.nexachat.e2ee;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminAuthorityService;
 import com.nexachat.common.error.ApiErrorCode;
@@ -27,6 +30,8 @@ import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -62,7 +67,8 @@ public class E2eeSettingsService {
             Boolean settingsUiOverride,
             int maxActiveDevices,
             UUID updatedBy,
-            Instant updatedAt) {
+            Instant updatedAt,
+            String updatedReason) {
 
         /** True when an admin explicitly turned activation ON in DB policy. */
         public boolean serverManagedActivation() {
@@ -105,7 +111,9 @@ public class E2eeSettingsService {
             String signingKeyFingerprint,
             boolean supportsV2,
             Instant createdAt,
-            Instant revokedAt) {
+            Instant revokedAt,
+            UUID revokedBy,
+            String revokeReason) {
     }
 
     /** Global device roster row: public key fingerprints and owner display name only. */
@@ -117,7 +125,108 @@ public class E2eeSettingsService {
             String signingKeyFingerprint,
             boolean supportsV2,
             Instant createdAt,
+            Instant revokedAt,
+            UUID revokedBy,
+            String revokeReason) {
+    }
+
+    /** One immutable E2EE policy revision record with provenance and before/after state. */
+    public record PolicyHistoryEntry(
+            long id,
+            long revision,
+            UUID actorId,
+            String actorName,
+            String actorRole,
+            Map<String, Object> before,
+            Map<String, Object> after,
+            String reason,
+            Instant createdAt) {
+    }
+
+    /** Safe public device metadata shown for an over-cap user (never key material). */
+    public record OverCapDevice(
+            UUID id,
+            String fingerprint,
+            String signingKeyFingerprint,
+            boolean supportsV2,
+            Instant createdAt) {
+    }
+
+    public record OverCapUser(
+            UUID userId,
+            String userName,
+            int activeDeviceCount,
+            int overBy,
+            List<OverCapDevice> devices) {
+    }
+
+    public record OverCapPage(
+            int maxActiveDevices,
+            List<OverCapUser> items,
+            int page,
+            int size,
+            long total,
+            boolean hasMore) {
+    }
+
+    /** Result of an audited admin revoke-all for one account. */
+    public record RevokeAllResult(
+            UUID userId,
+            int revokedCount,
+            List<UUID> revokedDeviceIds,
             Instant revokedAt) {
+    }
+
+    /** Safe per-device metadata in the conversation detail drawer (fingerprints only). */
+    public record AdminDeviceView(
+            UUID id,
+            String fingerprint,
+            String signingKeyFingerprint,
+            boolean supportsV2,
+            Instant createdAt,
+            Instant revokedAt,
+            UUID revokedBy,
+            String revokeReason) {
+    }
+
+    public record ConversationMemberDevices(
+            UUID userId,
+            String displayName,
+            int activeDeviceCount,
+            int revokedDeviceCount,
+            boolean hasActiveDevice,
+            boolean allActiveSupportV2,
+            List<AdminDeviceView> devices) {
+    }
+
+    public record ConversationDeviceSummary(
+            int activeDevices,
+            int revokedDevices,
+            int v2CapableActiveDevices,
+            boolean allMembersHaveActiveDevice,
+            boolean allActiveDevicesSupportV2) {
+    }
+
+    public record ConversationRevocationSummary(
+            int revokedDevices,
+            int activeDevices,
+            int membersWithRevokedDevices,
+            Instant lastRevokedAt) {
+    }
+
+    public record ConversationDetail(
+            UUID conversationId,
+            String type,
+            String title,
+            boolean e2eeEnabled,
+            int e2eeVersion,
+            int memberCount,
+            List<ConversationMemberDevices> members,
+            ConversationDeviceSummary deviceSummary,
+            ConversationRevocationSummary revocationSummary,
+            long encryptedMessageCount,
+            Instant createdAt,
+            Instant lastMessageAt) {
     }
 
     public record MemberSummary(UUID id, String displayName) {
@@ -140,7 +249,25 @@ public class E2eeSettingsService {
             Boolean settingsUiOverride,
             int maxActiveDevices,
             UUID updatedBy,
-            Instant updatedAt) {
+            Instant updatedAt,
+            String updatedReason) {
+    }
+
+    private record OverCapRow(UUID userId, String displayName, long activeDeviceCount) {
+    }
+
+    private record ConversationRow(
+            UUID id,
+            String type,
+            String title,
+            boolean e2eeEnabled,
+            int e2eeVersion,
+            long encryptedMessageCount,
+            Instant createdAt,
+            Instant lastMessageAt) {
+    }
+
+    private record MemberRow(UUID userId, String displayName) {
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -154,6 +281,7 @@ public class E2eeSettingsService {
     private final ApplicationEventPublisher eventPublisher;
     private final AdminAuthorityService authority;
     private final Clock clock;
+    private final ObjectMapper objectMapper;
 
     @Autowired
     public E2eeSettingsService(
@@ -169,7 +297,7 @@ public class E2eeSettingsService {
             AdminAuthorityService authority) {
         this(jdbcTemplate, e2eeProperties, auditService, conversationRepository, memberRepository,
                 userRepository, deviceRepository, messageService, eventPublisher, authority,
-                Clock.systemUTC());
+                Clock.systemUTC(), new ObjectMapper());
     }
 
     E2eeSettingsService(
@@ -184,6 +312,24 @@ public class E2eeSettingsService {
             ApplicationEventPublisher eventPublisher,
             AdminAuthorityService authority,
             Clock clock) {
+        this(jdbcTemplate, e2eeProperties, auditService, conversationRepository, memberRepository,
+                userRepository, deviceRepository, messageService, eventPublisher, authority,
+                clock, new ObjectMapper());
+    }
+
+    E2eeSettingsService(
+            JdbcTemplate jdbcTemplate,
+            E2eeProperties e2eeProperties,
+            AdminAuditService auditService,
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            UserRepository userRepository,
+            E2eeDeviceRepository deviceRepository,
+            MessageService messageService,
+            ApplicationEventPublisher eventPublisher,
+            AdminAuthorityService authority,
+            Clock clock,
+            ObjectMapper objectMapper) {
         this.jdbcTemplate = jdbcTemplate;
         this.e2eeProperties = e2eeProperties;
         this.auditService = auditService;
@@ -195,6 +341,7 @@ public class E2eeSettingsService {
         this.eventPublisher = eventPublisher;
         this.authority = authority;
         this.clock = clock;
+        this.objectMapper = objectMapper;
     }
 
     @Transactional(readOnly = true)
@@ -213,7 +360,8 @@ public class E2eeSettingsService {
                 row.settingsUiOverride(),
                 clampDevices(row.maxActiveDevices()),
                 row.updatedBy(),
-                row.updatedAt());
+                row.updatedAt(),
+                row.updatedReason());
     }
 
     @Transactional(readOnly = true)
@@ -281,6 +429,7 @@ public class E2eeSettingsService {
                     "maxActiveDevices must be between " + MIN_MAX_ACTIVE_DEVICES
                             + " and " + MAX_CONFIGURABLE_DEVICES);
         }
+        requireLiveAdmin(actorId);
         EffectivePolicy before = effectivePolicy();
         int updated = jdbcTemplate.update("""
                 UPDATE e2ee_settings
@@ -290,7 +439,8 @@ public class E2eeSettingsService {
                     max_active_devices = ?,
                     revision = revision + 1,
                     updated_by = ?,
-                    updated_at = now()
+                    updated_at = now(),
+                    updated_reason = ?
                 WHERE id = 1 AND revision = ?
                 """,
                 activationEnabled,
@@ -298,6 +448,7 @@ public class E2eeSettingsService {
                 settingsUiEnabled,
                 maxActiveDevices,
                 actorId,
+                cleanReason,
                 expectedRevision);
         if (updated == 0) {
             auditService.recordAttempt(actorId, liveRole, "E2EE_SETTINGS_UPDATE",
@@ -306,6 +457,28 @@ public class E2eeSettingsService {
             throw ApiException.of(ApiErrorCode.E2EE_SETTINGS_CONFLICT,
                     "E2EE settings changed; reload and retry");
         }
+        long newRevision = expectedRevision + 1;
+        Map<String, Object> beforeState = policyState(
+                before.revision(), before.activationEnabled(), before.activationOverride(),
+                before.envActivationDefault(), before.requireV2(), before.settingsUiEnabled(),
+                before.settingsUiOverride(), before.maxActiveDevices());
+        boolean afterActivation = activationEnabled != null
+                ? activationEnabled : before.envActivationDefault();
+        Map<String, Object> afterState = policyState(
+                newRevision, afterActivation, activationEnabled, before.envActivationDefault(),
+                requireV2, Boolean.TRUE.equals(settingsUiEnabled), settingsUiEnabled,
+                maxActiveDevices);
+        jdbcTemplate.update("""
+                INSERT INTO e2ee_policy_history
+                    (revision, actor_id, actor_role, before, after, reason)
+                VALUES (?, ?, ?, ?::jsonb, ?::jsonb, ?)
+                """,
+                newRevision,
+                actorId,
+                actorRole == null ? "UNKNOWN" : actorRole.name(),
+                toJson(beforeState),
+                toJson(afterState),
+                cleanReason);
         Map<String, Object> detail = new LinkedHashMap<>();
         detail.put("beforeActivationOverride", before.activationOverride());
         detail.put("afterActivationOverride", activationEnabled);
@@ -315,7 +488,7 @@ public class E2eeSettingsService {
         detail.put("afterSettingsUiOverride", settingsUiEnabled);
         detail.put("beforeMaxActiveDevices", before.maxActiveDevices());
         detail.put("afterMaxActiveDevices", maxActiveDevices);
-        detail.put("newRevision", expectedRevision + 1);
+        detail.put("newRevision", newRevision);
         auditService.record(actorId, liveRole, "E2EE_SETTINGS_UPDATE",
                 "e2ee_settings", "1", cleanReason, detail, ip);
         return adminSnapshot();
@@ -327,7 +500,8 @@ public class E2eeSettingsService {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         return jdbcTemplate.query("""
-                SELECT id, user_id, public_key, signing_public_key, created_at, revoked_at
+                SELECT id, user_id, public_key, signing_public_key, created_at, revoked_at,
+                       revoked_by, revoke_reason
                 FROM e2ee_devices
                 WHERE user_id = ?
                 ORDER BY (revoked_at IS NOT NULL) ASC, created_at DESC, id
@@ -341,7 +515,9 @@ public class E2eeSettingsService {
                     sig == null ? null : fingerprint(sig),
                     sig != null,
                     toInstant(rs, "created_at"),
-                    toInstant(rs, "revoked_at"));
+                    toInstant(rs, "revoked_at"),
+                    rs.getObject("revoked_by", UUID.class),
+                    rs.getString("revoke_reason"));
         }, userId);
     }
 
@@ -481,6 +657,17 @@ public class E2eeSettingsService {
     @Transactional(readOnly = true)
     public AdminAuditService.Page<DeviceRosterEntry> listDevices(
             int page, int size, String status, Boolean supportsV2, UUID userId) {
+        return listDevices(page, size, status, supportsV2, userId, null, null);
+    }
+
+    /**
+     * Global roster with additional exact {@code deviceId} and free-text
+     * {@code q} filters (device UUID, owner UUID or owner display name).
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<DeviceRosterEntry> listDevices(
+            int page, int size, String status, Boolean supportsV2, UUID userId,
+            UUID deviceId, String q) {
         int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
         int safePage = Math.max(0, page);
         String statusFilter = status == null || status.isBlank()
@@ -489,6 +676,15 @@ public class E2eeSettingsService {
                 && !statusFilter.equals("ALL")) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "status must be one of ACTIVE, REVOKED, ALL");
+        }
+        String query = q == null ? "" : q.trim();
+        if (query.length() > MAX_SEARCH_LENGTH) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must be at most " + MAX_SEARCH_LENGTH + " characters");
+        }
+        if (query.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must not contain NUL bytes");
         }
         StringBuilder where = new StringBuilder("1 = 1");
         List<Object> filterArgs = new ArrayList<>();
@@ -507,6 +703,23 @@ public class E2eeSettingsService {
             where.append(" AND d.user_id = ?");
             filterArgs.add(userId);
         }
+        if (deviceId != null) {
+            where.append(" AND d.id = ?");
+            filterArgs.add(deviceId);
+        }
+        if (!query.isEmpty()) {
+            String pattern = "%" + escapeLike(query) + "%";
+            where.append("""
+                     AND (
+                        CAST(d.id AS text) ILIKE ? ESCAPE '\\'
+                        OR CAST(d.user_id AS text) ILIKE ? ESCAPE '\\'
+                        OR u.display_name ILIKE ? ESCAPE '\\'
+                     )
+                    """);
+            filterArgs.add(pattern);
+            filterArgs.add(pattern);
+            filterArgs.add(pattern);
+        }
         String from = " FROM e2ee_devices d JOIN users u ON u.id = d.user_id WHERE ";
         long total = count("SELECT count(*)" + from + where, filterArgs);
         List<Object> listArgs = new ArrayList<>(filterArgs);
@@ -514,7 +727,7 @@ public class E2eeSettingsService {
         listArgs.add((long) safePage * safeSize);
         List<DeviceRosterEntry> items = jdbcTemplate.query("""
                 SELECT d.id, d.user_id, u.display_name, d.public_key, d.signing_public_key,
-                       d.created_at, d.revoked_at
+                       d.created_at, d.revoked_at, d.revoked_by, d.revoke_reason
                 """ + from + where + "\n" + """
                 ORDER BY (d.revoked_at IS NOT NULL) ASC, d.created_at DESC, d.id
                 LIMIT ? OFFSET ?
@@ -529,15 +742,280 @@ public class E2eeSettingsService {
                     sig == null ? null : fingerprint(sig),
                     sig != null,
                     toInstant(rs, "created_at"),
-                    toInstant(rs, "revoked_at"));
+                    toInstant(rs, "revoked_at"),
+                    rs.getObject("revoked_by", UUID.class),
+                    rs.getString("revoke_reason"));
         }, listArgs.toArray());
         return new AdminAuditService.Page<>(items, safePage, safeSize, total,
                 (long) (safePage + 1) * safeSize < total);
     }
 
+    /** Users whose active device count exceeds the effective policy cap. */
+    @Transactional(readOnly = true)
+    public OverCapPage listOverCap(int page, int size, String q) {
+        int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
+        int safePage = Math.max(0, page);
+        String query = q == null ? "" : q.trim();
+        if (query.length() > MAX_SEARCH_LENGTH) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must be at most " + MAX_SEARCH_LENGTH + " characters");
+        }
+        if (query.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "q must not contain NUL bytes");
+        }
+        int maxActiveDevices = effectivePolicy().maxActiveDevices();
+        StringBuilder where = new StringBuilder("d.revoked_at IS NULL");
+        List<Object> filterArgs = new ArrayList<>();
+        if (!query.isEmpty()) {
+            String pattern = "%" + escapeLike(query) + "%";
+            where.append("""
+                     AND (
+                        CAST(d.user_id AS text) ILIKE ? ESCAPE '\\'
+                        OR u.display_name ILIKE ? ESCAPE '\\'
+                     )
+                    """);
+            filterArgs.add(pattern);
+            filterArgs.add(pattern);
+        }
+        List<Object> groupedArgs = new ArrayList<>(filterArgs);
+        groupedArgs.add(maxActiveDevices);
+        String fromAndWhere = " FROM e2ee_devices d JOIN users u ON u.id = d.user_id WHERE "
+                + where + " ";
+        long total = count("SELECT count(*) FROM (SELECT d.user_id" + fromAndWhere
+                + "GROUP BY d.user_id, u.display_name HAVING count(*) > ?) over_cap",
+                groupedArgs);
+        List<Object> listArgs = new ArrayList<>(groupedArgs);
+        listArgs.add(safeSize);
+        listArgs.add((long) safePage * safeSize);
+        List<OverCapRow> rows = jdbcTemplate.query(
+                "SELECT d.user_id, u.display_name, count(*) AS active_device_count"
+                        + fromAndWhere
+                        + "GROUP BY d.user_id, u.display_name HAVING count(*) > ? "
+                        + "ORDER BY count(*) DESC, d.user_id LIMIT ? OFFSET ?",
+                (rs, rowNum) -> new OverCapRow(
+                        rs.getObject("user_id", UUID.class),
+                        rs.getString("display_name"),
+                        rs.getLong("active_device_count")), listArgs.toArray());
+        Map<UUID, List<OverCapDevice>> devicesByUser = new LinkedHashMap<>();
+        if (!rows.isEmpty()) {
+            List<UUID> userIds = rows.stream().map(OverCapRow::userId).toList();
+            String placeholders = String.join(",", Collections.nCopies(userIds.size(), "?"));
+            jdbcTemplate.query("""
+                    SELECT id, user_id, public_key, signing_public_key, created_at
+                    FROM e2ee_devices
+                    WHERE revoked_at IS NULL AND user_id IN (""" + placeholders + """
+                    )
+                    ORDER BY user_id, created_at DESC, id
+                    """, rs -> {
+                UUID ownerId = rs.getObject("user_id", UUID.class);
+                byte[] pub = rs.getBytes("public_key");
+                byte[] sig = rs.getBytes("signing_public_key");
+                devicesByUser.computeIfAbsent(ownerId, ignored -> new ArrayList<>())
+                        .add(new OverCapDevice(
+                                rs.getObject("id", UUID.class),
+                                fingerprint(pub),
+                                sig == null ? null : fingerprint(sig),
+                                sig != null,
+                                toInstant(rs, "created_at")));
+            }, userIds.toArray());
+        }
+        List<OverCapUser> items = new ArrayList<>(rows.size());
+        for (OverCapRow row : rows) {
+            int activeCount = (int) row.activeDeviceCount();
+            items.add(new OverCapUser(
+                    row.userId(),
+                    row.displayName(),
+                    activeCount,
+                    Math.max(0, activeCount - maxActiveDevices),
+                    List.copyOf(devicesByUser.getOrDefault(row.userId(), List.of()))));
+        }
+        return new OverCapPage(maxActiveDevices, items, safePage, safeSize, total,
+                (long) (safePage + 1) * safeSize < total);
+    }
+
+    /** Paginated newest-first history of successful E2EE policy updates. */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<PolicyHistoryEntry> listPolicyHistory(int page, int size) {
+        int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
+        int safePage = Math.max(0, page);
+        long total = count("SELECT count(*) FROM e2ee_policy_history", List.of());
+        List<Object> listArgs = new ArrayList<>();
+        listArgs.add(safeSize);
+        listArgs.add((long) safePage * safeSize);
+        List<PolicyHistoryEntry> items = jdbcTemplate.query("""
+                SELECT h.id, h.revision, h.actor_id, u.display_name AS actor_name, h.actor_role,
+                       h.before::text AS before_json, h.after::text AS after_json,
+                       h.reason, h.created_at
+                FROM e2ee_policy_history h
+                LEFT JOIN users u ON u.id = h.actor_id
+                ORDER BY h.id DESC
+                LIMIT ? OFFSET ?
+                """, (rs, rowNum) -> new PolicyHistoryEntry(
+                rs.getLong("id"),
+                rs.getLong("revision"),
+                rs.getObject("actor_id", UUID.class),
+                rs.getString("actor_name"),
+                rs.getString("actor_role"),
+                parseJsonMap(rs.getString("before_json")),
+                parseJsonMap(rs.getString("after_json")),
+                rs.getString("reason"),
+                toInstant(rs, "created_at")), listArgs.toArray());
+        return new AdminAuditService.Page<>(items, safePage, safeSize, total,
+                (long) (safePage + 1) * safeSize < total);
+    }
+
+    /**
+     * Safe metadata detail for one conversation: member/device status and
+     * revocation summary, public-key fingerprints only, never key bytes,
+     * envelopes, ciphertext or plaintext.
+     */
+    @Transactional(readOnly = true)
+    public ConversationDetail conversationDetail(UUID conversationId) {
+        List<ConversationRow> conversations = jdbcTemplate.query("""
+                SELECT c.id, c.type, c.title, c.e2ee_enabled, c.e2ee_version, c.created_at,
+                       (SELECT count(*) FROM messages m
+                        WHERE m.conversation_id = c.id AND m.encryption IS NOT NULL)
+                           AS encrypted_message_count,
+                       (SELECT max(m.created_at) FROM messages m
+                        WHERE m.conversation_id = c.id) AS last_message_at
+                FROM conversations c
+                WHERE c.id = ?
+                """, (rs, rowNum) -> new ConversationRow(
+                rs.getObject("id", UUID.class),
+                rs.getString("type"),
+                rs.getString("title"),
+                rs.getBoolean("e2ee_enabled"),
+                rs.getInt("e2ee_version"),
+                rs.getLong("encrypted_message_count"),
+                toInstant(rs, "created_at"),
+                toInstant(rs, "last_message_at")), conversationId);
+        if (conversations.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
+                    "Conversation not found");
+        }
+        ConversationRow conversation = conversations.get(0);
+        List<MemberRow> memberRows = jdbcTemplate.query("""
+                SELECT cm.user_id, u.display_name
+                FROM conversation_members cm
+                JOIN users u ON u.id = cm.user_id
+                WHERE cm.conversation_id = ?
+                ORDER BY cm.user_id
+                """, (rs, rowNum) -> new MemberRow(
+                rs.getObject("user_id", UUID.class),
+                rs.getString("display_name")), conversationId);
+        Map<UUID, List<AdminDeviceView>> devicesByUser = new LinkedHashMap<>();
+        if (!memberRows.isEmpty()) {
+            List<UUID> memberIds = memberRows.stream().map(MemberRow::userId).toList();
+            String placeholders = String.join(",", Collections.nCopies(memberIds.size(), "?"));
+            jdbcTemplate.query("""
+                    SELECT id, user_id, public_key, signing_public_key, created_at, revoked_at,
+                           revoked_by, revoke_reason
+                    FROM e2ee_devices
+                    WHERE user_id IN (""" + placeholders + """
+                    )
+                    ORDER BY user_id, (revoked_at IS NOT NULL) ASC, created_at DESC, id
+                    """, rs -> {
+                UUID ownerId = rs.getObject("user_id", UUID.class);
+                byte[] pub = rs.getBytes("public_key");
+                byte[] sig = rs.getBytes("signing_public_key");
+                devicesByUser.computeIfAbsent(ownerId, ignored -> new ArrayList<>())
+                        .add(new AdminDeviceView(
+                                rs.getObject("id", UUID.class),
+                                fingerprint(pub),
+                                sig == null ? null : fingerprint(sig),
+                                sig != null,
+                                toInstant(rs, "created_at"),
+                                toInstant(rs, "revoked_at"),
+                                rs.getObject("revoked_by", UUID.class),
+                                rs.getString("revoke_reason")));
+            }, memberIds.toArray());
+        }
+        List<ConversationMemberDevices> members = new ArrayList<>(memberRows.size());
+        int totalActive = 0;
+        int totalRevoked = 0;
+        int v2CapableActive = 0;
+        int membersWithRevoked = 0;
+        int membersWithActive = 0;
+        int membersAllActiveV2 = 0;
+        Instant lastRevokedAt = null;
+        for (MemberRow member : memberRows) {
+            List<AdminDeviceView> devices = List.copyOf(
+                    devicesByUser.getOrDefault(member.userId(), List.of()));
+            int active = 0;
+            int revoked = 0;
+            boolean allActiveV2 = true;
+            for (AdminDeviceView device : devices) {
+                if (device.revokedAt() == null) {
+                    active++;
+                    if (!device.supportsV2()) {
+                        allActiveV2 = false;
+                    } else {
+                        v2CapableActive++;
+                    }
+                } else {
+                    revoked++;
+                    if (lastRevokedAt == null || device.revokedAt().isAfter(lastRevokedAt)) {
+                        lastRevokedAt = device.revokedAt();
+                    }
+                }
+            }
+            boolean hasActive = active > 0;
+            boolean memberAllActiveV2 = hasActive && allActiveV2;
+            if (hasActive) {
+                membersWithActive++;
+            }
+            if (memberAllActiveV2) {
+                membersAllActiveV2++;
+            }
+            if (revoked > 0) {
+                membersWithRevoked++;
+            }
+            totalActive += active;
+            totalRevoked += revoked;
+            members.add(new ConversationMemberDevices(
+                    member.userId(),
+                    member.displayName(),
+                    active,
+                    revoked,
+                    hasActive,
+                    memberAllActiveV2,
+                    devices));
+        }
+        boolean allMembersHaveActiveDevice = !memberRows.isEmpty()
+                && membersWithActive == memberRows.size();
+        boolean allActiveDevicesSupportV2 = totalActive > 0
+                && membersAllActiveV2 == memberRows.size();
+        ConversationDeviceSummary deviceSummary = new ConversationDeviceSummary(
+                totalActive,
+                totalRevoked,
+                v2CapableActive,
+                allMembersHaveActiveDevice,
+                allActiveDevicesSupportV2);
+        ConversationRevocationSummary revocationSummary = new ConversationRevocationSummary(
+                totalRevoked,
+                totalActive,
+                membersWithRevoked,
+                lastRevokedAt);
+        return new ConversationDetail(
+                conversation.id(),
+                conversation.type(),
+                conversation.title(),
+                conversation.e2eeEnabled(),
+                conversation.e2eeVersion(),
+                memberRows.size(),
+                List.copyOf(members),
+                deviceSummary,
+                revocationSummary,
+                conversation.encryptedMessageCount(),
+                conversation.createdAt(),
+                conversation.lastMessageAt());
+    }
+
     @Transactional
     public void adminRevokeDevice(UUID deviceId, String reason, UUID actorId, User.Role actorRole, String ip) {
         String cleanReason = requireReason(reason);
+        requireLiveAdmin(actorId);
         // Resolve the owner with a scalar query; loading the device entity before
         // the owner lock would populate the JPA L1 cache and make the later
         // findById return stale signing-key/revoked state after a concurrent
@@ -556,7 +1034,7 @@ public class E2eeSettingsService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "E2EE device not found"));
         boolean wasActive = locked.getRevokedAt() == null;
         if (wasActive) {
-            locked.revoke(Instant.now(clock));
+            locked.revoke(Instant.now(clock), actorId, cleanReason);
             deviceRepository.save(locked);
         }
         Map<String, Object> detail = new LinkedHashMap<>();
@@ -566,6 +1044,40 @@ public class E2eeSettingsService {
         detail.put("wasActive", wasActive);
         auditService.record(actorId, liveRole, "E2EE_DEVICE_REVOKE",
                 "e2ee_device", deviceId.toString(), cleanReason, detail, ip);
+    }
+
+    /**
+     * Revokes every active E2EE device of one account in canonical lock order
+     * (users row FOR UPDATE, then devices sorted by id) and records per-device
+     * provenance plus one audit row. Idempotent: zero active devices returns
+     * {@code revokedCount=0} with no writes.
+     */
+    @Transactional
+    public RevokeAllResult adminRevokeAllDevices(
+            UUID userId, String reason, UUID actorId, User.Role actorRole, String ip) {
+        String cleanReason = requireReason(reason);
+        User.Role liveRole = authority.lockActiveStaffWithUser(actorId, userId, true,
+                User.Role.ADMIN);
+        List<E2eeDevice> active = new ArrayList<>(deviceRepository.findActiveByUserId(userId));
+        active.sort(Comparator.comparing(E2eeDevice::getId));
+        Instant now = Instant.now(clock);
+        List<UUID> revokedIds = new ArrayList<>(active.size());
+        for (E2eeDevice device : active) {
+            device.revoke(now, actorId, cleanReason);
+            revokedIds.add(device.getId());
+        }
+        if (!active.isEmpty()) {
+            deviceRepository.saveAll(active);
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("userId", userId.toString());
+        detail.put("revokedCount", revokedIds.size());
+        detail.put("revokedDeviceIds",
+                revokedIds.stream().map(UUID::toString).toList());
+        auditService.record(actorId, liveRole, "E2EE_USER_DEVICES_REVOKE",
+                "e2ee_user", userId.toString(), cleanReason, detail, ip);
+        return new RevokeAllResult(userId, revokedIds.size(),
+                List.copyOf(revokedIds), now);
     }
 
     @Transactional
@@ -603,10 +1115,30 @@ public class E2eeSettingsService {
                 "conversation", conversationId.toString(), cleanReason, detail, ip);
     }
 
+    /**
+     * Live-admin recheck using the same FOR SHARE row lock pattern as the other
+     * admin mutation/reveal surfaces. Callers inside a transaction hold the
+     * share lock until commit, closing role-demotion / suspension TOCTOU.
+     */
+    public void requireLiveAdmin(UUID actorId) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
+        List<UUID> active = jdbcTemplate.query("""
+                SELECT id FROM users
+                WHERE id = ? AND role = 'ADMIN'
+                  AND suspended_at IS NULL AND deleted_at IS NULL
+                FOR SHARE
+                """, (rs, rowNum) -> rs.getObject("id", UUID.class), actorId);
+        if (active == null || active.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
+    }
+
     private SettingsRow loadRow() {
         List<SettingsRow> rows = jdbcTemplate.query("""
                 SELECT revision, activation_enabled, require_v2, settings_ui_enabled,
-                       max_active_devices, updated_by, updated_at
+                       max_active_devices, updated_by, updated_at, updated_reason
                 FROM e2ee_settings
                 WHERE id = 1
                 """, (rs, rowNum) -> {
@@ -619,12 +1151,51 @@ public class E2eeSettingsService {
                     rawUi instanceof Boolean b ? b : null,
                     rs.getInt("max_active_devices"),
                     rs.getObject("updated_by", UUID.class),
-                    toInstant(rs, "updated_at"));
+                    toInstant(rs, "updated_at"),
+                    rs.getString("updated_reason"));
         });
         if (rows.isEmpty()) {
-            return new SettingsRow(0L, null, false, null, DEFAULT_MAX_ACTIVE_DEVICES, null, null);
+            return new SettingsRow(0L, null, false, null, DEFAULT_MAX_ACTIVE_DEVICES, null, null, null);
         }
         return rows.get(0);
+    }
+
+    private static Map<String, Object> policyState(
+            long revision,
+            boolean activationEnabled,
+            Boolean activationOverride,
+            boolean envActivationDefault,
+            boolean requireV2,
+            boolean settingsUiEnabled,
+            Boolean settingsUiOverride,
+            int maxActiveDevices) {
+        Map<String, Object> state = new LinkedHashMap<>();
+        state.put("revision", revision);
+        state.put("activationEnabled", activationEnabled);
+        state.put("activationOverride", activationOverride);
+        state.put("envActivationDefault", envActivationDefault);
+        state.put("requireV2", requireV2);
+        state.put("settingsUiEnabled", settingsUiEnabled);
+        state.put("settingsUiOverride", settingsUiOverride);
+        state.put("maxActiveDevices", maxActiveDevices);
+        return state;
+    }
+
+    private String toJson(Map<String, Object> value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to serialize E2EE policy history", e);
+        }
+    }
+
+    private Map<String, Object> parseJsonMap(String raw) {
+        try {
+            return objectMapper.readValue(raw,
+                    new TypeReference<LinkedHashMap<String, Object>>() { });
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Failed to parse E2EE policy history", e);
+        }
     }
 
     private long scalar(String sql) {

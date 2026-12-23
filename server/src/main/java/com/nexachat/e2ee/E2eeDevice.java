@@ -44,6 +44,14 @@ public class E2eeDevice {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    /** Administrator who revoked the key, when revoked through the admin surface. */
+    @Column(name = "revoked_by")
+    private UUID revokedBy;
+
+    /** Audited admin reason for the revocation; null for user-initiated revocations. */
+    @Column(name = "revoke_reason", length = 500)
+    private String revokeReason;
+
     protected E2eeDevice() {
         // JPA only
     }
@@ -98,7 +106,22 @@ public class E2eeDevice {
         return revokedAt;
     }
 
+    public UUID getRevokedBy() {
+        return revokedBy;
+    }
+
+    public String getRevokeReason() {
+        return revokeReason;
+    }
+
     public void revoke(Instant at) {
+        revoke(at, null, null);
+    }
+
+    /** Revokes the key and records admin provenance when supplied. */
+    public void revoke(Instant at, UUID revokedBy, String revokeReason) {
         this.revokedAt = at;
+        this.revokedBy = revokedBy;
+        this.revokeReason = revokeReason;
     }
 }

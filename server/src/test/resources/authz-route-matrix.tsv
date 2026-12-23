@@ -366,3 +366,7 @@ POST	/api/v1/admin/mfa/totp/setup	ADMIN_STAFF	admin_staff	rest-364
 POST	/api/v1/admin/mfa/totp/confirm	ADMIN_STAFF	admin_staff	rest-365
 POST	/api/v1/admin/mfa/totp/disable	ADMIN_STAFF	admin_staff	rest-366
 POST	/api/v1/admin/mfa/status	ADMIN_STAFF	admin_staff	rest-367
+GET	/api/v1/admin/e2ee/over-cap	ADMIN_STAFF	admin_staff	rest-368
+GET	/api/v1/admin/e2ee/conversations/{conversationId}	ADMIN_STAFF	admin_staff	rest-369
+POST	/api/v1/admin/e2ee/users/{userId}/revoke-all	ADMIN_STAFF	admin_staff	rest-370
+GET	/api/v1/admin/e2ee/policy/history	ADMIN_STAFF	admin_staff	rest-371
