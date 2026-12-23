@@ -11,9 +11,13 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.config.ClientIpResolver;
 import com.nexachat.feed.FeedImageService;
+import com.nexachat.report.admin.AdminReportPage;
+import com.nexachat.report.admin.ReportBulkResult;
+import com.nexachat.report.admin.ReportTimelineResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
@@ -58,23 +62,42 @@ public class AdminFeedController {
     public record ReasonRequest(@Size(max = 500) String reason) {
     }
 
-    public record ResolveRequest(@NotBlank String status, @Size(max = 500) String reason) {
+    public record ResolveRequest(@NotBlank String status, @Size(max = 500) String reason,
+                                 @PositiveOrZero Long expectedRevision, String expectedStatus) {
     }
 
     public record AssignmentRequest(@JsonProperty(required = true) UUID assigneeId,
                                     @NotNull @PositiveOrZero Long expectedRevision) {
     }
 
+    public record NoteRequest(@NotBlank @Size(max = 2000) String body) {
+    }
+
+    public record BulkAssignRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> reportIds,
+                                    UUID assigneeId, boolean release,
+                                    @PositiveOrZero Long expectedRevision) {
+    }
+
+    public record BulkResolveRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> reportIds,
+                                     @NotBlank String status, @Size(max = 500) String reason,
+                                     @PositiveOrZero Long expectedRevision, String expectedStatus) {
+    }
+
     @GetMapping("/reports")
-    public AdminAuditService.Page<AdminFeedReportResponse> reports(
+    public ResponseEntity<AdminReportPage<AdminFeedReportResponse>> reports(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) AdminFeedService.ContentFilter content,
             @RequestParam(required = false) String assignee,
+            @RequestParam(defaultValue = "false") boolean overdue,
+            @RequestParam(required = false) Integer slaHours,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         boolean unassigned = "UNASSIGNED".equals(assignee);
-        return service.reports(status, content, assigneeId(assignee, actor.userId()), unassigned, page, size);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.reports(status, content, assigneeId(assignee, actor.userId()),
+                        unassigned, overdue, slaHours, page, size));
     }
 
     @GetMapping("/assignees")
@@ -154,8 +177,54 @@ public class AdminFeedController {
                               @Valid @RequestBody ResolveRequest body,
                               HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
-        service.resolveReport(actor.userId(), AdminGuard.role(), reportId, body.status(), body.reason(),
-                clientIp(request));
+        service.resolveReport(actor.userId(), AdminGuard.role(), reportId, body.status(),
+                body.reason(), body.expectedRevision(), body.expectedStatus(), clientIp(request));
+    }
+
+    @GetMapping("/reports/{reportId}/timeline")
+    public ResponseEntity<ReportTimelineResponse> timeline(@PathVariable UUID reportId) {
+        AdminGuard.requireStaff();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.timeline(reportId));
+    }
+
+    @PostMapping("/reports/{reportId}/notes")
+    public ResponseEntity<ReportTimelineResponse.Note> addNote(@PathVariable UUID reportId,
+                                                               @Valid @RequestBody NoteRequest body,
+                                                               HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        ReportTimelineResponse.Note note = service.addNote(actor.userId(), AdminGuard.role(),
+                reportId, body.body(), clientIp(request));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .body(note);
+    }
+
+    @PostMapping("/reports/bulk/assign")
+    public ResponseEntity<ReportBulkResult> bulkAssign(@Valid @RequestBody BulkAssignRequest body,
+                                                       HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        if (body.release() && body.assigneeId() != null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "release cannot be combined with assigneeId");
+        }
+        UUID targetAssignee = body.release()
+                ? null
+                : (body.assigneeId() == null ? actor.userId() : body.assigneeId());
+        ReportBulkResult result = service.bulkAssign(actor.userId(), AdminGuard.role(),
+                body.reportIds(), targetAssignee, body.expectedRevision(), clientIp(request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping("/reports/bulk/resolve")
+    public ResponseEntity<ReportBulkResult> bulkResolve(@Valid @RequestBody BulkResolveRequest body,
+                                                        HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        ReportBulkResult result = service.bulkResolve(actor.userId(), AdminGuard.role(),
+                body.reportIds(), body.status(), body.reason(), body.expectedRevision(),
+                body.expectedStatus(), clientIp(request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
 
     /**

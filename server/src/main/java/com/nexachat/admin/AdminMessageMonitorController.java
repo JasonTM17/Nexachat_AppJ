@@ -4,8 +4,6 @@ import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.config.ClientIpResolver;
-import com.nexachat.summary.SafetyConsentLock;
-import com.nexachat.user.UserAuthValidity;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -123,26 +121,9 @@ public class AdminMessageMonitorController {
     }
 
     private List<Body> eligibleBody(UUID sender, UUID message) {
-        List<UUID> chats = jdbc.queryForList(
-                "SELECT conversation_id FROM messages WHERE id=? AND sender_id=?", UUID.class, message, sender);
-        if (chats.isEmpty() || !SafetyConsentLock.tryScan(jdbc, chats.getFirst(), sender)) {
-            return List.of();
-        }
-        UUID chat = chats.getFirst();
-        // Preserve user -> conversation -> message lock order. The separate final SELECT
-        // gets a fresh snapshot, including opt-outs, recalls and time spent waiting.
-        if (jdbc.queryForList("SELECT id FROM users WHERE id=? AND deleted_at IS NULL FOR SHARE",
-                UUID.class, sender).isEmpty()
-                || jdbc.queryForList("SELECT id FROM conversations WHERE id=? AND NOT e2ee_enabled FOR SHARE",
-                        UUID.class, chat).isEmpty()
-                || jdbc.queryForList("SELECT id FROM messages WHERE id=? AND conversation_id=? AND sender_id=? FOR SHARE",
-                        UUID.class, message, chat, sender).isEmpty()) {
-            return List.of();
-        }
-        return jdbc.query("SELECT m.content, m.expires_at " + SOURCE +
-                        " AND m.id=? AND m.conversation_id=? AND (" + STATE + ")='AVAILABLE'",
-                (rs, i) -> new Body(rs.getString(1),
-                        rs.getTimestamp(2) == null ? null : rs.getTimestamp(2).toInstant()), sender, message, chat);
+        return AdminMessageDisclosure.eligibleBody(jdbc, sender, message).stream()
+                .map(body -> new Body(body.content(), body.expiresAt()))
+                .toList();
     }
 
     private void deny(HttpServletRequest request, UUID actor, UUID userId, UUID id, String purpose,
@@ -156,14 +137,7 @@ public class AdminMessageMonitorController {
         var principal = AdminGuard.requireAdmin();
         // The filter can cache a prior session. A concurrent revocation must win
         // before any metadata or body is returned, even when the role is unchanged.
-        List<Boolean> valid = jdbc.query("""
-                SELECT tokens_valid_after, access_token_version FROM users WHERE id=? AND role='ADMIN'
-                  AND suspended_at IS NULL AND deleted_at IS NULL FOR SHARE
-                """, (rs, i) -> UserAuthValidity.matchesAccessToken(principal.issuedAt(),
-                        principal.accessTokenVersion(), rs.getTimestamp(1) == null ? null : rs.getTimestamp(1).toInstant(),
-                        rs.getLong(2)), principal.userId());
-        if (valid.isEmpty() || !valid.getFirst() || principal.expiresAt() == null
-                || !principal.expiresAt().isAfter(Instant.now())) {
+        if (!AdminMessageDisclosure.isLiveAdmin(jdbc, principal)) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
         }
         return principal.userId();

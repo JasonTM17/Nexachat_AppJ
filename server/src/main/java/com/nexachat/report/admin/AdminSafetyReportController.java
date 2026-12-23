@@ -1,7 +1,6 @@
 package com.nexachat.report.admin;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminGuard;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -10,7 +9,9 @@ import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
@@ -40,26 +41,50 @@ import java.util.UUID;
 public class AdminSafetyReportController {
 
     private final AdminSafetyReportService service;
+    private final AdminReportEvidenceService evidenceService;
     private final ClientIpResolver clientIpResolver;
 
     public AdminSafetyReportController(AdminSafetyReportService service,
+                                       AdminReportEvidenceService evidenceService,
                                        ClientIpResolver clientIpResolver) {
         this.service = service;
+        this.evidenceService = evidenceService;
         this.clientIpResolver = clientIpResolver;
     }
 
-    public record ResolveRequest(@NotBlank String status, @Size(max = 500) String reason) {
+    public record ResolveRequest(@NotBlank String status, @Size(max = 500) String reason,
+                                 @PositiveOrZero Long expectedRevision, String expectedStatus) {
     }
 
     public record AssignmentRequest(@JsonProperty(required = true) UUID assigneeId,
                                     @NotNull @PositiveOrZero Long expectedRevision) {
     }
 
+    public record NoteRequest(@NotBlank @Size(max = 2000) String body) {
+    }
+
+    public record BulkAssignRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> reportIds,
+                                    UUID assigneeId, boolean release,
+                                    @PositiveOrZero Long expectedRevision) {
+    }
+
+    public record BulkResolveRequest(@NotEmpty @Size(max = 50) List<@NotNull UUID> reportIds,
+                                     @NotBlank String status, @Size(max = 500) String reason,
+                                     @PositiveOrZero Long expectedRevision, String expectedStatus) {
+    }
+
+    public record EvidenceRequest(
+            @NotBlank @Pattern(regexp = "FRAUD|IMPERSONATION|HARASSMENT|SECURITY") String purpose,
+            @NotBlank @Size(max = 500) String reason) {
+    }
+
     @GetMapping
-    public ResponseEntity<AdminAuditService.Page<AdminSafetyReportResponse>> reports(
+    public ResponseEntity<AdminReportPage<AdminSafetyReportResponse>> reports(
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String targetType,
             @RequestParam(required = false) String assignee,
+            @RequestParam(defaultValue = "false") boolean overdue,
+            @RequestParam(required = false) Integer slaHours,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
         JwtPrincipal actor = AdminGuard.requireStaff();
@@ -67,7 +92,7 @@ public class AdminSafetyReportController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(service.reports(status, targetType, assigneeId(assignee, actor.userId()),
-                        unassigned, page, size));
+                        unassigned, overdue, slaHours, page, size));
     }
 
     @GetMapping("/assignees")
@@ -91,7 +116,73 @@ public class AdminSafetyReportController {
                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         service.resolve(actor.userId(), AdminGuard.role(), reportId, body.status(), body.reason(),
+                body.expectedRevision(), body.expectedStatus(),
                 clientIpResolver.rateLimitClientIp(request));
+    }
+
+    @GetMapping("/{reportId}/timeline")
+    public ResponseEntity<ReportTimelineResponse> timeline(@PathVariable UUID reportId) {
+        AdminGuard.requireStaff();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.timeline(reportId));
+    }
+
+    @PostMapping("/{reportId}/notes")
+    public ResponseEntity<ReportTimelineResponse.Note> addNote(@PathVariable UUID reportId,
+                                                               @Valid @RequestBody NoteRequest body,
+                                                               HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        ReportTimelineResponse.Note note = service.addNote(actor.userId(), AdminGuard.role(),
+                reportId, body.body(), clientIpResolver.rateLimitClientIp(request));
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .cacheControl(CacheControl.noStore())
+                .body(note);
+    }
+
+    @PostMapping("/bulk/assign")
+    public ResponseEntity<ReportBulkResult> bulkAssign(@Valid @RequestBody BulkAssignRequest body,
+                                                       HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        if (body.release() && body.assigneeId() != null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "release cannot be combined with assigneeId");
+        }
+        UUID targetAssignee = body.release()
+                ? null
+                : (body.assigneeId() == null ? actor.userId() : body.assigneeId());
+        ReportBulkResult result = service.bulkAssign(actor.userId(), AdminGuard.role(),
+                body.reportIds(), targetAssignee, body.expectedRevision(),
+                clientIpResolver.rateLimitClientIp(request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    @PostMapping("/bulk/resolve")
+    public ResponseEntity<ReportBulkResult> bulkResolve(@Valid @RequestBody BulkResolveRequest body,
+                                                        HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        ReportBulkResult result = service.bulkResolve(actor.userId(), AdminGuard.role(),
+                body.reportIds(), body.status(), body.reason(), body.expectedRevision(),
+                body.expectedStatus(), clientIpResolver.rateLimitClientIp(request));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
+    }
+
+    /**
+     * Audited plaintext evidence view for a MESSAGE report. ADMIN-only with
+     * live re-check, same disclosure protections as message monitoring, and
+     * no-store response.
+     */
+    @PostMapping("/{reportId}/evidence")
+    public ResponseEntity<AdminReportEvidenceService.Evidence> evidence(
+            @PathVariable UUID reportId, @Valid @RequestBody EvidenceRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        AdminReportEvidenceService.Evidence evidence = evidenceService.viewEvidence(actor,
+                AdminGuard.role(), reportId, body.purpose(), body.reason(),
+                clientIpResolver.rateLimitClientIp(request));
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(evidence);
     }
 
     private static UUID assigneeId(String filter, UUID actorId) {

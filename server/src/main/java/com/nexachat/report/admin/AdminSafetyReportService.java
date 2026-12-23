@@ -18,6 +18,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -30,8 +33,11 @@ import java.util.UUID;
  * accept all six target types; the feed queue only sees feed targets, so
  * without this service chat/account reports had no operator surface.
  *
- * <p>Every resolution writes one {@code admin_audit_log} row in the same
- * transaction as the status update. Dismissing requires a reason.
+ * <p>Every resolution writes one {@code admin_audit_log} row and one
+ * {@code report_events} timeline row in the same transaction as the status
+ * update. Dismissing requires a reason. Resolution is optimistic on
+ * {@code resolution_revision}; a second resolve or stale revision returns
+ * {@code REPORT_RESOLUTION_CONFLICT} (409).
  */
 @Service
 public class AdminSafetyReportService {
@@ -62,7 +68,12 @@ public class AdminSafetyReportService {
                    m.seq AS target_message_seq,
                    COALESCE(c.created_at, m.created_at) AS target_created_at,
                    (m.id IS NOT NULL AND m.deleted_at IS NOT NULL) AS target_message_deleted,
-                   (m.expires_at IS NOT NULL AND m.expires_at <= now()) AS target_message_expired
+                   (m.expires_at IS NOT NULL AND m.expires_at <= now()) AS target_message_expired,
+                   r.resolved_by, resolver.display_name AS resolved_by_name, r.resolved_at,
+                   r.resolution_reason, r.resolution_revision, r.updated_at,
+                   (r.status = 'OPEN'
+                       AND r.created_at < now() - make_interval(hours => :slaHours)) AS overdue,
+                   r.created_at + make_interval(hours => :slaHours) AS sla_due_at
             """;
 
     private static final String REPORT_FROM = """
@@ -73,13 +84,36 @@ public class AdminSafetyReportService {
             LEFT JOIN messages m ON r.target_type = 'MESSAGE' AND m.id = r.target_id
             LEFT JOIN users mu ON mu.id = m.sender_id
             LEFT JOIN users assignee ON assignee.id = r.assignee_id
+            LEFT JOIN users resolver ON resolver.id = r.resolved_by
             WHERE r.target_type IN """ + SAFETY_TARGETS + "\n";
+
+    private static final String SUMMARY_SELECT = """
+            SELECT count(*) AS total_count,
+                   count(*) FILTER (WHERE r.status = 'OPEN') AS open_count,
+                   count(*) FILTER (WHERE r.status = 'REVIEWED') AS reviewed_count,
+                   count(*) FILTER (WHERE r.status = 'DISMISSED') AS dismissed_count,
+                   count(*) FILTER (WHERE r.status = 'OPEN'
+                       AND r.created_at < now() - make_interval(hours => :slaHours)) AS overdue_count,
+                   count(*) FILTER (WHERE r.status = 'OPEN' AND r.assignee_id IS NULL) AS unassigned_count
+            FROM reports r
+            WHERE r.target_type IN """ + SAFETY_TARGETS;
 
     public record Assignee(UUID userId, String displayName, User.Role role) {
     }
 
     private record LockedReport(Report.TargetType type, Report.Status status,
                                 UUID assignee, long assignmentRevision) {
+    }
+
+    private record LockedResolution(UUID id, Report.TargetType type, Report.Status status,
+                                    UUID assignee, long assignmentRevision, long resolutionRevision) {
+    }
+
+    private record BulkLockedReport(UUID id, Report.TargetType type, Report.Status status,
+                                    UUID assignee, long assignmentRevision) {
+    }
+
+    private record StaffLock(User.Role effectiveRole, boolean assigneeValid) {
     }
 
     private final JdbcTemplate jdbc;
@@ -94,9 +128,9 @@ public class AdminSafetyReportService {
 
     /** Newest-first offset page over safety reports. Feed targets are excluded. */
     @Transactional(readOnly = true)
-    public AdminAuditService.Page<AdminSafetyReportResponse> reports(
+    public AdminReportPage<AdminSafetyReportResponse> reports(
             String status, String targetType, int page, int size) {
-        return reports(status, targetType, null, false, page, size);
+        return reports(status, targetType, null, false, false, null, page, size);
     }
 
     /**
@@ -104,16 +138,30 @@ public class AdminSafetyReportService {
      * wins over {@code assigneeId}, mirroring the feed queue contract.
      */
     @Transactional(readOnly = true)
-    public AdminAuditService.Page<AdminSafetyReportResponse> reports(
+    public AdminReportPage<AdminSafetyReportResponse> reports(
             String status, String targetType, UUID assigneeId, boolean unassigned,
             int page, int size) {
+        return reports(status, targetType, assigneeId, unassigned, false, null, page, size);
+    }
+
+    /**
+     * Newest-first offset page with assignee, overdue and SLA filters plus a
+     * queue summary. {@code overdue=true} narrows to OPEN reports older than
+     * {@code slaHours} (default 24); the summary keeps queue-wide counters.
+     */
+    @Transactional(readOnly = true)
+    public AdminReportPage<AdminSafetyReportResponse> reports(
+            String status, String targetType, UUID assigneeId, boolean unassigned,
+            boolean overdue, Integer slaHours, int page, int size) {
         int pageNumber = Math.max(page, 0);
         int pageSize = size < 1 ? DEFAULT_PAGE_SIZE : Math.min(size, MAX_PAGE_SIZE);
         Report.Status statusFilter = parseStatus(status);
         Report.TargetType typeFilter = parseTargetType(targetType);
+        int effectiveSlaHours = ReportWorkflowSupport.normalizeSlaHours(slaHours);
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("limit", pageSize)
-                .addValue("offset", (long) pageNumber * pageSize);
+                .addValue("offset", (long) pageNumber * pageSize)
+                .addValue("slaHours", effectiveSlaHours);
         StringBuilder where = new StringBuilder();
         if (statusFilter != null) {
             where.append(" AND r.status = :status");
@@ -129,15 +177,24 @@ public class AdminSafetyReportService {
             where.append(" AND r.assignee_id = :assignee");
             params.addValue("assignee", assigneeId);
         }
+        if (overdue) {
+            where.append(" AND r.status = 'OPEN' AND r.created_at < now() - make_interval(hours => :slaHours)");
+        }
         String selection = REPORT_FROM + where;
         Long total = named.queryForObject("SELECT count(*) " + selection, params, Long.class);
         List<AdminSafetyReportResponse> items = named.query(
                 REPORT_COLUMNS + selection
                         + " ORDER BY r.created_at DESC, r.id DESC LIMIT :limit OFFSET :offset",
                 params, reportMapper());
+        ReportQueueSummary summary = named.queryForObject(SUMMARY_SELECT, params,
+                (rs, rowNum) -> new ReportQueueSummary(
+                        rs.getLong("open_count"), rs.getLong("reviewed_count"),
+                        rs.getLong("dismissed_count"), rs.getLong("overdue_count"),
+                        rs.getLong("unassigned_count"), rs.getLong("total_count"),
+                        effectiveSlaHours));
         long totalCount = total == null ? 0 : total;
-        return new AdminAuditService.Page<>(items, pageNumber, pageSize, totalCount,
-                ((long) pageNumber + 1) * pageSize < totalCount);
+        return new AdminReportPage<>(items, pageNumber, pageSize, totalCount,
+                ((long) pageNumber + 1) * pageSize < totalCount, summary);
     }
 
     /** Active staff who can own a safety report. */
@@ -157,16 +214,43 @@ public class AdminSafetyReportService {
      * release their own. The revision check rejects stale queue views, and the
      * audit row commits with the update.
      */
-    private record StaffLock(User.Role effectiveRole, boolean assigneeValid) {
-    }
-
     @Transactional
     public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
                        long expectedRevision, String ip) {
-        // Lock actor and assignee together in canonical UUID order (FOR SHARE)
-        // before the report row. Separate actor→assignee lock calls could
-        // deadlock with suspend/demote/account-deletion, which lock all admin
-        // rows in id order. Never lock by caller-supplied order.
+        StaffLock staff = lockStaff(actorId, role, assigneeId);
+        LockedReport report = lockReport(reportId);
+        UUID previous = report.assignee();
+        if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
+            throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
+                    "The report changed. Reload and try again");
+        }
+        if (staff.effectiveRole() == User.Role.MODERATOR && !(actorId.equals(assigneeId)
+                ? previous == null || previous.equals(actorId)
+                : assigneeId == null && actorId.equals(previous))) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Moderators can claim unassigned reports or release their own");
+        }
+        if (Objects.equals(previous, assigneeId)) {
+            return;
+        }
+        if (!staff.assigneeValid()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
+        }
+        jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1, "
+                + "updated_at = now() WHERE id = ?", assigneeId, reportId);
+        auditService.record(actorId, staff.effectiveRole(), "SAFETY_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
+                Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
+                        "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
+                        "assignmentRevision", expectedRevision + 1), ip);
+    }
+
+    /**
+     * Locks actor and assignee together in canonical UUID order (FOR SHARE)
+     * before the report row. Separate actor→assignee lock calls could
+     * deadlock with suspend/demote/account-deletion, which lock all admin
+     * rows in id order. Never lock by caller-supplied order.
+     */
+    private StaffLock lockStaff(UUID actorId, User.Role role, UUID assigneeId) {
         if (actorId == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
@@ -184,7 +268,7 @@ public class AdminSafetyReportService {
                 WHERE id IN (?, ?) AND suspended_at IS NULL AND deleted_at IS NULL
                 ORDER BY id FOR SHARE
                 """, first, second);
-        Map<UUID, User.Role> liveRoles = new java.util.HashMap<>();
+        Map<UUID, User.Role> liveRoles = new HashMap<>();
         for (Map<String, Object> row : staffRows) {
             Object id = row.get("id");
             Object liveRole = row.get("role");
@@ -205,31 +289,7 @@ public class AdminSafetyReportService {
         User.Role liveAssignee = assigneeId == null ? null : liveRoles.get(assigneeId);
         boolean validAssignee = assigneeId == null
                 || liveAssignee == User.Role.ADMIN || liveAssignee == User.Role.MODERATOR;
-        StaffLock staff = new StaffLock(liveActor, validAssignee);
-        LockedReport report = lockReport(reportId);
-        UUID previous = report.assignee();
-        if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
-            throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
-                    "The report changed. Reload and try again");
-        }
-        if (staff.effectiveRole() == User.Role.MODERATOR && !(actorId.equals(assigneeId)
-                ? previous == null || previous.equals(actorId)
-                : assigneeId == null && actorId.equals(previous))) {
-            throw ApiException.of(ApiErrorCode.FORBIDDEN,
-                    "Moderators can claim unassigned reports or release their own");
-        }
-        if (Objects.equals(previous, assigneeId)) {
-            return;
-        }
-        if (!staff.assigneeValid()) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
-        }
-        jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1 WHERE id = ?",
-                assigneeId, reportId);
-        auditService.record(actorId, staff.effectiveRole(), "SAFETY_REPORT_ASSIGN", "REPORT", reportId.toString(), null,
-                Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
-                        "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
-                        "assignmentRevision", expectedRevision + 1), ip);
+        return new StaffLock(liveActor, validAssignee);
     }
 
     private LockedReport lockReport(UUID id) {
@@ -245,41 +305,248 @@ public class AdminSafetyReportService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Report not found"));
     }
 
+    private LockedResolution lockResolution(UUID id) {
+        return jdbc.query("""
+                SELECT id, target_type, status, assignee_id, assignment_revision, resolution_revision
+                FROM reports WHERE id = ? AND target_type IN """ + SAFETY_TARGETS + " FOR UPDATE",
+                resolutionMapper(), id).stream().findFirst()
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_FOUND, "Report not found"));
+    }
+
+    private static RowMapper<LockedResolution> resolutionMapper() {
+        return (rs, row) -> new LockedResolution(
+                rs.getObject("id", UUID.class),
+                Report.TargetType.valueOf(rs.getString("target_type")),
+                Report.Status.valueOf(rs.getString("status")),
+                rs.getObject("assignee_id", UUID.class),
+                rs.getLong("assignment_revision"),
+                rs.getLong("resolution_revision"));
+    }
+
     /**
      * Resolves one safety report to {@code REVIEWED} or {@code DISMISSED}.
-     * Dismissing requires a reason; the audit row and update commit together.
+     * Dismissing requires a reason; the audit row, timeline event and update
+     * commit together. Existing clients without expectedRevision/expectedStatus
+     * still resolve OPEN reports once; any later resolve is 409.
      */
     @Transactional
     public void resolve(UUID actorId, User.Role actorRole, UUID reportId,
                         String status, String reason, String ip) {
+        resolve(actorId, actorRole, reportId, status, reason, null, null, ip);
+    }
+
+    @Transactional
+    public void resolve(UUID actorId, User.Role actorRole, UUID reportId,
+                        String status, String reason, Long expectedRevision,
+                        String expectedStatus, String ip) {
         Report.Status target = parseResolution(status);
         String cleanReason = optionalReason(reason);
         if (target == Report.Status.DISMISSED && cleanReason == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "reason is required when dismissing a report");
         }
+        Report.Status expected = parseExpectedStatus(expectedStatus);
+        validateExpectedRevision(expectedRevision);
         requireLiveActor(actorId, actorRole);
-        List<LockedReport> rows = jdbc.query("""
-                SELECT target_type, status, assignee_id, assignment_revision FROM reports
-                WHERE id = ? AND target_type IN """ + SAFETY_TARGETS + " FOR UPDATE",
-                (rs, row) -> new LockedReport(
-                        Report.TargetType.valueOf(rs.getString("target_type")),
-                        Report.Status.valueOf(rs.getString("status")),
-                        rs.getObject("assignee_id", UUID.class),
-                        rs.getLong("assignment_revision")),
-                reportId);
-        if (rows.isEmpty()) {
-            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Report not found");
-        }
-        LockedReport report = rows.getFirst();
-        jdbc.update("UPDATE reports SET status = ? WHERE id = ?", target.name(), reportId);
-        auditService.record(actorId, actorRole, "SAFETY_REPORT_RESOLVE", "REPORT",
-                reportId.toString(), cleanReason,
-                Map.of("status", target.name(),
-                        "targetType", report.type().name(),
-                        "previousStatus", report.status().name()), ip);
+        LockedResolution report = lockResolution(reportId);
+        requireResolvable(report.status(), report.resolutionRevision(), expectedRevision, expected);
+        applyResolution(actorId, actorRole, "SAFETY_REPORT_RESOLVE", reportId, report.type(),
+                report.status(), report.resolutionRevision(), target, cleanReason, ip);
         log.info("Safety report {} ({}) resolved as {} by {}",
                 reportId, report.type(), target, actorId);
+    }
+
+    /** Bulk resolve: 1..50 ids, canonical lock order, per-target results/audit rows. */
+    @Transactional
+    public ReportBulkResult bulkResolve(UUID actorId, User.Role actorRole, List<UUID> reportIds,
+                                        String status, String reason, Long expectedRevision,
+                                        String expectedStatus, String ip) {
+        List<UUID> ids = ReportWorkflowSupport.validateBulkIds(reportIds);
+        Report.Status target = parseResolution(status);
+        String cleanReason = optionalReason(reason);
+        if (target == Report.Status.DISMISSED && cleanReason == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "reason is required when dismissing a report");
+        }
+        Report.Status expected = parseExpectedStatus(expectedStatus);
+        validateExpectedRevision(expectedRevision);
+        requireLiveActor(actorId, actorRole);
+        List<LockedResolution> locked = named.query("""
+                SELECT id, target_type, status, assignee_id, assignment_revision, resolution_revision
+                FROM reports WHERE id IN (:ids) AND target_type IN """ + SAFETY_TARGETS + """
+                 ORDER BY id FOR UPDATE
+                """, new MapSqlParameterSource("ids", ids), resolutionMapper());
+        Map<UUID, LockedResolution> byId = new HashMap<>();
+        for (LockedResolution row : locked) {
+            byId.put(row.id(), row);
+        }
+        List<ReportBulkResult.Item> results = new ArrayList<>();
+        for (UUID id : ids) {
+            LockedResolution report = byId.get(id);
+            if (report == null) {
+                results.add(ReportBulkResult.Item.failed(id, "NOT_FOUND",
+                        ApiErrorCode.NOT_FOUND, "Report not found"));
+                continue;
+            }
+            if (report.status() != Report.Status.OPEN) {
+                results.add(ReportBulkResult.Item.failed(id, "CONFLICT",
+                        ApiErrorCode.REPORT_RESOLUTION_CONFLICT, "Report is already resolved"));
+                continue;
+            }
+            if ((expectedRevision != null && report.resolutionRevision() != expectedRevision)
+                    || (expected != null && report.status() != expected)) {
+                results.add(ReportBulkResult.Item.failed(id, "CONFLICT",
+                        ApiErrorCode.REPORT_RESOLUTION_CONFLICT,
+                        "The report changed. Reload and try again"));
+                continue;
+            }
+            applyResolution(actorId, actorRole, "SAFETY_REPORT_RESOLVE", id, report.type(),
+                    report.status(), report.resolutionRevision(), target, cleanReason, ip);
+            results.add(ReportBulkResult.Item.succeeded(id, "RESOLVED"));
+            log.info("Safety report {} ({}) bulk-resolved as {} by {}",
+                    id, report.type(), target, actorId);
+        }
+        return ReportBulkResult.of(results);
+    }
+
+    /** Bulk claim/assign/release: 1..50 ids, canonical lock order, per-target results. */
+    @Transactional
+    public ReportBulkResult bulkAssign(UUID actorId, User.Role role, List<UUID> reportIds,
+                                       UUID assigneeId, Long expectedRevision, String ip) {
+        List<UUID> ids = ReportWorkflowSupport.validateBulkIds(reportIds);
+        validateExpectedRevision(expectedRevision);
+        StaffLock staff = lockStaff(actorId, role, assigneeId);
+        if (!staff.assigneeValid()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
+        }
+        List<BulkLockedReport> locked = named.query("""
+                SELECT id, target_type, status, assignee_id, assignment_revision
+                FROM reports WHERE id IN (:ids) AND target_type IN """ + SAFETY_TARGETS + """
+                 ORDER BY id FOR UPDATE
+                """, new MapSqlParameterSource("ids", ids), (rs, row) -> new BulkLockedReport(
+                rs.getObject("id", UUID.class),
+                Report.TargetType.valueOf(rs.getString("target_type")),
+                Report.Status.valueOf(rs.getString("status")),
+                rs.getObject("assignee_id", UUID.class),
+                rs.getLong("assignment_revision")));
+        Map<UUID, BulkLockedReport> byId = new HashMap<>();
+        for (BulkLockedReport row : locked) {
+            byId.put(row.id(), row);
+        }
+        List<ReportBulkResult.Item> results = new ArrayList<>();
+        for (UUID id : ids) {
+            BulkLockedReport report = byId.get(id);
+            if (report == null) {
+                results.add(ReportBulkResult.Item.failed(id, "NOT_FOUND",
+                        ApiErrorCode.NOT_FOUND, "Report not found"));
+                continue;
+            }
+            UUID previous = report.assignee();
+            if (report.status() != Report.Status.OPEN
+                    || (expectedRevision != null && report.assignmentRevision() != expectedRevision)) {
+                results.add(ReportBulkResult.Item.failed(id, "CONFLICT",
+                        ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
+                        "The report changed. Reload and try again"));
+                continue;
+            }
+            if (staff.effectiveRole() == User.Role.MODERATOR && !(actorId.equals(assigneeId)
+                    ? previous == null || previous.equals(actorId)
+                    : assigneeId == null && actorId.equals(previous))) {
+                results.add(ReportBulkResult.Item.failed(id, "FORBIDDEN",
+                        ApiErrorCode.FORBIDDEN,
+                        "Moderators can claim unassigned reports or release their own"));
+                continue;
+            }
+            if (Objects.equals(previous, assigneeId)) {
+                results.add(ReportBulkResult.Item.succeeded(id, "UNCHANGED"));
+                continue;
+            }
+            jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1, "
+                    + "updated_at = now() WHERE id = ?", assigneeId, id);
+            auditService.record(actorId, staff.effectiveRole(), "SAFETY_REPORT_ASSIGN", "REPORT",
+                    id.toString(), null,
+                    Map.of("fromAssigneeId", previous == null ? "" : previous.toString(),
+                            "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
+                            "assignmentRevision", report.assignmentRevision() + 1), ip);
+            results.add(ReportBulkResult.Item.succeeded(id,
+                    assigneeId == null ? "RELEASED" : "ASSIGNED"));
+        }
+        return ReportBulkResult.of(results);
+    }
+
+    private void applyResolution(UUID actorId, User.Role actorRole, String auditAction,
+                                 UUID reportId, Report.TargetType type,
+                                 Report.Status previousStatus, long previousRevision,
+                                 Report.Status target, String cleanReason, String ip) {
+        List<Instant> updated = jdbc.query("""
+                UPDATE reports
+                SET status = ?, resolved_by = ?, resolved_at = now(), resolution_reason = ?,
+                    resolution_revision = resolution_revision + 1, updated_at = now()
+                WHERE id = ?
+                RETURNING resolved_at
+                """, (rs, row) -> {
+            OffsetDateTime value = rs.getObject(1, OffsetDateTime.class);
+            return value == null ? null : value.toInstant();
+        }, target.name(), actorId, cleanReason, reportId);
+        Instant resolvedAt = updated.isEmpty() || updated.getFirst() == null
+                ? Instant.now() : updated.getFirst();
+        long newRevision = previousRevision + 1;
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("status", target.name());
+        detail.put("targetType", type.name());
+        detail.put("previousStatus", previousStatus.name());
+        detail.put("previousRevision", previousRevision);
+        detail.put("resolutionRevision", newRevision);
+        detail.put("resolutionReason", cleanReason);
+        detail.put("resolvedBy", actorId.toString());
+        detail.put("resolvedAt", resolvedAt.toString());
+        auditService.record(actorId, actorRole, auditAction, "REPORT", reportId.toString(),
+                cleanReason, detail, ip);
+        ReportWorkflowSupport.appendResolvedEvent(jdbc, reportId, actorId, cleanReason, target,
+                previousStatus, newRevision, previousRevision);
+    }
+
+    private static void requireResolvable(Report.Status current, long revision,
+                                          Long expectedRevision, Report.Status expectedStatus) {
+        if (current != Report.Status.OPEN) {
+            throw ApiException.of(ApiErrorCode.REPORT_RESOLUTION_CONFLICT,
+                    "Report is already resolved");
+        }
+        if ((expectedRevision != null && revision != expectedRevision)
+                || (expectedStatus != null && current != expectedStatus)) {
+            throw ApiException.of(ApiErrorCode.REPORT_RESOLUTION_CONFLICT,
+                    "The report changed. Reload and try again");
+        }
+    }
+
+    private static void validateExpectedRevision(Long expectedRevision) {
+        if (expectedRevision != null && expectedRevision < 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "expectedRevision must not be negative");
+        }
+    }
+
+    private static Report.Status parseExpectedStatus(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        return parseStatus(raw);
+    }
+
+    /** Report timeline: workflow events plus staff notes. */
+    @Transactional(readOnly = true)
+    public ReportTimelineResponse timeline(UUID reportId) {
+        return ReportWorkflowSupport.timeline(jdbc, SAFETY_TARGETS, reportId);
+    }
+
+    /** Appends one staff note to the report timeline; audited. */
+    @Transactional
+    public ReportTimelineResponse.Note addNote(UUID actorId, User.Role actorRole,
+                                               UUID reportId, String body, String ip) {
+        ReportWorkflowSupport.cleanNoteBody(body);
+        requireLiveActor(actorId, actorRole);
+        return ReportWorkflowSupport.addNote(jdbc, auditService, SAFETY_TARGETS,
+                "SAFETY_REPORT_NOTE", actorId, actorRole, reportId, body, ip);
     }
 
     /**
@@ -413,7 +680,15 @@ public class AdminSafetyReportService {
                     isMessage ? rs.getObject("target_message_seq", Long.class) : null,
                     instant(rs, "target_created_at"),
                     isUser ? userDeleted : messageDeleted,
-                    isMessage && rs.getBoolean("target_message_expired"));
+                    isMessage && rs.getBoolean("target_message_expired"),
+                    rs.getObject("resolved_by", UUID.class),
+                    rs.getString("resolved_by_name"),
+                    instant(rs, "resolved_at"),
+                    rs.getString("resolution_reason"),
+                    rs.getLong("resolution_revision"),
+                    instant(rs, "updated_at"),
+                    rs.getBoolean("overdue"),
+                    instant(rs, "sla_due_at"));
         };
     }
 

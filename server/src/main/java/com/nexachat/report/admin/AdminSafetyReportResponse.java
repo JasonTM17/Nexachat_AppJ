@@ -8,9 +8,10 @@ import java.util.UUID;
 /**
  * One safety-domain abuse report ({@code USER}, {@code MESSAGE} or
  * {@code CONVERSATION}) as the staff queue needs it: the report itself, the
- * reporter, optional assignment, and a bounded snapshot of the target's
- * current state. Feed targets ({@code POST}/{@code COMMENT}/{@code NOTE})
- * stay on {@code /api/v1/admin/feed/reports}.
+ * reporter, optional assignment, resolution provenance/SLA state, and a
+ * bounded snapshot of the target's current state. Feed targets
+ * ({@code POST}/{@code COMMENT}/{@code NOTE}) stay on
+ * {@code /api/v1/admin/feed/reports}.
  *
  * <p>{@code messageSnapshot} is the evidence copy captured at submit time.
  * For E2EE messages {@code snapshotReporterProvided} is true and the text is
@@ -44,6 +45,14 @@ public record AdminSafetyReportResponse(
         Long messageSeq,
         Instant targetCreatedAt,
         boolean targetDeleted,
-        boolean targetExpired
+        boolean targetExpired,
+        UUID resolvedBy,
+        String resolvedByName,
+        Instant resolvedAt,
+        String resolutionReason,
+        long resolutionRevision,
+        Instant updatedAt,
+        boolean overdue,
+        Instant slaDueAt
 ) {
 }

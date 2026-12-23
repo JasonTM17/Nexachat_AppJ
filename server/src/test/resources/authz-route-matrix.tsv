@@ -331,3 +331,12 @@ GET	/api/v1/admin/alerts/assignees	ADMIN_STAFF	admin_staff	rest-329
 PATCH	/api/v1/admin/alerts/{alertId}/assignment	ADMIN_STAFF	admin_staff	rest-330
 GET	/api/v1/admin/moderation/queue	ADMIN_STAFF	admin_staff	rest-331
 POST	/api/v1/admin/content-safety/rescan	ADMIN_STAFF	admin_staff	rest-332
+GET	/api/v1/admin/reports/{reportId}/timeline	ADMIN_STAFF	admin_staff	rest-333
+POST	/api/v1/admin/reports/{reportId}/notes	ADMIN_STAFF	admin_staff	rest-334
+POST	/api/v1/admin/reports/bulk/assign	ADMIN_STAFF	admin_staff	rest-335
+POST	/api/v1/admin/reports/bulk/resolve	ADMIN_STAFF	admin_staff	rest-336
+POST	/api/v1/admin/reports/{reportId}/evidence	ADMIN_STAFF	admin_staff	rest-337
+GET	/api/v1/admin/feed/reports/{reportId}/timeline	ADMIN_STAFF	admin_staff	rest-338
+POST	/api/v1/admin/feed/reports/{reportId}/notes	ADMIN_STAFF	admin_staff	rest-339
+POST	/api/v1/admin/feed/reports/bulk/assign	ADMIN_STAFF	admin_staff	rest-340
+POST	/api/v1/admin/feed/reports/bulk/resolve	ADMIN_STAFF	admin_staff	rest-341
