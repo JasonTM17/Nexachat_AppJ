@@ -71,8 +71,20 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 "streakAtRisk", "wallpaperKey", "wallpaperDim",
                 "activeCallParticipants", "activeCallVideo"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
-            assertKeys(inboxMember, Set.of("userId", "displayName", "avatarUrl", "role"));
+            assertKeys(inboxMember, Set.of("userId", "displayName", "avatarUrl", "role",
+                    "lastReadSeq", "lastDeliveredSeq"));
             assertThat(inboxMember.has("phone")).as("inbox members never expose phone").isFalse();
+            if (owner.userId().toString().equals(inboxMember.path("userId").asText())) {
+                assertThat(inboxMember.has("lastReadSeq"))
+                        .as("caller's own inbox member never exposes read watermark").isFalse();
+                assertThat(inboxMember.has("lastDeliveredSeq"))
+                        .as("caller's own inbox member never exposes delivery watermark").isFalse();
+            } else {
+                assertThat(inboxMember.path("lastReadSeq").isNumber()).isTrue();
+                assertThat(inboxMember.path("lastReadSeq").asLong()).isZero();
+                assertThat(inboxMember.path("lastDeliveredSeq").isNumber()).isTrue();
+                assertThat(inboxMember.path("lastDeliveredSeq").asLong()).isZero();
+            }
         }
         assertNoSensitiveOtherUserFields(inboxGroup);
 
