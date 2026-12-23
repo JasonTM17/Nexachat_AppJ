@@ -1,5 +1,6 @@
 package com.nexachat.admin;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -7,6 +8,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -56,6 +58,11 @@ public class AlertController {
                                 @Size(max = 500) String reason) {
     }
 
+    public record AssignmentRequest(@JsonProperty(required = true) UUID assigneeId,
+                                    @NotNull @PositiveOrZero Long expectedRevision,
+                                    @Size(max = 500) String reason) {
+    }
+
     public record NoteRequest(@NotBlank @Size(max = 1000) String body) {
     }
 
@@ -93,6 +100,12 @@ public class AlertController {
                 !properties.alerts().referenceOnly());
     }
 
+    @GetMapping("/assignees")
+    public List<AlertService.Assignee> assignees() {
+        AdminGuard.requireStaff();
+        return alertService.assignees();
+    }
+
     @GetMapping("/{alertId}")
     public AlertService.AlertDetail detail(@PathVariable UUID alertId) {
         AdminGuard.requireStaff();
@@ -106,6 +119,16 @@ public class AlertController {
         JwtPrincipal actor = AdminGuard.requireStaff();
         return alertService.update(alertId, body.status(), body.assigneeId(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
+    }
+
+    @PatchMapping("/{alertId}/assignment")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void assign(@PathVariable UUID alertId,
+                       @Valid @RequestBody AssignmentRequest body,
+                       HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        alertService.assign(alertId, body.assigneeId(), body.expectedRevision(),
+                body.reason(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @PostMapping("/{alertId}/notes")

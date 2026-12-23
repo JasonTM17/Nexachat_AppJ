@@ -327,3 +327,7 @@ GET	/api/v1/admin/users/{userId}/notices	ADMIN_STAFF	admin_staff	rest-324
 POST	/api/v1/admin/users/{userId}/sessions	ADMIN_STAFF	admin_staff	rest-325
 POST	/api/v1/admin/users/{userId}/sessions/{sessionId}/revoke	ADMIN_STAFF	admin_staff	rest-326
 GET	/api/v1/admin/e2ee/devices	ADMIN_STAFF	admin_staff	rest-328
+GET	/api/v1/admin/alerts/assignees	ADMIN_STAFF	admin_staff	rest-329
+PATCH	/api/v1/admin/alerts/{alertId}/assignment	ADMIN_STAFF	admin_staff	rest-330
+GET	/api/v1/admin/moderation/queue	ADMIN_STAFF	admin_staff	rest-331
+POST	/api/v1/admin/content-safety/rescan	ADMIN_STAFF	admin_staff	rest-332

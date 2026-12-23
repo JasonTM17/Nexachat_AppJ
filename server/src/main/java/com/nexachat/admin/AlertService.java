@@ -64,11 +64,26 @@ public class AlertService {
                                long messageSeq, String category, String severity,
                                List<String> ruleNames, String snippet, boolean snippetTombstoned,
                                String status, UUID assigneeId, boolean escalated, boolean dryRun,
-                               Instant createdAt) {
+                               Instant createdAt, String resolutionReason,
+                               long assignmentRevision, String assigneeName) {
+        /** Legacy shape for callers that predate triage metadata. */
+        public AlertSummary(UUID id, UUID messageId, UUID conversationId, UUID senderId,
+                            long messageSeq, String category, String severity,
+                            List<String> ruleNames, String snippet, boolean snippetTombstoned,
+                            String status, UUID assigneeId, boolean escalated, boolean dryRun,
+                            Instant createdAt) {
+            this(id, messageId, conversationId, senderId, messageSeq, category, severity,
+                    ruleNames, snippet, snippetTombstoned, status, assigneeId, escalated, dryRun,
+                    createdAt, null, 0L, null);
+        }
     }
 
     public record AlertDetail(AlertSummary alert, List<AlertRepository.NoteRow> notes,
                               String senderDisplayName) {
+    }
+
+    /** One active staff account eligible to own alerts. */
+    public record Assignee(UUID userId, String displayName, User.Role role) {
     }
 
     public record RevealedMessage(UUID id, long seq, UUID senderId, String content,
@@ -103,12 +118,77 @@ public class AlertService {
                 alertRepository.notes(alertId), senderName);
     }
 
+    /** Active staff who can own an alert; mirrors the report assignee pickers. */
+    @Transactional(readOnly = true)
+    public List<Assignee> assignees() {
+        return jdbcTemplate.query("""
+                SELECT id, display_name, role FROM users
+                WHERE role IN ('ADMIN', 'MODERATOR') AND deleted_at IS NULL AND suspended_at IS NULL
+                ORDER BY display_name, id
+                """, (rs, row) -> new Assignee(rs.getObject("id", UUID.class),
+                rs.getString("display_name"), User.Role.valueOf(rs.getString("role"))));
+    }
+
+    /**
+     * Assigns or releases one alert under an optimistic revision guard. ADMIN
+     * and MODERATOR may assign any active staff account or unassign; the audit
+     * row commits in the same transaction as the update.
+     */
+    @Transactional
+    public AlertDetail assign(UUID alertId, UUID assigneeId, long expectedRevision, String reason,
+                              UUID actorId, User.Role actorRole, String ip) {
+        AdminText.rejectNul(reason, "reason");
+        String cleanReason = optionalReason(reason);
+        AlertRepository.AlertRow row = requireAlert(alertId);
+        if (row.assignmentRevision() != expectedRevision) {
+            throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
+                    "The alert changed. Reload and try again");
+        }
+        if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
+            // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
+            // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
+            if (jdbcTemplate.queryForList("""
+                    SELECT id FROM users
+                    WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL
+                      AND role IN ('ADMIN', 'MODERATOR')
+                    FOR SHARE
+                    """, UUID.class, assigneeId).isEmpty()) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "Assignee must be an active staff account");
+            }
+        }
+        if (java.util.Objects.equals(row.assigneeId(), assigneeId)) {
+            return detail(alertId);
+        }
+        if (!alertRepository.assignIfRevision(alertId, assigneeId, expectedRevision)) {
+            throw ApiException.of(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT,
+                    "The alert changed. Reload and try again");
+        }
+        auditService.record(actorId, actorRole, "ALERT_ASSIGN", "alert", alertId.toString(),
+                cleanReason, Map.of(
+                        "fromAssigneeId", row.assigneeId() == null ? "" : row.assigneeId().toString(),
+                        "toAssigneeId", assigneeId == null ? "" : assigneeId.toString(),
+                        "assignmentRevision", expectedRevision + 1), ip);
+        return detail(alertId);
+    }
+
     /** Status and/or assignment change; either field may be null to keep it. */
     @Transactional
     public AlertDetail update(UUID alertId, String status, UUID assigneeId, String reason,
                               UUID actorId, User.Role actorRole, String ip) {
         AdminText.rejectNul(reason, "reason");
+        if (reason != null && reason.trim().length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason must be at most 500 characters");
+        }
+        String cleanReason = optionalReason(reason);
         AlertRepository.AlertRow row = requireAlert(alertId);
+        AlertStatus next = status == null || status.isBlank() ? null : AlertStatus.parse(status);
+        boolean statusChange = next != null && next != AlertStatus.parse(row.status());
+        if (statusChange && cleanReason == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required for a status change");
+        }
         // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
         // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
         if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
@@ -123,13 +203,10 @@ public class AlertService {
             }
         }
         List<String> changes = new ArrayList<>();
-        if (status != null && !status.isBlank()) {
-            AlertStatus next = AlertStatus.parse(status);
-            if (next != AlertStatus.parse(row.status())) {
-                boolean resolved = next == AlertStatus.RESOLVED || next == AlertStatus.DISMISSED;
-                alertRepository.updateStatus(alertId, next.name(), actorId, resolved);
-                changes.add("status=" + next.name());
-            }
+        if (statusChange) {
+            boolean resolved = next == AlertStatus.RESOLVED || next == AlertStatus.DISMISSED;
+            alertRepository.updateStatus(alertId, next.name(), actorId, resolved, cleanReason);
+            changes.add("status=" + next.name());
         }
         if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
             alertRepository.assign(alertId, assigneeId);
@@ -137,7 +214,7 @@ public class AlertService {
         }
         if (!changes.isEmpty()) {
             auditService.record(actorId, actorRole, "ALERT_UPDATE", "alert", alertId.toString(),
-                    reason, Map.of("changes", String.join(",", changes)), ip);
+                    cleanReason, Map.of("changes", String.join(",", changes)), ip);
         }
         return detail(alertId);
     }
@@ -164,15 +241,24 @@ public class AlertService {
     public AlertDetail action(UUID alertId, String action, String reason,
                               UUID actorId, User.Role actorRole, String ip) {
         AdminText.rejectNul(reason, "reason");
+        if (reason == null || reason.isBlank()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required");
+        }
+        String cleanReason = optionalReason(reason);
+        if (cleanReason == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason between 1 and 500 characters is required");
+        }
         AlertRepository.AlertRow row = requireAlert(alertId);
         switch (action == null ? "" : action.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "ESCALATE" -> {
-                alertRepository.escalate(alertId, true);
+                alertRepository.escalate(alertId, true, cleanReason);
                 auditService.record(actorId, actorRole, "ALERT_ESCALATE", "alert",
-                        alertId.toString(), reason, Map.of(), ip);
+                        alertId.toString(), cleanReason, Map.of(), ip);
             }
             case "WARN_USER" -> {
-                userService.warnUser(row.senderId(), alertId, reason, actorId, actorRole, ip);
+                userService.warnUser(row.senderId(), alertId, cleanReason, actorId, actorRole, ip);
             }
             default -> throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown action");
         }
@@ -187,12 +273,17 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Between 1 and 200 non-null alert ids are required");
         }
+        AdminText.rejectNul(reason, "reason");
         if (reason == null || reason.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A dismissal reason is required");
         }
-        AdminText.rejectNul(reason, "reason");
-        int dismissed = alertRepository.bulkDismiss(ids, actorId);
+        String cleanReason = optionalReason(reason);
+        if (cleanReason == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A dismissal reason is required");
+        }
+        int dismissed = alertRepository.bulkDismiss(ids, actorId, cleanReason);
         List<String> idStrings = ids.stream().map(UUID::toString).toList();
         // Keep target_id well under PostgreSQL's 2704-byte B-tree index limit while
         // preserving exact ids in JSONB detail (and single/small batches in target_id).
@@ -201,8 +292,24 @@ public class AlertService {
                 : "bulk:" + idStrings.size() + ":" + idStrings.get(0);
         auditService.record(actorId, actorRole, "ALERT_BULK_DISMISS", "alert",
                 auditTargetId,
-                reason.trim(), Map.of("dismissed", dismissed, "alertIds", idStrings), ip);
+                cleanReason, Map.of("dismissed", dismissed, "alertIds", idStrings), ip);
         return dismissed;
+    }
+
+    /** Trims an optional reason and enforces the shared 500-character ceiling. */
+    private static String optionalReason(String reason) {
+        if (reason == null) {
+            return null;
+        }
+        String clean = reason.trim();
+        if (clean.isEmpty()) {
+            return null;
+        }
+        if (clean.length() > 500) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "A reason must be at most 500 characters");
+        }
+        return clean;
     }
 
     /**
@@ -372,7 +479,8 @@ public class AlertService {
         return new AlertSummary(row.id(), row.messageId(), row.conversationId(), row.senderId(),
                 row.messageSeq(), row.category(), row.severity(), names,
                 row.snippet(), row.snippetTombstoned(), row.status(), row.assigneeId(),
-                row.escalated(), row.dryRun(), row.createdAt());
+                row.escalated(), row.dryRun(), row.createdAt(), row.resolutionReason(),
+                row.assignmentRevision(), row.assigneeName());
     }
 
     private static Instant timestamp(java.sql.ResultSet rs, String column)

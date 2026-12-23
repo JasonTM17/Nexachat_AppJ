@@ -262,7 +262,8 @@ class AccountDeletionJdbcSupport {
                     SELECT id FROM message_alerts WHERE assignee_id = ? ORDER BY id FOR UPDATE
                 )
                 UPDATE message_alerts a
-                SET assignee_id = NULL, assigned_at = NULL, updated_at = now()
+                SET assignee_id = NULL, assigned_at = NULL,
+                    assignment_revision = a.assignment_revision + 1, updated_at = now()
                 FROM target_alerts t
                 WHERE a.id = t.id
                 """, userId);

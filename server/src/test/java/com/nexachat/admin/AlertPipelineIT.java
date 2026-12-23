@@ -331,9 +331,10 @@ class AlertPipelineIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 Map.of("status", "ACKNOWLEDGED", "assigneeId",
-                                        admin.getId().toString()))))
+                                        admin.getId().toString(), "reason", "taking the case"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.alert.status").value("ACKNOWLEDGED"));
+                .andExpect(jsonPath("$.alert.status").value("ACKNOWLEDGED"))
+                .andExpect(jsonPath("$.alert.assigneeName").value("Admin Probe"));
 
         mockMvc.perform(post("/api/v1/admin/alerts/" + alertId + "/notes")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -344,9 +345,12 @@ class AlertPipelineIT {
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "RESOLVED"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "RESOLVED", "reason", "confirmed credential sharing"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.alert.status").value("RESOLVED"));
+                .andExpect(jsonPath("$.alert.status").value("RESOLVED"))
+                .andExpect(jsonPath("$.alert.resolutionReason").value("confirmed credential sharing"))
+                .andExpect(jsonPath("$.notes[0].authorName").value("Admin Probe"));
 
         Integer auditRows = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM admin_audit_log WHERE action = 'ALERT_UPDATE' AND target_id = ?",
@@ -983,23 +987,27 @@ class AlertPipelineIT {
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "RESOLVED"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "RESOLVED", "reason", "first resolution"))))
                 .andExpect(status().isOk());
         Map<String, Object> resolved = jdbcTemplate.queryForMap(
-                "SELECT resolved_by, resolved_at FROM message_alerts WHERE id = ?", alertId);
+                "SELECT resolved_by, resolved_at, resolution_reason FROM message_alerts WHERE id = ?", alertId);
         assertThat(resolved.get("resolved_by")).isEqualTo(admin.getId());
+        assertThat(resolved.get("resolution_reason")).isEqualTo("first resolution");
 
         mockMvc.perform(patch("/api/v1/admin/alerts/" + alertId)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("status", "OPEN"))))
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("status", "OPEN", "reason", "reopen for review"))))
                 .andExpect(status().isOk());
 
         Map<String, Object> reopened = jdbcTemplate.queryForMap(
-                "SELECT status, resolved_by, resolved_at FROM message_alerts WHERE id = ?", alertId);
+                "SELECT status, resolved_by, resolved_at, resolution_reason FROM message_alerts WHERE id = ?", alertId);
         assertThat(reopened.get("status")).isEqualTo("OPEN");
         assertThat(reopened.get("resolved_by")).isNull();
         assertThat(reopened.get("resolved_at")).isNull();
+        assertThat(reopened.get("resolution_reason")).isNull();
     }
 
     @Test
