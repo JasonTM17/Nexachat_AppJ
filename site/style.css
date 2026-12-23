@@ -778,7 +778,8 @@ body.home {
   gap: 0.5rem;
 }
 
-.home-theme:not([hidden]) {
+.home-theme:not([hidden]),
+html[data-theme-toggle] .home-theme {
   display: grid;
   place-items: center;
   width: 2.75rem;
@@ -789,6 +790,9 @@ body.home {
   color: var(--text-main);
   cursor: pointer;
 }
+html[data-theme-toggle] .home-theme[hidden] {
+  display: grid !important;
+}
 .home-theme svg {
   width: 1.25rem;
   height: 1.25rem;
@@ -798,8 +802,8 @@ body.home {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.home-theme[aria-pressed="true"] .moon,
-.home-theme[aria-pressed="false"] .sun { display: none; }
+:root[data-theme="dark"] .home-theme .moon,
+:root:not([data-theme="dark"]) .home-theme .sun { display: none; }
 .home-theme:hover { background: var(--secondary-bg); }
 @media (max-width: 23rem) {
   .home-brand span { display: none; }

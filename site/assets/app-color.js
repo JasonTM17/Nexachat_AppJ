@@ -4,6 +4,27 @@
   const colors = new Set(['plum', 'indigo', 'blue', 'teal', 'green', 'amber', 'rose', 'slate']);
   const root = document.documentElement;
   const landing = root.hasAttribute?.('data-landing');
+  if (landing) root.setAttribute('data-theme-toggle', '');
+  if ((landing || root.hasAttribute?.('data-title-vi')) && typeof location !== 'undefined') {
+    const hash = String(location.hash || '');
+    const match = /^#lang-(vi|en)$/.exec(hash);
+    let initialLang = match ? match[1] : null;
+    if (!initialLang && !hash) {
+      try {
+        const primary = localStorage.getItem('nexachat-lang');
+        if (primary === 'vi' || primary === 'en') initialLang = primary;
+        else {
+          const shared = localStorage.getItem('social.language');
+          if (shared === 'vi' || shared === 'en') initialLang = shared;
+        }
+      } catch { /* Storage can be unavailable in privacy mode. */ }
+    }
+    if (initialLang) {
+      if (root.dataset) root.dataset.lang = initialLang;
+      else root.setAttribute('data-lang', initialLang);
+      root.lang = initialLang;
+    }
+  }
   // One canonical theme key is shared by the landing and Social pages; the old
   // landing-only key is still read and migrated so existing choices survive.
   const themeKey = 'social.theme.v2';

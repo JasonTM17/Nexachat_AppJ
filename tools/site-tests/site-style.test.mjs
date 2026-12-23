@@ -126,6 +126,35 @@ test('Vietnamese font faces take precedence over overlapping Latin Extended rang
   }
 });
 
+test('public fonts use fallback display, metric-adjusted fallbacks, and landing preloads', () => {
+  const fonts = readFileSync(new URL('../../site/assets/fonts/nexa-fonts.css', import.meta.url), 'utf8');
+  assert.doesNotMatch(fonts, /font-display:\s*swap;/);
+  assert.equal((fonts.match(/font-display:\s*fallback;/g) || []).length, 6);
+  for (const family of ['Manrope Fallback', 'Source Sans 3 Fallback']) {
+    const block = fonts.match(new RegExp(`font-family:\\s*'${family}';([\\s\\S]*?)\\}`))?.[1] ?? '';
+    assert.ok(block, `missing @font-face for ${family}`);
+    for (const prop of ['size-adjust:', 'ascent-override:', 'descent-override:', 'line-gap-override:']) {
+      assert.ok(block.includes(prop), `${family} must declare ${prop}`);
+    }
+  }
+  assert.match(fonts, /--nexa-font-heading:\s*Manrope,\s*"Manrope Fallback"/);
+  assert.match(fonts, /--nexa-font-text:\s*"Source Sans 3",\s*"Source Sans 3 Fallback"/);
+
+  const home = readFileSync(new URL('../../site/index.html', import.meta.url), 'utf8');
+  const cssIndex = home.indexOf('<link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">');
+  assert.ok(cssIndex > 0);
+  for (const file of [
+    'manrope-latin.woff2',
+    'manrope-vietnamese.woff2',
+    'source-sans-3-latin.woff2',
+    'source-sans-3-vietnamese.woff2',
+  ]) {
+    const tag = `<link rel="preload" as="font" type="font/woff2" href="/assets/fonts/${file}" crossorigin>`;
+    const idx = home.indexOf(tag);
+    assert.ok(idx > 0 && idx < cssIndex, `index.html must preload ${file} before nexa-fonts.css`);
+  }
+});
+
 test('public pages use Tonal Plum tokens, restrained corners, shared typography, and accessible links', () => {
   // Dark tokens
   assert.match(SITE_CSS, /--bg-color:\s*#151316;/);

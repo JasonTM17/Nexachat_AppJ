@@ -80,6 +80,7 @@ test('app color ignores unknown stored values and still works without writable s
 test('landing and public pages follow the OS dark preference before defaulting to light', () => {
   const dark = createThemeContext({ isDark: () => true });
   assert.equal(dark.root['data-theme'], 'dark', 'pre-paint dark when no preference is stored');
+  assert.equal(dark.root['data-theme-toggle'], '', 'landing exposes theme toggle slot before DOMContentLoaded');
   assert.equal(dark.sources[0].media, 'all');
   dark.listeners.DOMContentLoaded();
   assert.equal(dark.toggle.hidden, false);
@@ -92,8 +93,10 @@ test('landing and public pages follow the OS dark preference before defaulting t
 
   const publicPage = createThemeContext({ landing: false, isDark: () => true });
   assert.equal(publicPage.root['data-theme'], 'dark');
+  assert.equal(publicPage.root['data-theme-toggle'], undefined, 'non-landing pages must not set data-theme-toggle');
   const lightSystem = createThemeContext({ landing: false, isDark: () => false });
   assert.equal(lightSystem.root['data-theme'], 'light');
+  assert.match(read('site/style.css'), /html\[data-theme-toggle\] \.home-theme/);
 });
 
 test('legacy landing theme is migrated to social.theme.v2 and canonical choice wins', () => {
