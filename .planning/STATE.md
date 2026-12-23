@@ -2,16 +2,16 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-stopped_at: Completed 03-17-PLAN.md
-last_updated: "2026-12-23T11:50:06.528Z"
+status: verifying
+stopped_at: Completed 03-19-PLAN.md
+last_updated: "2026-12-23T12:13:47.370Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 30
-  completed_plans: 27
-  percent: 0
+  completed_plans: 28
+  percent: 33
 ---
 
 # Project State
@@ -25,13 +25,13 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 
 ## Current Position
 
-Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
+Phase: 03 (botfather-and-external-bot-delivery) — VERIFYING
 Plan: 19 of 19
-Status: Ready to execute
-Last activity: 2026-12-22 -- Phase 03 execution started
+Status: Phase plans complete — ready for verification
+Last activity: 2026-12-23 -- Phase 03 plans 03-01..03-19 executed with focused gates
 
-Plan execution: [===-------] 30% (8/27 milestone plans; Phase 3 0/19).
-Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approved, implementation not started.
+Plan execution: Phase 3 19/19 plans complete with focused gates (debug APK assembled; examples/docs verified).
+Phase acceptance: Phase 1 verified; Phase 2 UAT pending; Phase 3 awaiting verification and device runtime UAT.
 
 ## Accumulated Context
 
@@ -71,6 +71,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - [Phase 03]: Profile My Bots entry, native owner list and create bottom sheet reach the real management destination by UUID; fresh creation consumes the one-time receipt event and resolves the approved Vietnamese Webhook loanword in the checker allowlist.
 - [Phase 03]: Conversation Bots sheet/discovery and slash composer use dynamic installed metadata with revalidation, both orientations pass the BotFather UI contract/strings/a11y gates, and a debug APK was assembled (49,048,232 bytes, sha256 6919ef36…).
 - [Phase 03]: Integrated admission/lifecycle PostgreSQL tests and Android owner metadata/secret/recovery tests close remaining cross-surface races without production changes or duplicate coverage.
+- [Phase 03]: Runnable stdlib polling/webhook examples pass 25 contract tests; API-contract/UI/strings/a11y gates and 145 Android tests + debug APK pass; API-contract checker now parses TRACE routes (267/267) and the strings checker allows the approved VI Webhook label.
 
 ### Roadmap Evolution
 
@@ -81,20 +82,21 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 execution in progress: plans 03-01..03-18 complete with focused gates; plan 03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 plans 03-01..03-19 complete with focused gates; phase verification pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
 - No connected Android device, emulator or AVD; no runtime layout/keyboard/font/TalkBack/DPAD/restoration certification.
 - Independent original evidence confirms 176 tests; an additional 64 relationship tests retain prior reported status only. Earlier combined Maven native-memory failure recovered with bounded targeted forks; no full-lifecycle success claim.
-- Owned Phase 2 PostgreSQL test container was removed after exact ID/name/task-label validation. Java 23, Gradle and Android SDK are verified; the Phase 2 debug APK is ready. Phase 3 uses the owned disposable PostgreSQL 16 container `nexachat-botfather-03-pg` at 127.0.0.1:55448 (`nexachat_test`); Phase 3 Android build/APK and runtime gates are still pending.
+- Owned Phase 2 PostgreSQL test container was removed after exact ID/name/task-label validation. Java 23, Gradle and Android SDK are verified; the Phase 2 debug APK is ready. Phase 3 uses the owned disposable PostgreSQL 16 container `nexachat-botfather-03-pg` at 127.0.0.1:55448 (`nexachat_test`); Phase 3 debug APK assembled (49,048,232 bytes, sha256 6919ef36…); Phase 3 device/runtime gates remain pending.
+- `.env.example` bot webhook key documentation hunk is permission-blocked (`.env.*` denied in this session) and remains unapplied for the user/coordinator; docs record the key and behavior.
 - Review-fix source is integrated, but automatic approval review rejected recursive temporary-directory cleanup twice (`blocked by policy`) after a Windows long-path failure. The deregistered directory, recovery branch and uncommitted sentinel are retained; no rejected deletion was circumvented.
 - Eleven initial user file changes and both preexisting untracked E2EE files remain preserved and uncommitted.
 
 ## Session Continuity
 
-Last session: 2026-12-23T11:50:06.488Z
-Stopped at: Completed 03-18-PLAN.md
+Last session: 2026-12-23T12:13:47.281Z
+Stopped at: Completed 03-19-PLAN.md
 Resume file: None
 
 ## Performance Metrics
@@ -116,3 +118,4 @@ Resume file: None
 | Phase 03 P16 | 9m | 2 tasks | 10 files |
 | Phase 03 P17 | 28m | 2 tasks | 10 files + APK |
 | Phase 03 P18 | 22m | 2 tasks | 3 files |
+| Phase 03 P19 | 17m | 2 tasks | 12 files |

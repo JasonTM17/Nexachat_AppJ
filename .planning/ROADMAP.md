@@ -83,7 +83,7 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 
 **Plans:** 19/19 plans complete
 
-**Current scope:** Phase 3 execution in progress — plans 03-01..03-18 complete with focused gates (current debug APK assembled); plan 03-19 remains. Phase 2 device UAT remains pending.
+**Current scope:** Phase 3 plans 03-01..03-19 complete with focused gates (debug APK assembled; polling/webhook examples and docs verified); phase verification and device/runtime UAT pending. Phase 2 device UAT remains pending.
 
 | Feature group | Plans | Deliverable |
 |---|---|---|
@@ -95,80 +95,81 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 | Integration / examples / docs | 03-18–03-19 | Meaningful races, runnable external clients, configuration and evidence |
 
 **Planning artifacts:** [Research](phases/03-botfather-and-external-bot-delivery/03-RESEARCH.md), [API/schema contract](phases/03-botfather-and-external-bot-delivery/03-API-SPEC.md), [approved UI contract](phases/03-botfather-and-external-bot-delivery/03-UI-SPEC.md), [independent plan check](phases/03-botfather-and-external-bot-delivery/03-PLAN-CHECK.md).
-Plans:
+
+Plans:
 
 **Wave 1** *(depends on Phase 2 implementation)*
 
-- [ ] [03-01-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-01-PLAN.md) - Generic BOT model, SQL boundaries and registry metadata.
+- [x] [03-01-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-01-PLAN.md) - Generic BOT model, SQL boundaries and registry metadata.
 
 **Wave 2** *(blocked on Wave 1 completion)*
 
-- [ ] [03-02-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-02-PLAN.md) - Human authentication, recovery, devices and account mutations.
+- [x] [03-02-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-02-PLAN.md) - Human authentication, recovery, devices and account mutations.
 
 **Wave 3** *(blocked on Wave 2 completion)*
 
-- [ ] [03-03-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-03-PLAN.md) - Human profile/contact/block/direct/group/invite/message guards.
+- [x] [03-03-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-03-PLAN.md) - Human profile/contact/block/direct/group/invite/message guards.
 
 **Wave 4** *(blocked on Wave 3 completion)*
 
-- [ ] [03-04-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-04-PLAN.md) - Owner profiles/commands, one-time credentials and isolated Bot API getMe.
+- [x] [03-04-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-04-PLAN.md) - Owner profiles/commands, one-time credentials and isolated Bot API getMe.
 
 **Wave 5** *(blocked on Wave 4 completion)*
 
-- [ ] [03-05-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-05-PLAN.md) - Compatible discovery/install APIs and authoritative slash routing.
+- [x] [03-05-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-05-PLAN.md) - Compatible discovery/install APIs and authoritative slash routing.
 
 **Wave 6** *(blocked on Wave 5 completion)*
 
-- [ ] [03-06-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-06-PLAN.md) - Atomic update queue, current source admission and restricted replies.
+- [x] [03-06-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-06-PLAN.md) - Atomic update queue, current source admission and restricted replies.
 
 **Wave 7** *(blocked on Wave 6 completion)*
 
-- [ ] [03-07-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-07-PLAN.md) - Exclusive polling, source materialization and Bot API command methods.
+- [x] [03-07-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-07-PLAN.md) - Exclusive polling, source materialization and Bot API command methods.
 
 **Wave 8** *(blocked on Wave 7 completion)*
 
-- [ ] [03-08-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-08-PLAN.md) - Patched HTTP dependencies and bounded public HTTPS transport.
+- [x] [03-08-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-08-PLAN.md) - Patched HTTP dependencies and bounded public HTTPS transport.
 
 **Wave 9** *(blocked on Wave 8 completion)*
 
-- [ ] [03-09-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-09-PLAN.md) - Encrypted webhook secrets and owner/Bot API configuration.
+- [x] [03-09-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-09-PLAN.md) - Encrypted webhook secrets and owner/Bot API configuration.
 
 **Wave 10** *(blocked on Wave 9 completion)*
 
-- [ ] [03-10-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-10-PLAN.md) - Durable webhook worker, retries, generations and concurrency gates.
+- [x] [03-10-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-10-PLAN.md) - Durable webhook worker, retries, generations and concurrency gates.
 
 **Wave 11** *(blocked on Wave 10 completion)*
 
-- [ ] [03-11-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-11-PLAN.md) - Android owner DTOs/API/repository and typed errors.
+- [x] [03-11-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-11-PLAN.md) - Android owner DTOs/API/repository and typed errors.
 
 **Wave 12** *(blocked on Wave 11 completion)*
 
-- [ ] [03-12-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-12-PLAN.md) - Scoped owner state, command rules and transient credential/secret handling.
+- [x] [03-12-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-12-PLAN.md) - Scoped owner state, command rules and transient credential/secret handling.
 
 **Wave 13** *(blocked on Wave 12 completion)*
 
-- [ ] [03-13-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-13-PLAN.md) - Android discovery, complete installed metadata and local slash rules.
+- [x] [03-13-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-13-PLAN.md) - Android discovery, complete installed metadata and local slash rules.
 
 **Wave 14** *(blocked on Wave 13 completion)*
 
-- [ ] [03-14-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-14-PLAN.md) - Secure receipt/window/clipboard helpers and EN/VI resources.
+- [x] [03-14-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-14-PLAN.md) - Secure receipt/window/clipboard helpers and EN/VI resources.
 
 **Wave 15** *(blocked on Wave 14 completion)*
 
-- [ ] [03-15-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-15-PLAN.md) - Native owner management and connected webhook secret editor.
+- [x] [03-15-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-15-PLAN.md) - Native owner management and connected webhook secret editor.
 
 **Wave 16** *(blocked on Wave 15 completion)*
 
-- [ ] [03-16-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-16-PLAN.md) - Profile/My Bots navigation, list and connected bot creation.
+- [x] [03-16-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-16-PLAN.md) - Profile/My Bots navigation, list and connected bot creation.
 
 **Wave 17** *(blocked on Wave 16 completion)*
 
-- [ ] [03-17-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-17-PLAN.md) - Chat discovery/help/slash UI, both orientations and source/APK gates.
+- [x] [03-17-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-17-PLAN.md) - Chat discovery/help/slash UI, both orientations and source/APK gates.
 
 **Wave 18** *(blocked on Wave 17 completion)*
 
-- [ ] [03-18-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-18-PLAN.md) - Integrated cross-transport/lifecycle and Android scope regressions.
+- [x] [03-18-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-18-PLAN.md) - Integrated cross-transport/lifecycle and Android scope regressions.
 
 **Wave 19** *(blocked on Wave 18 completion)*
 
-- [ ] [03-19-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-19-PLAN.md) - Durable polling/webhook examples, API/configuration/docs and evidence.
+- [x] [03-19-PLAN.md](phases/03-botfather-and-external-bot-delivery/03-19-PLAN.md) - Durable polling/webhook examples, API/configuration/docs and evidence.

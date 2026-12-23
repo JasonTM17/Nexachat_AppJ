@@ -200,13 +200,14 @@ Environment verified: Python 3.12.5; JDK 23 (`java version "23"`); `server/pom.x
 
 ## User Setup Required
 
-- Root: apply the exact `.env.example` blank-key hunk above (or confirm it is applied) and selectively stage the new `docs/README.md`/`docker-compose.yml` hunks; do not commit those files wholesale.
-- Root: decide on the proposed one-line `check-api-contract.py` TRACE regex fix and rerun the API-contract gate.
+- **Root resolution (completed):** the `check-api-contract.py` `DOC_ROUTE` regex now includes `TRACE` (commit `f27f16e68`); re-running `python tools/checks/check-api-contract.py` passes with `checked 267 controller routes against 267 contract entries: 0 missing, 0 stale` (exit 0).
+- **Root resolution (completed):** only the new bot hunks were selectively staged and committed in `586ba75ae` (`docs/README.md` architecture guide row and `docker-compose.yml` `NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY` injection). The pre-existing user E2EE rows (`operations/e2ee-preview.vi.md`, `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED`) remain unstaged and uncommitted.
+- **Root resolution (blocked by permission):** `.env.example` could not be read or edited because the session permission settings deny the `.env.*` path. The exact blank-key hunk above remains unapplied for the user/coordinator to add; the key and behavior are documented in the owned architecture/testing docs.
 
 ## Next Phase Readiness
 
-- Runnable examples and all owned docs are committed; examples/static/Android/APK gates pass.
-- Blockers/limits: `check-api-contract.py` TRACE regex gap (exact fix provided), `.env.example` permission-blocked hunk, and pending device/02-UAT runtime acceptance remain open and were not simulated as passed.
+- Runnable examples and all owned docs are committed; examples/static/Android/APK/API-contract gates pass.
+- Open limit: `.env.example` blank-key hunk is permission-blocked and not applied; pending device/`02-UAT.md` runtime acceptance was not simulated as passed.
 
 ## Self-Check: PASSED
 
