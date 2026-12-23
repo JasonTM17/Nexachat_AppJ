@@ -13,6 +13,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -51,31 +52,57 @@ final class AdminRuntimeSettingsFixture {
                     row.updatedAt() == null ? null : Timestamp.from(row.updatedAt()));
             return List.of(mapper.mapRow(rs, 0));
         });
-        when(jdbc.update(anyString(), any(), any(), any(), any())).thenAnswer(inv -> {
+        when(jdbc.update(anyString(), any(Object[].class))).thenAnswer(inv -> {
             Object[] args = inv.getArguments();
-            String key = (String) args[1];
-            String json = (String) args[2];
-            UUID actor = (UUID) args[3];
-            Instant at = toInstant(args[4]);
-            if (fixture.rows.containsKey(key)) {
+            String sql = (String) args[0];
+            if (sql.contains("DELETE FROM admin_runtime_settings")) {
+                String key = (String) args[1];
+                long expectedRevision = ((Number) args[2]).longValue();
+                Row existing = fixture.rows.get(key);
+                if (existing != null && existing.revision() == expectedRevision) {
+                    fixture.rows.remove(key);
+                    return 1;
+                }
                 return 0;
             }
-            fixture.rows.put(key, new Row(json, 1L, actor, at));
-            return 1;
+            if (sql.contains("INSERT INTO admin_runtime_settings")) {
+                String key = (String) args[1];
+                String json = (String) args[2];
+                UUID actor = (UUID) args[3];
+                Instant at = toInstant(args[4]);
+                if (fixture.rows.containsKey(key)) {
+                    return 0;
+                }
+                fixture.rows.put(key, new Row(json, 1L, actor, at));
+                return 1;
+            }
+            if (sql.contains("UPDATE admin_runtime_settings")) {
+                String json = (String) args[1];
+                UUID actor = (UUID) args[2];
+                Instant at = toInstant(args[3]);
+                String key = (String) args[4];
+                long expectedRevision = ((Number) args[5]).longValue();
+                Row existing = fixture.rows.get(key);
+                if (existing == null || existing.revision() != expectedRevision) {
+                    return 0;
+                }
+                fixture.rows.put(key, new Row(json, existing.revision() + 1, actor, at));
+                return 1;
+            }
+            return 0;
         });
-        when(jdbc.update(anyString(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
+        // AdminLiveRole.requireActiveAdmin: treat the requested actor as an
+        // active ADMIN by default; individual tests can override this stub.
+        when(jdbc.queryForList(anyString(), eq(UUID.class), any())).thenAnswer(inv -> {
             Object[] args = inv.getArguments();
-            String json = (String) args[1];
-            UUID actor = (UUID) args[2];
-            Instant at = toInstant(args[3]);
-            String key = (String) args[4];
-            long expectedRevision = ((Number) args[5]).longValue();
-            Row existing = fixture.rows.get(key);
-            if (existing == null || existing.revision() != expectedRevision) {
-                return 0;
+            String sql = (String) args[0];
+            if (sql != null && sql.contains("role = 'ADMIN'")) {
+                Object raw = args.length > 2 ? args[2] : null;
+                Object actor = raw instanceof Object[] array && array.length > 0
+                        ? array[0] : raw;
+                return List.of((UUID) actor);
             }
-            fixture.rows.put(key, new Row(json, existing.revision() + 1, actor, at));
-            return 1;
+            return List.of();
         });
         return fixture;
     }

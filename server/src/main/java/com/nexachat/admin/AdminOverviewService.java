@@ -67,6 +67,7 @@ public class AdminOverviewService {
     private final AdminProperties properties;
     private final Path uploadsRoot;
     private final String storageProvider;
+    private final AdminOpsSettingsService opsSettingsService;
     private final Map<Integer, Cached> cache = new ConcurrentHashMap<>();
 
     public AdminOverviewService(JdbcTemplate jdbcTemplate,
@@ -76,7 +77,7 @@ public class AdminOverviewService {
                                 AdminProperties properties,
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot) {
         this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
-                "local", (ContentSafetyScanQueue) null);
+                "local", (ContentSafetyScanQueue) null, null);
     }
 
     public AdminOverviewService(JdbcTemplate jdbcTemplate,
@@ -87,7 +88,22 @@ public class AdminOverviewService {
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
                                 @Value("${nexachat.storage.provider:local}") String storageProvider) {
         this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
-                storageProvider, (ContentSafetyScanQueue) null);
+                storageProvider, (ContentSafetyScanQueue) null, null);
+    }
+
+    public AdminOverviewService(JdbcTemplate jdbcTemplate,
+                                CallRegistry callRegistry,
+                                MeterRegistry meterRegistry,
+                                AlertScanQueue scanQueue,
+                                AdminProperties properties,
+                                @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
+                                @Value("${nexachat.storage.provider:local}") String storageProvider,
+                                ObjectProvider<ContentSafetyScanQueue> contentSafetyQueueProvider) {
+        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
+                storageProvider,
+                contentSafetyQueueProvider != null
+                        ? contentSafetyQueueProvider.getIfAvailable() : null,
+                null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -98,16 +114,13 @@ public class AdminOverviewService {
                                 AdminProperties properties,
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
                                 @Value("${nexachat.storage.provider:local}") String storageProvider,
-                                ObjectProvider<ContentSafetyScanQueue> contentSafetyQueueProvider) {
-        this.jdbcTemplate = jdbcTemplate;
-        this.callRegistry = callRegistry;
-        this.meterRegistry = meterRegistry;
-        this.scanQueue = scanQueue;
-        this.contentSafetyQueue = contentSafetyQueueProvider != null
-                ? contentSafetyQueueProvider.getIfAvailable() : null;
-        this.properties = properties;
-        this.uploadsRoot = Path.of(storageRoot);
-        this.storageProvider = storageProvider != null ? storageProvider : "local";
+                                ObjectProvider<ContentSafetyScanQueue> contentSafetyQueueProvider,
+                                ObjectProvider<AdminOpsSettingsService> opsSettingsProvider) {
+        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot,
+                storageProvider,
+                contentSafetyQueueProvider != null
+                        ? contentSafetyQueueProvider.getIfAvailable() : null,
+                opsSettingsProvider != null ? opsSettingsProvider.getIfAvailable() : null);
     }
 
     private AdminOverviewService(JdbcTemplate jdbcTemplate,
@@ -117,7 +130,8 @@ public class AdminOverviewService {
                                  AdminProperties properties,
                                  String storageRoot,
                                  String storageProvider,
-                                 ContentSafetyScanQueue contentSafetyQueue) {
+                                 ContentSafetyScanQueue contentSafetyQueue,
+                                 AdminOpsSettingsService opsSettingsService) {
         this.jdbcTemplate = jdbcTemplate;
         this.callRegistry = callRegistry;
         this.meterRegistry = meterRegistry;
@@ -126,6 +140,7 @@ public class AdminOverviewService {
         this.properties = properties;
         this.uploadsRoot = Path.of(storageRoot);
         this.storageProvider = storageProvider != null ? storageProvider : "local";
+        this.opsSettingsService = opsSettingsService;
     }
 
     @Transactional(readOnly = true)
@@ -167,14 +182,35 @@ public class AdminOverviewService {
     }
 
     private QueueHealth queueHealth() {
+        // AlertScanQueue/AlertScanService honor the runtime DB override when
+        // wired, so the overview card must show those effective flags.
+        AdminOpsSettingsService.RuntimeAlertPipeline pipeline = activeAlertPipeline();
         if (scanQueue == null) {
-            return new QueueHealth(0, 0, 0, 0, alertsEnabled(), alertsDryRun());
+            return new QueueHealth(0, 0, 0, 0, pipeline.enabled(), pipeline.dryRun());
         }
         return new QueueHealth(scanQueue.depth(), scanQueue.dropped(), scanQueue.scanned(),
-                scanQueue.alertsCreated(), alertsEnabled(), alertsDryRun());
+                scanQueue.alertsCreated(), pipeline.enabled(), pipeline.dryRun());
+    }
+
+    private AdminOpsSettingsService.RuntimeAlertPipeline activeAlertPipeline() {
+        if (opsSettingsService != null) {
+            try {
+                AdminOpsSettingsService.RuntimeAlertPipeline runtime =
+                        opsSettingsService.runtimeAlertPipeline();
+                if (runtime != null) {
+                    return runtime;
+                }
+            } catch (RuntimeException ignored) {
+                // Fall back to env defaults so the dashboard never fails here.
+            }
+        }
+        return new AdminOpsSettingsService.RuntimeAlertPipeline(
+                alertsEnabled(), alertsDryRun(), alertsReferenceOnly());
     }
 
     private ContentSafetyQueueHealth contentSafetyQueueHealth() {
+        // ContentSafetyScanQueue still reads only AdminProperties, so report
+        // the flags it actually honors.
         if (contentSafetyQueue == null) {
             return new ContentSafetyQueueHealth(0, 0, 0, 0, 0, alertsEnabled(), alertsDryRun());
         }
@@ -190,6 +226,11 @@ public class AdminOverviewService {
 
     private boolean alertsDryRun() {
         return properties != null && properties.alerts() != null && properties.alerts().dryRun();
+    }
+
+    private boolean alertsReferenceOnly() {
+        return properties == null || properties.alerts() == null
+                || properties.alerts().referenceOnly();
     }
 
     /**

@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -210,6 +211,135 @@ class AdminOpsSettingsServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT);
+    }
+
+    @Test
+    void mutationsRejectAnActorWithoutLiveAdminRoleBeforeWritingOrAuditing() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        UUID nonAdmin = UUID.randomUUID();
+        when(db.jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(nonAdmin)))
+                .thenReturn(java.util.List.of());
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+
+        assertThatThrownBy(() -> service.updateAlertPipeline(
+                0L, false, false, true, "pause scanning", nonAdmin, User.Role.ADMIN, "1.2.3.4"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+        assertThatThrownBy(() -> service.updateReleaseExpectation(
+                "abcdef1", "v1.2.103", null, 0L, "release train",
+                nonAdmin, User.Role.ADMIN, "1.2.3.4"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+        assertThatThrownBy(() -> service.resetAlertPipeline(
+                0L, "restore defaults", nonAdmin, User.Role.ADMIN, "1.2.3.4"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+        assertThatThrownBy(() -> service.resetReleaseExpectation(
+                0L, "restore defaults", nonAdmin, User.Role.ADMIN, "1.2.3.4"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+        assertThat(db.rows).isEmpty();
+        verifyNoInteractions(audit);
+    }
+
+    @Test
+    void resetAlertPipelineRemovesOverrideAuditsAndRestoresInheritedDefaults() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+        UUID actor = UUID.randomUUID();
+        service.updateAlertPipeline(0L, false, true, false, "temporary kill switch",
+                actor, User.Role.ADMIN, "203.0.113.9");
+        assertThat(service.runtimeAlertPipeline())
+                .isEqualTo(new AdminOpsSettingsService.RuntimeAlertPipeline(false, true, false));
+
+        AdminOpsSettingsService.AlertPipelineSettings reset = service.resetAlertPipeline(
+                1L, "restore env defaults", actor, User.Role.ADMIN, "203.0.113.9");
+
+        assertThat(reset.enabled()).isTrue();
+        assertThat(reset.dryRun()).isFalse();
+        assertThat(reset.referenceOnly()).isTrue();
+        assertThat(reset.revision()).isZero();
+        assertThat(reset.source()).isEqualTo("defaults");
+        assertThat(reset.overrides())
+                .isEqualTo(new AdminOpsSettingsService.AlertPipelineOverrides(null, null, null));
+        assertThat(reset.updatedBy()).isNull();
+        assertThat(db.rows).doesNotContainKey(AdminOpsSettingsService.ALERT_PIPELINE_KEY);
+        assertThat(service.runtimeAlertPipeline())
+                .isEqualTo(new AdminOpsSettingsService.RuntimeAlertPipeline(true, false, true));
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN),
+                eq(AdminOpsSettingsService.AUDIT_ACTION_ALERT_PIPELINE_RESET),
+                eq("admin_runtime_settings"), eq(AdminOpsSettingsService.ALERT_PIPELINE_KEY),
+                eq("restore env defaults"), anyMap(), eq("203.0.113.9"));
+    }
+
+    @Test
+    void resetWithStaleRevisionConflictsAndMissingOverrideIsANoOp() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = service(db, properties(true, false, true), audit);
+        UUID actor = UUID.randomUUID();
+
+        AdminOpsSettingsService.AlertPipelineSettings defaults =
+                service.resetAlertPipeline(0L, "already defaults", actor, User.Role.ADMIN,
+                        "203.0.113.9");
+        assertThat(defaults.source()).isEqualTo("defaults");
+        verifyNoInteractions(audit);
+
+        service.updateAlertPipeline(0L, false, false, true, "pause scanning",
+                actor, User.Role.ADMIN, "203.0.113.9");
+        assertThatThrownBy(() -> service.resetAlertPipeline(
+                0L, "stale reset", actor, User.Role.ADMIN, "203.0.113.9"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> {
+                    ApiException ex = (ApiException) e;
+                    assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT);
+                    assertThat(ex.getHttpStatus()).isEqualTo(409);
+                });
+        verify(audit).recordAttempt(eq(actor), eq(User.Role.ADMIN),
+                eq(AdminOpsSettingsService.AUDIT_ACTION_ALERT_PIPELINE_RESET),
+                eq("admin_runtime_settings"), eq(AdminOpsSettingsService.ALERT_PIPELINE_KEY),
+                eq("stale reset"), anyMap(), eq("203.0.113.9"));
+        assertThat(db.rows.get(AdminOpsSettingsService.ALERT_PIPELINE_KEY).revision()).isEqualTo(1L);
+    }
+
+    @Test
+    void resetReleaseExpectationRestoresOwnInstanceAndAuditsStaleConflicts() {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        AdminAuditService audit = mock(AdminAuditService.class);
+        AdminOpsSettingsService service = new AdminOpsSettingsService(
+                db.jdbc, MAPPER, properties(true, false, true), audit, releaseMetadata(), clock);
+        UUID actor = UUID.randomUUID();
+        service.updateReleaseExpectation("abcdef1234567890", "v1.2.103", "v1.2.103", 0L,
+                "release train", actor, User.Role.ADMIN, "203.0.113.9");
+
+        AdminOpsSettingsService.ReleaseExpectationView reset = service.resetReleaseExpectation(
+                1L, "back to own release", actor, User.Role.ADMIN, "203.0.113.9");
+
+        assertThat(reset.sha()).isEqualTo("3d1273be4");
+        assertThat(reset.version()).isEqualTo("v1.2.102");
+        assertThat(reset.tag()).isNull();
+        assertThat(reset.source()).isEqualTo("own_instance");
+        assertThat(reset.revision()).isZero();
+        assertThat(db.rows).doesNotContainKey(AdminOpsSettingsService.EXPECTED_RELEASE_KEY);
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN),
+                eq(AdminOpsSettingsService.AUDIT_ACTION_RELEASE_EXPECTATION_RESET),
+                eq("admin_runtime_settings"), eq(AdminOpsSettingsService.EXPECTED_RELEASE_KEY),
+                eq("back to own release"), anyMap(), eq("203.0.113.9"));
+
+        service.updateReleaseExpectation(null, "v1.2.104", null, 0L,
+                "next release", actor, User.Role.ADMIN, "203.0.113.9");
+        assertThatThrownBy(() -> service.resetReleaseExpectation(
+                0L, "stale reset", actor, User.Role.ADMIN, "203.0.113.9"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(e -> assertThat(((ApiException) e).getCode())
+                        .isEqualTo(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT));
+        assertThat(db.rows.get(AdminOpsSettingsService.EXPECTED_RELEASE_KEY).revision()).isEqualTo(1L);
     }
 
     private AdminOpsSettingsService service(AdminRuntimeSettingsFixture db, AdminProperties props,

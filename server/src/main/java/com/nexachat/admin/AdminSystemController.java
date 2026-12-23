@@ -39,13 +39,14 @@ public class AdminSystemController {
     private final Path storageRoot;
     private final String storageProvider;
     private final E2eeSettingsService e2eeSettingsService;
+    private final AdminOpsSettingsService opsSettingsService;
     private final AdminProperties properties;
     private final AppInfo appInfo;
 
     public AdminSystemController(JdbcTemplate jdbcTemplate, CallRegistry callRegistry,
                                  AlertScanQueue scanQueue,
                                  @Value("${nexachat.storage.root:./data/uploads}") String storageRoot) {
-        this(jdbcTemplate, callRegistry, scanQueue, null, null, null, storageRoot, "local",
+        this(jdbcTemplate, callRegistry, scanQueue, null, null, null, null, storageRoot, "local",
                 appInfo(null));
     }
 
@@ -55,12 +56,14 @@ public class AdminSystemController {
                                  @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
                                  ObjectProvider<E2eeSettingsService> e2eeSettingsProvider,
                                  ObjectProvider<ContentSafetyScanQueue> contentSafetyQueueProvider,
+                                 ObjectProvider<AdminOpsSettingsService> opsSettingsProvider,
                                  @Value("${nexachat.storage.provider:local}") String storageProvider,
                                  AdminProperties properties,
                                  Environment environment) {
         this(jdbcTemplate, callRegistry, scanQueue,
                 contentSafetyQueueProvider != null ? contentSafetyQueueProvider.getIfAvailable() : null,
                 e2eeSettingsProvider != null ? e2eeSettingsProvider.getIfAvailable() : null,
+                opsSettingsProvider != null ? opsSettingsProvider.getIfAvailable() : null,
                 properties, storageRoot, storageProvider, appInfo(environment));
     }
 
@@ -68,11 +71,22 @@ public class AdminSystemController {
                           AlertScanQueue scanQueue, ContentSafetyScanQueue contentSafetyQueue,
                           E2eeSettingsService e2eeSettingsService, AdminProperties properties,
                           String storageRoot, String storageProvider, AppInfo appInfo) {
+        this(jdbcTemplate, callRegistry, scanQueue, contentSafetyQueue, e2eeSettingsService, null,
+                properties, storageRoot, storageProvider, appInfo);
+    }
+
+    AdminSystemController(JdbcTemplate jdbcTemplate, CallRegistry callRegistry,
+                          AlertScanQueue scanQueue, ContentSafetyScanQueue contentSafetyQueue,
+                          E2eeSettingsService e2eeSettingsService,
+                          AdminOpsSettingsService opsSettingsService,
+                          AdminProperties properties,
+                          String storageRoot, String storageProvider, AppInfo appInfo) {
         this.jdbcTemplate = jdbcTemplate;
         this.callRegistry = callRegistry;
         this.scanQueue = scanQueue;
         this.contentSafetyQueue = contentSafetyQueue;
         this.e2eeSettingsService = e2eeSettingsService;
+        this.opsSettingsService = opsSettingsService;
         this.properties = properties;
         this.storageRoot = Path.of(storageRoot);
         this.storageProvider = normalizeProvider(storageProvider);
@@ -184,14 +198,34 @@ public class AdminSystemController {
     }
 
     private AlertQueueStatus alertQueueStatus() {
-        boolean enabled = alertsEnabled();
-        boolean dryRun = alertsDryRun();
+        // The alert queue honors the runtime DB override (AdminOpsSettingsService)
+        // on its enqueue/drain hot path, so health must report those effective
+        // flags rather than stale AdminProperties defaults.
+        AdminOpsSettingsService.RuntimeAlertPipeline pipeline = activeAlertPipeline();
+        boolean enabled = pipeline.enabled();
+        boolean dryRun = pipeline.dryRun();
         if (scanQueue == null) {
             return new AlertQueueStatus(0, 0, 0, 0, 0, 0, enabled, dryRun);
         }
         return new AlertQueueStatus(scanQueue.depth(), scanQueue.dropped(), scanQueue.scanned(),
                 scanQueue.alertsCreated(), scanQueue.optOutSkips(), scanQueue.failures(),
                 enabled, dryRun);
+    }
+
+    private AdminOpsSettingsService.RuntimeAlertPipeline activeAlertPipeline() {
+        if (opsSettingsService != null) {
+            try {
+                AdminOpsSettingsService.RuntimeAlertPipeline runtime =
+                        opsSettingsService.runtimeAlertPipeline();
+                if (runtime != null) {
+                    return runtime;
+                }
+            } catch (RuntimeException ignored) {
+                // Fall back to the static env defaults so health never fails here.
+            }
+        }
+        return new AdminOpsSettingsService.RuntimeAlertPipeline(
+                alertsEnabled(), alertsDryRun(), alertsReferenceOnly());
     }
 
     private ServiceStatus alertPipelineStatus(AlertQueueStatus queue) {
@@ -205,6 +239,8 @@ public class AdminSystemController {
     }
 
     private ContentSafetyQueueStatus contentSafetyQueueStatus() {
+        // ContentSafetyScanQueue currently reads only AdminProperties on its
+        // drain path, so these flags mirror what it actually honors.
         boolean enabled = alertsEnabled();
         boolean dryRun = alertsDryRun();
         if (contentSafetyQueue == null) {
@@ -240,6 +276,11 @@ public class AdminSystemController {
 
     private boolean alertsDryRun() {
         return properties != null && properties.alerts() != null && properties.alerts().dryRun();
+    }
+
+    private boolean alertsReferenceOnly() {
+        return properties == null || properties.alerts() == null
+                || properties.alerts().referenceOnly();
     }
 
     private ServiceStatus e2eeStatus() {

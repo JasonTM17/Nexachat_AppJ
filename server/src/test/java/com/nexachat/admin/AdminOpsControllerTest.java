@@ -118,6 +118,54 @@ class AdminOpsControllerTest {
     }
 
     @Test
+    void resetEndpointsRequireAdminAndReturnNoStore() {
+        signIn(User.Role.MODERATOR);
+        assertThatThrownBy(() -> controller.resetAlertPipeline(
+                new AdminOpsController.ResetSettingsRequest(1L, "restore defaults"),
+                mock(HttpServletRequest.class)))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+        assertThatThrownBy(() -> controller.resetReleaseExpectation(
+                new AdminOpsController.ResetSettingsRequest(1L, "restore defaults"),
+                mock(HttpServletRequest.class)))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.NOT_ADMIN);
+
+        UUID adminId = signIn(User.Role.ADMIN);
+        when(clientIpResolver.rateLimitClientIp(any())).thenReturn("203.0.113.9");
+        AdminOpsSettingsService.AlertPipelineSettings defaults =
+                new AdminOpsSettingsService.AlertPipelineSettings(
+                        true, false, true, 0L, "defaults",
+                        new AdminOpsSettingsService.AlertPipelineOverrides(null, null, null),
+                        new AdminOpsSettingsService.AlertPipelineDefaults(true, false, true),
+                        null, null);
+        when(settingsService.resetAlertPipeline(eq(1L), eq("restore defaults"), eq(adminId),
+                eq(User.Role.ADMIN), eq("203.0.113.9"))).thenReturn(defaults);
+        ResponseEntity<AdminOpsSettingsService.AlertPipelineSettings> alertResponse =
+                controller.resetAlertPipeline(
+                        new AdminOpsController.ResetSettingsRequest(1L, "restore defaults"),
+                        mock(HttpServletRequest.class));
+        assertThat(alertResponse.getStatusCode().value()).isEqualTo(200);
+        assertThat(alertResponse.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(alertResponse.getBody()).isSameAs(defaults);
+
+        AdminOpsSettingsService.ReleaseExpectationView own =
+                new AdminOpsSettingsService.ReleaseExpectationView(
+                        "3d1273be4", "v1.2.102", null, 0L, "own_instance", null, null);
+        when(settingsService.resetReleaseExpectation(eq(1L), eq("restore defaults"), eq(adminId),
+                eq(User.Role.ADMIN), eq("203.0.113.9"))).thenReturn(own);
+        ResponseEntity<AdminOpsSettingsService.ReleaseExpectationView> releaseResponse =
+                controller.resetReleaseExpectation(
+                        new AdminOpsController.ResetSettingsRequest(1L, "restore defaults"),
+                        mock(HttpServletRequest.class));
+        assertThat(releaseResponse.getStatusCode().value()).isEqualTo(200);
+        assertThat(releaseResponse.getHeaders().getCacheControl()).isEqualTo("no-store");
+        assertThat(releaseResponse.getBody()).isSameAs(own);
+    }
+
+    @Test
     void anonymousCallerFailsClosed() {
         assertThatThrownBy(controller::status)
                 .isInstanceOf(ApiException.class)

@@ -165,13 +165,54 @@ class AdminSystemControllerTest {
         AdminSystemController controller = new AdminSystemController(
                 jdbcTemplate, callRegistry, scanQueue, contentSafetyQueue, null,
                 properties(false, false), "uploads", "local", app());
-
         AdminSystemController.SystemHealth health = controller.health();
 
         assertThat(health.alertQueue().enabled()).isFalse();
         assertThat(health.contentSafetyQueue().enabled()).isFalse();
         assertThat(service(health, "alert-pipeline").status()).isEqualTo("DEGRADED");
         assertThat(service(health, "content-safety-pipeline").status()).isEqualTo("DEGRADED");
+    }
+
+    @Test
+    void alertQueueReportsEffectiveRuntimeOverrideWhileContentQueueStaysOnProperties() {
+        signInAsAdmin();
+        stubUpstreamServiceChecks();
+        AdminOpsSettingsService runtimeSettings = org.mockito.Mockito.mock(
+                AdminOpsSettingsService.class);
+        when(runtimeSettings.runtimeAlertPipeline()).thenReturn(
+                new AdminOpsSettingsService.RuntimeAlertPipeline(false, true, false));
+        // Env defaults say enabled=true, dryRun=false; the runtime override wins for the alert queue.
+        AdminSystemController controller = new AdminSystemController(
+                jdbcTemplate, callRegistry, scanQueue, contentSafetyQueue, null,
+                runtimeSettings, properties(true, false), "uploads", "local", app());
+
+        AdminSystemController.SystemHealth health = controller.health();
+
+        assertThat(health.alertQueue().enabled()).isFalse();
+        assertThat(health.alertQueue().dryRun()).isTrue();
+        assertThat(service(health, "alert-pipeline").status()).isEqualTo("DEGRADED");
+        // ContentSafetyScanQueue still reads AdminProperties directly, so its card reports that.
+        assertThat(health.contentSafetyQueue().enabled()).isTrue();
+        assertThat(health.contentSafetyQueue().dryRun()).isFalse();
+    }
+
+    @Test
+    void runtimeOverrideFailureFallsBackToAdminPropertiesDefaults() {
+        signInAsAdmin();
+        stubUpstreamServiceChecks();
+        AdminOpsSettingsService runtimeSettings = org.mockito.Mockito.mock(
+                AdminOpsSettingsService.class);
+        when(runtimeSettings.runtimeAlertPipeline()).thenThrow(
+                new org.springframework.dao.DataAccessResourceFailureException("db down"));
+        AdminSystemController controller = new AdminSystemController(
+                jdbcTemplate, callRegistry, scanQueue, contentSafetyQueue, null,
+                runtimeSettings, properties(true, false), "uploads", "local", app());
+
+        AdminSystemController.SystemHealth health = controller.health();
+
+        assertThat(health.alertQueue().enabled()).isTrue();
+        assertThat(health.alertQueue().dryRun()).isFalse();
+        assertThat(service(health, "alert-pipeline").status()).isEqualTo("UP");
     }
 
     @Test

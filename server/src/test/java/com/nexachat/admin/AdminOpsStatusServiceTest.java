@@ -33,6 +33,7 @@ class AdminOpsStatusServiceTest {
     private AdminOpsSettingsService settings;
     private OpsBackupInspector backupInspector;
     private AlertScanQueue queue;
+    private ContentSafetyScanQueue contentQueue;
     private FakeProbeClient probe;
     private CannedClock clock;
     private AdminOpsStatusService service;
@@ -43,6 +44,7 @@ class AdminOpsStatusServiceTest {
         settings = mock(AdminOpsSettingsService.class);
         backupInspector = mock(OpsBackupInspector.class);
         queue = mock(AlertScanQueue.class);
+        contentQueue = mock(ContentSafetyScanQueue.class);
         probe = new FakeProbeClient();
         clock = new CannedClock(NOW);
 
@@ -51,11 +53,16 @@ class AdminOpsStatusServiceTest {
                 "current_version", "92", "applied_count", 92L, "failed_count", 0L));
         when(queue.depth()).thenReturn(2);
         when(queue.capacity()).thenReturn(1000);
-        when(queue.dropped()).thenReturn(1L);
+        when(queue.dropped()).thenReturn(0L);
         when(queue.scanned()).thenReturn(40L);
         when(queue.alertsCreated()).thenReturn(3L);
         when(queue.optOutSkips()).thenReturn(2L);
         when(queue.failures()).thenReturn(0L);
+        when(contentQueue.depth()).thenReturn(0);
+        when(contentQueue.dropped()).thenReturn(0L);
+        when(contentQueue.scanned()).thenReturn(0L);
+        when(contentQueue.signalsChanged()).thenReturn(0L);
+        when(contentQueue.failures()).thenReturn(0L);
 
         AdminOpsSettingsService.AlertPipelineDefaults defaults =
                 new AdminOpsSettingsService.AlertPipelineDefaults(true, false, true);
@@ -163,6 +170,26 @@ class AdminOpsStatusServiceTest {
     }
 
     @Test
+    void reportsContentSafetyQueueSnapshotAndQueueBackpressureDriftFlags() {
+        when(queue.dropped()).thenReturn(2L);
+        when(queue.failures()).thenReturn(3L);
+        when(contentQueue.depth()).thenReturn(4);
+        when(contentQueue.dropped()).thenReturn(1L);
+        when(contentQueue.scanned()).thenReturn(9L);
+        when(contentQueue.signalsChanged()).thenReturn(2L);
+        when(contentQueue.failures()).thenReturn(5L);
+
+        AdminOpsStatusService.OpsStatus status = service.status();
+
+        assertThat(status.contentSafetyQueue()).isEqualTo(
+                new AdminOpsStatusService.ContentSafetyQueueStatus(4, 1L, 9L, 2L, 5L, true, false));
+        assertThat(status.driftFlags()).contains(
+                "alert_queue_dropped", "alert_queue_failures",
+                "content_safety_queue_dropped", "content_safety_queue_failures");
+        assertThat(status.healthy()).isFalse();
+    }
+
+    @Test
     void downPeersAndDatabaseFailuresNeverThrow() {
         when(jdbc.queryForObject(anyString(), eq(Integer.class)))
                 .thenThrow(new org.springframework.dao.DataAccessResourceFailureException("db down"));
@@ -235,7 +262,7 @@ class AdminOpsStatusServiceTest {
                 "", 15, "", "", "");
         AdminProperties adminProperties = new AdminProperties(null, null, null, null);
         return new AdminOpsStatusService(jdbc, settings, metadata, probe, backupInspector,
-                props, queue, adminProperties, appUpdate, new ObjectMapper(), clock);
+                props, queue, contentQueue, adminProperties, appUpdate, new ObjectMapper(), clock);
     }
 
     private static AdminOpsSettingsService.AlertPipelineSettings alertSettings(

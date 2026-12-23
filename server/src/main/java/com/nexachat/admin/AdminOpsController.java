@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -47,6 +48,11 @@ public class AdminOpsController {
             @Size(max = 64) String sha,
             @Size(max = 64) String version,
             @Size(max = 64) String tag,
+            @NotNull @Min(0) Long expectedRevision,
+            @NotBlank @Size(max = 500) String reason) {
+    }
+
+    public record ResetSettingsRequest(
             @NotNull @Min(0) Long expectedRevision,
             @NotBlank @Size(max = 500) String reason) {
     }
@@ -98,6 +104,21 @@ public class AdminOpsController {
                 .body(updated);
     }
 
+    @DeleteMapping("/alert-pipeline")
+    public ResponseEntity<AdminOpsSettingsService.AlertPipelineSettings> resetAlertPipeline(
+            @Valid @RequestBody ResetSettingsRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.resetAlertPipeline(
+                        body.expectedRevision(),
+                        body.reason(),
+                        actor.userId(),
+                        AdminGuard.role(),
+                        clientIp(request)));
+    }
+
     @GetMapping("/release-expectation")
     public ResponseEntity<AdminOpsSettingsService.ReleaseExpectationView> releaseExpectation() {
         AdminGuard.requireStaff();
@@ -124,6 +145,21 @@ public class AdminOpsController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(updated);
+    }
+
+    @DeleteMapping("/release-expectation")
+    public ResponseEntity<AdminOpsSettingsService.ReleaseExpectationView> resetReleaseExpectation(
+            @Valid @RequestBody ResetSettingsRequest body,
+            HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(settingsService.resetReleaseExpectation(
+                        body.expectedRevision(),
+                        body.reason(),
+                        actor.userId(),
+                        AdminGuard.role(),
+                        clientIp(request)));
     }
 
     private String clientIp(HttpServletRequest request) {

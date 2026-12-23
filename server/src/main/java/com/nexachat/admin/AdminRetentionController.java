@@ -34,4 +34,14 @@ public class AdminRetentionController {
                 .cacheControl(CacheControl.noStore())
                 .body(service.preview(actor, purpose, clientIpResolver.rateLimitClientIp(request)));
     }
+
+    @GetMapping("/status")
+    public ResponseEntity<AdminRetentionService.RetentionStatus> status(
+            @RequestParam(required = false) String purpose,
+            HttpServletRequest request) {
+        UUID actor = AdminGuard.requireAdmin().userId();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(service.status(actor, purpose, clientIpResolver.rateLimitClientIp(request)));
+    }
 }

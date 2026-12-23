@@ -46,6 +46,9 @@ public class AdminOpsSettingsService {
 
     public static final String AUDIT_ACTION_ALERT_PIPELINE = "ADMIN_OPS_ALERT_PIPELINE_UPDATE";
     public static final String AUDIT_ACTION_RELEASE_EXPECTATION = "ADMIN_OPS_RELEASE_EXPECTATION_UPDATE";
+    public static final String AUDIT_ACTION_ALERT_PIPELINE_RESET = "ADMIN_OPS_ALERT_PIPELINE_RESET";
+    public static final String AUDIT_ACTION_RELEASE_EXPECTATION_RESET =
+            "ADMIN_OPS_RELEASE_EXPECTATION_RESET";
 
     private static final Pattern SAFE_SHA = Pattern.compile("[0-9a-fA-F]{7,64}");
     private static final Pattern SAFE_VERSION_OR_TAG = Pattern.compile("[A-Za-z0-9._+-]{1,64}");
@@ -175,6 +178,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
+        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -220,6 +224,68 @@ public class AdminOpsSettingsService {
                 enabled, dryRun, referenceOnly, newRevision, "runtime",
                 new AlertPipelineOverrides(enabled, dryRun, referenceOnly),
                 defaults, actorId, clock.instant());
+    }
+
+    /**
+     * Removes the stored alert-pipeline override so every instance inherits
+     * {@link AdminProperties} again. Optimistic revision guard, live ADMIN
+     * check, mandatory reason and audit apply exactly like an update.
+     */
+    @Transactional
+    public AlertPipelineSettings resetAlertPipeline(
+            long expectedRevision,
+            String reason,
+            UUID actorId,
+            User.Role actorRole,
+            String ip) {
+        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        String cleanReason = requireReason(reason);
+        if (expectedRevision < 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "expectedRevision must be zero or greater");
+        }
+        AlertPipelineSettings before = effectiveAlertPipeline();
+        if (expectedRevision != before.revision()) {
+            auditService.recordAttempt(actorId, actorRole,
+                    AUDIT_ACTION_ALERT_PIPELINE_RESET, "admin_runtime_settings",
+                    ALERT_PIPELINE_KEY, cleanReason,
+                    Map.of("outcome", "conflict", "expectedRevision", expectedRevision),
+                    ip);
+            throw ApiException.of(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT,
+                    "Admin ops settings changed; reload and retry");
+        }
+        if (before.revision() == 0) {
+            // No override exists; inherit defaults is already the effective state.
+            return before;
+        }
+        if (deleteSetting(ALERT_PIPELINE_KEY, expectedRevision) != 1) {
+            auditService.recordAttempt(actorId, actorRole,
+                    AUDIT_ACTION_ALERT_PIPELINE_RESET, "admin_runtime_settings",
+                    ALERT_PIPELINE_KEY, cleanReason,
+                    Map.of("outcome", "conflict", "expectedRevision", expectedRevision),
+                    ip);
+            throw ApiException.of(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT,
+                    "Admin ops settings changed; reload and retry");
+        }
+        cachedRuntime = new CachedRuntime(defaultRuntime(), clock.millis());
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("beforeEnabled", before.enabled());
+        detail.put("beforeDryRun", before.dryRun());
+        detail.put("beforeReferenceOnly", before.referenceOnly());
+        detail.put("beforeRevision", before.revision());
+        detail.put("afterSource", "defaults");
+        detail.put("newRevision", 0L);
+        auditService.record(actorId, actorRole, AUDIT_ACTION_ALERT_PIPELINE_RESET,
+                "admin_runtime_settings", ALERT_PIPELINE_KEY, cleanReason, detail, ip);
+        return defaultAlertPipelineSettings();
+    }
+
+    private AlertPipelineSettings defaultAlertPipelineSettings() {
+        AlertPipelineDefaults defaults = defaults();
+        return new AlertPipelineSettings(
+                defaults.enabled(), defaults.dryRun(), defaults.referenceOnly(),
+                0L, "defaults", new AlertPipelineOverrides(null, null, null),
+                defaults, null, null);
     }
 
     public AlertPipelineDefaults defaults() {
@@ -317,6 +383,7 @@ public class AdminOpsSettingsService {
             UUID actorId,
             User.Role actorRole,
             String ip) {
+        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
         String cleanReason = requireReason(reason);
         if (expectedRevision < 0) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -374,6 +441,57 @@ public class AdminOpsSettingsService {
                 "admin_runtime_settings", EXPECTED_RELEASE_KEY, cleanReason, detail, ip);
         return new ReleaseExpectationView(cleanSha, cleanVersion, cleanTag, newRevision,
                 "runtime", actorId, clock.instant());
+    }
+
+    /**
+     * Removes the stored release-expectation override so the dashboard compares
+     * peers against this instance's own release again.
+     */
+    @Transactional
+    public ReleaseExpectationView resetReleaseExpectation(
+            long expectedRevision,
+            String reason,
+            UUID actorId,
+            User.Role actorRole,
+            String ip) {
+        AdminLiveRole.requireActiveAdmin(jdbcTemplate, actorId);
+        String cleanReason = requireReason(reason);
+        if (expectedRevision < 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "expectedRevision must be zero or greater");
+        }
+        ReleaseExpectationView before = effectiveReleaseExpectation();
+        if (expectedRevision != before.revision()) {
+            auditService.recordAttempt(actorId, actorRole,
+                    AUDIT_ACTION_RELEASE_EXPECTATION_RESET, "admin_runtime_settings",
+                    EXPECTED_RELEASE_KEY, cleanReason,
+                    Map.of("outcome", "conflict", "expectedRevision", expectedRevision),
+                    ip);
+            throw ApiException.of(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT,
+                    "Admin ops settings changed; reload and retry");
+        }
+        if (before.revision() == 0) {
+            return before;
+        }
+        if (deleteSetting(EXPECTED_RELEASE_KEY, expectedRevision) != 1) {
+            auditService.recordAttempt(actorId, actorRole,
+                    AUDIT_ACTION_RELEASE_EXPECTATION_RESET, "admin_runtime_settings",
+                    EXPECTED_RELEASE_KEY, cleanReason,
+                    Map.of("outcome", "conflict", "expectedRevision", expectedRevision),
+                    ip);
+            throw ApiException.of(ApiErrorCode.ADMIN_OPS_SETTINGS_CONFLICT,
+                    "Admin ops settings changed; reload and retry");
+        }
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("beforeSha", before.sha());
+        detail.put("beforeVersion", before.version());
+        detail.put("beforeTag", before.tag());
+        detail.put("beforeRevision", before.revision());
+        detail.put("afterSource", "own_instance");
+        detail.put("newRevision", 0L);
+        auditService.record(actorId, actorRole, AUDIT_ACTION_RELEASE_EXPECTATION_RESET,
+                "admin_runtime_settings", EXPECTED_RELEASE_KEY, cleanReason, detail, ip);
+        return effectiveReleaseExpectation();
     }
 
     private record ReleaseValues(String sha, String version, String tag) {
@@ -442,6 +560,13 @@ public class AdminOpsSettingsService {
                 WHERE key = ? AND revision = ?
                 """, json, actorId, updatedAt, key, expectedRevision);
         return updated == 1;
+    }
+
+    private int deleteSetting(String key, long expectedRevision) {
+        return jdbcTemplate.update("""
+                DELETE FROM admin_runtime_settings
+                WHERE key = ? AND revision = ?
+                """, key, expectedRevision);
     }
 
     private String toJson(Map<String, Object> value) {

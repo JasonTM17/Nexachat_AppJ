@@ -52,6 +52,47 @@ class AdminOverviewCacheTest {
 
     @Test
     @SuppressWarnings("unchecked")
+    void alertQueueReportsEffectiveRuntimeOverrideWhileContentQueueStaysOnProperties() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);
+        AlertScanQueue alertQueue = mock(AlertScanQueue.class);
+        when(alertQueue.depth()).thenReturn(2);
+        when(alertQueue.dropped()).thenReturn(0L);
+        when(alertQueue.scanned()).thenReturn(5L);
+        when(alertQueue.alertsCreated()).thenReturn(1L);
+        ContentSafetyScanQueue contentQueue = mock(ContentSafetyScanQueue.class);
+        when(contentQueue.depth()).thenReturn(3);
+        when(contentQueue.dropped()).thenReturn(0L);
+        when(contentQueue.scanned()).thenReturn(7L);
+        when(contentQueue.signalsChanged()).thenReturn(2L);
+        when(contentQueue.failures()).thenReturn(0L);
+        ObjectProvider<ContentSafetyScanQueue> contentProvider = mock(ObjectProvider.class);
+        when(contentProvider.getIfAvailable()).thenReturn(contentQueue);
+        AdminOpsSettingsService runtimeSettings = mock(AdminOpsSettingsService.class);
+        when(runtimeSettings.runtimeAlertPipeline()).thenReturn(
+                new AdminOpsSettingsService.RuntimeAlertPipeline(false, true, true));
+        ObjectProvider<AdminOpsSettingsService> opsProvider = mock(ObjectProvider.class);
+        when(opsProvider.getIfAvailable()).thenReturn(runtimeSettings);
+        AdminProperties properties = new AdminProperties(null,
+                new AdminProperties.Alerts(true, false, 1000, 32, 500, 120, 3, 10,
+                        new AdminProperties.Alerts.Retention(false, true, 90, 200, 3_600_000),
+                        true),
+                new AdminProperties.Reveal(10), null);
+        AdminOverviewService service = new AdminOverviewService(
+                jdbc, null, null, alertQueue, properties,
+                "non-existent-overview-cache-dir", "local", contentProvider, opsProvider);
+
+        AdminOverviewService.Kpis kpis = service.overview(7).kpis();
+
+        // Alert queue honors runtime DB settings; content-safety queue still reads env props.
+        assertThat(kpis.queue().enabled()).isFalse();
+        assertThat(kpis.queue().dryRun()).isTrue();
+        assertThat(kpis.contentSafetyQueue().enabled()).isTrue();
+        assertThat(kpis.contentSafetyQueue().dryRun()).isFalse();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
     void surfacesContentSafetyQueueCounters() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(1L);

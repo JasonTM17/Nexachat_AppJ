@@ -64,6 +64,11 @@ public class AdminOpsStatusService {
                               int retentionDays) {
     }
 
+    public record ContentSafetyQueueStatus(int depth, long dropped, long scanned,
+                                           long signalsChanged, long failures,
+                                           boolean enabled, boolean dryRun) {
+    }
+
     public record TlsStatus(String status, Instant notAfter, Long daysRemaining,
                             boolean expiringSoon) {
     }
@@ -86,6 +91,7 @@ public class AdminOpsStatusService {
             AppUpdateStatus appUpdate,
             AdminOpsSettingsService.AlertPipelineSettings alertPipeline,
             QueueStatus alertPipelineQueue,
+            ContentSafetyQueueStatus contentSafetyQueue,
             List<PeerStatus> peers,
             OpsBackupInspector.BackupStatus backup,
             List<String> driftFlags,
@@ -102,6 +108,7 @@ public class AdminOpsStatusService {
     private final OpsBackupInspector backupInspector;
     private final AdminOpsProperties properties;
     private final AlertScanQueue alertScanQueue;
+    private final ContentSafetyScanQueue contentSafetyQueue;
     private final AdminProperties adminProperties;
     private final AppUpdateProperties appUpdateProperties;
     private final ObjectMapper objectMapper;
@@ -117,12 +124,13 @@ public class AdminOpsStatusService {
                                  OpsBackupInspector backupInspector,
                                  AdminOpsProperties properties,
                                  AlertScanQueue alertScanQueue,
+                                 ContentSafetyScanQueue contentSafetyQueue,
                                  AdminProperties adminProperties,
                                  AppUpdateProperties appUpdateProperties,
                                  ObjectMapper objectMapper) {
         this(jdbcTemplate, settingsService, releaseMetadata, probeClient, backupInspector,
-                properties, alertScanQueue, adminProperties, appUpdateProperties, objectMapper,
-                Clock.systemUTC());
+                properties, alertScanQueue, contentSafetyQueue, adminProperties,
+                appUpdateProperties, objectMapper, Clock.systemUTC());
     }
 
     AdminOpsStatusService(JdbcTemplate jdbcTemplate,
@@ -136,6 +144,23 @@ public class AdminOpsStatusService {
                           AppUpdateProperties appUpdateProperties,
                           ObjectMapper objectMapper,
                           Clock clock) {
+        this(jdbcTemplate, settingsService, releaseMetadata, probeClient, backupInspector,
+                properties, alertScanQueue, null, adminProperties, appUpdateProperties,
+                objectMapper, clock);
+    }
+
+    AdminOpsStatusService(JdbcTemplate jdbcTemplate,
+                          AdminOpsSettingsService settingsService,
+                          OpsReleaseMetadata releaseMetadata,
+                          OpsProbeClient probeClient,
+                          OpsBackupInspector backupInspector,
+                          AdminOpsProperties properties,
+                          AlertScanQueue alertScanQueue,
+                          ContentSafetyScanQueue contentSafetyQueue,
+                          AdminProperties adminProperties,
+                          AppUpdateProperties appUpdateProperties,
+                          ObjectMapper objectMapper,
+                          Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.settingsService = settingsService;
         this.releaseMetadata = releaseMetadata;
@@ -143,6 +168,7 @@ public class AdminOpsStatusService {
         this.backupInspector = backupInspector;
         this.properties = properties;
         this.alertScanQueue = alertScanQueue;
+        this.contentSafetyQueue = contentSafetyQueue;
         this.adminProperties = adminProperties;
         this.appUpdateProperties = appUpdateProperties;
         this.objectMapper = objectMapper;
@@ -157,14 +183,15 @@ public class AdminOpsStatusService {
         AppUpdateStatus appUpdate = appUpdateStatus();
         AdminOpsSettingsService.AlertPipelineSettings alertPipeline = safeAlertPipeline();
         QueueStatus queueStatus = queueStatus();
+        ContentSafetyQueueStatus contentSafety = contentSafetyQueueStatus();
         AdminOpsSettingsService.ReleaseExpectationView expected = safeExpectedRelease(own);
         OpsBackupInspector.BackupStatus backup = inspectBackup();
         List<PeerStatus> rawPeers = cachedPeerProbes();
         List<PeerStatus> peers = evaluatePeers(rawPeers, expected, now);
         List<String> driftFlags = driftFlags(peers, expected, alertPipeline, flyway,
-                database, backup);
+                database, backup, queueStatus, contentSafety);
         return new OpsStatus(now, own, expected, flyway, database, appUpdate, alertPipeline,
-                queueStatus, peers, backup, driftFlags, driftFlags.isEmpty());
+                queueStatus, contentSafety, peers, backup, driftFlags, driftFlags.isEmpty());
     }
 
     // ---- Local components ------------------------------------------------
@@ -274,6 +301,22 @@ public class AdminOpsStatusService {
                 alertScanQueue.optOutSkips(),
                 alertScanQueue.failures(),
                 retentionEnabled, retentionDryRun, retentionDays);
+    }
+
+    private ContentSafetyQueueStatus contentSafetyQueueStatus() {
+        AdminProperties.Alerts alerts = adminProperties == null ? null : adminProperties.alerts();
+        boolean enabled = alerts == null || alerts.enabled();
+        boolean dryRun = alerts != null && alerts.dryRun();
+        if (contentSafetyQueue == null) {
+            return new ContentSafetyQueueStatus(0, 0, 0, 0, 0, enabled, dryRun);
+        }
+        return new ContentSafetyQueueStatus(
+                contentSafetyQueue.depth(),
+                contentSafetyQueue.dropped(),
+                contentSafetyQueue.scanned(),
+                contentSafetyQueue.signalsChanged(),
+                contentSafetyQueue.failures(),
+                enabled, dryRun);
     }
 
     private AdminOpsSettingsService.ReleaseExpectationView safeExpectedRelease(
@@ -602,7 +645,9 @@ public class AdminOpsStatusService {
                                     AdminOpsSettingsService.ReleaseExpectationView expected,
                                     AdminOpsSettingsService.AlertPipelineSettings alertPipeline,
                                     FlywayStatus flyway, DatabaseStatus database,
-                                    OpsBackupInspector.BackupStatus backup) {
+                                    OpsBackupInspector.BackupStatus backup,
+                                    QueueStatus queueStatus,
+                                    ContentSafetyQueueStatus contentSafety) {
         Set<String> flags = new LinkedHashSet<>();
         String expectedSha = expected == null ? null : expected.sha();
         String expectedVersion = expected == null ? null : expected.version();
@@ -652,6 +697,10 @@ public class AdminOpsStatusService {
         }
         boolean alertDisabled = alertPipeline != null && !alertPipeline.enabled();
         boolean alertDryRun = alertPipeline != null && alertPipeline.dryRun();
+        boolean alertQueueDropped = queueStatus != null && queueStatus.dropped() > 0;
+        boolean alertQueueFailures = queueStatus != null && queueStatus.failures() > 0;
+        boolean contentQueueDropped = contentSafety != null && contentSafety.dropped() > 0;
+        boolean contentQueueFailures = contentSafety != null && contentSafety.failures() > 0;
         boolean flywayFailed = flyway == null || !"UP".equals(flyway.status())
                 || (flyway.failedCount() != null && flyway.failedCount() > 0);
         boolean databaseDown = database == null || !"UP".equals(database.status());
@@ -665,6 +714,10 @@ public class AdminOpsStatusService {
         if (restoreStale) flags.add("restore_drill_stale");
         if (alertDisabled) flags.add("alert_pipeline_disabled");
         if (alertDryRun) flags.add("alert_pipeline_dry_run");
+        if (alertQueueDropped) flags.add("alert_queue_dropped");
+        if (alertQueueFailures) flags.add("alert_queue_failures");
+        if (contentQueueDropped) flags.add("content_safety_queue_dropped");
+        if (contentQueueFailures) flags.add("content_safety_queue_failures");
         if (flywayFailed) flags.add("flyway_failed");
         if (databaseDown) flags.add("database_down");
         return List.copyOf(flags);
