@@ -3,7 +3,6 @@ package com.nexachat.admin;
 import com.nexachat.auth.AccessTokenRevocationService;
 import com.nexachat.auth.AccessTokenValidityChangedEvent;
 import com.nexachat.auth.TokenService;
-import com.nexachat.common.TextTruncation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
@@ -25,6 +24,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -107,13 +107,17 @@ public class AdminUserService {
     }
 
     /** Caller-facing notice row for the warn-user drawer. */
-    public record NoticeResult(UUID id, String kind, String body, Instant createdAt) {
+    public record NoticeResult(UUID id, String kind, String body, Instant createdAt,
+                               String category, boolean custom) {
+        public NoticeResult(UUID id, String kind, String body, Instant createdAt) {
+            this(id, kind, body, createdAt, AdminUserNoticeText.CATEGORY_ACCOUNT, false);
+        }
     }
 
     /** Staff view of a moderation notice, including delivery/read state. */
     public record Notice(UUID id, String kind, String body, UUID alertId,
                          UUID createdBy, String createdByName, Instant createdAt,
-                         Instant readAt) {
+                         Instant readAt, String category, boolean custom) {
     }
 
     /**
@@ -221,32 +225,61 @@ public class AdminUserService {
      */
     @Transactional(readOnly = true)
     public AdminAuditService.Page<Notice> notices(UUID userId, int page, int size) {
-        if (!Boolean.TRUE.equals(jdbcTemplate.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?)", Boolean.class, userId))) {
+        return notices(userId, page, size, null);
+    }
+
+    /**
+     * Staff-visible notice page rendered in {@code lang} (when supplied) or
+     * the target account's preferred language, falling back to English.
+     * Internal audit reasons are never part of the notice body.
+     */
+    @Transactional(readOnly = true)
+    public AdminAuditService.Page<Notice> notices(UUID userId, int page, int size, String lang) {
+        if (lang != null && !lang.isBlank()) {
+            // Validate an explicit language before touching the target row.
+            AdminUserNoticeText.resolveLanguage(lang, null, null);
+        }
+        List<String> preferences = jdbcTemplate.query(
+                "SELECT COALESCE(translate_target_lang, '') FROM users WHERE id = ?",
+                (rs, rowNum) -> rs.getString(1), userId);
+        if (preferences.isEmpty()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        String resolvedLang = AdminUserNoticeText.resolveLanguage(lang, null,
+                preferences.getFirst());
         int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
         int safePage = Math.max(0, page);
         Long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM user_notices WHERE user_id = ?", Long.class, userId);
         List<Notice> items = jdbcTemplate.query("""
                         SELECT n.id, n.kind, n.body, n.alert_id, n.created_by,
-                               cb.display_name AS created_by_name, n.created_at, n.read_at
+                               cb.display_name AS created_by_name, n.created_at, n.read_at,
+                               n.category, n.user_message
                         FROM user_notices n
                         LEFT JOIN users cb ON cb.id = n.created_by
                         WHERE n.user_id = ?
                         ORDER BY n.created_at DESC, n.id DESC
                         LIMIT ? OFFSET ?
                         """,
-                (rs, rowNum) -> new Notice(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("kind"),
-                        rs.getString("body"),
-                        rs.getObject("alert_id", UUID.class),
-                        rs.getObject("created_by", UUID.class),
-                        rs.getString("created_by_name"),
-                        instant(rs, "created_at"),
-                        instant(rs, "read_at")),
+                (rs, rowNum) -> {
+                    String storedBody = rs.getString("body");
+                    String rawCategory = rs.getString("category");
+                    String category = rawCategory == null
+                            ? AdminUserNoticeText.CATEGORY_LEGACY : rawCategory;
+                    String userMessage = rs.getString("user_message");
+                    return new Notice(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("kind"),
+                            AdminUserNoticeText.render(storedBody, category, userMessage,
+                                    resolvedLang),
+                            rs.getObject("alert_id", UUID.class),
+                            rs.getObject("created_by", UUID.class),
+                            rs.getString("created_by_name"),
+                            instant(rs, "created_at"),
+                            instant(rs, "read_at"),
+                            category,
+                            userMessage != null);
+                },
                 userId, safeSize, (long) safePage * safeSize);
         long totalCount = total == null ? 0 : total;
         return new AdminAuditService.Page<>(items, safePage, safeSize, totalCount,
@@ -436,7 +469,22 @@ public class AdminUserService {
     @Transactional
     public NoticeResult warnUser(UUID targetId, UUID alertId, String reason,
                                  UUID actorId, User.Role actorRole, String ip) {
+        return warnUser(targetId, alertId, reason, null, null, actorId, actorRole, ip);
+    }
+
+    /**
+     * Issues a warning notice in the explicit context ({@code ACCOUNT} or
+     * {@code MESSAGE}; defaults from {@code alertId}) with an optional
+     * operator-authored user-facing {@code message}. The internal audit reason
+     * is recorded only in the audit log, never embedded in the default body.
+     */
+    @Transactional
+    public NoticeResult warnUser(UUID targetId, UUID alertId, String reason,
+                                 String rawCategory, String rawMessage,
+                                 UUID actorId, User.Role actorRole, String ip) {
         requireReason(reason);
+        String userMessage = AdminUserNoticeText.optionalMessage(rawMessage);
+        String category = AdminUserNoticeText.resolveCategory(rawCategory, alertId);
         ActionContext ctx = requireActionableTarget(targetId, actorId, false);
         // The cited alert must be the target's own: a warning notice bound to
         // an alert raised on someone else's message would mislink evidence.
@@ -445,16 +493,23 @@ public class AdminUserService {
                 Boolean.class, alertId, targetId))) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown alert");
         }
-        String rawBody = "Your messages violated the community rules (" + reason.trim() + ")";
-        String persistedBody = TextTruncation.truncateUtf16Safe(rawBody, 1000);
+        String storedBody = AdminUserNoticeText.canonicalBody(category, userMessage);
         UUID noticeId = jdbcTemplate.queryForObject("""
-                INSERT INTO user_notices (user_id, alert_id, kind, body, created_by)
-                VALUES (?, ?, 'WARNING', ?, ?) RETURNING id
-                """, UUID.class, targetId, alertId, persistedBody, actorId);
+                INSERT INTO user_notices
+                    (user_id, alert_id, kind, body, created_by, category, user_message)
+                VALUES (?, ?, 'WARNING', ?, ?, ?, ?) RETURNING id
+                """, UUID.class, targetId, alertId, storedBody, actorId, category, userMessage);
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("noticeId", String.valueOf(noticeId));
+        detail.put("alertId", alertId == null ? "" : alertId.toString());
+        detail.put("category", category);
         auditService.record(actorId, ctx.actor().getRole(), "USER_WARN", "user", targetId.toString(),
-                reason.trim(), Map.of("noticeId", String.valueOf(noticeId),
-                        "alertId", alertId == null ? "" : alertId.toString()), ip);
-        return new NoticeResult(noticeId, "WARNING", persistedBody, Instant.now());
+                reason.trim(), detail, ip);
+        String language = AdminUserNoticeText.resolveLanguage(null, null,
+                ctx.target().getTranslateTargetLang());
+        String userBody = AdminUserNoticeText.render(storedBody, category, userMessage, language);
+        return new NoticeResult(noticeId, "WARNING", userBody, Instant.now(), category,
+                userMessage != null);
     }
 
     private record ActionContext(User actor, User target) {

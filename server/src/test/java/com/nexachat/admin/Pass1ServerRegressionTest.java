@@ -59,21 +59,28 @@ class Pass1ServerRegressionTest {
 
         when(userRepository.findActiveUsersByIdsForUpdate(any())).thenReturn(List.of(actor, target));
         UUID noticeId = UUID.randomUUID();
-        when(jdbc.queryForObject(contains("INSERT INTO user_notices"), eq(UUID.class), any(), any(), any(), any()))
+        when(jdbc.queryForObject(contains("INSERT INTO user_notices"), eq(UUID.class),
+                any(), any(), any(), any(), any(), any()))
                 .thenReturn(noticeId);
 
         String reason = "x".repeat(498) + " y";
         AdminUserService.NoticeResult result = service.warnUser(
                 targetId, null, reason, actorId, User.Role.ADMIN, "127.0.0.1");
         assertThat(result.id()).isEqualTo(noticeId);
-        assertThat(result.body()).hasSizeLessThanOrEqualTo(1000);
+        assertThat(result.body()).hasSizeLessThanOrEqualTo(1000)
+                .isEqualTo(AdminUserNoticeText.EN_ACCOUNT_BODY)
+                .doesNotContain(reason);
+        assertThat(result.category()).isEqualTo("ACCOUNT");
+        assertThat(result.custom()).isFalse();
         verify(jdbc).queryForObject(
                 contains("INSERT INTO user_notices"),
                 eq(UUID.class),
                 eq(targetId),
                 eq(null),
-                eq(result.body()),
-                eq(actorId));
+                eq(AdminUserNoticeText.EN_ACCOUNT_BODY),
+                eq(actorId),
+                eq("ACCOUNT"),
+                eq(null));
     }
 
     @Test

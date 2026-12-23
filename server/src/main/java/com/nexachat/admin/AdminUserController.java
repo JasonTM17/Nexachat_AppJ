@@ -57,13 +57,17 @@ public class AdminUserController {
 
     public record BulkRequest(@NotBlank @Size(max = 32) String action,
                               @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> userIds,
-                              @Size(max = 500) String reason) {
+                              @Size(max = 500) String reason,
+                              @Size(max = 16) String category,
+                              @Size(max = 500) String message) {
     }
 
     public record RoleRequest(@NotBlank String role, @NotBlank @Size(max = 500) String reason) {
     }
 
-    public record WarnRequest(@NotBlank @Size(max = 500) String reason, UUID alertId) {
+    public record WarnRequest(@NotBlank @Size(max = 500) String reason, UUID alertId,
+                              @Size(max = 16) String category,
+                              @Size(max = 500) String message) {
     }
 
     @GetMapping
@@ -97,11 +101,12 @@ public class AdminUserController {
     public ResponseEntity<AdminAuditService.Page<AdminUserService.Notice>> notices(
             @PathVariable UUID userId,
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "25") int size) {
+            @RequestParam(defaultValue = "25") int size,
+            @RequestParam(required = false) String lang) {
         AdminGuard.requireStaff();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .body(service.notices(userId, page, size));
+                .body(service.notices(userId, page, size, lang));
     }
 
     /** Bulk moderation (1..50 unique targets, per-target result + audit rows). */
@@ -109,7 +114,16 @@ public class AdminUserController {
     public AdminBulkUserService.BulkResult bulk(@Valid @RequestBody BulkRequest body,
                                                 HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
+        // Bulk suspension that reaches any staff account requires the same
+        // fresh re-authentication as single-target staff suspension.
+        String action = body.action() == null ? "" : body.action().trim();
+        if (AdminGuard.role() == User.Role.ADMIN
+                && "SUSPEND".equalsIgnoreCase(action)
+                && bulkService.requiresSuspendStepUp(body.userIds(), actor.userId())) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_USER_SUSPEND);
+        }
         return bulkService.bulk(body.action(), body.userIds(), body.reason(),
+                body.category(), body.message(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
@@ -172,6 +186,7 @@ public class AdminUserController {
                                                   HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         return service.warnUser(userId, body.alertId(), body.reason(),
+                body.category(), body.message(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
 

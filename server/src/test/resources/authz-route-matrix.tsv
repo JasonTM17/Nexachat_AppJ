@@ -385,3 +385,5 @@ POST	/api/v1/admin/step-up/passkey/verify	ADMIN_STAFF	admin_staff	rest-383
 GET	/api/v1/admin/social/settings/email-broadcasts	ADMIN_STAFF	admin_staff	rest-384
 POST	/api/v1/admin/social/settings/email-broadcasts/test	ADMIN_STAFF	admin_staff	rest-385
 POST	/api/v1/admin/social/settings/email-broadcasts/release	ADMIN_STAFF	admin_staff	rest-386
+POST	/api/v1/admin/users/{userId}/devices	ADMIN_STAFF	admin_staff	rest-387
+POST	/api/v1/admin/users/{userId}/devices/{deviceId}/revoke	ADMIN_STAFF	admin_staff	rest-388

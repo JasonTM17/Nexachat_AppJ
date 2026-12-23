@@ -24,8 +24,11 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -112,6 +115,41 @@ class AdminBulkUserServiceTest {
                 ApiException.class);
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
         verifyNoInteractions(jdbc, users, tokens, revocation, fence, audit, events, limits);
+    }
+
+    @Test
+    void warnPresentationFieldsAreValidatedBeforeAnyLimitLockOrAuditWork() {
+        ApiException badCategory = catchThrowableOfType(
+                () -> service.bulk("WARN", List.of(target), "reason", "BOGUS", null,
+                        actor, User.Role.ADMIN, "ip"), ApiException.class);
+        ApiException blankMessage = catchThrowableOfType(
+                () -> service.bulk("WARN", List.of(target), "reason", null, "   ",
+                        actor, User.Role.ADMIN, "ip"), ApiException.class);
+        ApiException nonWarnMessage = catchThrowableOfType(
+                () -> service.bulk("UNSUSPEND", List.of(target), "reason", "ACCOUNT", "hello",
+                        actor, User.Role.ADMIN, "ip"), ApiException.class);
+
+        assertThat(badCategory.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(blankMessage.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(nonWarnMessage.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(jdbc, users, tokens, revocation, fence, audit, events, limits);
+    }
+
+    @Test
+    void requiresSuspendStepUpChecksNonSelfStaffTargetsOnly() {
+        UUID staff = UUID.randomUUID();
+        UUID plain = UUID.randomUUID();
+        when(jdbc.queryForObject(contains("role <> 'USER'"), eq(Boolean.class), eq(staff)))
+                .thenReturn(true);
+        when(jdbc.queryForObject(contains("role <> 'USER'"), eq(Boolean.class), eq(plain)))
+                .thenReturn(false);
+
+        assertThat(service.requiresSuspendStepUp(List.of(actor, staff), actor)).isTrue();
+        assertThat(service.requiresSuspendStepUp(List.of(plain), actor)).isFalse();
+        assertThat(service.requiresSuspendStepUp(List.of(actor), actor)).isFalse();
+        assertThat(service.requiresSuspendStepUp(List.of(), actor)).isFalse();
+        assertThat(service.requiresSuspendStepUp(null, actor)).isFalse();
+        verify(jdbc, never()).queryForObject(contains("role <> 'USER'"), eq(Boolean.class), eq(actor));
     }
 
     @Test

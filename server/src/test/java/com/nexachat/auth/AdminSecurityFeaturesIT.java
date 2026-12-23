@@ -126,7 +126,12 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
                 .andExpect(jsonPath("$.items[0].id").value(noticeId))
                 .andReturn().getResponse().getContentAsString();
         JsonNode beforeItems = objectMapper.readTree(before).path("items");
-        assertThat(beforeItems.get(0).path("body").asText()).contains("spam warning");
+        assertThat(beforeItems.get(0).path("body").asText())
+                .isEqualTo("Your account was found to violate our community rules. "
+                        + "Please review the community guidelines.")
+                .doesNotContain("spam warning");
+        assertThat(beforeItems.get(0).path("category").asText()).isEqualTo("ACCOUNT");
+        assertThat(beforeItems.get(0).path("custom").asBoolean()).isFalse();
         assertThat(beforeItems.get(0).path("createdByName").asText()).isNotBlank();
         assertThat(beforeItems.get(0).path("readAt").isNull()).isTrue();
 

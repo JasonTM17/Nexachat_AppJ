@@ -5,7 +5,6 @@ import com.nexachat.auth.AccessTokenValidityChangedEvent;
 import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.TokenService;
-import com.nexachat.common.TextTruncation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
@@ -99,9 +98,31 @@ public class AdminBulkUserService {
     @Transactional
     public BulkResult bulk(String rawAction, List<UUID> userIds, String rawReason,
                            UUID actorId, User.Role actorRole, String ip) {
+        return bulk(rawAction, userIds, rawReason, null, null, actorId, actorRole, ip);
+    }
+
+    /**
+     * Bulk moderation with optional warning presentation fields: {@code category}
+     * ({@code ACCOUNT|MESSAGE}, default {@code ACCOUNT}) and a user-facing
+     * {@code message} for {@code WARN}; both are rejected for other actions.
+     */
+    @Transactional
+    public BulkResult bulk(String rawAction, List<UUID> userIds, String rawReason,
+                           String rawCategory, String rawMessage,
+                           UUID actorId, User.Role actorRole, String ip) {
         BulkAction action = parseAction(rawAction);
         List<UUID> targets = validateTargets(userIds);
         String reason = validateReason(action, rawReason);
+        String category = null;
+        String userMessage = null;
+        if (action == BulkAction.WARN) {
+            userMessage = AdminUserNoticeText.optionalMessage(rawMessage);
+            category = AdminUserNoticeText.resolveCategory(rawCategory, null);
+        } else if ((rawCategory != null && !rawCategory.isBlank())
+                || (rawMessage != null && !rawMessage.isBlank())) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "category and message apply only to WARN");
+        }
         if (actorId == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
@@ -198,7 +219,7 @@ public class AdminBulkUserService {
             }
 
             UUID noticeId = applyTarget(action, target, reason, actorId, bulkId, actionName,
-                    effectiveActorRole, targets.size(), ip);
+                    effectiveActorRole, targets.size(), ip, category, userMessage);
             if (action == BulkAction.SUSPEND && target.getRole() == User.Role.ADMIN) {
                 remainingAdmins--;
             }
@@ -211,7 +232,7 @@ public class AdminBulkUserService {
 
     private UUID applyTarget(BulkAction action, User target, String reason, UUID actorId,
                              String bulkId, String actionName, User.Role actorRole, int bulkSize,
-                             String ip) {
+                             String ip, String category, String userMessage) {
         UUID targetId = target.getId();
         Map<String, Object> auditDetail = new LinkedHashMap<>();
         auditDetail.put("phone", maskPhone(target));
@@ -252,19 +273,45 @@ public class AdminBulkUserService {
                 return null;
             }
             case WARN -> {
-                String rawBody = "Your messages violated the community rules (" + reason + ")";
-                String persistedBody = TextTruncation.truncateUtf16Safe(rawBody, 1000);
+                String storedBody = AdminUserNoticeText.canonicalBody(category, userMessage);
                 UUID noticeId = jdbcTemplate.queryForObject("""
-                        INSERT INTO user_notices (user_id, alert_id, kind, body, created_by)
-                        VALUES (?, NULL, 'WARNING', ?, ?) RETURNING id
-                        """, UUID.class, targetId, persistedBody, actorId);
+                        INSERT INTO user_notices
+                            (user_id, alert_id, kind, body, created_by, category, user_message)
+                        VALUES (?, NULL, 'WARNING', ?, ?, ?, ?) RETURNING id
+                        """, UUID.class, targetId, storedBody, actorId, category, userMessage);
                 auditDetail.put("noticeId", String.valueOf(noticeId));
+                auditDetail.put("category", category);
                 auditService.record(actorId, actorRole, "USER_WARN", "user", targetId.toString(),
                         reason, auditDetail, ip);
                 return noticeId;
             }
             default -> throw new IllegalStateException("Unhandled bulk action " + action);
         }
+    }
+
+    /**
+     * Pre-lock check used by the controller to require step-up before a bulk
+     * suspension that targets any staff account (mirroring single-target
+     * suspend). Malformed lists are left to {@link #bulk} validation.
+     */
+    boolean requiresSuspendStepUp(List<UUID> userIds, UUID actorId) {
+        if (userIds == null || userIds.isEmpty() || userIds.size() > MAX_TARGETS) {
+            return false;
+        }
+        Set<UUID> candidates = new LinkedHashSet<>();
+        for (UUID id : userIds) {
+            if (id != null && !id.equals(actorId)) {
+                candidates.add(id);
+            }
+        }
+        if (candidates.isEmpty()) {
+            return false;
+        }
+        String placeholders = String.join(", ", Collections.nCopies(candidates.size(), "?"));
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM users WHERE id IN (" + placeholders + ") "
+                        + "AND role <> 'USER' AND deleted_at IS NULL)",
+                Boolean.class, candidates.toArray()));
     }
 
     private BulkItemResult deny(UUID actorId, String bulkId, BulkAction action, String actionName,

@@ -9,7 +9,9 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -34,24 +36,45 @@ public class UserNoticeController {
     }
 
     public record Notice(UUID id, String kind, String body, UUID alertId,
-                         Instant createdAt, Instant readAt) {
+                         Instant createdAt, Instant readAt, String category, boolean custom) {
     }
 
     @GetMapping
-    public List<Notice> list(@AuthenticationPrincipal JwtPrincipal principal) {
+    public List<Notice> list(@AuthenticationPrincipal JwtPrincipal principal,
+                             @RequestParam(required = false) String lang,
+                             @RequestHeader(value = "Accept-Language", required = false)
+                             String acceptLanguage) {
         UUID userId = requireUserId(principal);
+        if (lang != null && !lang.isBlank()) {
+            AdminUserNoticeText.resolveLanguage(lang, null, null);
+        }
+        List<String> preferences = jdbcTemplate.query(
+                "SELECT COALESCE(translate_target_lang, '') FROM users WHERE id = ?",
+                (rs, rowNum) -> rs.getString(1), userId);
+        String resolvedLang = AdminUserNoticeText.resolveLanguage(lang, acceptLanguage,
+                preferences.isEmpty() ? null : preferences.getFirst());
         return jdbcTemplate.query("""
-                SELECT id, kind, body, alert_id, created_at, read_at
+                SELECT id, kind, body, alert_id, created_at, read_at, category, user_message
                 FROM user_notices WHERE user_id = ?
                 ORDER BY created_at DESC LIMIT 100
                 """,
-                (rs, rowNum) -> new Notice(
-                        rs.getObject("id", UUID.class),
-                        rs.getString("kind"),
-                        rs.getString("body"),
-                        rs.getObject("alert_id", UUID.class),
-                        instant(rs.getTimestamp("created_at")),
-                        instant(rs.getTimestamp("read_at"))),
+                (rs, rowNum) -> {
+                    String storedBody = rs.getString("body");
+                    String rawCategory = rs.getString("category");
+                    String category = rawCategory == null
+                            ? AdminUserNoticeText.CATEGORY_LEGACY : rawCategory;
+                    String userMessage = rs.getString("user_message");
+                    return new Notice(
+                            rs.getObject("id", UUID.class),
+                            rs.getString("kind"),
+                            AdminUserNoticeText.render(storedBody, category, userMessage,
+                                    resolvedLang),
+                            rs.getObject("alert_id", UUID.class),
+                            instant(rs.getTimestamp("created_at")),
+                            instant(rs.getTimestamp("read_at")),
+                            category,
+                            userMessage != null);
+                },
                 userId);
     }
 
