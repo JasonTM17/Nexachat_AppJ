@@ -8,7 +8,7 @@ One milestone on the existing NexaChat application: verified AI query coordinati
 
 - [x] **Phase 1: AI query lifecycle and race condition hardening** - Complete RAG and summary flows with safe per-query coordination and deterministic evidence. (completed 2026-11-21)
 - [ ] **Phase 2: Bots and Slash Commands** - Built-in bots, installation, slash suggestions and durable replies implemented; device UAT pending.
-- [ ] **Phase 3: BotFather and external bot delivery** - Registration/tokens, configurable commands and external webhook/polling/replies.
+- [x] **Phase 3: BotFather and external bot delivery** - Registration/tokens, configurable commands and external webhook/polling/replies. (completed 2026-12-23)
 
 ## Phase Details
 
@@ -61,7 +61,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
-| 3. BotFather and external bot delivery | 18/19 | In Progress|  |
+| 3. BotFather and external bot delivery | 19/19 | Complete   | 2026-12-23 |
 
 ## Phase 2 acceptance gate
 
@@ -81,9 +81,9 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 5. Android My Bots and conversation discovery support the new workflows with confirmed scoped state, safe fresh-token handling and EN/VI copy.
 6. Focused real-DB/transport/webhook/Android regression gates, runnable external bot examples and GSD/doc evidence cover the requested upgrade.
 
-**Plans:** 18/19 plans executed
+**Plans:** 19/19 plans complete
 
-**Current scope:** Phase 3 execution in progress — plans 03-01..03-17 complete with focused gates (current debug APK assembled); plans 03-18..03-19 remain. Phase 2 device UAT remains pending.
+**Current scope:** Phase 3 execution in progress — plans 03-01..03-18 complete with focused gates (current debug APK assembled); plan 03-19 remains. Phase 2 device UAT remains pending.
 
 | Feature group | Plans | Deliverable |
 |---|---|---|
