@@ -6,6 +6,28 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.105] - 2026-12-23
+
+- Performance hardening across server, web and Android:
+  - Server: conversation-scoped RAG lexical attachment lookup, exact-cache
+    replay before question embedding, batched transactional QuotaStore flushes
+    with lock-free persisted-count loads, index-friendly admin overview date
+    bounds, compiled-rule cache in the sensitive-message scanner, concurrent
+    test-push delivery with a shared deadline, release-email claim lease
+    renewal, throttled audit-export housekeeping and precompiled path
+    normalization.
+  - Web/Desktop: throttled chat draft persistence with a single safety
+    assessment per input, cached chat time/relative formatters and chrome
+    refresh guards, unchanged Activity list reuse, and skipped no-op desktop
+    unread badge updates.
+  - Android: reused feed reaction pills and guarded layout updates, cached
+    relative-time formatters and inbox typefaces, fewer active-now lookups and
+    allocation-free inbox swipe drawing.
+  - Admin Web: cached Intl formatters for tables and charts, plus usable mobile
+    tables and accessible bulk checkboxes.
+
+See [the release notes](docs/release-notes/v1.2.105.md).
+
 ## [1.2.104] - 2026-12-23
 
 - Ask AI (RAG) polish:
