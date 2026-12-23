@@ -15,6 +15,15 @@ const labels = {
     ended: 'Cuộc gọi đã kết thúc.',
     busy: 'Phòng đã đủ 6 người hoặc tài khoản đang trong cuộc gọi.',
     error: 'Không thể kết nối phòng gọi. Hãy kiểm tra mạng và thử lại.',
+    audioSettings: 'Âm thanh', audioTitle: 'Tùy chỉnh âm thanh', closeAudio: 'Đóng tùy chỉnh âm thanh',
+    microphone: 'Micro', micLevel: 'Âm lượng micro', speaker: 'Loa', speakerLevel: 'Âm lượng loa',
+    noiseSuppression: 'Khử ồn', echoCancellation: 'Khử tiếng vọng', autoGainControl: 'Tự động cân bằng âm lượng',
+    defaultDevice: 'Mặc định', micOption: 'Micro {n}', speakerOption: 'Loa {n}',
+    resetAudio: 'Đặt lại', devicesUnsupported: 'Trình duyệt này không cho chọn thiết bị âm thanh.',
+    processingUnsupported: 'Thiết bị không hỗ trợ một số tùy chọn đã tắt.',
+    gainUnsupported: 'Trình duyệt này không hỗ trợ chỉnh âm lượng micro.',
+    audioSwitchFailed: 'Không chuyển được thiết bị âm thanh. Đã giữ thiết bị cũ.',
+    audioApplyFailed: 'Không áp dụng được thiết lập âm thanh.',
   },
   en: {
     lostCamera: 'Camera stopped',
@@ -31,6 +40,15 @@ const labels = {
     ended: 'This call has ended.',
     busy: 'The room is full (6 people) or your account is already in a call.',
     error: 'Could not connect to the call. Check your connection and try again.',
+    audioSettings: 'Audio', audioTitle: 'Audio settings', closeAudio: 'Close audio settings',
+    microphone: 'Microphone', micLevel: 'Mic volume', speaker: 'Speaker', speakerLevel: 'Speaker volume',
+    noiseSuppression: 'Noise suppression', echoCancellation: 'Echo cancellation', autoGainControl: 'Auto gain',
+    defaultDevice: 'Default', micOption: 'Microphone {n}', speakerOption: 'Speaker {n}',
+    resetAudio: 'Reset', devicesUnsupported: 'This browser does not support choosing audio devices.',
+    processingUnsupported: 'Some unavailable options are turned off for this device.',
+    gainUnsupported: 'This browser does not support microphone volume.',
+    audioSwitchFailed: 'Could not switch audio device. Kept the previous one.',
+    audioApplyFailed: 'Could not apply audio settings.',
   },
 };
 
@@ -38,7 +56,151 @@ const icons = {
   mic: 'M9 6a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0ZM5 11v1a7 7 0 0 0 14 0v-1M12 19v3',
   camera: 'M4 5h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM16 10l6-4v12l-6-4',
   leave: 'M2 15Q0 12 4 10C8 7 16 7 20 10Q24 12 22 15L18 17Q16 17 16 15V13Q12 11 8 13V15Q8 17 6 17Z',
+  audio: 'M4 14v-2a8 8 0 0 1 16 0v2M4 14H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h2v-5H4ZM20 14h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-2v-5h1Z',
 };
+
+const AUDIO_PREFS_KEY = 'nexachat.groupCall.audio.v1';
+const AUDIO_RESUME_TIMEOUT_MS = 1200;
+
+function clampAudio(value, min, max) {
+  return Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+}
+
+function sanitizeAudioPrefs(raw) {
+  const input = raw && typeof raw === 'object' ? raw : {};
+  const number = (value, fallback, min, max) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? Math.round(clampAudio(parsed, min, max) * 100) / 100 : fallback;
+  };
+  return {
+    micGain: number(input.micGain, 1, 0.5, 1.5),
+    outputVolume: number(input.outputVolume, 1, 0, 1),
+    noiseSuppression: typeof input.noiseSuppression === 'boolean' ? input.noiseSuppression : true,
+    echoCancellation: typeof input.echoCancellation === 'boolean' ? input.echoCancellation : true,
+    autoGainControl: typeof input.autoGainControl === 'boolean' ? input.autoGainControl : true,
+  };
+}
+
+function loadAudioPrefs(win) {
+  try {
+    const raw = win?.localStorage?.getItem(AUDIO_PREFS_KEY);
+    return sanitizeAudioPrefs(raw ? JSON.parse(raw) : null);
+  } catch {
+    return sanitizeAudioPrefs(null);
+  }
+}
+
+function saveAudioPrefs(win, prefs) {
+  try {
+    win?.localStorage?.setItem(AUDIO_PREFS_KEY, JSON.stringify(sanitizeAudioPrefs(prefs)));
+  } catch {
+    // Android WebView keeps DOM storage disabled; preferences stay per-call.
+  }
+}
+
+function audioProcessing(prefs) {
+  return {
+    echoCancellation: prefs.echoCancellation !== false,
+    noiseSuppression: prefs.noiseSuppression !== false,
+    autoGainControl: prefs.autoGainControl !== false,
+  };
+}
+
+function audioConstraints(prefs, deviceId) {
+  const audio = audioProcessing(prefs);
+  if (deviceId) audio.deviceId = { exact: deviceId };
+  return audio;
+}
+
+function audioDeviceEntries(devices, kind, template) {
+  const entries = [];
+  const seen = new Set();
+  for (const device of Array.isArray(devices) ? devices : []) {
+    if (!device || device.kind !== kind) continue;
+    const id = typeof device.deviceId === 'string' ? device.deviceId : '';
+    if (!id || id === 'default' || id === 'communications' || seen.has(id)) continue;
+    seen.add(id);
+    const label = typeof device.label === 'string' && device.label.trim()
+      ? device.label.trim() : template.replace('{n}', String(entries.length + 1));
+    entries.push({ id, label });
+  }
+  return entries;
+}
+
+function resumeAudioContext(win, ctx, timeoutMs = AUDIO_RESUME_TIMEOUT_MS) {
+  if (!ctx || typeof ctx.resume !== 'function') return Promise.resolve();
+  let timer = null;
+  const timeout = new Promise(resolve => {
+    if (typeof win?.setTimeout !== 'function') {
+      resolve();
+      return;
+    }
+    timer = win.setTimeout(resolve, timeoutMs);
+  });
+  return Promise.race([
+    Promise.resolve().then(() => ctx.resume()).catch(() => {}),
+    timeout,
+  ]).finally(() => {
+    if (timer !== null) {
+      try { win.clearTimeout(timer); } catch { /* ignore */ }
+    }
+  });
+}
+
+// A lazy Web Audio gain stage keeps the default 100% path on the raw capture
+// track; it is created only after a user gesture when boost/attenuation is used.
+async function openMicGraph(win, rawTrack, gainValue) {
+  const AudioCtx = win?.AudioContext || win?.webkitAudioContext;
+  if (typeof AudioCtx !== 'function' || !rawTrack || typeof win?.MediaStream !== 'function') return null;
+  let ctx = null, source = null, gain = null, destination = null, output = null;
+  const release = () => {
+    try { output?.stop?.(); } catch { /* ignore */ }
+    try { source?.disconnect?.(); } catch { /* ignore */ }
+    try { gain?.disconnect?.(); } catch { /* ignore */ }
+    try { destination?.disconnect?.(); } catch { /* ignore */ }
+    try {
+      const closing = ctx?.close?.();
+      if (closing && typeof closing.catch === 'function') closing.catch(() => {});
+    } catch { /* ignore */ }
+  };
+  const blocked = () => ctx.state === 'suspended' || ctx.state === 'interrupted';
+  try {
+    ctx = new AudioCtx();
+    if (typeof ctx.resume === 'function' && blocked()) {
+      await resumeAudioContext(win, ctx);
+    }
+    if (blocked()) {
+      release();
+      return null;
+    }
+    source = ctx.createMediaStreamSource(new win.MediaStream([rawTrack]));
+    gain = ctx.createGain();
+    gain.gain.value = clampAudio(Number(gainValue), 0.5, 1.5);
+    destination = ctx.createMediaStreamDestination();
+    source.connect(gain);
+    gain.connect(destination);
+    output = destination.stream?.getAudioTracks?.()[0] || null;
+    if (!output) {
+      release();
+      return null;
+    }
+    return {
+      track: output,
+      setGain(value) { gain.gain.value = clampAudio(Number(value), 0.5, 1.5); },
+      needsResume: blocked,
+      async resume() {
+        if (blocked() && typeof ctx.resume === 'function') {
+          await resumeAudioContext(win, ctx);
+        }
+        return !blocked();
+      },
+      dispose: release,
+    };
+  } catch {
+    release();
+    return null;
+  }
+}
 
 const LEASE_WATCHDOG_MS = 30000;
 const POLL_CONNECTING_MS = 1000;
@@ -78,6 +240,7 @@ function makeRoom(doc, text, video, groupName) {
   status.setAttribute('role', 'status');
   dialog.setAttribute('aria-label', title.textContent);
   const grid = element('div', 'grid');
+  grid.setAttribute('data-count', '1');
   const controls = element('div', 'controls');
   function button(icon, name) {
     const btn = element('button', 'control');
@@ -95,22 +258,124 @@ function makeRoom(doc, text, video, groupName) {
   }
   const mic = button('mic', text.mute);
   const camera = button('camera', text.off);
+  const audio = button('audio', text.audioSettings);
   const leave = button('leave', text.end);
   camera.hidden = !video;
-  mic.disabled = camera.disabled = true;
-  // Kept last in the DOM so existing dialog children keep their positions;
-  // stylesheet order places it directly under the status line when shown.
-  const fallback = element('p', 'fallback', text.cameraFallback);
+  mic.disabled = camera.disabled = audio.disabled = true;
+  audio.setAttribute('aria-expanded', 'false');
+  audio.setAttribute('aria-controls', 'gc-audio-panel');
+  // Kept after controls so existing dialog positions stay stable; text is
+  // filled only when voice fallback actually happens so it announces reliably.
+  const fallback = element('p', 'fallback', '');
   fallback.setAttribute('role', 'status');
+  fallback.setAttribute('aria-live', 'polite');
   fallback.hidden = true;
-  dialog.append(title, status, grid, controls, fallback);
+
+  const audioPanel = element('aside', 'audio');
+  audioPanel.id = 'gc-audio-panel';
+  audioPanel.hidden = true;
+  audioPanel.setAttribute('aria-label', text.audioTitle);
+  const audioHead = element('div', 'audio-head');
+  const audioTitle = element('h3', 'audio-title', text.audioTitle);
+  const audioClose = element('button', 'audio-close', '×');
+  audioClose.type = 'button';
+  audioClose.id = 'gc-audio-close';
+  audioClose.setAttribute('aria-label', text.closeAudio);
+  audioHead.append(audioTitle, audioClose);
+  function audioField(id, labelText) {
+    const wrap = element('div', 'audio-field');
+    const label = element('label', 'audio-label', labelText);
+    label.setAttribute('for', id);
+    wrap.append(label);
+    return wrap;
+  }
+  const micField = audioField('gc-audio-mic', text.microphone);
+  const micSelect = element('select', 'audio-select');
+  micSelect.id = 'gc-audio-mic';
+  micSelect.setAttribute('aria-label', text.microphone);
+  const devicesHint = element('p', 'audio-hint', '');
+  devicesHint.hidden = true;
+  micField.append(micSelect, devicesHint);
+
+  const micLevel = element('div', 'audio-field');
+  const micLevelHead = element('div', 'audio-row');
+  const micLevelLabel = element('label', 'audio-label', text.micLevel);
+  micLevelLabel.setAttribute('for', 'gc-audio-mic-gain');
+  const micGainOutput = element('output', 'audio-value', '100%');
+  micGainOutput.setAttribute('for', 'gc-audio-mic-gain');
+  micLevelHead.append(micLevelLabel, micGainOutput);
+  const micGain = element('input', 'audio-range');
+  micGain.type = 'range';
+  micGain.id = 'gc-audio-mic-gain';
+  micGain.min = '50';
+  micGain.max = '150';
+  micGain.step = '5';
+  micGain.value = '100';
+  micGain.setAttribute('aria-label', text.micLevel);
+  micLevel.append(micLevelHead, micGain);
+
+  const toggles = element('div', 'audio-toggles');
+  function audioToggle(id, labelText) {
+    const wrap = element('label', 'audio-toggle');
+    wrap.setAttribute('for', id);
+    const input = element('input', 'audio-check');
+    input.type = 'checkbox';
+    input.id = id;
+    input.checked = true;
+    wrap.append(input, element('span', 'audio-toggle-text', labelText));
+    toggles.append(wrap);
+    return input;
+  }
+  const noiseToggle = audioToggle('gc-audio-noise', text.noiseSuppression);
+  const echoToggle = audioToggle('gc-audio-echo', text.echoCancellation);
+  const autoGainToggle = audioToggle('gc-audio-auto-gain', text.autoGainControl);
+  const processingHint = element('p', 'audio-hint', '');
+  processingHint.hidden = true;
+  toggles.append(processingHint);
+
+  const speakerField = audioField('gc-audio-speaker', text.speaker);
+  const speakerSelect = element('select', 'audio-select');
+  speakerSelect.id = 'gc-audio-speaker';
+  speakerSelect.setAttribute('aria-label', text.speaker);
+  speakerField.append(speakerSelect);
+
+  const speakerLevel = element('div', 'audio-field');
+  const speakerLevelHead = element('div', 'audio-row');
+  const speakerLevelLabel = element('label', 'audio-label', text.speakerLevel);
+  speakerLevelLabel.setAttribute('for', 'gc-audio-speaker-volume');
+  const speakerOutput = element('output', 'audio-value', '100%');
+  speakerOutput.setAttribute('for', 'gc-audio-speaker-volume');
+  speakerLevelHead.append(speakerLevelLabel, speakerOutput);
+  const speakerVolume = element('input', 'audio-range');
+  speakerVolume.type = 'range';
+  speakerVolume.id = 'gc-audio-speaker-volume';
+  speakerVolume.min = '0';
+  speakerVolume.max = '100';
+  speakerVolume.step = '5';
+  speakerVolume.value = '100';
+  speakerVolume.setAttribute('aria-label', text.speakerLevel);
+  speakerLevel.append(speakerLevelHead, speakerVolume);
+
+  const audioFoot = element('div', 'audio-foot');
+  const audioReset = element('button', 'audio-reset', text.resetAudio);
+  audioReset.type = 'button';
+  audioReset.id = 'gc-audio-reset';
+  const audioStatus = element('p', 'audio-status', '');
+  audioStatus.setAttribute('role', 'status');
+  audioStatus.setAttribute('aria-live', 'polite');
+  audioFoot.append(audioReset, audioStatus);
+  audioPanel.append(audioHead, micField, micLevel, toggles, speakerField, speakerLevel, audioFoot);
+
+  dialog.append(title, status, grid, controls, fallback, audioPanel);
   const previousFocus = doc.activeElement;
   doc.body.append(dialog);
   dialog.showModal();
-  leave.focus();
+  title.tabIndex = -1;
+  title.focus();
 
   function tile(name, local = false) {
     const panel = element('div', 'tile');
+    if (local) panel.classList.add('gc-local');
     const initials = element('span', 'initials', Array.from(name.trim())[0]?.toUpperCase() || '•');
     initials.setAttribute('aria-hidden', 'true');
     const player = element('video', 'player');
@@ -125,6 +390,8 @@ function makeRoom(doc, text, video, groupName) {
     player.classList.toggle('gc-self', local);
     const identity = element('span', 'name', name);
     const notice = element('span', 'notice', local ? '' : text.connecting);
+    notice.setAttribute('role', 'status');
+    notice.setAttribute('aria-live', 'polite');
     const play = element('button', 'play', text.play);
     play.type = 'button';
     play.hidden = true;
@@ -144,6 +411,7 @@ function makeRoom(doc, text, video, groupName) {
       player.classList.toggle('gc-visible', Boolean(showing));
     }
     return {
+      player,
       notice,
       showCamera(visible) { cameraActive = visible; refresh(); },
       stream(stream) {
@@ -162,7 +430,20 @@ function makeRoom(doc, text, video, groupName) {
     };
   }
   return {
-    dialog, grid, status, mic, camera, leave, tile, fallback, previousFocus,
+    dialog, grid, status, mic, camera, audio, leave, tile, fallback, audioPanel, previousFocus,
+    audioUi: {
+      close: audioClose, micSelect, devicesHint, micGain, micGainOutput,
+      noiseToggle, echoToggle, autoGainToggle, processingHint, speakerField, speakerSelect,
+      speakerVolume, speakerOutput, audioReset, audioStatus,
+    },
+    syncCount(count) { grid.setAttribute('data-count', String(Math.min(6, Math.max(1, count)))); },
+    setAudioPanelOpen(open) {
+      audioPanel.hidden = !open;
+      audio.setAttribute('aria-expanded', String(open));
+      // The sheet sits at the end of the dialog DOM so existing child indices
+      // stay stable; skip the destructive Leave button while tabbing into it.
+      leave.tabIndex = open ? -1 : 0;
+    },
     setAudioOnly() {
       const heading = headingText(false);
       title.textContent = heading;
@@ -170,6 +451,7 @@ function makeRoom(doc, text, video, groupName) {
       camera.hidden = true;
       camera.disabled = true;
       fallback.hidden = false;
+      fallback.textContent = text.cameraFallback;
     },
   };
 }
@@ -238,6 +520,24 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   let rejoinAttempts = 0, rejoinInFlight = false, rejoinKick = false;
   let polling = false, pollRequestPending = false, pollKick = false;
   let resumeCooldownTimer = null, resumeListenersAttached = false;
+  let audioPrefs = loadAudioPrefs(win);
+  let appliedProcessing = audioProcessing(audioPrefs);
+  let rawAudioTrack = null, outgoingAudioTrack = null, outgoingSwapTarget = null, micGraph = null, rawAudioEndedHandler = null;
+  let audioSwitching = false, audioPanelOpen = false, audioVolumeSupported = true, audioSinkSupported = false;
+  let selectedMicId = '', selectedMicInitialized = false, selectedOutputId = '';
+  let gainBusy = false, gainDirty = false, audioQueue = Promise.resolve(), processingRequestId = 0;
+  let pendingResetAudio = false, deviceListenerBound = false;
+  let speakerBusy = false, speakerRequestId = 0, deviceRefreshSeq = 0;
+
+  function runAudioTask(task) {
+    const run = audioQueue.then(task, task);
+    audioQueue = run.catch(() => {});
+    return run;
+  }
+
+  function syncGridCount() {
+    ui.syncCount(1 + peers.size);
+  }
 
   function schedule(fn, ms) {
     const id = win.setTimeout(() => {
@@ -287,6 +587,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     peer.current = null;
     peer.pc.close();
     peer.tile.remove();
+    syncGridCount();
   }
   function notifyEnded() {
     try { onEnded?.(); } catch { /* ignore */ }
@@ -307,7 +608,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     pollKick = false;
     detachResumeListeners();
     for (const id of [...peers.keys()]) removePeer(id);
-    for (const track of local?.getTracks() || []) track.stop();
+    disposeAudio();
     self.remove();
     const sid = sessionId;
     if (sid) {
@@ -345,13 +646,24 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function fail(reason) {
     if (ended) return;
     end();
+    closeAudioPanel(false);
+    ui.dialog.classList.add('gc-failed');
     ui.status.textContent = reason;
-    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = ui.fallback.hidden = true;
+    ui.grid.hidden = ui.mic.hidden = ui.camera.hidden = ui.fallback.hidden = ui.audio.hidden = true;
+    ui.audioPanel.hidden = true;
     ui.leave.lastElementChild.textContent = t.close;
     ui.leave.focus();
   }
   ui.leave.onclick = close;
-  ui.dialog.oncancel = ui.dialog.onclose = close;
+  ui.dialog.oncancel = event => {
+    if (audioPanelOpen) {
+      event?.preventDefault?.();
+      closeAudioPanel();
+      return;
+    }
+    close();
+  };
+  ui.dialog.onclose = close;
   win.addEventListener('pagehide', close);
 
   // Returning to the foreground or regaining connectivity should not wait for
@@ -363,14 +675,22 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   function onOnline() {
     requestResumePoll();
   }
+  function onWindowFocus() {
+    if (audioPanelOpen && !ended && !closed) void refreshAudioDevices();
+  }
   function onVisibility() {
     if (doc.visibilityState !== 'visible') return;
+    if (micGraph) void recoverMicGraphIfNeeded();
+    if (audioPanelOpen && !ended && !closed) void refreshAudioDevices();
     requestResumePoll();
   }
   function attachResumeListeners() {
     if (resumeListenersAttached) return;
     resumeListenersAttached = true;
-    if (canListenWin) win.addEventListener('online', onOnline);
+    if (canListenWin) {
+      win.addEventListener('online', onOnline);
+      win.addEventListener('focus', onWindowFocus);
+    }
     if (canListenDoc) doc.addEventListener('visibilitychange', onVisibility);
   }
   function detachResumeListeners() {
@@ -378,6 +698,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     resumeListenersAttached = false;
     if (canListenWin) {
       try { win.removeEventListener('online', onOnline); } catch { /* ignore */ }
+      try { win.removeEventListener('focus', onWindowFocus); } catch { /* ignore */ }
     }
     if (canListenDoc) {
       try { doc.removeEventListener('visibilitychange', onVisibility); } catch { /* ignore */ }
@@ -584,6 +905,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const id = member.sessionId;
     const pc = new win.RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle' });
     const tile = ui.tile(member.displayName || t.guest);
+    applyOutputToPlayer(tile.player);
     const stream = new win.MediaStream();
     tile.showCamera(Boolean(member.video));
     const offerer = sessionId < id;
@@ -595,6 +917,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       restartInFlight: false, iceTimedOut: false, offering: false, closed: false,
     };
     peers.set(id, peer);
+    syncGridCount();
     const active = () => activePeer(peer);
     async function offer(iceRestart) {
       if (peer.closed || peer.offering) return;
@@ -758,6 +1081,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     for (const member of list) {
       if (member.sessionId !== sessionId && !peers.has(member.sessionId)) createPeer(member);
     }
+    syncGridCount();
     const status = peers.size ? (peers.size + 1) + ' ' + t.connected : t.waiting;
     if (ui.status.textContent !== status) ui.status.textContent = status;
   }
@@ -823,6 +1147,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   }
 
   function updateMediaState() {
+    // A mute/unmute tap during a sender/local swap must reach the incoming track too.
+    if (outgoingSwapTarget && outgoingAudioTrack) outgoingSwapTarget.enabled = outgoingAudioTrack.enabled;
     const flags = localFlags();
     self.showCamera(flags.camera);
     self.notice.textContent = effectiveVideo && local.getVideoTracks()[0]?.readyState === 'ended'
@@ -872,14 +1198,22 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (track.readyState === 'ended') lost();
   }
 
-  function control(button, track, enabled, disabled) {
-    if (!track) return;
-    button.disabled = false;
-    button.setAttribute('aria-pressed', 'false');
-    button.onclick = () => {
-      track.enabled = !track.enabled;
+  function control(button, trackOrGetter, enabled, disabled) {
+    const current = typeof trackOrGetter === 'function' ? trackOrGetter : () => trackOrGetter;
+    if (!current()) return;
+    const sync = () => {
+      const track = current();
+      if (!track) return;
       button.setAttribute('aria-pressed', String(!track.enabled));
       button.lastElementChild.textContent = track.enabled ? enabled : disabled;
+    };
+    button.disabled = false;
+    sync();
+    button.onclick = () => {
+      const track = current();
+      if (!track) return;
+      track.enabled = !track.enabled;
+      sync();
       updateMediaState();
     };
   }
@@ -1089,6 +1423,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       failures = 0;
       stablePolls += 1;
       if (autoRejoinUsed && stablePolls >= 3) autoRejoinUsed = false;
+      if (micGraph?.needsResume?.()) void recoverMicGraphIfNeeded();
       roster(data.peers);
       for (const signal of data.signals || []) {
         if (ended || recovering || mine !== pollSeq) return;
@@ -1149,15 +1484,838 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     }
   }
 
+  function setAudioStatus(message, error = false) {
+    const node = ui.audioUi.audioStatus;
+    node.textContent = message || '';
+    node.classList.toggle('is-error', Boolean(message) && Boolean(error));
+  }
+
+  function audioSupportedConstraints() {
+    const md = win.navigator?.mediaDevices;
+    try {
+      return typeof md?.getSupportedConstraints === 'function' ? md.getSupportedConstraints() : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function refreshProcessingSupport() {
+    const supported = audioSupportedConstraints();
+    const canApply = Boolean(rawAudioTrack && typeof rawAudioTrack.applyConstraints === 'function');
+    const a = ui.audioUi;
+    let unavailable = false;
+    for (const [key, input] of [
+      ['noiseSuppression', a.noiseToggle],
+      ['echoCancellation', a.echoToggle],
+      ['autoGainControl', a.autoGainToggle],
+    ]) {
+      const unsupported = !canApply || Boolean(supported && supported[key] === false);
+      input.disabled = unsupported;
+      if (unsupported) {
+        input.checked = false;
+        unavailable = true;
+      }
+    }
+    a.processingHint.textContent = t.processingUnsupported;
+    a.processingHint.hidden = !unavailable;
+  }
+
+  function processingFromSettings(track, fallback) {
+    const result = { ...fallback };
+    try {
+      const settings = typeof track?.getSettings === 'function' ? track.getSettings() : null;
+      if (settings) {
+        for (const key of Object.keys(result)) {
+          if (typeof settings[key] === 'boolean') result[key] = settings[key];
+        }
+      }
+    } catch { /* ignore */ }
+    return result;
+  }
+
+  function absorbAppliedProcessing(track = rawAudioTrack) {
+    const next = processingFromSettings(track, audioProcessing(audioPrefs));
+    appliedProcessing = next;
+    let changed = false;
+    for (const key of Object.keys(next)) {
+      if (audioPrefs[key] !== next[key]) {
+        audioPrefs[key] = next[key];
+        changed = true;
+      }
+    }
+    if (changed) saveAudioPrefs(win, audioPrefs);
+  }
+
+  function syncAudioPrefsToUi() {
+    const a = ui.audioUi;
+    const gain = Math.round(audioPrefs.micGain * 100);
+    const volume = Math.round(audioPrefs.outputVolume * 100);
+    a.micGain.value = String(gain);
+    a.micGainOutput.textContent = gain + '%';
+    a.speakerVolume.value = String(volume);
+    a.speakerVolume.disabled = !audioVolumeSupported;
+    a.speakerOutput.textContent = audioVolumeSupported ? volume + '%' : '—';
+    if (!a.noiseToggle.disabled) a.noiseToggle.checked = audioPrefs.noiseSuppression;
+    if (!a.echoToggle.disabled) a.echoToggle.checked = audioPrefs.echoCancellation;
+    if (!a.autoGainToggle.disabled) a.autoGainToggle.checked = audioPrefs.autoGainControl;
+  }
+
+  function probeVolumeSupport() {
+    const player = self.player;
+    if (!player) return;
+    const previous = Number.isFinite(Number(player.volume)) ? Number(player.volume) : 1;
+    try {
+      player.volume = 0.5;
+      audioVolumeSupported = Math.abs(Number(player.volume) - 0.5) < 0.01;
+      player.volume = previous;
+    } catch {
+      audioVolumeSupported = false;
+    }
+  }
+
+  function applyOutputVolumeToPlayers() {
+    if (!audioVolumeSupported) return;
+    for (const peer of peers.values()) {
+      const player = peer.tile.player;
+      if (!player) continue;
+      try { player.volume = audioPrefs.outputVolume; } catch { /* ignore */ }
+    }
+  }
+
+  function applyOutputToPlayer(player) {
+    if (!player) return;
+    if (audioVolumeSupported) {
+      try { player.volume = audioPrefs.outputVolume; } catch { /* ignore */ }
+    }
+    if (audioSinkSupported && selectedOutputId && typeof player.setSinkId === 'function') {
+      void Promise.resolve(player.setSinkId(selectedOutputId)).catch(() => {});
+    }
+  }
+
+  async function applySinkToAllPlayers(sinkId) {
+    if (!audioSinkSupported) return false;
+    const players = [...peers.values()].map(peer => peer.tile.player)
+      .filter(player => player && typeof player.setSinkId === 'function');
+    if (!players.length) return true;
+    const results = await Promise.allSettled(players.map(player => Promise.resolve(player.setSinkId(sinkId || ''))));
+    return results.every(result => result.status === 'fulfilled');
+  }
+
+  async function syncProcessingConstraints(requestId = processingRequestId) {
+    if (ended || closed) return;
+    const desired = audioProcessing(audioPrefs);
+    const keys = ['noiseSuppression', 'echoCancellation', 'autoGainControl'];
+    const raw = rawAudioTrack;
+    let applyOk = false;
+    if (raw && typeof raw.applyConstraints === 'function') {
+      try {
+        await raw.applyConstraints(desired);
+        applyOk = true;
+      } catch {
+        applyOk = false;
+      }
+      if (ended || closed) return;
+    }
+    let actual = null;
+    try {
+      actual = raw && typeof raw.getSettings === 'function' ? raw.getSettings() : null;
+    } catch { /* ignore */ }
+    const next = { ...desired };
+    if (actual) {
+      for (const key of keys) {
+        if (typeof actual[key] === 'boolean') next[key] = actual[key];
+      }
+    }
+    const mismatch = !applyOk || keys.some(key => next[key] !== desired[key]);
+    // A newer toggle or Reset arrived while applyConstraints was pending: let
+    // the newer queued request reconcile from the latest user intent instead of
+    // recapturing (or reverting) with this stale snapshot.
+    if (requestId !== processingRequestId) return;
+    if (mismatch && audioSwitching) {
+      // A microphone switch is queued or in flight. Let it capture with the
+      // latest processing prefs; its finally block re-runs this sync with the
+      // old capture if the switch fails instead of reverting the toggle here.
+      return;
+    }
+    if (mismatch && !audioSwitching) {
+      // Chromium/WebView can resolve applyConstraints while keeping the old
+      // AEC/NS/AGC state. A fresh microphone capture with the requested
+      // constraints is the only reliable way to change them, so retry there
+      // before reverting the toggle.
+      audioSwitching = true;
+      ui.audioUi.micSelect.disabled = true;
+      let result = { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+      try {
+        result = await replaceMicrophoneCapture({
+          deviceId: selectedMicId,
+          desired,
+          releaseCurrent: true,
+          fallbackDesired: audioProcessing(appliedProcessing),
+        });
+      } finally {
+        audioSwitching = false;
+        if (!ended && !closed) {
+          ui.audioUi.micSelect.disabled = false;
+          refreshProcessingSupport();
+          syncAudioPrefsToUi();
+          void refreshAudioDevices();
+          nudgeGain();
+        }
+        runPendingResetIfAny();
+      }
+      if (ended || closed) return;
+      if (result.ok) {
+        appliedProcessing = result.actual;
+        saveAudioPrefs(win, audioPrefs);
+        syncAudioPrefsToUi();
+        if (requestId !== processingRequestId) return; // a newer toggle is queued and will reconcile
+        const stillMismatch = result.graphFailed || !result.matchedDesired
+          || keys.some(key => result.actual[key] !== desired[key]);
+        setAudioStatus(result.graphFailed ? t.gainUnsupported : stillMismatch ? t.audioApplyFailed : '', stillMismatch);
+        return;
+      }
+      if (ended || closed) return;
+      if (requestId !== processingRequestId) return;
+      audioPrefs = { ...audioPrefs, ...appliedProcessing };
+      saveAudioPrefs(win, audioPrefs);
+      syncAudioPrefsToUi();
+      setAudioStatus(t.audioApplyFailed, true);
+      return;
+    }
+    if (requestId !== processingRequestId) return;
+    if (mismatch) {
+      audioPrefs = { ...audioPrefs, ...appliedProcessing };
+      saveAudioPrefs(win, audioPrefs);
+      syncAudioPrefsToUi();
+      setAudioStatus(t.audioApplyFailed, true);
+      return;
+    }
+    appliedProcessing = next;
+    let changed = false;
+    for (const key of keys) {
+      if (audioPrefs[key] !== next[key]) {
+        audioPrefs[key] = next[key];
+        changed = true;
+      }
+    }
+    if (changed) saveAudioPrefs(win, audioPrefs);
+    syncAudioPrefsToUi();
+    setAudioStatus('');
+  }
+
+  function queueProcessingToggle(key, input) {
+    if (ended || closed) return;
+    audioPrefs[key] = Boolean(input.checked);
+    saveAudioPrefs(win, audioPrefs);
+    const requestId = ++processingRequestId;
+    setAudioStatus('');
+    void runAudioTask(() => syncProcessingConstraints(requestId)).catch(() => {});
+  }
+
+  function fillDeviceSelect(select, items, selected, defaultLabel, template) {
+    for (const child of [...(select.children || [])]) child.remove?.();
+    const add = (value, label) => {
+      const option = doc.createElement('option');
+      option.value = value;
+      option.textContent = label;
+      select.append(option);
+    };
+    add('', defaultLabel);
+    items.forEach((item, index) => add(item.id, item.label || template.replace('{n}', String(index + 1))));
+    select.value = items.some(item => item.id === selected) ? selected : '';
+  }
+
+  async function refreshAudioDevices() {
+    if (ended || closed) return;
+    const refreshSeq = ++deviceRefreshSeq;
+    const a = ui.audioUi;
+    audioSinkSupported = !client?.groupCallBridge && typeof self.player?.setSinkId === 'function';
+    const md = win.navigator?.mediaDevices;
+    if (typeof md?.enumerateDevices !== 'function') {
+      fillDeviceSelect(a.micSelect, [], '', t.defaultDevice, t.micOption);
+      a.micSelect.disabled = true;
+      a.devicesHint.textContent = t.devicesUnsupported;
+      a.devicesHint.hidden = false;
+      a.speakerField.hidden = true;
+      return;
+    }
+    let list = [];
+    try { list = await md.enumerateDevices(); } catch { list = []; }
+    if (ended || closed || refreshSeq !== deviceRefreshSeq) return;
+    const inputs = audioDeviceEntries(list, 'audioinput', t.micOption);
+    const outputs = audioDeviceEntries(list, 'audiooutput', t.speakerOption);
+    if (!selectedMicInitialized) {
+      selectedMicInitialized = true;
+      let active = '';
+      try {
+        active = typeof rawAudioTrack?.getSettings === 'function'
+          ? rawAudioTrack.getSettings()?.deviceId || '' : '';
+      } catch { /* ignore */ }
+      if (active && inputs.some(item => item.id === active)) selectedMicId = active;
+    }
+    if (selectedMicId && !inputs.some(item => item.id === selectedMicId)) selectedMicId = '';
+    fillDeviceSelect(a.micSelect, inputs, selectedMicId, t.defaultDevice, t.micOption);
+    a.micSelect.disabled = audioSwitching || inputs.length === 0;
+    a.devicesHint.textContent = '';
+    a.devicesHint.hidden = true;
+    const showSpeaker = audioSinkSupported && outputs.length > 0;
+    a.speakerField.hidden = !showSpeaker;
+    if (showSpeaker && !speakerBusy) {
+      if (selectedOutputId && !outputs.some(item => item.id === selectedOutputId)) {
+        selectedOutputId = '';
+        speakerRequestId += 1;
+        void applySinkToAllPlayers('');
+      }
+      fillDeviceSelect(a.speakerSelect, outputs, selectedOutputId, t.defaultDevice, t.speakerOption);
+      a.speakerSelect.disabled = false;
+    } else if (showSpeaker) {
+      a.speakerSelect.disabled = true;
+    }
+  }
+
+  function onDeviceChange() {
+    if (!ended && !closed) void refreshAudioDevices();
+  }
+
+  function bindDeviceListener() {
+    const md = win.navigator?.mediaDevices;
+    if (deviceListenerBound || typeof md?.addEventListener !== 'function') return;
+    md.addEventListener('devicechange', onDeviceChange);
+    deviceListenerBound = true;
+  }
+
+  function unbindDeviceListener() {
+    if (!deviceListenerBound) return;
+    deviceListenerBound = false;
+    try { win.navigator?.mediaDevices?.removeEventListener?.('devicechange', onDeviceChange); } catch { /* ignore */ }
+  }
+
+  function openAudioPanel() {
+    if (ended || closed || audioPanelOpen || ui.audio.disabled) return;
+    audioPanelOpen = true;
+    ui.setAudioPanelOpen(true);
+    setAudioStatus('');
+    refreshProcessingSupport();
+    void refreshAudioDevices();
+    if (micGraph) void recoverMicGraphIfNeeded();
+    ui.audioUi.close.focus?.();
+  }
+
+  function closeAudioPanel(restoreFocus = true) {
+    if (!audioPanelOpen) return;
+    audioPanelOpen = false;
+    ui.setAudioPanelOpen(false);
+    if (restoreFocus && !ended && !closed) ui.audio.focus?.();
+  }
+
+  function toggleAudioPanel() {
+    if (audioPanelOpen) closeAudioPanel();
+    else openAudioPanel();
+  }
+
+  function attachRawAudio(track) {
+    rawAudioTrack = track || null;
+    if (!track) {
+      rawAudioEndedHandler = null;
+      return;
+    }
+    const handler = () => {
+      if (ended || closed || rawAudioTrack !== track) return;
+      fail(t.media);
+    };
+    rawAudioEndedHandler = handler;
+    track.addEventListener?.('ended', handler, { once: true });
+    if (track.readyState === 'ended') handler();
+  }
+
+  function detachRawAudio(track) {
+    if (!track || !rawAudioEndedHandler) return;
+    const handler = rawAudioEndedHandler;
+    rawAudioEndedHandler = null;
+    try { track.removeEventListener?.('ended', handler); } catch { /* ignore */ }
+  }
+
+  function disposeAudio() {
+    unbindDeviceListener();
+    closeAudioPanel(false);
+    const oldRaw = rawAudioTrack;
+    rawAudioTrack = null;
+    if (oldRaw) detachRawAudio(oldRaw);
+    const graph = micGraph;
+    micGraph = null;
+    outgoingSwapTarget = null;
+    if (graph) { try { graph.dispose(); } catch { /* ignore */ } }
+    outgoingAudioTrack = null;
+    if (oldRaw) { try { oldRaw.stop(); } catch { /* ignore */ } }
+    for (const track of local?.getTracks() || []) {
+      try { track.stop(); } catch { /* ignore */ }
+    }
+  }
+
+  async function swapOutgoingTrack(oldTrack, nextTrack) {
+    if (!local || !nextTrack) return;
+    if (oldTrack === nextTrack) {
+      nextTrack.enabled = oldTrack?.enabled !== false;
+      for (const track of [...(local.getAudioTracks?.() || [])]) {
+        if (track !== nextTrack) local.removeTrack(track);
+      }
+      if (!(local.getAudioTracks?.() || []).includes(nextTrack)) local.addTrack(nextTrack);
+      return;
+    }
+    const replaceSenders = async () => {
+      const jobs = [];
+      for (const peer of [...peers.values()]) {
+        const senders = typeof peer.pc.getSenders === 'function' ? peer.pc.getSenders() : [];
+        const sender = senders.find(item => item.track === oldTrack);
+        if (!sender || typeof sender.replaceTrack !== 'function') continue;
+        jobs.push(Promise.resolve(sender.replaceTrack(nextTrack)).catch(() => {
+          if (!ended && peers.get(peer.id) === peer) removePeer(peer.id);
+        }));
+      }
+      await Promise.all(jobs);
+    };
+    const previousTarget = outgoingSwapTarget;
+    outgoingSwapTarget = nextTrack;
+    nextTrack.enabled = oldTrack?.enabled !== false;
+    try {
+      // Keep the old track in `local` while senders are replaced so peers
+      // created mid-swap and all media-state reads see one consistent state;
+      // mute taps update both tracks through updateMediaState().
+      await replaceSenders();
+      if (ended || closed) return;
+      nextTrack.enabled = oldTrack?.enabled !== false;
+      for (const track of [...(local.getAudioTracks?.() || [])]) {
+        if (track !== nextTrack) local.removeTrack(track);
+      }
+      if (!(local.getAudioTracks?.() || []).includes(nextTrack)) local.addTrack(nextTrack);
+      // Any peer created during the first await still holds oldTrack.
+      await replaceSenders();
+    } finally {
+      if (outgoingSwapTarget === nextTrack) outgoingSwapTarget = previousTarget;
+    }
+  }
+
+  async function teardownMicGraphToRaw() {
+    const graph = micGraph;
+    if (!graph || !rawAudioTrack) return;
+    // Clear the active graph synchronously so a slider change during the swap
+    // await falls into the gainBusy/gainDirty path instead of updating a graph
+    // that is about to be disposed and leaving raw audio at the wrong gain.
+    micGraph = null;
+    const oldOutgoing = outgoingAudioTrack;
+    const raw = rawAudioTrack;
+    await swapOutgoingTrack(oldOutgoing, raw);
+    if (ended || closed) {
+      try { graph.dispose(); } catch { /* ignore */ }
+      return;
+    }
+    outgoingAudioTrack = raw;
+    try { graph.dispose(); } catch { /* ignore */ }
+    self.stream(local);
+  }
+
+  async function reconcileMicGainOnce() {
+    if (ended || closed || audioSwitching || !rawAudioTrack) return;
+    const target = clampAudio(audioPrefs.micGain, 0.5, 1.5);
+    if (target === 1) {
+      await teardownMicGraphToRaw();
+      return;
+    }
+    if (micGraph) {
+      micGraph.setGain(target);
+      return;
+    }
+    const graph = await openMicGraph(win, rawAudioTrack, audioPrefs.micGain);
+    if (!graph) {
+      if (!ended && !closed) {
+        audioPrefs.micGain = 1;
+        saveAudioPrefs(win, audioPrefs);
+        syncAudioPrefsToUi();
+        setAudioStatus(t.gainUnsupported, true);
+      }
+      return;
+    }
+    if (ended || closed) {
+      graph.dispose();
+      return;
+    }
+    if (audioPrefs.micGain === 1) {
+      graph.dispose();
+      return;
+    }
+    graph.setGain(audioPrefs.micGain);
+    const oldOutgoing = outgoingAudioTrack;
+    graph.track.enabled = oldOutgoing?.enabled !== false;
+    await swapOutgoingTrack(oldOutgoing, graph.track);
+    if (ended || closed) {
+      graph.dispose();
+      return;
+    }
+    micGraph = graph;
+    outgoingAudioTrack = graph.track;
+    self.stream(local);
+  }
+
+  async function applyMicGain(rawPercent) {
+    if (ended || closed) return;
+    const value = clampAudio(Number(rawPercent) / 100, 0.5, 1.5);
+    audioPrefs.micGain = value;
+    saveAudioPrefs(win, audioPrefs);
+    syncAudioPrefsToUi();
+    setAudioStatus('');
+    if (!rawAudioTrack || audioSwitching) return;
+    if (micGraph && value !== 1) {
+      micGraph.setGain(value);
+      if (micGraph.needsResume()) void recoverMicGraphIfNeeded();
+      return;
+    }
+    if (gainBusy) {
+      gainDirty = true;
+      return;
+    }
+    gainBusy = true;
+    try {
+      await runAudioTask(reconcileMicGainOnce);
+      while (gainDirty && !ended && !closed && !audioSwitching) {
+        gainDirty = false;
+        await runAudioTask(reconcileMicGainOnce);
+      }
+    } finally {
+      gainBusy = false;
+    }
+  }
+
+  function nudgeGain() {
+    if (ended || closed || audioSwitching || !rawAudioTrack) return;
+    if (micGraph) {
+      if (audioPrefs.micGain === 1) {
+        void applyMicGain(100);
+      } else {
+        micGraph.setGain(audioPrefs.micGain);
+        gainDirty = false;
+      }
+      return;
+    }
+    if (audioPrefs.micGain !== 1) void applyMicGain(Math.round(audioPrefs.micGain * 100));
+  }
+
+  function runPendingResetIfAny() {
+    if (!pendingResetAudio) return;
+    pendingResetAudio = false;
+    if (!ended && !closed && !audioSwitching) resetAudio();
+  }
+
+  function processingDiffersFromApplied() {
+    const desired = audioProcessing(audioPrefs);
+    return Object.keys(desired).some(key => desired[key] !== appliedProcessing[key]);
+  }
+
+  // A backgrounded/suspended AudioContext delivers silence through the
+  // destination track; if it cannot resume on return, swap back to the raw
+  // microphone so a boosted call never stays silently muted.
+  async function recoverMicGraphIfNeeded() {
+    const graph = micGraph;
+    if (!graph) return;
+    const ok = await graph.resume();
+    if (ok || ended || closed || micGraph !== graph) return;
+    audioPrefs.micGain = 1;
+    saveAudioPrefs(win, audioPrefs);
+    syncAudioPrefsToUi();
+    if (gainBusy || audioSwitching) {
+      gainDirty = true;
+      return;
+    }
+    gainBusy = true;
+    try {
+      await runAudioTask(reconcileMicGainOnce);
+    } finally {
+      gainBusy = false;
+    }
+    if (ended || closed) return;
+    setAudioStatus(t.gainUnsupported, true);
+    // A slider raise during the recovery teardown must be applied to the raw
+    // (or newly switched) capture instead of leaving UI/prefs out of sync.
+    if (audioPrefs.micGain !== 1 && !audioSwitching) {
+      gainDirty = false;
+      void applyMicGain(Math.round(audioPrefs.micGain * 100));
+    } else if (audioPrefs.micGain === 1) {
+      gainDirty = false;
+    }
+  }
+
+  async function replaceMicrophoneCapture({
+    deviceId = '', desired = audioProcessing(audioPrefs), releaseCurrent = false, fallbackDesired = null,
+  } = {}) {
+    const md = win.navigator?.mediaDevices;
+    if (typeof md?.getUserMedia !== 'function' || !rawAudioTrack) {
+      return { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+    }
+    const keys = ['noiseSuppression', 'echoCancellation', 'autoGainControl'];
+    const startingPrefs = audioProcessing(audioPrefs);
+    if (releaseCurrent) {
+      // Chromium/WebView only honor new AEC/NS/AGC constraints on a fresh
+      // capture after the previous microphone stream has been released.
+      detachRawAudio(rawAudioTrack);
+      try { rawAudioTrack.stop(); } catch { /* ignore */ }
+    }
+    const attempts = [desired];
+    if (releaseCurrent && fallbackDesired && keys.some(key => fallbackDesired[key] !== desired[key])) {
+      attempts.push(fallbackDesired);
+    }
+    for (let index = 0; index < attempts.length; index += 1) {
+      const wanted = attempts[index];
+      let newStream = null, newRaw = null, newGraph = null, committed = false, graphFailed = false;
+      try {
+        newStream = await md.getUserMedia({
+          audio: { ...wanted, ...(deviceId ? { deviceId: { exact: deviceId } } : {}) },
+          video: false,
+        });
+        if (ended || closed) return { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+        newRaw = newStream.getAudioTracks()[0];
+        if (!newRaw) throw new Error('microphone unavailable');
+        if (audioPrefs.micGain !== 1) {
+          newGraph = await openMicGraph(win, newRaw, audioPrefs.micGain);
+          if (ended || closed) return { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+          if (newGraph && audioPrefs.micGain === 1) {
+            newGraph.dispose();
+            newGraph = null;
+          }
+          if (newGraph) {
+            newGraph.setGain(audioPrefs.micGain);
+          } else if (audioPrefs.micGain !== 1) {
+            graphFailed = true;
+            audioPrefs.micGain = 1;
+            saveAudioPrefs(win, audioPrefs);
+            syncAudioPrefsToUi();
+          }
+        }
+        const nextOutgoing = newGraph ? newGraph.track : newRaw;
+        const oldRaw = rawAudioTrack;
+        const oldOutgoing = outgoingAudioTrack;
+        const oldGraph = micGraph;
+        nextOutgoing.enabled = oldOutgoing?.enabled !== false;
+        // The replacement capture is ready; ignore a late ended event from the
+        // old device while its sender is being replaced.
+        detachRawAudio(oldRaw);
+        await swapOutgoingTrack(oldOutgoing, nextOutgoing);
+        if (ended || closed) return { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+        if (newGraph && audioPrefs.micGain !== 1) newGraph.setGain(audioPrefs.micGain);
+        committed = true;
+        rawAudioTrack = newRaw;
+        outgoingAudioTrack = nextOutgoing;
+        micGraph = newGraph;
+        newGraph = null;
+        attachRawAudio(newRaw);
+        const actual = processingFromSettings(newRaw, wanted);
+        appliedProcessing = { ...actual };
+        for (const key of keys) {
+          // Preserve a newer user toggle that arrived while this capture was in flight.
+          if (audioPrefs[key] === startingPrefs[key]) audioPrefs[key] = actual[key];
+        }
+        saveAudioPrefs(win, audioPrefs);
+        if (oldGraph) { try { oldGraph.dispose(); } catch { /* ignore */ } }
+        if (oldRaw && oldRaw !== newRaw && oldRaw !== nextOutgoing) {
+          try { oldRaw.stop(); } catch { /* ignore */ }
+        }
+        if (oldOutgoing && oldOutgoing !== oldRaw && oldOutgoing !== nextOutgoing) {
+          try { oldOutgoing.stop(); } catch { /* ignore */ }
+        }
+        newRaw = null;
+        newStream = null;
+        self.stream(local);
+        return { ok: true, graphFailed, actual: { ...actual }, matchedDesired: index === 0 };
+      } catch {
+        // A failed capture falls through to the previous processing profile
+        // when releaseCurrent dropped the prior microphone stream.
+      } finally {
+        if (!committed) {
+          try { newGraph?.dispose(); } catch { /* ignore */ }
+          if (newRaw) { try { newRaw.stop(); } catch { /* ignore */ } }
+          if (newStream) {
+            for (const track of newStream.getTracks?.() || []) {
+              try { track.stop(); } catch { /* ignore */ }
+            }
+          }
+        }
+        if (!committed && !ended && !closed && rawAudioTrack
+            && !rawAudioEndedHandler && rawAudioTrack.readyState !== 'ended') {
+          attachRawAudio(rawAudioTrack);
+        }
+      }
+    }
+    if (releaseCurrent && !ended && !closed) fail(t.media);
+    return { ok: false, graphFailed: false, actual: null, matchedDesired: false };
+  }
+
+  async function performMicSwitchInQueue(target) {
+    if (ended || closed || !rawAudioTrack) return;
+    const result = await replaceMicrophoneCapture({ deviceId: target });
+    if (ended || closed) return;
+    if (result.ok) {
+      selectedMicId = target;
+      selectedMicInitialized = true;
+      syncAudioPrefsToUi();
+      if (result.graphFailed) setAudioStatus(t.gainUnsupported, true);
+    } else {
+      ui.audioUi.micSelect.value = selectedMicId;
+      setAudioStatus(t.audioSwitchFailed, true);
+    }
+  }
+
+  async function switchMicrophone(deviceId) {
+    if (ended || closed || audioSwitching || !rawAudioTrack) return;
+    const md = win.navigator?.mediaDevices;
+    if (typeof md?.getUserMedia !== 'function') return;
+    const target = typeof deviceId === 'string' ? deviceId : '';
+    audioSwitching = true;
+    setAudioStatus('');
+    ui.audioUi.micSelect.disabled = true;
+    try {
+      await runAudioTask(async () => {
+        if (ended || closed || !rawAudioTrack) return;
+        await performMicSwitchInQueue(target);
+      });
+    } finally {
+      audioSwitching = false;
+      if (!ended && !closed) {
+        ui.audioUi.micSelect.disabled = false;
+        refreshProcessingSupport();
+        syncAudioPrefsToUi();
+        void refreshAudioDevices();
+        nudgeGain();
+        if (!pendingResetAudio && processingDiffersFromApplied()) {
+          const requestId = processingRequestId;
+          void runAudioTask(() => syncProcessingConstraints(requestId)).catch(() => {});
+        }
+      }
+      runPendingResetIfAny();
+    }
+  }
+
+  async function changeSpeaker(deviceId) {
+    const a = ui.audioUi;
+    if (ended || closed || !audioSinkSupported || speakerBusy) {
+      if (!ended && !closed && !speakerBusy) a.speakerSelect.value = selectedOutputId;
+      return;
+    }
+    const target = typeof deviceId === 'string' ? deviceId : '';
+    const previous = selectedOutputId;
+    if (target === previous) return;
+    const requestId = ++speakerRequestId;
+    speakerBusy = true;
+    selectedOutputId = target; // peers created during the await also route to target
+    a.speakerSelect.disabled = true;
+    setAudioStatus('');
+    const players = () => [...peers.values()].map(peer => peer.tile.player)
+      .filter(player => player && typeof player.setSinkId === 'function');
+    try {
+      const results = await Promise.allSettled(players().map(player => Promise.resolve(player.setSinkId(target))));
+      if (ended || closed || requestId !== speakerRequestId) return;
+      if (results.every(result => result.status === 'fulfilled')) return;
+      selectedOutputId = previous;
+      await Promise.allSettled(players().map(player => Promise.resolve(player.setSinkId(previous))));
+      if (ended || closed || requestId !== speakerRequestId) return;
+      a.speakerSelect.value = previous;
+      setAudioStatus(t.audioSwitchFailed, true);
+    } finally {
+      if (speakerRequestId === requestId) {
+        speakerBusy = false;
+        if (!ended && !closed) {
+          a.speakerSelect.disabled = false;
+          a.speakerSelect.value = selectedOutputId;
+          void refreshAudioDevices();
+        }
+      }
+    }
+  }
+
+  function resetAudio() {
+    if (ended || closed) return;
+    if (audioSwitching) {
+      pendingResetAudio = true;
+      return;
+    }
+    setAudioStatus('');
+    audioPrefs = sanitizeAudioPrefs(null);
+    saveAudioPrefs(win, audioPrefs);
+    syncAudioPrefsToUi();
+    applyOutputVolumeToPlayers();
+    if (audioSinkSupported && (selectedOutputId || speakerBusy)) {
+      speakerRequestId += 1;
+      speakerBusy = false;
+      selectedOutputId = '';
+      ui.audioUi.speakerSelect.disabled = false;
+      ui.audioUi.speakerSelect.value = '';
+      void applySinkToAllPlayers('').then(ok => {
+        if (!ok && !ended && !closed) setAudioStatus(t.audioApplyFailed, true);
+      });
+    }
+    const requestId = ++processingRequestId;
+    ui.audioUi.micSelect.disabled = true;
+    const task = runAudioTask(async () => {
+      if (ended || closed) return;
+      await syncProcessingConstraints(requestId);
+      if (ended || closed) return;
+      await teardownMicGraphToRaw();
+      if (ended || closed) return;
+      if (selectedMicId) await performMicSwitchInQueue('');
+    });
+    const cleanup = () => {
+      if (!ended && !closed) {
+        ui.audioUi.micSelect.disabled = audioSwitching;
+        refreshProcessingSupport();
+        syncAudioPrefsToUi();
+        void refreshAudioDevices();
+        nudgeGain();
+      }
+      runPendingResetIfAny();
+    };
+    void task.then(cleanup, cleanup);
+  }
+
+  function finishAudioSetup() {
+    absorbAppliedProcessing();
+    refreshProcessingSupport();
+    probeVolumeSupport();
+    syncAudioPrefsToUi();
+    ui.audio.disabled = false;
+    bindDeviceListener();
+    void refreshAudioDevices();
+    nudgeGain(); // apply a persisted mic boost/attenuation from the previous call
+  }
+
+  function wireAudio() {
+    const a = ui.audioUi;
+    probeVolumeSupport();
+    ui.audio.onclick = toggleAudioPanel;
+    a.close.onclick = () => closeAudioPanel();
+    a.micSelect.onchange = () => { void switchMicrophone(a.micSelect.value); };
+    a.micGain.oninput = () => { void applyMicGain(Number(a.micGain.value)); };
+    a.speakerSelect.onchange = () => { void changeSpeaker(a.speakerSelect.value); };
+    a.speakerVolume.oninput = () => {
+      if (ended || closed) return;
+      audioPrefs.outputVolume = clampAudio(Number(a.speakerVolume.value) / 100, 0, 1);
+      saveAudioPrefs(win, audioPrefs);
+      syncAudioPrefsToUi();
+      applyOutputVolumeToPlayers();
+    };
+    a.noiseToggle.onchange = () => queueProcessingToggle('noiseSuppression', a.noiseToggle);
+    a.echoToggle.onchange = () => queueProcessingToggle('echoCancellation', a.echoToggle);
+    a.autoGainToggle.onchange = () => queueProcessingToggle('autoGainControl', a.autoGainToggle);
+    a.audioReset.onclick = resetAudio;
+    refreshProcessingSupport();
+    syncAudioPrefsToUi();
+  }
+
   const cameraOptions = { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 },
     frameRate: { ideal: 18, max: 24 } };
 
   async function join() {
     if (!win.navigator?.mediaDevices?.getUserMedia || !win.RTCPeerConnection) return fail(t.unsupported);
-    const audioOnly = { audio: { echoCancellation: true, noiseSuppression: true }, video: false };
+    const audioOnly = { audio: audioConstraints(audioPrefs), video: false };
     try {
       local = await win.navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: audioConstraints(audioPrefs),
         video: video ? cameraOptions : false,
       });
     } catch (error) {
@@ -1182,6 +2340,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       for (const track of local.getTracks()) track.stop();
       return;
     }
+    rawAudioTrack = local.getAudioTracks()[0] || null;
+    outgoingAudioTrack = rawAudioTrack;
+    attachRawAudio(rawAudioTrack);
+    if (ended) return; // capture was already dead; fail() cleaned up without requesting a seat
     try {
       self.stream(local);
       self.showCamera(effectiveVideo);
@@ -1195,10 +2357,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       renewLease();
       iceServers = normalizeIceServers(data.iceServers);
       roster(data.peers);
-      control(ui.mic, local.getAudioTracks()[0], t.mute, t.unmute);
+      control(ui.mic, () => outgoingAudioTrack, t.mute, t.unmute);
       control(ui.camera, local.getVideoTracks()[0], t.off, t.on);
       watchCamera(local.getVideoTracks()[0]);
-      local.getAudioTracks()[0]?.addEventListener?.('ended', () => fail(t.media), { once: true });
+      finishAudioSetup();
       void poll();
     } catch (error) {
       if (ended) return;
@@ -1206,6 +2368,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       fail([401, 403, 404].includes(error?.status) ? t.access : t.error);
     }
   }
+  wireAudio();
   void join();
   return close;
 }

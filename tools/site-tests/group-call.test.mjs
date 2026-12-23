@@ -48,7 +48,7 @@ function createClock() {
 function makeElement(tag = 'div') {
   const classes = new Set();
   const node = {
-    tagName: String(tag).toUpperCase(), className: '', textContent: '', hidden: false, disabled: false,
+    tagName: String(tag).toUpperCase(), className: '', textContent: '', hidden: false, disabled: false, volume: 1,
     children: [], dataset: {}, attributes: {},
     classList: {
       toggle(name, force) {
@@ -80,13 +80,42 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function makeTrack(kind = 'audio') {
-  return {
+function makeTrack(kind = 'audio', options = {}) {
+  const track = {
     kind, enabled: true, readyState: 'live', stopped: false,
-    listeners: {},
+    settings: { ...(options.settings || {}) },
+    appliedConstraints: [], listenerSets: {}, listeners: {},
     stop() { this.stopped = true; this.readyState = 'ended'; },
-    addEventListener(type, listener) { this.listeners[type] = listener; },
+    addEventListener(type, listener) {
+      const set = this.listenerSets[type] || (this.listenerSets[type] = []);
+      if (!set.includes(listener)) set.push(listener);
+      this.listeners[type] = listener;
+    },
+    removeEventListener(type, listener) {
+      const set = this.listenerSets[type];
+      if (!set) return;
+      const index = set.indexOf(listener);
+      if (index >= 0) set.splice(index, 1);
+      this.listeners[type] = set.at(-1);
+    },
+    emit(type) {
+      for (const listener of [...(this.listenerSets[type] || [])]) listener({ type });
+    },
+    getSettings() { return { ...this.settings }; },
+    async applyConstraints(constraints) {
+      const next = { ...constraints };
+      if (options.onApplyConstraints) {
+        const result = await options.onApplyConstraints(next, this);
+        if (result === false) return undefined;
+        if (result && typeof result === 'object') Object.assign(next, result);
+      }
+      this.appliedConstraints.push({ ...constraints });
+      Object.assign(this.settings, next);
+      return undefined;
+    },
   };
+  if (options.deviceId) track.settings.deviceId = options.deviceId;
+  return track;
 }
 
 function makeStream(tracks) {
@@ -102,17 +131,35 @@ function makeStream(tracks) {
 
 function fixture({
   getMedia, handler, video = false, lang = 'en', groupName, bridge = false, onEnded, onClose, onPC,
+  devices, supportedConstraints, audioContext, sink, volumeWritable = true, storage, audioOptions = {},
 } = {}) {
   const clock = createClock();
   const requests = [];
-  const audio = makeTrack('audio');
+  const audio = makeTrack('audio', audioOptions);
   const cameraTrack = video ? makeTrack('video') : null;
   const defaultStream = makeStream(video ? [audio, cameraTrack] : [audio]);
   const docListeners = new Map();
   const doc = {
     body: makeElement('body'),
     visibilityState: 'visible',
-    createElement: tag => makeElement(tag),
+    createElement: tag => {
+      const node = makeElement(tag);
+      if (tag === 'video') {
+        if (sink) {
+          node.sinkCalls = [];
+          node.setSinkId = id => {
+            node.sinkCalls.push(id);
+            if (typeof sink === 'function') return sink(node, id);
+            node.sinkId = id;
+            return Promise.resolve();
+          };
+        }
+        if (!volumeWritable) {
+          Object.defineProperty(node, 'volume', { get: () => 1, set: () => {}, configurable: true });
+        }
+      }
+      return node;
+    },
     createElementNS: (ns, tag) => makeElement(tag),
     addEventListener(type, fn) {
       if (!docListeners.has(type)) docListeners.set(type, new Set());
@@ -120,10 +167,11 @@ function fixture({
     },
     removeEventListener(type, fn) { docListeners.get(type)?.delete(fn); },
   };
+  const mdListeners = new Map();
   const winListeners = new Map();
   const instances = [];
   class FakeStream {
-    constructor() { this.tracks = []; }
+    constructor(tracks = []) { this.tracks = [...tracks]; }
     addTrack(track) { this.tracks.push(track); }
     getTracks() { return [...this.tracks]; }
     getVideoTracks() { return this.tracks.filter(t => t.kind === 'video'); }
@@ -167,6 +215,22 @@ function fixture({
     }
     setState(state) { this.connectionState = state; this.onconnectionstatechange?.(); }
   }
+  const mediaDevices = {
+    getUserMedia: getMedia
+      ? constraints => getMedia({ audio, cameraTrack, stream: defaultStream, constraints })
+      : async () => defaultStream,
+    addEventListener(type, fn) {
+      if (!mdListeners.has(type)) mdListeners.set(type, new Set());
+      mdListeners.get(type).add(fn);
+    },
+    removeEventListener(type, fn) { mdListeners.get(type)?.delete(fn); },
+  };
+  if (devices !== undefined) {
+    mediaDevices.enumerateDevices = typeof devices === 'function' ? devices : async () => devices;
+  }
+  if (supportedConstraints !== undefined) {
+    mediaDevices.getSupportedConstraints = () => supportedConstraints;
+  }
   const win = {
     setTimeout: (fn, ms) => clock.setTimeout(fn, ms),
     clearTimeout: id => clock.clearTimeout(id),
@@ -177,13 +241,9 @@ function fixture({
     removeEventListener(type, fn) { winListeners.get(type)?.delete(fn); },
     MediaStream: FakeStream,
     RTCPeerConnection: FakePC,
-    navigator: {
-      mediaDevices: {
-        getUserMedia: getMedia
-          ? constraints => getMedia({ audio, cameraTrack, stream: defaultStream, constraints })
-          : async () => defaultStream,
-      },
-    },
+    navigator: { mediaDevices },
+    ...(audioContext ? { AudioContext: audioContext } : {}),
+    ...(storage !== undefined ? { localStorage: storage } : {}),
   };
   let joinSeq = 0;
   let polls = 0;
@@ -209,23 +269,45 @@ function fixture({
     conversationId: 'conv', video, doc, win, client, lang, groupName, onEnded, onClose,
   });
   const dialog = doc.body.lastElementChild;
+  const audioPanel = dialog.children[5];
   return {
     clock, requests, close, dialog, audio, cameraTrack, win, doc, instances,
-    winListeners, docListeners,
+    winListeners, docListeners, mdListeners, mediaDevices,
     get polls() { return polls; },
     opCount: op => requests.filter(r => r.op === op).length,
     status: () => dialog.children[1].textContent,
     controls: () => dialog.children[3].children,
     mic: () => dialog.children[3].children[0],
     camera: () => dialog.children[3].children[1],
-    leaveButton: () => dialog.children[3].children[2],
+    audioButton: () => dialog.children[3].children[2],
+    leaveButton: () => dialog.children[3].children[3],
     grid: () => dialog.children[2],
     fallback: () => dialog.children[4],
+    audioPanel: () => audioPanel,
+    audioClose: () => audioPanel.children[0].children[1],
+    micSelect: () => audioPanel.children[1].children[1],
+    devicesHint: () => audioPanel.children[1].children[2],
+    micGain: () => audioPanel.children[2].children[1],
+    micGainOutput: () => audioPanel.children[2].children[0].children[1],
+    noiseToggle: () => audioPanel.children[3].children[0].children[0],
+    echoToggle: () => audioPanel.children[3].children[1].children[0],
+    autoGainToggle: () => audioPanel.children[3].children[2].children[0],
+    processingHint: () => audioPanel.children[3].children[3],
+    speakerField: () => audioPanel.children[4],
+    speakerSelect: () => audioPanel.children[4].children[1],
+    speakerVolume: () => audioPanel.children[5].children[1],
+    speakerOutput: () => audioPanel.children[5].children[0].children[1],
+    audioReset: () => audioPanel.children[6].children[0],
+    audioStatus: () => audioPanel.children[6].children[1],
+    activeOptions: select => (select.children || []).filter(child => !child.removed),
     tile: index => dialog.children[2]?.children?.[index],
     player: index => dialog.children[2]?.children?.[index]?.children?.[1],
-    remoteNotice: () => dialog.children[2]?.children[1]?.children?.[3]?.textContent ?? '',
+    remoteNotice: () => dialog.children[2]?.children?.[1]?.children?.[3]?.textContent ?? '',
     dispatchWin(type) {
       for (const fn of [...(winListeners.get(type) || [])]) fn({ type });
+    },
+    dispatchMedia(type) {
+      for (const fn of [...(mdListeners.get(type) || [])]) fn({ type });
     },
     setVisibility(state) {
       doc.visibilityState = state;
@@ -2500,7 +2582,9 @@ test('video join falls back to voice when camera capture fails for non-permissio
     await flush();
     assert.equal(calls.length, 2, `${errorName}: audio-only fallback capture attempted`);
     assert.notEqual(calls[0].video, false, `${errorName}: first request asked for video`);
-    assert.deepEqual(calls[1], { audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+    assert.deepEqual(calls[1], {
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false,
+    });
     assert.deepEqual(f.requests.find(r => r.op === 'join').body, { video: false }, `${errorName}: joins as voice`);
     assert.equal(f.audio.stopped, false);
     assert.equal(f.dialog.open, true);
@@ -2978,4 +3062,1552 @@ test('group call normalizes null ICE credentials and uses keepalive on pagehide'
   const leaveReq = f.requests.find((r) => r.op === 'leave');
   assert.ok(leaveReq, 'pagehide must send leave');
   assert.equal(leaveReq.keepalive, true, 'pagehide leave must set keepalive: true');
+});
+
+function fakeAudioContext({ startState = 'running', resumeRejects = false, resumeHangs = false } = {}) {
+  const instances = [];
+  class FakeAudioContext {
+    constructor() {
+      this.state = startState;
+      this.closed = false;
+      this.resumeCalls = 0;
+      this.source = null;
+      this.gain = null;
+      this.destination = null;
+      this.outputTrack = null;
+      instances.push(this);
+    }
+    async resume() {
+      this.resumeCalls += 1;
+      if (resumeHangs) return new Promise(() => {});
+      if (resumeRejects) throw new Error('resume blocked');
+      this.state = 'running';
+    }
+    createMediaStreamSource(stream) {
+      const node = {
+        stream, connected: [], disconnected: false,
+        connect(dest) { this.connected.push(dest); },
+        disconnect() { this.disconnected = true; },
+      };
+      this.source = node;
+      return node;
+    }
+    createGain() {
+      const node = {
+        gain: { value: 1 }, connected: [], disconnected: false,
+        connect(dest) { this.connected.push(dest); },
+        disconnect() { this.disconnected = true; },
+      };
+      this.gain = node;
+      return node;
+    }
+    createMediaStreamDestination() {
+      const track = makeTrack('audio');
+      const node = {
+        track, stream: makeStream([track]), disconnected: false,
+        connect() {},
+        disconnect() { this.disconnected = true; },
+      };
+      this.destination = node;
+      this.outputTrack = track;
+      return node;
+    }
+    close() {
+      this.closed = true;
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+  }
+  FakeAudioContext.instances = instances;
+  return FakeAudioContext;
+}
+
+const onePeer = (sessionId = 'z-peer') => ({ sessionId, displayName: 'Peer', video: false });
+
+test('audio panel opens during a call, closes via Escape first, and never pauses the room', async () => {
+  const f = fixture({
+    video: true,
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Built-in speaker' },
+    ],
+    sink: true,
+  });
+  assert.equal(f.audioButton().disabled, true, 'audio button waits until capture and join complete');
+  await flush();
+  assert.equal(f.audioButton().disabled, false);
+  assert.equal(f.audioButton().dataset.icon, 'audio');
+  assert.equal(f.audioButton().attributes['aria-expanded'], 'false');
+  assert.equal(f.audioButton().attributes['aria-controls'], 'gc-audio-panel');
+  assert.equal(f.audioPanel().hidden, true);
+  assert.equal(f.audioPanel().attributes['aria-label'], 'Audio settings');
+  assert.equal(f.mic().disabled, false);
+  assert.equal(f.mic().attributes['aria-label'], undefined);
+
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.audioPanel().hidden, false);
+  assert.equal(f.audioButton().attributes['aria-expanded'], 'true');
+  assert.equal(f.audioClose().focused, true);
+  assert.equal(f.leaveButton().tabIndex, -1);
+  assert.equal(f.dialog.open, true);
+
+  let prevented = false;
+  f.dialog.oncancel({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.equal(f.audioPanel().hidden, true);
+  assert.equal(f.audioButton().attributes['aria-expanded'], 'false');
+  assert.equal(f.leaveButton().tabIndex, 0);
+  assert.equal(f.audioButton().focused, true);
+  assert.equal(f.dialog.removed, undefined);
+  assert.equal(f.opCount('leave'), 0);
+
+  f.audioButton().onclick();
+  await flush();
+  f.audioClose().onclick();
+  assert.equal(f.audioPanel().hidden, true);
+  assert.equal(f.opCount('leave'), 0);
+
+  f.dialog.oncancel({ preventDefault() { prevented = true; } });
+  await flush();
+  assert.equal(f.dialog.removed, true);
+  assert.equal(f.opCount('leave'), 1);
+});
+
+test('a terminal failure while the audio panel is open resets panel state and closes with one Escape', async () => {
+  const f = fixture();
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.audioPanel().hidden, false);
+  assert.equal(f.leaveButton().tabIndex, -1, 'Leave is skipped while tabbing into the open panel');
+
+  f.audio.emit('ended');
+  await flush();
+  assert.equal(f.audioPanel().hidden, true);
+  assert.equal(f.audioButton().attributes['aria-expanded'], 'false');
+  assert.equal(f.audioButton().hidden, true);
+  assert.equal(f.dialog.classList.contains('gc-failed'), true);
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(f.leaveButton().focused, true);
+
+  let prevented = false;
+  f.dialog.oncancel({ preventDefault() { prevented = true; } });
+  await flush();
+  assert.equal(prevented, false, 'stale panel state must not swallow the closing Escape');
+  assert.equal(f.dialog.removed, true);
+});
+
+test('unsupported processing options render unchecked with an explanation', async () => {
+  const f = fixture({
+    supportedConstraints: { noiseSuppression: false, echoCancellation: true, autoGainControl: false },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.noiseToggle().disabled, true);
+  assert.equal(f.noiseToggle().checked, false);
+  assert.equal(f.echoToggle().disabled, false);
+  assert.equal(f.echoToggle().checked, true);
+  assert.equal(f.autoGainToggle().disabled, true);
+  assert.equal(f.autoGainToggle().checked, false);
+  assert.equal(f.processingHint().hidden, false);
+  assert.match(f.processingHint().textContent, /unavailable options/);
+  f.close();
+  await flush();
+});
+
+test('audio device lists skip pseudo devices, dedupe ids, and label blank devices safely', async () => {
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'default', label: 'Default' },
+      { kind: 'audioinput', deviceId: 'communications', label: 'Communications' },
+      { kind: 'audioinput', deviceId: '', label: 'Empty' },
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: '   ' },
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Duplicate mic' },
+      { kind: 'audioinput', deviceId: 'mic-3', label: '<b>USB</b>' },
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+      { kind: 'videoinput', deviceId: 'cam-1', label: 'Camera' },
+    ],
+    sink: true,
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.deepEqual(f.activeOptions(f.micSelect()).map(option => [option.value, option.textContent]), [
+    ['', 'Default'],
+    ['mic-1', 'Built-in mic'],
+    ['mic-2', 'Microphone 2'],
+    ['mic-3', '<b>USB</b>'],
+  ]);
+  assert.equal(f.micSelect().disabled, false);
+  assert.equal(f.devicesHint().hidden, true);
+  assert.deepEqual(f.activeOptions(f.speakerSelect()).map(option => [option.value, option.textContent]), [
+    ['', 'Default'],
+    ['spk-1', 'Speaker'],
+  ]);
+  assert.equal(f.speakerField().hidden, false);
+  assert.equal(f.speakerSelect().disabled, false);
+  assert.equal(f.micSelect().attributes['aria-label'], 'Microphone');
+  assert.equal(f.speakerSelect().attributes['aria-label'], 'Speaker');
+  f.close();
+  await flush();
+});
+
+test('audio panel degrades gracefully when device enumeration or output routing is unsupported', async () => {
+  const bridged = fixture({
+    bridge: true,
+    sink: true,
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+    ],
+  });
+  await flush();
+  bridged.audioButton().onclick();
+  await flush();
+  assert.equal(bridged.micSelect().disabled, false, 'Android WebView can still pick microphones');
+  assert.deepEqual(bridged.activeOptions(bridged.micSelect()).map(option => option.value), ['', 'mic-1']);
+  assert.equal(bridged.speakerField().hidden, true, 'Android WebView hides the unsupported output picker');
+  assert.equal(bridged.speakerVolume().disabled, false, 'speaker volume still works');
+  bridged.close();
+  await flush();
+
+  const bare = fixture();
+  await flush();
+  bare.audioButton().onclick();
+  await flush();
+  assert.equal(bare.micSelect().disabled, true);
+  assert.equal(bare.devicesHint().hidden, false);
+  assert.match(bare.devicesHint().textContent, /does not support choosing audio devices/);
+  assert.equal(bare.speakerField().hidden, true);
+  assert.equal(bare.micGain().disabled, false);
+  assert.equal(bare.noiseToggle().disabled, false, 'processing still works without enumerateDevices');
+  bare.close();
+  await flush();
+});
+
+test('speaker volume and output routing apply to every remote player, including peers that join later', async () => {
+  const peers = [onePeer()];
+  const f = fixture({
+    sink: true,
+    devices: [
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+      { kind: 'audiooutput', deviceId: 'spk-2', label: 'Headphones' },
+    ],
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers, iceServers: [] };
+      if (op === 'poll') return { peers, signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const self = f.player(0);
+  const remote = f.player(1);
+  assert.equal(self.volume, 1);
+  assert.equal(remote.volume, 1);
+  assert.deepEqual(self.sinkCalls, []);
+  assert.equal(f.grid().attributes['data-count'], '2');
+  assert.equal(f.tile(0).classList.contains('gc-local'), true);
+  f.audioButton().onclick();
+  await flush();
+
+  f.speakerVolume().value = '35';
+  f.speakerVolume().oninput();
+  assert.equal(remote.volume, 0.35);
+  assert.equal(self.volume, 1);
+  assert.equal(f.speakerOutput().textContent, '35%');
+
+  f.speakerSelect().value = 'spk-2';
+  f.speakerSelect().onchange();
+  await flush();
+  assert.deepEqual(remote.sinkCalls, ['spk-2']);
+  assert.deepEqual(self.sinkCalls, []);
+
+  peers.push(onePeer('zz-peer'));
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(f.grid().attributes['data-count'], '3');
+  const later = f.player(2);
+  assert.ok(later);
+  assert.equal(later.volume, 0.35);
+  assert.deepEqual(later.sinkCalls, ['spk-2']);
+  assert.equal(self.volume, 1);
+  assert.deepEqual(self.sinkCalls, []);
+
+  const signalsBefore = f.requests.filter(request => request.op === 'signal').length;
+  f.speakerVolume().value = '0';
+  f.speakerVolume().oninput();
+  assert.equal(remote.volume, 0);
+  assert.equal(later.volume, 0);
+  assert.equal(self.volume, 1);
+  assert.equal(f.requests.filter(request => request.op === 'signal').length, signalsBefore, 'volume never changes signaling flags');
+  f.close();
+  await flush();
+});
+
+test('speaker routing reverts on failure and resets when the chosen output disappears', async () => {
+  let outputs = [
+    { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+    { kind: 'audiooutput', deviceId: 'spk-bad', label: 'Broken' },
+  ];
+  const peer = onePeer();
+  const f = fixture({
+    devices: () => [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Mic' },
+      ...outputs,
+    ],
+    sink: (player, id) => (id === 'spk-bad' ? Promise.reject(new Error('blocked')) : Promise.resolve()),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const remote = f.player(1);
+  f.audioButton().onclick();
+  await flush();
+
+  f.speakerSelect().value = 'spk-bad';
+  f.speakerSelect().onchange();
+  await flush();
+  assert.deepEqual(remote.sinkCalls, ['spk-bad', '']);
+  assert.equal(f.speakerSelect().value, '');
+  assert.equal(f.audioStatus().textContent, 'Could not switch audio device. Kept the previous one.');
+  assert.equal(f.audioStatus().classList.contains('is-error'), true);
+
+  f.speakerSelect().value = 'spk-1';
+  f.speakerSelect().onchange();
+  await flush();
+  assert.deepEqual(remote.sinkCalls, ['spk-bad', '', 'spk-1']);
+  assert.equal(f.speakerSelect().value, 'spk-1');
+  assert.equal(f.audioStatus().textContent, '');
+
+  outputs = [{ kind: 'audiooutput', deviceId: 'spk-2', label: 'Other' }];
+  f.dispatchMedia('devicechange');
+  await flush();
+  assert.equal(f.speakerSelect().value, '');
+  assert.equal(remote.sinkCalls.at(-1), '');
+  assert.deepEqual(f.activeOptions(f.speakerSelect()).map(option => option.value), ['', 'spk-2']);
+
+  f.close();
+  await flush();
+  assert.equal(f.mdListeners.get('devicechange')?.size || 0, 0, 'devicechange listener is removed on leave');
+});
+
+test('switching microphone replaces every peer sender, preserves mute, and stops the old capture', async () => {
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const calls = [];
+  const peer = onePeer();
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+    ],
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      return makeStream([constraints.audio?.deviceId?.exact === 'mic-2' ? micB : micA]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.micSelect().value, 'mic-1');
+  assert.deepEqual(f.activeOptions(f.micSelect()).map(option => option.textContent), ['Default', 'Built-in mic', 'USB mic']);
+
+  f.mic().onclick();
+  assert.equal(micA.enabled, false);
+  const signalsBefore = f.requests.filter(request => request.op === 'signal').length;
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  await flush();
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], {
+    audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, deviceId: { exact: 'mic-2' } },
+    video: false,
+  });
+  assert.equal(micA.stopped, true);
+  assert.equal(micB.stopped, false);
+  assert.equal(micB.enabled, false, 'the replacement capture stays muted');
+  assert.equal(f.instances[0].senders[0].track, micB);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micB]);
+  assert.equal(f.mic().attributes['aria-pressed'], 'true');
+  assert.equal(f.mic().lastElementChild.textContent, 'Unmute');
+  assert.equal(f.requests.filter(request => request.op === 'signal').length, signalsBefore, 'unchanged flags emit no redundant signal');
+
+  f.mic().onclick();
+  assert.equal(micB.enabled, true);
+  assert.equal(f.mic().attributes['aria-pressed'], 'false');
+  assert.equal(f.mic().lastElementChild.textContent, 'Mute');
+  assert.equal(f.opCount('leave'), 0);
+
+  micA.emit('ended');
+  await flush();
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.opCount('leave'), 0);
+  micB.emit('ended');
+  await flush();
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(f.status(), 'Could not open the microphone or camera. Check your device and try again.');
+  assert.equal(f.opCount('leave'), 1);
+  f.close();
+  await flush();
+});
+
+test('muting during a pending microphone swap keeps the replacement track muted with matching flags', async () => {
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+    ],
+    getMedia: async ({ constraints }) => makeStream([constraints.audio?.deviceId?.exact === 'mic-2' ? micB : micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const sender = f.instances[0].senders[0];
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    sender.track = next;
+  };
+  f.audioButton().onclick();
+  await flush();
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  assert.equal(micB.enabled, true);
+  assert.equal(micA.enabled, true);
+
+  f.mic().onclick();
+  assert.equal(micA.enabled, false);
+  assert.equal(micB.enabled, false, 'pending replacement track is muted immediately');
+  assert.equal(f.mic().attributes['aria-pressed'], 'true');
+  assert.equal(f.mic().lastElementChild.textContent, 'Unmute');
+  const mutedFlags = f.requests.filter(request => request.op === 'signal')
+    .map(request => JSON.parse(request.body.payload)).filter(payload => typeof payload.muted === 'boolean');
+  assert.equal(mutedFlags.at(-1).muted, true);
+
+  gate.resolve();
+  await flush();
+  await flush();
+  assert.equal(sender.track, micB);
+  assert.equal(micB.enabled, false, 'replacement stays muted after the swap commits');
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micB]);
+  assert.equal(f.mic().attributes['aria-pressed'], 'true');
+  assert.equal(f.mic().lastElementChild.textContent, 'Unmute');
+  assert.equal(micA.stopped, true);
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
+test('a failed microphone switch keeps the active capture and a late switch after close stops its stream', async () => {
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  let capture = 0;
+  let pending = null;
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+      { kind: 'audioinput', deviceId: 'mic-3', label: 'Late mic' },
+    ],
+    getMedia: async () => {
+      capture += 1;
+      if (capture === 1) return makeStream([micA]);
+      if (capture === 2) throw { name: 'NotFoundError' };
+      pending = deferred();
+      return pending.promise;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  assert.equal(micA.stopped, false);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micA);
+  assert.equal(f.micSelect().value, 'mic-1');
+  assert.equal(f.audioStatus().textContent, 'Could not switch audio device. Kept the previous one.');
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.opCount('leave'), 0);
+
+  const lateTrack = makeTrack('audio', { deviceId: 'mic-3' });
+  f.micSelect().value = 'mic-3';
+  f.micSelect().onchange();
+  await flush();
+  f.close();
+  pending.resolve(makeStream([lateTrack]));
+  await flush();
+  assert.equal(lateTrack.stopped, true);
+  assert.equal(micA.stopped, true);
+  assert.equal(f.dialog.removed, true);
+  assert.equal(f.clock.pending, 0);
+});
+
+test('a peer that rejects the microphone swap is removed and rebuilt with the current capture', async () => {
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const peer = onePeer();
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB' },
+    ],
+    getMedia: async ({ constraints }) => makeStream([constraints.audio?.deviceId?.exact ? micB : micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const firstPC = f.instances[0];
+  const oldTile = f.tile(1);
+  firstPC.senders[0].replaceTrack = async () => { throw new Error('closed'); };
+  f.audioButton().onclick();
+  await flush();
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  await flush();
+  assert.equal(firstPC.closed, true);
+  assert.equal(oldTile.removed, true);
+  assert.equal(f.grid().attributes['data-count'], '1');
+  assert.equal(micB.stopped, false);
+
+  await f.clock.advance(1000);
+  await flush();
+  assert.equal(f.instances.length, 2);
+  assert.equal(f.instances[1].senders[0].track, micB);
+  assert.equal(f.grid().attributes['data-count'], '2');
+  const activeTiles = f.grid().children.filter(tile => !tile.removed);
+  assert.equal(activeTiles.length, 2);
+  assert.equal(activeTiles[1].children[2].textContent, 'Peer');
+  f.close();
+  await flush();
+});
+
+test('mic volume uses a lazy Web Audio graph only away from 100% and returns to raw on reset', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const peer = onePeer();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const pc = f.instances[0];
+  assert.equal(Ctx.instances.length, 0, '100% stays on the raw capture track');
+  assert.equal(pc.senders[0].track, micA);
+  f.audioButton().onclick();
+  await flush();
+
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const ctx = Ctx.instances[0];
+  assert.equal(ctx.gain.gain.value, 1.5);
+  assert.equal(ctx.source.connected[0], ctx.gain);
+  assert.equal(ctx.gain.connected[0], ctx.destination);
+  assert.equal(f.micGainOutput().textContent, '150%');
+  assert.equal(pc.senders[0].track, ctx.outputTrack);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [ctx.outputTrack]);
+  assert.equal(micA.stopped, false, 'raw microphone keeps feeding the gain graph');
+  assert.equal(micA.enabled, true);
+
+  f.micGain().value = '75';
+  f.micGain().oninput();
+  await flush();
+  assert.equal(ctx.gain.gain.value, 0.75);
+  assert.equal(Ctx.instances.length, 1, 'gain updates reuse the existing graph');
+
+  f.mic().onclick();
+  assert.equal(ctx.outputTrack.enabled, false, 'mute disables the outgoing graph track');
+  assert.equal(micA.enabled, true, 'raw input stays live so unmute cannot go silent');
+  f.mic().onclick();
+  assert.equal(ctx.outputTrack.enabled, true);
+  assert.equal(f.mic().lastElementChild.textContent, 'Mute');
+
+  f.micGain().value = '100';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(ctx.closed, true);
+  assert.equal(ctx.source.disconnected, true);
+  assert.equal(ctx.gain.disconnected, true);
+  assert.equal(ctx.destination.disconnected, true);
+  assert.equal(ctx.outputTrack.stopped, true);
+  assert.equal(pc.senders[0].track, micA);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micA]);
+  assert.equal(micA.stopped, false);
+
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 2);
+  f.audioReset().onclick();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances[1].closed, true);
+  assert.equal(f.micGain().value, '100');
+  assert.equal(f.micGainOutput().textContent, '100%');
+  assert.equal(pc.senders[0].track, micA);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micA]);
+  f.close();
+  await flush();
+});
+
+test('mic volume falls back to raw audio with a reset slider when Web Audio cannot start', async () => {
+  const unsupported = fixture();
+  await flush();
+  unsupported.audioButton().onclick();
+  await flush();
+  unsupported.micGain().value = '150';
+  unsupported.micGain().oninput();
+  await flush();
+  assert.equal(unsupported.micGain().value, '100');
+  assert.equal(unsupported.micGainOutput().textContent, '100%');
+  assert.equal(unsupported.audioStatus().textContent, 'This browser does not support microphone volume.');
+  assert.equal(unsupported.audioStatus().classList.contains('is-error'), true);
+  assert.equal(unsupported.player(0).srcObject.getAudioTracks()[0], unsupported.audio);
+  unsupported.close();
+  await flush();
+
+  const Ctx = fakeAudioContext({ startState: 'suspended', resumeRejects: true });
+  const micA = makeTrack('audio');
+  const f = fixture({ audioContext: Ctx, getMedia: async () => makeStream([micA]) });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  assert.equal(Ctx.instances[0].resumeCalls, 1);
+  assert.equal(Ctx.instances[0].closed, true);
+  assert.equal(f.micGain().value, '100');
+  assert.equal(f.micGainOutput().textContent, '100%');
+  assert.equal(f.audioStatus().textContent, 'This browser does not support microphone volume.');
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micA);
+  assert.equal(micA.stopped, false);
+  f.close();
+  await flush();
+});
+
+test('a suspended gain graph falls back to raw capture instead of leaving the microphone silent', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio');
+  const peer = onePeer();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  const ctx = Ctx.instances[0];
+  assert.equal(f.instances[0].senders[0].track, ctx.outputTrack);
+
+  ctx.state = 'suspended';
+  ctx.resume = async () => { throw new Error('needs a user gesture'); };
+  f.setVisibility('hidden');
+  f.setVisibility('visible');
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(ctx.closed, true);
+  assert.equal(ctx.outputTrack.stopped, true);
+  assert.equal(f.instances[0].senders[0].track, micA);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micA]);
+  assert.equal(f.micGain().value, '100');
+  assert.equal(f.micGainOutput().textContent, '100%');
+  assert.equal(f.audioStatus().textContent, 'This browser does not support microphone volume.');
+  assert.equal(micA.stopped, false);
+  f.close();
+  await flush();
+});
+
+test('voice processing toggles apply all constraints, respect supported keys, and revert failures', async () => {
+  const applyCalls = [];
+  let rejectEchoOff = false;
+  const makeDeviceTrack = () => makeTrack('audio', {
+    settings: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
+    onApplyConstraints: constraints => {
+      applyCalls.push({ ...constraints });
+      if (constraints.noiseSuppression === false) return false;
+      if (constraints.echoCancellation === false && rejectEchoOff) throw new Error('no echo cancellation');
+      return undefined;
+    },
+  });
+  // Every capture from this device reports all three processing flags as on,
+  // even if a recapture asked for noiseSuppression:false (unsupported device).
+  const f = fixture({
+    getMedia: async () => makeStream([makeDeviceTrack()]),
+    supportedConstraints: { noiseSuppression: true, echoCancellation: true, autoGainControl: false },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.noiseToggle().disabled, false);
+  assert.equal(f.echoToggle().disabled, false);
+  assert.equal(f.autoGainToggle().disabled, true);
+  assert.equal(f.noiseToggle().checked, true);
+
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  await flush();
+  await flush();
+  assert.deepEqual(applyCalls.at(-1), { echoCancellation: true, noiseSuppression: false, autoGainControl: true });
+  assert.equal(f.noiseToggle().checked, true, 'ignored constraint reverts from actual readback');
+  assert.equal(f.audioStatus().textContent, 'Could not apply audio settings.');
+  assert.equal(f.audioStatus().classList.contains('is-error'), true);
+
+  f.echoToggle().checked = false;
+  f.echoToggle().onchange();
+  await flush();
+  assert.equal(f.echoToggle().checked, false);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0].settings.echoCancellation, false);
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.audioStatus().classList.contains('is-error'), false);
+
+  f.echoToggle().checked = true;
+  f.echoToggle().onchange();
+  await flush();
+  assert.equal(f.echoToggle().checked, true);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0].settings.echoCancellation, true);
+
+  rejectEchoOff = true;
+  f.echoToggle().checked = false;
+  f.echoToggle().onchange();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(f.echoToggle().checked, true, 'rejected constraint rolls back to the last applied value');
+  assert.equal(f.audioStatus().textContent, 'Could not apply audio settings.');
+  assert.equal(f.audioStatus().classList.contains('is-error'), true);
+  f.close();
+  await flush();
+});
+
+test('processing toggles ignored by applyConstraints are re-captured with the requested profile', async () => {
+  const micA = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    onApplyConstraints: () => false,
+  });
+  const micB = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+  });
+  const calls = [];
+  let capture = 0;
+  const peer = onePeer();
+  const f = fixture({
+    devices: [{ kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' }],
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      capture += 1;
+      return makeStream([capture === 1 ? micA : micB]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.mic().onclick();
+  assert.equal(micA.enabled, false);
+  f.audioButton().onclick();
+  await flush();
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1], {
+    audio: {
+      echoCancellation: true, noiseSuppression: false, autoGainControl: true,
+      deviceId: { exact: 'mic-1' },
+    },
+    video: false,
+  });
+  assert.equal(micA.stopped, true);
+  assert.equal(micB.stopped, false);
+  assert.equal(micB.enabled, false, 'mute survives a processing recapture');
+  assert.equal(f.instances[0].senders[0].track, micB);
+  assert.deepEqual(f.player(0).srcObject.getAudioTracks(), [micB]);
+  assert.equal(f.noiseToggle().checked, false);
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.audioStatus().classList.contains('is-error'), false);
+  f.mic().onclick();
+  assert.equal(micB.enabled, true);
+  assert.equal(f.mic().lastElementChild.textContent, 'Mute');
+  f.close();
+  await flush();
+});
+
+test('a failed processing recapture restores the previous microphone profile and reverts the toggle', async () => {
+  const micA = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    onApplyConstraints: () => false,
+  });
+  const micC = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const calls = [];
+  let capture = 0;
+  const f = fixture({
+    devices: [{ kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' }],
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      capture += 1;
+      if (capture === 1) return makeStream([micA]);
+      if (constraints.audio.noiseSuppression === false) throw { name: 'NotReadableError' };
+      return makeStream([micC]);
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(calls.length, 3);
+  assert.equal(calls[1].audio.noiseSuppression, false);
+  assert.equal(calls[2].audio.noiseSuppression, true, 'restore attempt uses the previous processing profile');
+  assert.equal(micA.stopped, true);
+  assert.equal(micC.stopped, false);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micC);
+  assert.equal(f.noiseToggle().checked, true);
+  assert.equal(f.audioStatus().textContent, 'Could not apply audio settings.');
+  assert.equal(f.dialog.open, true);
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Leave call');
+  f.close();
+  await flush();
+});
+
+test('a second processing toggle during recapture wins and applies the latest requested profile', async () => {
+  const micA = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    onApplyConstraints: () => false,
+  });
+  const micB = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+    onApplyConstraints: () => false,
+  });
+  const micC = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+  const calls = [];
+  const pendingRecapture = deferred();
+  let capture = 0;
+  const f = fixture({
+    devices: [{ kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' }],
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      capture += 1;
+      if (capture === 1) return makeStream([micA]);
+      if (capture === 2) return pendingRecapture.promise;
+      return makeStream([micC]);
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].audio.noiseSuppression, false);
+
+  f.noiseToggle().checked = true;
+  f.noiseToggle().onchange();
+  await flush();
+  pendingRecapture.resolve(makeStream([micB]));
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].audio.noiseSuppression, true);
+  assert.equal(micB.stopped, true, 'intermediate capture is replaced by the latest intent');
+  assert.equal(micC.stopped, false);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micC);
+  assert.equal(f.noiseToggle().checked, true);
+  assert.equal(f.audioStatus().textContent, '');
+  f.close();
+  await flush();
+});
+
+test('switching microphone while a processing applyConstraints is pending keeps the toggle on the new capture', async () => {
+  const gate = deferred();
+  const micA = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    onApplyConstraints: async () => {
+      await gate.promise;
+      return false; // Chromium-style ignored live change
+    },
+  });
+  const captures = [];
+  const peer = onePeer();
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+    ],
+    getMedia: async ({ constraints }) => {
+      captures.push(constraints);
+      if (captures.length === 1) return makeStream([micA]);
+      return makeStream([makeTrack('audio', {
+        settings: {
+          echoCancellation: constraints.audio.echoCancellation,
+          noiseSuppression: constraints.audio.noiseSuppression,
+          autoGainControl: constraints.audio.autoGainControl,
+          deviceId: 'mic-2',
+        },
+      })]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(captures.length, 2);
+  assert.equal(captures[1].audio.noiseSuppression, false, 'new capture uses the toggle the user just chose');
+  const newTrack = f.player(0).srcObject.getAudioTracks()[0];
+  assert.notEqual(newTrack, micA);
+  assert.equal(newTrack.settings.noiseSuppression, false);
+  assert.equal(micA.stopped, true);
+  assert.equal(f.instances[0].senders[0].track, newTrack);
+  assert.equal(f.noiseToggle().checked, false);
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.audioStatus().classList.contains('is-error'), false);
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
+test('a newer processing toggle arriving while applyConstraints is pending is not overwritten by the stale request', async () => {
+  const gate = deferred();
+  let applyCount = 0;
+  let captures = 0;
+  const makeDeviceTrack = () => makeTrack('audio', {
+    settings: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
+    onApplyConstraints: async () => {
+      applyCount += 1;
+      if (applyCount === 1) {
+        await gate.promise;
+        return false; // ignored Chromium-style live change
+      }
+      return undefined;
+    },
+  });
+  const f = fixture({
+    getMedia: async () => {
+      captures += 1;
+      return makeStream([makeDeviceTrack()]);
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.noiseToggle().checked = false;
+  f.noiseToggle().onchange();
+  await flush();
+  assert.equal(f.noiseToggle().checked, false);
+  f.noiseToggle().checked = true;
+  f.noiseToggle().onchange();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(captures, 1, 'the stale request must not recapture with the older toggle value');
+  assert.equal(f.noiseToggle().checked, true);
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.audioStatus().classList.contains('is-error'), false);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0].settings.noiseSuppression, true);
+  f.close();
+  await flush();
+});
+
+test('mic gain changed during a pending microphone switch reaches the replacement gain graph', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    audioContext: Ctx,
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+    ],
+    getMedia: async ({ constraints }) => makeStream([constraints.audio?.deviceId?.exact === 'mic-2' ? micB : micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const first = Ctx.instances[0];
+  const sender = f.instances[0].senders[0];
+  assert.equal(sender.track, first.outputTrack);
+  const deliver = sender.replaceTrack.bind(sender);
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    return deliver(next);
+  };
+
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  assert.equal(Ctx.instances.length, 2);
+  const second = Ctx.instances[1];
+  assert.equal(second.gain.gain.value, 1.5);
+  f.micGain().value = '125';
+  f.micGain().oninput();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(f.micSelect().value, 'mic-2');
+  assert.equal(second.gain.gain.value, 1.25, 'latest slider value is applied to the swapped graph');
+  assert.equal(f.micGainOutput().textContent, '125%');
+  assert.equal(first.closed, true);
+  assert.equal(sender.track, second.outputTrack);
+  assert.equal(micB.stopped, false);
+  assert.equal(micB.enabled, true);
+  f.close();
+  await flush();
+});
+
+test('mic gain raised again during graph teardown does not get lost on the raw track', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio');
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const first = Ctx.instances[0];
+  const sender = f.instances[0].senders[0];
+  assert.equal(sender.track, first.outputTrack);
+  const deliver = sender.replaceTrack.bind(sender);
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    return deliver(next);
+  };
+
+  f.micGain().value = '100';
+  f.micGain().oninput();
+  await flush();
+  assert.equal(first.closed, false, 'teardown is waiting for the pending sender swap');
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(Ctx.instances.length, 2, 'a new gain graph is built for the re-raised slider');
+  const second = Ctx.instances[1];
+  assert.equal(second.gain.gain.value, 1.5);
+  assert.equal(first.closed, true);
+  assert.equal(sender.track, second.outputTrack);
+  assert.equal(f.micGain().value, '150');
+  assert.equal(f.micGainOutput().textContent, '150%');
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
+test('mic gain raised during recovery teardown is applied to a fresh graph instead of staying raw', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio');
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const first = Ctx.instances[0];
+  const sender = f.instances[0].senders[0];
+  assert.equal(sender.track, first.outputTrack);
+  const deliver = sender.replaceTrack.bind(sender);
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    return deliver(next);
+  };
+
+  first.state = 'suspended';
+  first.resume = async () => { throw new Error('needs a user gesture'); };
+  f.setVisibility('hidden');
+  f.setVisibility('visible');
+  await flush();
+  await flush();
+  assert.equal(f.micGain().value, '100');
+  assert.equal(first.closed, false, 'recovery teardown is waiting for the swap');
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(Ctx.instances.length, 2);
+  const second = Ctx.instances[1];
+  assert.equal(second.gain.gain.value, 1.5);
+  assert.equal(first.closed, true);
+  assert.equal(sender.track, second.outputTrack);
+  assert.equal(f.micGain().value, '150');
+  assert.equal(f.micGainOutput().textContent, '150%');
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
+test('Web Audio resume that never settles times out and falls back to raw capture', async () => {
+  const Ctx = fakeAudioContext({ startState: 'suspended', resumeHangs: true });
+  const micA = makeTrack('audio');
+  const f = fixture({ audioContext: Ctx, getMedia: async () => makeStream([micA]) });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  assert.equal(Ctx.instances[0].resumeCalls, 1);
+  assert.equal(Ctx.instances[0].closed, false);
+  assert.equal(f.micGain().value, '150');
+
+  await f.clock.advance(1200);
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances[0].closed, true);
+  assert.equal(f.micGain().value, '100');
+  assert.equal(f.micGainOutput().textContent, '100%');
+  assert.equal(f.audioStatus().textContent, 'This browser does not support microphone volume.');
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micA);
+  assert.equal(micA.stopped, false);
+  f.close();
+  await flush();
+});
+
+test('microphone loss while the join request is pending fails safely and releases the returned seat', async () => {
+  const gate = deferred();
+  const f = fixture({ handler: ({ op }) => (op === 'join' ? gate.promise : undefined) });
+  await flush();
+  assert.equal(f.opCount('join'), 1);
+
+  f.audio.emit('ended');
+  await flush();
+  assert.equal(f.dialog.classList.contains('gc-failed'), true);
+  assert.equal(f.status(), 'Could not open the microphone or camera. Check your device and try again.');
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+
+  gate.resolve({ sessionId: 'late-seat', peers: [], iceServers: [] });
+  await flush();
+  const leave = f.requests.find(request => request.op === 'leave');
+  assert.ok(leave, 'a seat returned after the local failure is released immediately');
+  assert.deepEqual(leave.body, { sessionId: 'late-seat' });
+  assert.equal(f.opCount('poll'), 0);
+  assert.equal(f.instances.length, 0);
+  f.close();
+  await flush();
+});
+
+test('an already-ended microphone at join fails locally without posting join or starting a lease timer', async () => {
+  const deadAudio = makeTrack('audio');
+  deadAudio.stop();
+  const f = fixture({ getMedia: async () => makeStream([deadAudio]) });
+  await flush();
+  assert.equal(f.opCount('join'), 0);
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(f.opCount('poll'), 0);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.dialog.classList.contains('gc-failed'), true);
+  assert.equal(f.status(), 'Could not open the microphone or camera. Check your device and try again.');
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(deadAudio.stopped, true);
+  f.close();
+  await flush();
+});
+
+test('a peer joining during a speaker switch receives the new output device', async () => {
+  const pending = deferred();
+  const peers = [onePeer('peer-1')];
+  const f = fixture({
+    sink: (player, id) => pending.promise.then(() => { player.sinkId = id; }),
+    devices: [
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+      { kind: 'audiooutput', deviceId: 'spk-2', label: 'Headphones' },
+    ],
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers, iceServers: [] };
+      if (op === 'poll') return { peers, signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.speakerSelect().value = 'spk-2';
+  f.speakerSelect().onchange();
+  await flush();
+  const first = f.player(1);
+  assert.deepEqual(first.sinkCalls, ['spk-2']);
+  assert.equal(f.speakerSelect().disabled, true, 'output picker locks while switching');
+
+  peers.push(onePeer('peer-2'));
+  await f.clock.advance(1000);
+  await flush();
+  const second = f.player(2);
+  assert.deepEqual(second.sinkCalls, ['spk-2'], 'peer added mid-switch routes to the target output');
+
+  pending.resolve();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(first.sinkId, 'spk-2');
+  assert.equal(second.sinkId, 'spk-2');
+  assert.equal(f.speakerSelect().disabled, false);
+  assert.equal(f.speakerSelect().value, 'spk-2');
+  assert.equal(f.audioStatus().textContent, '');
+  f.close();
+  await flush();
+});
+
+test('speaker volume is disabled when the media element ignores volume changes', async () => {
+  const f = fixture({ volumeWritable: false });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  assert.equal(f.speakerVolume().disabled, true);
+  assert.equal(f.speakerOutput().textContent, '—');
+  assert.equal(f.speakerVolume().value, '100');
+  f.close();
+  await flush();
+});
+
+test('audio preferences persist between calls without storing device selections', async () => {
+  const store = new Map();
+  const storage = {
+    getItem: key => (store.has(key) ? store.get(key) : null),
+    setItem: (key, value) => { store.set(key, String(value)); },
+  };
+  const f = fixture({ storage, audioContext: fakeAudioContext() });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  f.speakerVolume().value = '35';
+  f.speakerVolume().oninput();
+  f.echoToggle().checked = false;
+  f.echoToggle().onchange();
+  await flush();
+  const saved = JSON.parse(store.get('nexachat.groupCall.audio.v1'));
+  assert.deepEqual(saved, {
+    micGain: 1.5, outputVolume: 0.35, noiseSuppression: true, echoCancellation: false, autoGainControl: true,
+  });
+  assert.equal('micId' in saved, false);
+  assert.equal('outputId' in saved, false);
+  f.close();
+  await flush();
+
+  const secondCtx = fakeAudioContext();
+  const second = fixture({ storage, audioContext: secondCtx });
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(secondCtx.instances.length, 1, 'persisted 150% mic gain is applied on join, not only shown in the slider');
+  assert.equal(secondCtx.instances[0].gain.gain.value, 1.5);
+  assert.equal(second.player(0).srcObject.getAudioTracks()[0], secondCtx.instances[0].outputTrack);
+  second.audioButton().onclick();
+  await flush();
+  assert.equal(second.micGain().value, '150');
+  assert.equal(second.micGainOutput().textContent, '150%');
+  assert.equal(second.speakerVolume().value, '35');
+  assert.equal(second.speakerOutput().textContent, '35%');
+  assert.equal(second.echoToggle().checked, false);
+  second.audioReset().onclick();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+  assert.deepEqual(JSON.parse(store.get('nexachat.groupCall.audio.v1')), {
+    micGain: 1, outputVolume: 1, noiseSuppression: true, echoCancellation: true, autoGainControl: true,
+  });
+  assert.equal(secondCtx.instances[0].closed, true);
+  assert.equal(second.player(0).srcObject.getAudioTracks()[0], second.audio);
+  second.close();
+  await flush();
+
+  const third = fixture({
+    audioContext: fakeAudioContext(),
+    storage: { getItem: () => '{bad', setItem: () => { throw new Error('denied'); } },
+  });
+  await flush();
+  third.audioButton().onclick();
+  await flush();
+  assert.equal(third.micGain().value, '100');
+  assert.equal(third.speakerVolume().value, '100');
+  third.micGain().value = '130';
+  third.micGain().oninput();
+  await flush();
+  assert.equal(third.micGainOutput().textContent, '130%');
+  third.close();
+  await flush();
+});
+
+test('reset requested during a microphone switch runs after it and restores the default microphone', async () => {
+  const micA = makeTrack('audio', { deviceId: 'mic-1' });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const micC = makeTrack('audio', { deviceId: 'mic-1' });
+  const pendingSwitch = deferred();
+  const calls = [];
+  let capture = 0;
+  const f = fixture({
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+    ],
+    getMedia: async ({ constraints }) => {
+      calls.push(constraints);
+      capture += 1;
+      if (capture === 1) return makeStream([micA]);
+      if (capture === 2) return pendingSwitch.promise;
+      return makeStream([micC]);
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  assert.equal(calls.length, 2);
+  f.audioReset().onclick();
+  assert.equal(calls.length, 2, 'reset waits for the in-flight capture');
+  pendingSwitch.resolve(makeStream([micB]));
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].audio.deviceId, undefined, 'pending reset asks for the default microphone');
+  assert.equal(calls[2].audio.noiseSuppression, true);
+  assert.equal(micA.stopped, true);
+  assert.equal(micB.stopped, true);
+  assert.equal(micC.stopped, false);
+  assert.equal(f.micSelect().value, '');
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micC);
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
+test('reset restores default microphone, default speaker, 100% levels, and processing on', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio', {
+    deviceId: 'mic-1',
+    settings: { noiseSuppression: true, echoCancellation: true, autoGainControl: true },
+  });
+  const micB = makeTrack('audio', { deviceId: 'mic-2' });
+  const micC = makeTrack('audio', { deviceId: 'mic-1' });
+  const peer = onePeer();
+  let captures = 0;
+  const captureConstraints = [];
+  const f = fixture({
+    audioContext: Ctx,
+    sink: true,
+    devices: [
+      { kind: 'audioinput', deviceId: 'mic-1', label: 'Built-in mic' },
+      { kind: 'audioinput', deviceId: 'mic-2', label: 'USB mic' },
+      { kind: 'audiooutput', deviceId: 'spk-1', label: 'Speaker' },
+      { kind: 'audiooutput', deviceId: 'spk-2', label: 'Headphones' },
+    ],
+    getMedia: async ({ constraints }) => {
+      captures += 1;
+      captureConstraints.push(constraints);
+      if (captures === 1) return makeStream([micA]);
+      if (constraints.audio?.deviceId?.exact === 'mic-2') return makeStream([micB]);
+      return makeStream([micC]);
+    },
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  const remote = f.player(1);
+  f.audioButton().onclick();
+  await flush();
+
+  f.micSelect().value = 'mic-2';
+  f.micSelect().onchange();
+  await flush();
+  await flush();
+  assert.equal(f.micSelect().value, 'mic-2');
+  assert.equal(micB.stopped, false);
+  f.speakerSelect().value = 'spk-2';
+  f.speakerSelect().onchange();
+  await flush();
+  f.speakerVolume().value = '30';
+  f.speakerVolume().oninput();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  f.echoToggle().checked = false;
+  f.echoToggle().onchange();
+  await flush();
+  assert.equal(remote.volume, 0.3);
+  assert.equal(remote.sinkCalls.at(-1), 'spk-2');
+  assert.equal(Ctx.instances.length, 1);
+
+  f.audioReset().onclick();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(f.micGain().value, '100');
+  assert.equal(f.micGainOutput().textContent, '100%');
+  assert.equal(f.speakerVolume().value, '100');
+  assert.equal(f.speakerOutput().textContent, '100%');
+  assert.equal(f.echoToggle().checked, true);
+  assert.equal(f.noiseToggle().checked, true);
+  assert.equal(remote.volume, 1);
+  assert.equal(remote.sinkCalls.at(-1), '');
+  assert.equal(f.speakerSelect().value, '');
+  assert.equal(f.micSelect().value, '');
+  assert.equal(captureConstraints.length, 3);
+  assert.equal(captureConstraints[2].audio.deviceId, undefined, 'reset asks the browser for the default microphone');
+  assert.equal(captureConstraints[2].audio.echoCancellation, true);
+  assert.equal(micB.stopped, true);
+  assert.equal(micC.stopped, false);
+  assert.equal(Ctx.instances[0].closed, true, 'gain graph returns to raw at 100%');
+  assert.equal(f.instances[0].senders[0].track, micC);
+  assert.equal(f.player(0).srcObject.getAudioTracks()[0], micC);
+  f.close();
+  await flush();
 });
