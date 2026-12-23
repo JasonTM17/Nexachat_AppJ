@@ -6,6 +6,13 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Background call and message notifications when the Android app is closed or
+  swiped from recents: full ring window for push-woken calls, terminal
+  `CALL_ENDED` pushes (cancel/missed/accepted-elsewhere), incoming-call
+  notification idempotency and cold-start retention, bounded STOMP reconnect
+  window for a push-woken answer, and durable WorkManager message hydration
+  with retry for new conversations.
+
 ## [1.2.102] - 2026-12-22
 
 - Android friend-making, chat bubble and accessibility polish:

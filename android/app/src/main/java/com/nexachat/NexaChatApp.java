@@ -71,6 +71,8 @@ public final class NexaChatApp extends Application implements Configuration.Prov
     @Inject
     NotificationAppVisibility notificationVisibility;
 
+    private CallNotificationObserver notificationObserver;
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -97,7 +99,7 @@ public final class NexaChatApp extends Application implements Configuration.Prov
             mediaCacheCleaner.clearTransientAttachmentCopies()
                     .subscribe(() -> { }, ignored -> { }, startupTasks);
         });
-        new CallNotificationObserver(this, callManager).start();
+        notificationObserver = new CallNotificationObserver(this, callManager).start();
         ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "nexachat-lifecycle");
             t.setDaemon(true);
@@ -106,6 +108,7 @@ public final class NexaChatApp extends Application implements Configuration.Prov
         ProcessLifecycleOwner.get().getLifecycle().addObserver(new DefaultLifecycleObserver() {
             @Override
             public void onStart(@NonNull LifecycleOwner owner) {
+                if (notificationObserver != null) notificationObserver.onAppForeground();
                 callManager.startSignaling();
                 lifecycleExecutor.execute(() -> {
                     realtimeSession.onAppForeground();

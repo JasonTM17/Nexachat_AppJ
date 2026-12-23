@@ -66,7 +66,7 @@ public final class NotificationWorkExecutor {
         // Still perform the queued sync, even if the alert is no longer needed.
         boolean silent = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
                 && appVisibility.isVisible();
-        return admission.isCurrent(request.getRecipientId(), request.getSessionEpoch(),
+        return admission.ensureCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .subscribeOn(Schedulers.io())
                 .flatMap(current -> {

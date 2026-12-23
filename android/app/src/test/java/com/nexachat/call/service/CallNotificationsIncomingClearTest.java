@@ -24,4 +24,12 @@ public final class CallNotificationsIncomingClearTest {
         assertTrue(CallNotifications.shouldClearIncoming("old", "old"));
         assertFalse(CallNotifications.shouldClearIncoming("new", "old"));
     }
+
+    @Test
+    public void duplicatePostForTheSameCallIsSkippedButANewCallIsNot() {
+        assertTrue(CallNotifications.shouldSkipDuplicateIncoming("call-1", "call-1"));
+        assertFalse(CallNotifications.shouldSkipDuplicateIncoming("call-1", "call-2"));
+        assertFalse(CallNotifications.shouldSkipDuplicateIncoming(null, "call-1"));
+        assertFalse(CallNotifications.shouldSkipDuplicateIncoming("call-1", null));
+    }
 }

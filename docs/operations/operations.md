@@ -533,6 +533,17 @@ so the removal notice still reaches them. Avatar-only changes broadcast
 messages, receipts and live WebSocket events, and its `unreadCount` keeps
 advancing.
 
+Direct call delivery also sends a high-priority `CALL_ENDED` pointer after the
+call transitions: `ACCEPTED` clears other callee devices after one device
+answers, and `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED` or `FAILED` dismiss
+stale ringing and let a closed app surface the missed-call alert. The payload
+carries only ids, bounded caller name/call type, terminal reason, timestamp and
+a 120-second expiry; `BUSY` invitations never rang and are not pushed. Android
+background `NEW_MESSAGE` pointers enqueue the durable notification worker from
+the current-account audience, and the worker hydrates a missing conversation
+and fetches the message through retrying WorkManager execution instead of
+requiring a conversation row during the FCM callback.
+
 #### Reminder delivery
 
 By default, the scheduler starts after five seconds and polls once per second.

@@ -34,7 +34,6 @@ import java.util.logging.Logger;
 public final class CallManager implements AutoCloseable {
     private static final Logger LOGGER = Logger.getLogger("CallManager");
     private static final long RING_TIMEOUT_MS = TimeUnit.SECONDS.toMillis(50);
-    private static final long PUSH_INVITE_GRACE_MS = TimeUnit.SECONDS.toMillis(15);
     private static final long PUSH_REPLAY_WINDOW_MS = TimeUnit.SECONDS.toMillis(60);
     private static final long CONNECTING_SIGNALING_GRACE_MS = TimeUnit.SECONDS.toMillis(15);
     private static final long ACTIVE_SIGNALING_GRACE_MS = TimeUnit.SECONDS.toMillis(30);
@@ -45,6 +44,8 @@ public final class CallManager implements AutoCloseable {
      * server-side, so a late REJECT/CANCEL/END only replays a decision the server made.
      */
     private static final long TERMINAL_SIGNAL_DELIVERY_WINDOW_MS = TimeUnit.SECONDS.toMillis(10);
+    /** Bounded wait for the STOMP transport that a push-woken answer started. */
+    private static final long PUSH_ACCEPT_DELIVERY_WINDOW_MS = TimeUnit.SECONDS.toMillis(10);
 
     public interface CallListener {
         void onCallChanged(CallSession session);
@@ -112,6 +113,8 @@ public final class CallManager implements AutoCloseable {
     private CallVideoListener videoListener;
     private Cancellable ringTimeout;
     private Cancellable reconnectGraceTimer;
+    private Cancellable pendingAcceptTimeout;
+    @Nullable private String pendingAcceptCallId;
     private boolean mediaStarted;
     private boolean mediaStartPending;
     private boolean mediaConnected;
@@ -388,12 +391,14 @@ public final class CallManager implements AutoCloseable {
             ringTimeout = scheduler.schedule(
                     () -> {
                         if (isCurrentPushSession()) {
-                            // The grace timer ends a callee-side ringing call; the shared
-                            // decision maps PENDING_INCOMING to REJECT, which the server accepts.
+                            // Ring until the server-issued absolute deadline. The
+                            // STOMP invite (when connected) or a CALL_ENDED push
+                            // can cancel earlier; a push-only closed app still
+                            // gets the full ring window like the caller does.
                             finishLocal(CallEndReason.MISSED, null);
                         }
                     },
-                    Math.min(PUSH_INVITE_GRACE_MS, ringExpiresAtMs - now));
+                    Math.max(1L, ringExpiresAtMs - now));
             emitter.onSuccess(currentSession);
         }));
     }
@@ -454,6 +459,53 @@ public final class CallManager implements AutoCloseable {
                 active.getMediaType());
     }
 
+    /**
+     * Applies a terminal call state delivered by the server's high-priority
+     * CALL_ENDED push, for a closed or push-only session whose STOMP
+     * signalling was not connected. {@code ACCEPTED} means another device of
+     * this account answered: it only clears a still-ringing local session and
+     * is ignored by the device that is already connecting/active.
+     */
+    public void onPushCallEnded(@Nullable String callId, @Nullable String reasonText) {
+        if (blank(callId) || blank(reasonText)) return;
+        scheduler.execute(() -> {
+            String reason = reasonText.trim().toUpperCase(java.util.Locale.ROOT);
+            CallEndReason endReason = null;
+            boolean acceptedElsewhere = "ACCEPTED".equals(reason);
+            if (!acceptedElsewhere) {
+                switch (reason) {
+                    case "MISSED" -> endReason = CallEndReason.MISSED;
+                    case "CANCELLED" -> endReason = CallEndReason.CANCELLED;
+                    case "REJECTED" -> endReason = CallEndReason.REJECTED;
+                    case "BUSY" -> endReason = CallEndReason.BUSY;
+                    case "FAILED" -> endReason = CallEndReason.FAILED;
+                    case "COMPLETED" -> endReason = CallEndReason.COMPLETED;
+                    default -> {
+                        return;
+                    }
+                }
+            }
+            // Remember the terminal id even if no local session exists yet, so
+            // a delayed CALL_INVITE push cannot start a dead call afterwards.
+            rememberTerminalCall(callId, clock.getAsLong());
+            if (!matches(callId)
+                    || currentSession.getDirection() != CallSession.Direction.INCOMING) {
+                return;
+            }
+            CallState state = currentSession.getState();
+            if (acceptedElsewhere) {
+                if (isRinging(state)) {
+                    finishFromServer(CallEndReason.COMPLETED, null);
+                }
+                return;
+            }
+            if (isRinging(state) || state == CallState.CONNECTING
+                    || state == CallState.ACTIVE || state == CallState.RECONNECTING_NETWORK) {
+                finishFromServer(endReason, null);
+            }
+        });
+    }
+
     /** Rechecks the active push session after a TokenRefresher epoch/admission signal. */
     public void onSessionStateChanged() {
         scheduler.execute(() -> {
@@ -483,13 +535,51 @@ public final class CallManager implements AutoCloseable {
             }
             cancelRingTimeout();
             cancelReconnectGraceTimer();
-            if (!send(currentSession.getConversationId(), CallSignal.Type.ACCEPT, callId)) {
+            if (!send(currentSession.getConversationId(), CallSignal.Type.ACCEPT, callId)
+                    && !parkPushAccept(callId, currentSession.getConversationId())) {
                 finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
                 return;
             }
             transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
             beginMedia(callId, false);
         });
+    }
+
+    /**
+     * A push-woken answer may race the STOMP reconnect started by the push
+     * admission. Park ACCEPT on the existing connected-flush queue for a
+     * bounded window instead of failing the call on the first closed socket.
+     * STOMP-invited calls keep the fail-fast path.
+     */
+    private boolean parkPushAccept(String callId, String conversationId) {
+        if (!isCurrentPushSession()) return false;
+        pendingOutboundSignals.add(new QueuedOutboundSignal(
+                conversationId,
+                CallSignal.control(CallSignal.Type.ACCEPT, callId),
+                safeDeadline(clock.getAsLong(), PUSH_ACCEPT_DELIVERY_WINDOW_MS)));
+        pendingAcceptCallId = callId;
+        clearPendingAcceptTimeout();
+        pendingAcceptTimeout = scheduler.schedule(() -> {
+            pendingAcceptTimeout = null;
+            if (!callId.equals(pendingAcceptCallId)) return;
+            pendingAcceptCallId = null;
+            if (matches(callId) && currentSession.getState() == CallState.CONNECTING) {
+                finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
+            }
+        }, PUSH_ACCEPT_DELIVERY_WINDOW_MS);
+        return true;
+    }
+
+    private void clearPendingAcceptTimeout() {
+        if (pendingAcceptTimeout != null) {
+            pendingAcceptTimeout.cancel();
+            pendingAcceptTimeout = null;
+        }
+    }
+
+    private void clearPendingAccept() {
+        clearPendingAcceptTimeout();
+        pendingAcceptCallId = null;
     }
 
     /** Declines the matching incoming call. */
@@ -635,6 +725,7 @@ public final class CallManager implements AutoCloseable {
             if (closed) return;
             cancelRingTimeout();
             cancelReconnectGraceTimer();
+            clearPendingAccept();
             pendingSubscriptions.clear();
             pendingRemoteSignals.clear();
             pendingOutboundSignals.clear();
@@ -1170,6 +1261,10 @@ public final class CallManager implements AutoCloseable {
             }
             if (!delivered) {
                 pendingOutboundSignals.add(item);
+            } else if (item.signal.getType() == CallSignal.Type.ACCEPT
+                    && item.signal.getCallId() != null
+                    && item.signal.getCallId().equals(pendingAcceptCallId)) {
+                clearPendingAccept();
             }
         }
     }
@@ -1243,6 +1338,7 @@ public final class CallManager implements AutoCloseable {
         // or the wipe would undo the park the very next line.
         cancelRingTimeout();
         cancelReconnectGraceTimer();
+        clearPendingAccept();
         mediaStartPending = false;
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();
@@ -1372,6 +1468,7 @@ public final class CallManager implements AutoCloseable {
         if (!admission.callId.equals(currentSession.getCallId())) return;
         cancelRingTimeout();
         cancelReconnectGraceTimer();
+        clearPendingAccept();
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();
         stopMedia();

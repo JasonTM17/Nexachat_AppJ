@@ -67,9 +67,7 @@ public final class CallNotifications {
             Context context,
             CallSession session,
             @Nullable IncomingCallPushData pushData) {
-        if (context == null || session == null
-                || (session.getState() != CallState.INCOMING_RINGING
-                && session.getState() != CallState.PENDING_INCOMING)) {
+        if (context == null || !isIncomingRinging(session)) {
             return false;
         }
         Context appContext = localizedAppContext(context);
@@ -80,6 +78,12 @@ public final class CallNotifications {
         }
         ensureChannel(appContext);
         if (!canPost(appContext, CHANNEL_ID)) return false;
+        // The FCM processor and the process-wide observer both request the
+        // incoming notification for a push-woken call; re-posting the same
+        // notification would re-alert/re-launch it, so keep the first post.
+        if (shouldSkipDuplicateIncoming(postedIncomingCallId, session.getCallId())) {
+            return true;
+        }
         Intent openIntent = incomingActivityIntent(
                 appContext, session, CallNotificationActionRouter.ACTION_OPEN, pushData);
         Intent acceptIntent = incomingActivityIntent(
@@ -177,6 +181,18 @@ public final class CallNotifications {
     static boolean shouldClearIncoming(@Nullable String postedCallId, @Nullable String requestedCallId) {
         return postedCallId == null || requestedCallId == null
                 || postedCallId.equals(requestedCallId);
+    }
+
+    /** True while an incoming direct call is still waiting to be answered. */
+    public static boolean isIncomingRinging(@Nullable CallSession session) {
+        return session != null
+                && (session.getState() == CallState.INCOMING_RINGING
+                || session.getState() == CallState.PENDING_INCOMING);
+    }
+
+    /** Avoids re-posting/re-alerting the same active incoming call notification. */
+    static boolean shouldSkipDuplicateIncoming(@Nullable String postedCallId, @Nullable String callId) {
+        return postedCallId != null && postedCallId.equals(callId);
     }
 
     /** Whether the session is the terminal state of an incoming call nobody answered. */

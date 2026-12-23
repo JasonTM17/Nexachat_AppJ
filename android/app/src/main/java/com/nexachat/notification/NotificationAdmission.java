@@ -62,6 +62,47 @@ public final class NotificationAdmission {
         this.ioScheduler = ioScheduler;
     }
 
+    /**
+     * Captures the current account epoch for a recipient-bound push without
+     * reading or syncing conversation membership. Durable message work uses
+     * this on a cold FCM wake so a slow sync cannot drop the push; the worker
+     * hydrates membership with WorkManager retries before publishing.
+     */
+    @NonNull
+    public Maybe<NotificationSession> admitAudience(@Nullable String recipientId) {
+        if (!hasText(recipientId)) return Maybe.empty();
+        return currentCredential(null)
+                .filter(credential -> recipientId.equals(
+                        TimeAndJwt.userIdFromJwt(credential.accessToken, moshi)))
+                .filter(credential -> tokenRefresher.isSessionCurrent(credential.epoch))
+                .map(credential -> new NotificationSession(recipientId, credential.epoch))
+                .subscribeOn(ioScheduler);
+    }
+
+    /**
+     * Worker preflight: true when the queued account/epoch/membership is
+     * current, hydrating a never-cached conversation through an authoritative
+     * sync when needed. A sync failure propagates so WorkManager retries.
+     */
+    @NonNull
+    public Single<Boolean> ensureCurrent(
+            @NonNull String recipientId, long sessionEpoch, @NonNull String conversationId) {
+        if (!hasText(recipientId) || !hasText(conversationId) || sessionEpoch <= 0L) {
+            return Single.just(false);
+        }
+        return isCurrent(recipientId, sessionEpoch, conversationId)
+                .flatMap(current -> {
+                    if (current) return Single.just(true);
+                    return currentCredential(sessionEpoch)
+                            .filter(credential -> recipientId.equals(
+                                    TimeAndJwt.userIdFromJwt(credential.accessToken, moshi)))
+                            .flatMap(ignored -> hydrateConversationRow(conversationId, sessionEpoch))
+                            .map(ignored -> true)
+                            .defaultIfEmpty(false);
+                })
+                .subscribeOn(ioScheduler);
+    }
+
     /** Captures a currently active account epoch only when it matches the push audience. */
     @NonNull
     public Maybe<NotificationSession> admitPush(

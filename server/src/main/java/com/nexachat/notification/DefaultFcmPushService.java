@@ -20,6 +20,7 @@ public class DefaultFcmPushService implements FcmPushService {
     private static final int MAX_CALLER_NAME_UTF8_BYTES = 96;
     private static final int MAX_GROUP_CALL_TEXT_UTF8_BYTES = 64;
     private static final long GROUP_CALL_ALERT_TTL_MS = 90_000L;
+    private static final long CALL_TERMINAL_TTL_MS = 120_000L;
 
     private static final Logger log = LoggerFactory.getLogger(DefaultFcmPushService.class);
     private static final long DEFAULT_RING_TIMEOUT_MS = 45_000L;
@@ -128,27 +129,8 @@ public class DefaultFcmPushService implements FcmPushService {
         if (recipientId == null) {
             return;
         }
-        List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);
-        if (tokens == null || tokens.isEmpty()) {
-            return;
-        }
-        List<String> tokenValues = tokens.stream()
-                .map(UserDeviceToken::getToken)
-                .filter(value -> value != null && !value.isBlank())
-                .distinct()
-                .toList();
-        if (tokenValues.isEmpty()) {
-            return;
-        }
-        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
-        for (UserDeviceToken row : tokenRepository.findByTokenIn(tokenValues)) {
-            if (row == null || row.getUser() == null || row.getUser().getId() == null) {
-                continue;
-            }
-            rowsByAccount.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>()).add(row);
-        }
-        List<UserDeviceToken> owned = DeviceTokenOwners.byCurrentOwner(rowsByAccount).get(recipientId);
-        if (owned == null || owned.isEmpty()) {
+        List<UserDeviceToken> owned = ownedTokensFor(recipientId);
+        if (owned.isEmpty()) {
             return;
         }
 
@@ -164,6 +146,61 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("ringExpiresAt", String.valueOf(Math.addExact(timestamp, ringTimeoutMs)));
 
         dispatchToTokens(owned, data, "HIGH", 60L);
+    }
+
+    @Override
+    public void sendCallEndedNotification(UUID recipientId, UUID callId, UUID conversationId,
+                                          UUID callerId, String callerName, String reason,
+                                          String callType, long timestampMs) {
+        if (recipientId == null || callId == null || conversationId == null) {
+            return;
+        }
+        List<UserDeviceToken> owned = ownedTokensFor(recipientId);
+        if (owned.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "CALL_ENDED");
+        data.put("callId", callId.toString());
+        data.put("conversationId", conversationId.toString());
+        data.put("recipientId", recipientId.toString());
+        if (callerId != null) {
+            data.put("callerId", callerId.toString());
+        }
+        data.put("callerName", truncateUtf8(callerName, MAX_CALLER_NAME_UTF8_BYTES));
+        data.put("reason", reason != null ? reason : "COMPLETED");
+        data.put("callType", callType != null ? callType : "AUDIO");
+        data.put("timestamp", String.valueOf(timestampMs));
+        data.put("expiresAt", String.valueOf(Math.addExact(timestampMs, CALL_TERMINAL_TTL_MS)));
+        dispatchToTokens(owned, data, "HIGH", 120L);
+    }
+
+    /** Tokens currently owned by {@code recipientId}; shared devices resolve to the newest account. */
+    private List<UserDeviceToken> ownedTokensFor(UUID recipientId) {
+        if (recipientId == null) {
+            return List.of();
+        }
+        List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);
+        if (tokens == null || tokens.isEmpty()) {
+            return List.of();
+        }
+        List<String> tokenValues = tokens.stream()
+                .map(UserDeviceToken::getToken)
+                .filter(value -> value != null && !value.isBlank())
+                .distinct()
+                .toList();
+        if (tokenValues.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        for (UserDeviceToken row : tokenRepository.findByTokenIn(tokenValues)) {
+            if (row == null || row.getUser() == null || row.getUser().getId() == null) {
+                continue;
+            }
+            rowsByAccount.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>()).add(row);
+        }
+        List<UserDeviceToken> owned = DeviceTokenOwners.byCurrentOwner(rowsByAccount).get(recipientId);
+        return owned == null ? List.of() : owned;
     }
 
     @Override

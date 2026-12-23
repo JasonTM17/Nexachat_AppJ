@@ -2,9 +2,13 @@ package com.nexachat.notification;
 
 import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
 import com.nexachat.activity.ActivityModels.ActivityKind;
+import com.nexachat.call.CallAcceptedEvent;
+import com.nexachat.call.CallEndReason;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
 import com.nexachat.call.CallSession;
+import com.nexachat.call.CallState;
+import com.nexachat.call.CallTerminalEvent;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.GroupCallStateEvent;
 import com.nexachat.conversation.dto.PushRecipientRow;
@@ -208,6 +212,63 @@ public class NotificationEventListener {
                     timestamp
             );
         });
+    }
+
+    /**
+     * Dismisses the ringing notification on the callee's other devices when one
+     * device answers (STOMP remains the authoritative signalling path).
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCallAccepted(CallAcceptedEvent event) {
+        if (event == null || event.callId() == null) {
+            return;
+        }
+        callRegistry.find(event.callId()).ifPresent(session -> {
+            long timestamp = session.answeredAt() != null
+                    ? session.answeredAt().toEpochMilli() : clock.millis();
+            dispatchCallEnded(session, "ACCEPTED", timestamp);
+        });
+    }
+
+    /**
+     * Sends the terminal push after a call ends: cancelled, rejected, timed out
+     * ({@code MISSED}), failed or completed. Closed apps can therefore dismiss a
+     * stale ring promptly and surface a missed-call alert without STOMP.
+     * A BUSY invitation never rang on the callee, so it is not pushed again.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCallTerminal(CallTerminalEvent event) {
+        if (event == null || event.callId() == null) {
+            return;
+        }
+        callRegistry.find(event.callId()).ifPresent(session -> {
+            if (session.state() != CallState.ENDED || session.endReason() == null
+                    || session.endReason() == CallEndReason.BUSY) {
+                return;
+            }
+            long timestamp = session.endedAt() != null
+                    ? session.endedAt().toEpochMilli() : clock.millis();
+            dispatchCallEnded(session, session.endReason().name(), timestamp);
+        });
+    }
+
+    private void dispatchCallEnded(CallSession session, String reason, long timestampMs) {
+        UUID calleeId = session.calleeId();
+        if (calleeId == null) {
+            return;
+        }
+        String callerName = userRepository.findById(session.callerId())
+                .map(User::getDisplayName)
+                .orElse("Unknown Caller");
+        fcmPushService.sendCallEndedNotification(
+                calleeId,
+                session.callId(),
+                session.conversationId(),
+                session.callerId(),
+                callerName,
+                reason,
+                session.mediaType() != null ? session.mediaType().name() : "AUDIO",
+                timestampMs);
     }
 
     /**

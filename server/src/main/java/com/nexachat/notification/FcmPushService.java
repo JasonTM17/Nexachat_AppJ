@@ -39,6 +39,17 @@ public interface FcmPushService {
                                     UUID callerId, String callerName, String callType, long timestamp);
 
     /**
+     * High-priority terminal/cancel pointer for a direct call. Dismisses a
+     * ringing notification on other devices and lets a closed app surface a
+     * missed-call alert for {@code MISSED} even when STOMP was not connected.
+     * Default no-op preserves existing test doubles.
+     */
+    default void sendCallEndedNotification(UUID recipientId, UUID callId, UUID conversationId,
+                                           UUID callerId, String callerName, String reason,
+                                           String callType, long timestampMs) {
+    }
+
+    /**
      * Pointer-only social activity push. {@code FRIEND_REQUEST} and
      * {@code FRIEND_ACCEPTED} are always dispatched at high priority; other
      * kinds are opt-in via {@code socialNotifications} and use normal priority.

@@ -106,6 +106,51 @@ public final class NotificationAdmissionTest {
     }
 
     @Test
+    public void admitAudienceDoesNotRequireConversationHydration() {
+        NotificationAdmission.NotificationSession session = admission
+                .admitAudience("account-a").blockingGet();
+
+        assertEquals("account-a", session.recipientId());
+        assertEquals(CURRENT_EPOCH, session.sessionEpoch());
+        verify(conversationDao, never()).byId("conversation-1");
+
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("account-b"), System.currentTimeMillis() + 60_000L, "refresh")));
+        assertTrue(admission.admitAudience("account-a").isEmpty().blockingGet());
+    }
+
+    @Test
+    public void ensureCurrentHydratesAMissingConversationThroughSync() {
+        when(conversationDao.byId("conversation-1")).thenReturn(
+                Maybe.empty(), Maybe.empty(), Maybe.just(mock(ConversationEntity.class)));
+
+        assertTrue(admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .blockingGet());
+        verify(syncEngine).sync();
+    }
+
+    @Test
+    public void ensureCurrentPropagatesTransientHydrationFailureForWorkerRetry() {
+        when(conversationDao.byId("conversation-1")).thenReturn(Maybe.empty());
+        when(syncEngine.sync()).thenReturn(Completable.error(new java.io.IOException("offline")));
+
+        admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .test()
+                .assertError(java.io.IOException.class);
+    }
+
+    @Test
+    public void ensureCurrentRejectsWrongAccountWithoutSyncing() {
+        when(tokenStore.readTokens()).thenReturn(Maybe.just(
+                new Tokens(jwt("account-b"), System.currentTimeMillis() + 60_000L, "refresh")));
+        when(conversationDao.byId("conversation-1")).thenReturn(Maybe.empty());
+
+        assertFalse(admission.ensureCurrent("account-a", CURRENT_EPOCH, "conversation-1")
+                .blockingGet());
+        verify(syncEngine, never()).sync();
+    }
+
+    @Test
     public void finalMembershipCheckCanSuppressPublication() {
         when(conversationDao.byIdSync("conversation-1")).thenReturn(null);
         java.util.concurrent.atomic.AtomicBoolean sideEffect =

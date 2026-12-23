@@ -51,6 +51,19 @@ public final class CallNotificationsMissedTest {
     }
 
     @Test
+    public void bothRingingStatesCountAsIncomingRingingForNotifications() {
+        assertTrue(CallNotifications.isIncomingRinging(
+                session(CallSession.Direction.INCOMING, CallState.PENDING_INCOMING, null)));
+        assertTrue(CallNotifications.isIncomingRinging(
+                session(CallSession.Direction.INCOMING, CallState.INCOMING_RINGING, null)));
+        assertFalse(CallNotifications.isIncomingRinging(
+                session(CallSession.Direction.OUTGOING, CallState.OUTGOING_RINGING, null)));
+        assertFalse(CallNotifications.isIncomingRinging(
+                session(CallSession.Direction.INCOMING, CallState.ACTIVE, null)));
+        assertFalse(CallNotifications.isIncomingRinging(null));
+    }
+
+    @Test
     public void nullSessionIsNotAMissedCall() {
         assertFalse(CallNotifications.isMissedIncoming(null));
     }

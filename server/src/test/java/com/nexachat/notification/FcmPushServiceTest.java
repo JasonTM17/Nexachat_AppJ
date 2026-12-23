@@ -320,6 +320,66 @@ class FcmPushServiceTest {
     }
 
     @Test
+    void callEndedNotificationPayloadCarriesReasonAndStaysUnder500Bytes() throws Exception {
+        User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
+        UserDeviceToken token = UserDeviceToken.create(
+                user, "fcm-token-call-ended", UserDeviceToken.Platform.ANDROID, "Pixel 8");
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
+
+        UUID callId = UUID.randomUUID();
+        UUID callerId = UUID.randomUUID();
+        long nowMs = System.currentTimeMillis();
+        String longName = "Nguyễn".repeat(20);
+
+        pushService.sendCallEndedNotification(
+                userId, callId, conversationId, callerId, longName, "MISSED", "VIDEO", nowMs);
+
+        List<MockFcmGateway.SentPush> sent = mockGateway.getSentPushes();
+        assertThat(sent).hasSize(1);
+        MockFcmGateway.SentPush push = sent.get(0);
+        assertThat(push.priority()).isEqualTo("HIGH");
+        assertThat(push.ttlSeconds()).isEqualTo(120L);
+        assertThat(push.data().get("type")).isEqualTo("CALL_ENDED");
+        assertThat(push.data().get("callId")).isEqualTo(callId.toString());
+        assertThat(push.data().get("conversationId")).isEqualTo(conversationId.toString());
+        assertThat(push.data().get("recipientId")).isEqualTo(userId.toString());
+        assertThat(push.data().get("callerId")).isEqualTo(callerId.toString());
+        assertThat(push.data().get("reason")).isEqualTo("MISSED");
+        assertThat(push.data().get("callType")).isEqualTo("VIDEO");
+        assertThat(push.data().get("expiresAt")).isEqualTo(String.valueOf(nowMs + 120_000L));
+        assertThat(push.data().get("callerName").getBytes(StandardCharsets.UTF_8).length)
+                .isLessThanOrEqualTo(96);
+        byte[] jsonBytes = objectMapper.writeValueAsString(push.data()).getBytes(StandardCharsets.UTF_8);
+        assertThat(jsonBytes.length).as("Call ended payload must be < 500 bytes").isLessThan(500);
+    }
+
+    @Test
+    void callEndedSkipsTokenOwnedByAnotherAccount() {
+        User recipient = mock(User.class);
+        when(recipient.getId()).thenReturn(userId);
+        User other = mock(User.class);
+        when(other.getId()).thenReturn(UUID.randomUUID());
+        UserDeviceToken stale = UserDeviceToken.create(
+                recipient, "shared-call-ended-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        UserDeviceToken current = UserDeviceToken.create(
+                other, "shared-call-ended-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                current, "updatedAt", Instant.now().plusSeconds(60));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                current, "lastUsedAt", Instant.now().plusSeconds(60));
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(stale));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(stale, current));
+
+        pushService.sendCallEndedNotification(
+                userId, UUID.randomUUID(), conversationId, UUID.randomUUID(),
+                "Alice", "CANCELLED", "AUDIO", System.currentTimeMillis());
+
+        assertThat(mockGateway.getSentPushes()).isEmpty();
+    }
+
+    @Test
     void callInviteCallerNameTruncationDoesNotSplitAWideUtf8CodePoint() {
         assertThat(DefaultFcmPushService.truncateUtf8("🙂🙂🙂", 5)).isEqualTo("🙂");
         assertThat(DefaultFcmPushService.truncateUtf8("🙂🙂🙂", 8)).isEqualTo("🙂🙂");
