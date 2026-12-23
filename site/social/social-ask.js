@@ -430,6 +430,7 @@ export function initChatAsk({
     clearFollowups();
     hasAnswer = false;
     lastQuestion = '';
+    priorTurns = [];
   }
 
   function clearResult() {
