@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.regex.Pattern;
 
 /**
@@ -104,6 +105,7 @@ public class AdminOpsSettingsService {
     private final AdminAuditService auditService;
     private final OpsReleaseMetadata releaseMetadata;
     private final Clock clock;
+    private final ReentrantLock refreshLock = new ReentrantLock();
 
     private volatile CachedRuntime cachedRuntime;
 
@@ -150,7 +152,13 @@ public class AdminOpsSettingsService {
         if (current != null && nowMs - current.loadedAtMs() < HOT_CACHE_TTL_MS) {
             return current.settings();
         }
-        synchronized (this) {
+        // Never wait on another refresher while holding a caller's transaction
+        // connection (AFTER_COMMIT listeners still hold theirs): a blocking
+        // monitor lets one DB-backed refresh starve every pool connection.
+        if (!refreshLock.tryLock()) {
+            return current != null ? current.settings() : defaultRuntime();
+        }
+        try {
             current = cachedRuntime;
             nowMs = clock.millis();
             if (current != null && nowMs - current.loadedAtMs() < HOT_CACHE_TTL_MS) {
@@ -167,6 +175,8 @@ public class AdminOpsSettingsService {
             }
             cachedRuntime = new CachedRuntime(resolved, nowMs);
             return resolved;
+        } finally {
+            refreshLock.unlock();
         }
     }
 
