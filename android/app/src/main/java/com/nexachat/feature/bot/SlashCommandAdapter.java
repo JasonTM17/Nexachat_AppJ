@@ -1,19 +1,17 @@
 package com.nexachat.feature.bot;
 
-import android.view.Gravity;
 import android.view.KeyEvent;
-import android.view.View;
+import android.view.LayoutInflater;
 import android.view.ViewGroup;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
-import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
+import com.nexachat.databinding.ItemSlashCommandBinding;
 import java.util.List;
 import java.util.function.Consumer;
 
-/** Bounded, wrapping and keyboard-selectable server-defined command rows. */
+/** Bounded, wrapping and keyboard-selectable server-defined command rows from XML. */
 public final class SlashCommandAdapter extends RecyclerView.Adapter<SlashCommandAdapter.Holder> {
     private List<SlashCommandRules.Candidate> items = List.of();
     private final Consumer<SlashCommandRules.Candidate> onSelected;
@@ -38,31 +36,8 @@ public final class SlashCommandAdapter extends RecyclerView.Adapter<SlashCommand
         return true;
     }
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        LinearLayout row = new LinearLayout(parent.getContext());
-        row.setOrientation(LinearLayout.VERTICAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(parent.getResources().getDimensionPixelSize(R.dimen.list_item_min_height));
-        int inset = parent.getResources().getDimensionPixelSize(R.dimen.space_md);
-        int gap = parent.getResources().getDimensionPixelSize(R.dimen.space_sm);
-        row.setPadding(inset, gap, inset, gap);
-        row.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.setFocusable(true);
-        row.setClickable(true);
-        android.util.TypedValue ripple = new android.util.TypedValue();
-        if (row.getContext().getTheme().resolveAttribute(android.R.attr.selectableItemBackground, ripple, true))
-            row.setBackgroundResource(ripple.resourceId);
-        TextView token = new TextView(row.getContext());
-        token.setTextAppearance(R.style.TextAppearance_NexaChat_TitleMedium);
-        token.setTextColor(MaterialColors.getColor(row, com.google.android.material.R.attr.colorPrimary));
-        token.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        TextView description = new TextView(row.getContext());
-        description.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
-        description.setTextColor(MaterialColors.getColor(row, com.google.android.material.R.attr.colorOnSurfaceVariant));
-        description.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        row.addView(token);
-        row.addView(description);
-        return new Holder(row, token, description);
+        return new Holder(ItemSlashCommandBinding.inflate(
+                LayoutInflater.from(parent.getContext()), parent, false));
     }
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
         SlashCommandRules.Candidate item = items.get(position);
@@ -90,8 +65,10 @@ public final class SlashCommandAdapter extends RecyclerView.Adapter<SlashCommand
     }
     static final class Holder extends RecyclerView.ViewHolder {
         final TextView token, description;
-        Holder(View row, TextView token, TextView description) {
-            super(row); this.token = token; this.description = description;
+        Holder(ItemSlashCommandBinding binding) {
+            super(binding.getRoot());
+            this.token = binding.botSlashRowToken;
+            this.description = binding.botSlashRowDescription;
         }
     }
 }

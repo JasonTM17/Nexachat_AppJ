@@ -143,6 +143,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final int MENU_DISAPPEARING = 17;
     private static final int MENU_VIDEO_CALL = 18;
     private static final int MENU_BOTS = 19;
+    private static final int BOT_SLASH_MAX_ROWS = 3;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private FragmentChatBinding binding;
     private ChatViewModel viewModel;
@@ -172,6 +173,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private int lastBotCaret = -1;
     private int lastBotVisibleHeight = -1;
     private boolean lastBotEligible;
+    private long lastOwnerMetadataRevision = -1L;
     private List<GroupMember> groupMembers = List.of();
     private boolean groupMembersRequested;
     private int pinIndex;
@@ -549,13 +551,28 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     String command = result.getString(com.nexachat.feature.bot.BotsBottomSheetFragment.COMMAND);
                     if (bot == null || !bot.isInstalled() || command == null) return;
                     for (com.nexachat.feature.bot.BotDto.Command definition : bot.getCommands()) {
-                        if (command.equals(definition.getCommand())) {
-                            insertBotCommand(com.nexachat.feature.bot.SlashCommandRules.candidate(bot, definition));
+                        if (command.equalsIgnoreCase(definition.getCommand())) {
+                            com.nexachat.feature.bot.SlashCommandRules.Candidate candidate =
+                                    com.nexachat.feature.bot.SlashCommandRules.candidate(bot, definition);
+                            if (candidate != null) insertBotCommand(candidate);
                             return;
                         }
                     }
                 });
         botsViewModel.getUiState().observe(getViewLifecycleOwner(), ignored -> refreshSlashPanel());
+        // Owner profile/commands saves invalidate the current conversation metadata at most once.
+        com.nexachat.feature.bot.owner.MyBotsViewModel ownerBots =
+                new ViewModelProvider(requireActivity())
+                        .get(com.nexachat.feature.bot.owner.MyBotsViewModel.class);
+        lastOwnerMetadataRevision = ownerBots.getMetadataRevision();
+        ownerBots.getUiState().observe(getViewLifecycleOwner(), ownerState -> {
+            if (ownerState == null || botsViewModel == null) return;
+            long revision = ownerState.getMetadataRevision();
+            if (revision > lastOwnerMetadataRevision) {
+                lastOwnerMetadataRevision = revision;
+                botsViewModel.notifyOwnerMetadataChanged(ownerState.getMetadataChangedBotId());
+            }
+        });
         botsViewModel.initialize(conversationId);
         lastBotCaret = -1;
         lastBotVisibleHeight = -1;
@@ -629,8 +646,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             binding.botSlashEmpty.setText(message);
         } else {
             int rowHeight = getResources().getDimensionPixelSize(R.dimen.list_item_min_height);
-            float fontScale = getResources().getConfiguration().fontScale;
-            int desired = Math.round(rowHeight * Math.min(3, candidates.size()) * Math.max(1f, fontScale));
+            // Default three rows (192dp max at 64dp rows), shrinking to the current viewport/IME.
+            int desired = rowHeight * Math.min(BOT_SLASH_MAX_ROWS, candidates.size());
             android.graphics.Rect visible = new android.graphics.Rect();
             binding.getRoot().getWindowVisibleDisplayFrame(visible);
             int usable = Math.max(1, visible.height());
@@ -643,15 +660,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void insertBotCommand(@Nullable com.nexachat.feature.bot.SlashCommandRules.Candidate candidate) {
         if (binding == null || candidate == null || botsViewModel == null || !slashEligibility().isEligible()) return;
         com.nexachat.feature.bot.BotsViewModel.State latest = botsViewModel.getCurrentState();
-        com.nexachat.feature.bot.BotDto bot = latest.getConfirmed() == null ? null
-                : latest.getConfirmed().findBot(candidate.getUsername());
-        if (!conversationId.equals(latest.getConversationId()) || !latest.isAvailable() || latest.isMutating()
-                || bot == null || !bot.isInstalled() || !candidate.getBotId().equals(bot.getId())
-                || bot.getCommands().stream().noneMatch(c -> candidate.getCommand().equalsIgnoreCase(c.getCommand()))) return;
+        if (!conversationId.equals(latest.getConversationId()) || !latest.isAvailable()) return;
+        com.nexachat.feature.bot.BotsViewModel.CommandSelection selection = botsViewModel.selectCommand(
+                conversationId, latest.getSessionEpoch(), candidate.getBotId(), candidate.getUsername(),
+                candidate.getCommand());
+        if (selection == null) return;
         String text = binding.composerBar.messageInput.getText() == null ? ""
                 : binding.composerBar.messageInput.getText().toString();
         com.nexachat.feature.bot.SlashCommandRules.Insertion insertion =
-                com.nexachat.feature.bot.SlashCommandRules.insert(text, candidate);
+                botsViewModel.insertSelected(text, selection, slashEligibility());
         if (insertion == null) { showComposerSnackbar(R.string.bot_insert_failed); return; }
         MentionDraft next = composerMentionDraft.afterEdit(insertion.getReplacementStart(),
                 insertion.getReplacementEnd() - insertion.getReplacementStart(),
@@ -2950,7 +2967,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         viewModel.refreshKeysetNotice();
         viewModel.refreshPeerBlocked();
-        if (botsViewModel != null) botsViewModel.refresh();
+        // One coalesced metadata refetch per host resume; no per-keystroke slash network.
+        if (botsViewModel != null) botsViewModel.onHostResume();
     }
 
     private int windowWidthDp() {
@@ -2963,6 +2981,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onPause() {
+        if (botsViewModel != null) botsViewModel.onHostPause();
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (streakViewModel != null) streakViewModel.onScreenHidden();
         super.onPause();
