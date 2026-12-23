@@ -350,7 +350,13 @@ public class AppUpdateEmailAnnouncer {
         int sent = 0;
         int failed = 0;
         int skipped = 0;
+        long lastLeaseRenewNanos = System.nanoTime();
+        long leaseRenewEveryNanos = Duration.ofMinutes(5).toNanos();
         for (int index = 0; index < recipients.size(); index++) {
+            if (index > 0 && System.nanoTime() - lastLeaseRenewNanos >= leaseRenewEveryNanos) {
+                renewClaimLease(info.latestVersionCode());
+                lastLeaseRenewNanos = System.nanoTime();
+            }
             EmailRecipient recipient = recipients.get(index);
             if (recipient == null || recipient.email() == null || recipient.email().isBlank()) {
                 skipped++;
@@ -396,6 +402,22 @@ public class AppUpdateEmailAnnouncer {
         log.info("Release email broadcast finished: key={} versionCode={} status={} sent={} failed={} skipped={}",
                 releaseKey, info.latestVersionCode(), status, sent, failed, skipped);
         return status;
+    }
+
+    /** Keeps the auto-broadcast claim alive during long paced runs across instances. */
+    private void renewClaimLease(int versionCode) {
+        try {
+            jdbcTemplate.update("""
+                    UPDATE app_update_announcements
+                    SET email_claim_expires_at = now() + interval '15 minutes'
+                    WHERE id = 1
+                      AND email_claimed_version_code = ?
+                      AND email_claim_expires_at IS NOT NULL
+                    """, versionCode);
+        } catch (RuntimeException exception) {
+            log.warn("Release email broadcast lease renewal failed ({})",
+                    exception.getClass().getSimpleName());
+        }
     }
 
     private void advanceMarker(int versionCode) {

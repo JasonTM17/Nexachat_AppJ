@@ -200,6 +200,8 @@ public class AdminOverviewService {
      */
     private List<SeriesPoint> series(int days) {
         LocalDate first = LocalDate.now(ZoneOffset.UTC).minusDays(days - 1L);
+        // Bounds compare the raw timestamptz column to a UTC-midnight constant so
+        // PostgreSQL can use created_at indexes instead of scanning the whole table.
         List<SeriesPoint> points = jdbcTemplate.query("""
                         WITH days AS (
                             SELECT generate_series(?::date, (now() AT TIME ZONE 'UTC')::date,
@@ -207,11 +209,11 @@ public class AdminOverviewService {
                         ), regs AS (
                             SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n
                             FROM users
-                            WHERE (created_at AT TIME ZONE 'UTC')::date >= ?::date GROUP BY 1
+                            WHERE created_at >= (?::date::timestamp AT TIME ZONE 'UTC') GROUP BY 1
                         ), msgs AS (
                             SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n
                             FROM messages
-                            WHERE (created_at AT TIME ZONE 'UTC')::date >= ?::date GROUP BY 1
+                            WHERE created_at >= (?::date::timestamp AT TIME ZONE 'UTC') GROUP BY 1
                         )
                         SELECT days.day, COALESCE(regs.n, 0) AS registrations,
                                COALESCE(msgs.n, 0) AS messages

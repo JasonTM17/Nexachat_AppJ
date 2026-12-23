@@ -87,7 +87,9 @@ class JdbcRagMessageIndexTest {
                 .contains("public.f_unaccent(")
                 .contains("m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')")
                 .contains("m.content LIKE E'nexachat:contact:v1\\n%'")
-                .contains("SELECT DISTINCT a.message_id")
+                .doesNotContain("SELECT DISTINCT a.message_id")
+                .contains("EXISTS (")
+                .contains("FROM message_attachments linked")
                 .contains("~* ('\\y' || public.f_unaccent(?) || '\\y')")
                 .contains("ORDER BY picked.seq DESC");
         assertThat(countPlaceholders(sql)).isEqualTo(mixed.params().size());
@@ -101,7 +103,9 @@ class JdbcRagMessageIndexTest {
                 conversationId, null, List.of("kiem", "hopdong"), 300, null);
         assertThat(longOnly.sql())
                 .contains("public.f_unaccent(m.content) ILIKE")
-                .contains("SELECT DISTINCT a.message_id")
+                .contains("EXISTS (")
+                .contains("FROM message_attachments linked")
+                .doesNotContain("SELECT DISTINCT a.message_id")
                 .doesNotContain("~*");
         // Each UNION branch binds the conversation scope plus its own term predicates.
         assertThat(longOnly.params()).hasSize(3 * 3 + 1);

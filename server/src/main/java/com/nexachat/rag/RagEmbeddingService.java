@@ -101,6 +101,15 @@ public class RagEmbeddingService {
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
+    /**
+     * Resolves the embedding model id that {@link #embedQuestion} would use at
+     * this consent level without calling the provider, so exact-cache lookups
+     * can skip embedding entirely on a hit.
+     */
+    public String modelForConsent(boolean consented) {
+        return runtimeProvider(consented).id();
+    }
+
     public EmbeddingOutcome embedQuestion(String question, boolean consented) {
         return embedQuestion(null, question, consented);
     }

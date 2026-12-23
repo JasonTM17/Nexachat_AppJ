@@ -618,31 +618,26 @@ public class AskService {
         String retrievalQuestion = p5Properties.isCoverageGate() && !history.isEmpty()
                 ? RagQueryRewriter.rewrite(question, history.turns(), language)
                 : question;
-        RagEmbeddingService.EmbeddingOutcome questionEmbedding =
-                embeddingService.embedQuestion(userId, retrievalQuestion, true, deadline);
-        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
         // Mirror computeWithin's semantic-cache scope: broad overview questions only,
         // never closed-relation lookups that must answer from the cited evidence.
         boolean closedRelation = RagRelationLookup.parse(question, language) != null;
         boolean requiresAnswerEvidence = closedRelation || !isBroadAggregationQuestion(question);
+        String predictedModel = canReplay ? embeddingService.modelForConsent(true) : null;
+        boolean earlyModelKnown = predictedModel != null && !predictedModel.isBlank();
+        if (earlyModelKnown) {
+            Optional<AskResponse> early = exactCacheReplay(conversationId, userId, predictedModel,
+                    questionHash, context, language, consentSnapshot, contextOmitted, true);
+            if (early.isPresent()) return early.get();
+        }
+        RagEmbeddingService.EmbeddingOutcome questionEmbedding =
+                embeddingService.embedQuestion(userId, retrievalQuestion, true, deadline);
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
         if (canReplay) {
-            Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
-                    conversationId, questionEmbedding.model(), questionHash, userId);
-            Optional<AskResponse> negative = cachedNegative(
-                    exact, context, language, consentSnapshot, contextOmitted);
-            if (negative.isPresent()) {
-                stats.recordCacheHit();
-                stats.recordNotFound();
-                return negative.get();
-            }
-            if (exact.isPresent()
-                    && exact.get().negative() == null
-                    && AskMode.LLM.name().equals(exact.get().mode())
-                    && exact.get().expectedContentVersion() == context.revision()
-                    && exact.get().language() == language
-                    && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
-                stats.recordCacheHit();
-                return cachedResponse(exact.get(), contextOmitted, "exact");
+            if (!earlyModelKnown || !predictedModel.equals(questionEmbedding.model())) {
+                Optional<AskResponse> exactHit = exactCacheReplay(conversationId, userId,
+                        questionEmbedding.model(), questionHash, context, language, consentSnapshot,
+                        contextOmitted, true);
+                if (exactHit.isPresent()) return exactHit.get();
             }
             if (consentSnapshot.consented()) {
                 Optional<AskResponse> semantic = semanticCacheHit(conversationId, userId, question,
@@ -755,29 +750,27 @@ public class AskService {
         String retrievalQuestion = p5Properties.isCoverageGate() && speaker == null && !history.isEmpty()
                 ? RagQueryRewriter.rewrite(question, history.turns(), language)
                 : question;
+        boolean closedRelation = RagRelationLookup.parse(question, language) != null;
+        boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
+        String predictedModel = consented && canReplay
+                ? embeddingService.modelForConsent(consented) : null;
+        boolean earlyModelKnown = predictedModel != null && !predictedModel.isBlank();
+        if (earlyModelKnown) {
+            Optional<AskResponse> early = exactCacheReplay(conversationId, userId, predictedModel,
+                    questionHash, context, language, consentSnapshot, contextOmitted, false);
+            if (early.isPresent()) return early.get();
+        }
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
                 ? embeddingService.embedQuestion(userId, retrievalQuestion, consented, deadline) : null;
         RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
-        boolean closedRelation = RagRelationLookup.parse(question, language) != null;
-        boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
 
         if (consented && canReplay) {
-            Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
-                    conversationId, questionEmbedding.model(), questionHash, userId);
-            Optional<AskResponse> negative = cachedNegative(
-                    exact, context, language, consentSnapshot, contextOmitted);
-            if (negative.isPresent()) {
-                stats.recordCacheHit();
-                stats.recordNotFound();
-                return negative.get();
-            }
-            if (exact.isPresent()
-                    && exact.get().negative() == null
-                    && exact.get().expectedContentVersion() == context.revision()
-                    && exact.get().language() == language
-                    && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
-                stats.recordCacheHit();
-                return cachedResponse(exact.get(), contextOmitted, "exact");
+            if (!earlyModelKnown || questionEmbedding == null
+                    || !predictedModel.equals(questionEmbedding.model())) {
+                Optional<AskResponse> exactHit = exactCacheReplay(conversationId, userId,
+                        questionEmbedding.model(), questionHash, context, language, consentSnapshot,
+                        contextOmitted, false);
+                if (exactHit.isPresent()) return exactHit.get();
             }
 
             Optional<AskResponse> semantic = semanticCacheHit(conversationId, userId, question,
@@ -1284,6 +1277,45 @@ public class AskService {
 
     private static String memberFallback(SummaryLanguage language) {
         return language == SummaryLanguage.VI ? "Thành viên" : "Member";
+    }
+
+    /**
+     * Exact-cache replay by model id only: used before embedding the question
+     * (cache hits never call an external embedding provider) and again only
+     * when the actual embedding model differs from the predicted one.
+     */
+    private Optional<AskResponse> exactCacheReplay(
+            UUID conversationId,
+            UUID userId,
+            String model,
+            String questionHash,
+            RagQuestionCache.ContextSnapshot context,
+            SummaryLanguage language,
+            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
+            boolean contextOmitted,
+            boolean requireLlmMode) {
+        if (model == null || model.isBlank()) {
+            return Optional.empty();
+        }
+        Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
+                conversationId, model, questionHash, userId);
+        Optional<AskResponse> negative = cachedNegative(
+                exact, context, language, consentSnapshot, contextOmitted);
+        if (negative.isPresent()) {
+            stats.recordCacheHit();
+            stats.recordNotFound();
+            return negative;
+        }
+        if (exact.isPresent()
+                && exact.get().negative() == null
+                && (!requireLlmMode || AskMode.LLM.name().equals(exact.get().mode()))
+                && exact.get().expectedContentVersion() == context.revision()
+                && exact.get().language() == language
+                && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
+            stats.recordCacheHit();
+            return Optional.of(cachedResponse(exact.get(), contextOmitted, "exact"));
+        }
+        return Optional.empty();
     }
 
     private Optional<AskResponse> cachedNegative(

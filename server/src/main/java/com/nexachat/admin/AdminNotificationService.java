@@ -146,12 +146,22 @@ public class AdminNotificationService {
             data.put("title", title);
             data.put("body", body);
             data.put("sentAt", createdAt.toString());
+            // Dispatch every device push first, then await them under one shared
+            // deadline so N devices never multiply the request latency.
+            List<CompletableFuture<PushResult>> pushes = new ArrayList<>(uniqueTokens.size());
             for (Map.Entry<String, String> entry : uniqueTokens.entrySet()) {
                 try {
-                    CompletableFuture<PushResult> future = fcmGateway.sendDataPush(
-                            entry.getKey(), data, "HIGH", 600L);
-                    PushResult result = future == null ? null
-                            : future.get(PUSH_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                    pushes.add(fcmGateway.sendDataPush(entry.getKey(), data, "HIGH", 600L));
+                } catch (RuntimeException failure) {
+                    pushes.add(null);
+                }
+            }
+            long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(PUSH_TIMEOUT_SECONDS);
+            for (CompletableFuture<PushResult> future : pushes) {
+                try {
+                    long remaining = deadlineNanos - System.nanoTime();
+                    PushResult result = future == null || remaining <= 0L ? null
+                            : future.get(remaining, TimeUnit.NANOSECONDS);
                     if (result != null && result.success()) {
                         accepted++;
                     } else {

@@ -38,6 +38,8 @@ public class AdminAuditExportJob {
     private static final int MAX_JOBS_PER_POLL = 10;
     private static final Duration STALE_RUNNING_AFTER = Duration.ofMinutes(10);
     private static final Duration TERMINAL_RETENTION = Duration.ofDays(30);
+    private static final long HOUSEKEEPING_INTERVAL_NANOS = Duration.ofSeconds(60).toNanos();
+    private volatile long lastHousekeepingNanos;
 
     private final JdbcTemplate jdbc;
     private final AdminAuditService audit;
@@ -61,7 +63,19 @@ public class AdminAuditExportJob {
             return;
         }
         try {
-            advisoryLock.withLock(ScheduledLockIds.ADMIN_AUDIT_EXPORT, this::drainQueue);
+            long nowNanos = System.nanoTime();
+            boolean housekeepingDue = lastHousekeepingNanos == 0L
+                    || nowNanos - lastHousekeepingNanos >= HOUSEKEEPING_INTERVAL_NANOS;
+            Boolean acquired = advisoryLock.withLock(ScheduledLockIds.ADMIN_AUDIT_EXPORT, () -> {
+                if (housekeepingDue) {
+                    housekeeping();
+                }
+                processQueued();
+                return Boolean.TRUE;
+            });
+            if (housekeepingDue && Boolean.TRUE.equals(acquired)) {
+                lastHousekeepingNanos = nowNanos;
+            }
         } catch (RuntimeException failure) {
             log.warn("Audit export poll failed ({})", failure.getClass().getSimpleName());
         }
@@ -76,6 +90,10 @@ public class AdminAuditExportJob {
      */
     public int drainQueue() {
         housekeeping();
+        return processQueued();
+    }
+
+    private int processQueued() {
         int processed = 0;
         for (int i = 0; i < MAX_JOBS_PER_POLL; i++) {
             if (!processNextQueued()) {
