@@ -578,7 +578,7 @@ export default function UsersPage() {
         />
       ) : (
         <>
-          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
+          <div className={`table-wrap responsive-cards${canBulk ? ' select-cards' : ''}`} aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
@@ -617,14 +617,17 @@ export default function UsersPage() {
                   >
                     {canBulk && (
                       <td className="col-select" onClick={(e) => e.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          className="checkbox"
-                          aria-label={`${t('common.select')} ${u.id}`}
-                          disabled={Boolean(u.deletedAt) || !canModerateTarget(actorRole, u.role)}
-                          checked={selectedIds.has(u.id)}
-                          onChange={() => toggleSelected(u.id)}
-                        />
+                        <label className="check-hit">
+                          <input
+                            type="checkbox"
+                            className="checkbox"
+                            aria-label={`${t('common.select')} ${u.id}`}
+                            disabled={Boolean(u.deletedAt) || !canModerateTarget(actorRole, u.role)}
+                            checked={selectedIds.has(u.id)}
+                            onChange={() => toggleSelected(u.id)}
+                          />
+                          <span>{t('common.select')}</span>
+                        </label>
                       </td>
                     )}
                     <td data-label={t('users.col.user')}>

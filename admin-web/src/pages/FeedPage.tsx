@@ -567,7 +567,7 @@ export default function FeedPage() {
               }}
             />
           )}
-          <div className="table-wrap feed-table responsive-cards">
+          <div className={`table-wrap feed-table responsive-cards${canOperateUi ? ' select-cards' : ''}`}>
             <table>
               <thead>
                 <tr>
@@ -626,14 +626,17 @@ export default function FeedPage() {
                       >
                         {canOperateUi && (
                           <td className="col-select">
-                            <input
-                              type="checkbox"
-                              className="checkbox"
-                              aria-label={`${t('common.select')} ${r.id}`}
-                              disabled={r.status !== 'OPEN'}
-                              checked={selected.has(r.id)}
-                              onChange={() => toggleSelected(r.id)}
-                            />
+                            <label className="check-hit">
+                              <input
+                                type="checkbox"
+                                className="checkbox"
+                                aria-label={`${t('common.select')} ${r.id}`}
+                                disabled={r.status !== 'OPEN'}
+                                checked={selected.has(r.id)}
+                                onChange={() => toggleSelected(r.id)}
+                              />
+                              <span>{t('common.select')}</span>
+                            </label>
                           </td>
                         )}
                         <td data-label={t('feed.col.type')} className="col-lo">
