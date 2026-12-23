@@ -17,6 +17,11 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -176,6 +181,40 @@ class AdminOpsSettingsServiceTest {
         AdminOpsSettingsService fresh = service(db, props, mock(AdminAuditService.class));
         assertThat(fresh.runtimeAlertPipeline())
                 .isEqualTo(new AdminOpsSettingsService.RuntimeAlertPipeline(true, false, true));
+    }
+
+    @Test
+    void runtimeCacheRefreshDoesNotBlockCallersWhileDatabaseLoadIsWaiting() throws Exception {
+        AdminRuntimeSettingsFixture db = AdminRuntimeSettingsFixture.create();
+        AdminOpsSettingsService service = service(db, properties(true, false, true),
+                mock(AdminAuditService.class));
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        when(db.jdbc.query(anyString(), any(org.springframework.jdbc.core.RowMapper.class), any()))
+                .thenAnswer(inv -> {
+                    entered.countDown();
+                    assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
+                    return List.of();
+                });
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<AdminOpsSettingsService.RuntimeAlertPipeline> loader =
+                    executor.submit(service::runtimeAlertPipeline);
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+
+            // A second caller (for example an AFTER_COMMIT listener still
+            // holding its pool connection) must not wait behind the DB read.
+            AdminOpsSettingsService.RuntimeAlertPipeline fallback =
+                    service.runtimeAlertPipeline();
+            assertThat(fallback).isEqualTo(
+                    new AdminOpsSettingsService.RuntimeAlertPipeline(true, false, true));
+
+            release.countDown();
+            assertThat(loader.get(5, TimeUnit.SECONDS)).isEqualTo(fallback);
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test
