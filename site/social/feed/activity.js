@@ -60,6 +60,9 @@ export function createActivity({
     return t('locale') === 'en-US' ? 'en' : 'vi';
   }
 
+  let lastRenderedActivityItems = null;
+  let lastRenderedActivityLang = null;
+
   function renderActivityChrome() {
     const visible = Boolean(session.signedIn() && session.enabled() && activityAvailable === true);
     if (els.activityDisclosure) {
@@ -75,6 +78,10 @@ export function createActivity({
       els.activityMarkRead.hidden = !activityItems.some((item) => item && !item.read);
     }
     if (!els.activityList) return;
+    const activityLang = currentLanguage();
+    if (lastRenderedActivityItems === activityItems && lastRenderedActivityLang === activityLang) return;
+    lastRenderedActivityItems = activityItems;
+    lastRenderedActivityLang = activityLang;
     els.activityList.replaceChildren();
     if (!activityItems.length) return;
     for (const item of activityItems) {

@@ -22,16 +22,25 @@ interface TrendPoint {
   value: number;
 }
 
+const chartDayFormatters = new Map<string, Intl.DateTimeFormat>();
+const percentFormatters = new Map<string, Intl.NumberFormat>();
+
 // ISO day strings must not shift into the previous local day for users behind
 // UTC, so chart date labels are formatted explicitly in UTC.
 function fmtChartDay(iso: string): string {
   const d = new Date(`${iso}T00:00:00Z`);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat(timeLocale(), {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  }).format(d);
+  const locale = timeLocale();
+  let formatter = chartDayFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    chartDayFormatters.set(locale, formatter);
+  }
+  return formatter.format(d);
 }
 
 function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
@@ -133,11 +142,17 @@ const OVERVIEW_URL_PARAMS = {
 };
 
 function fmtPercent(rate: number): string {
-  return new Intl.NumberFormat(timeLocale(), {
-    style: 'percent',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(rate);
+  const locale = timeLocale();
+  let formatter = percentFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, {
+      style: 'percent',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    percentFormatters.set(locale, formatter);
+  }
+  return formatter.format(rate);
 }
 
 export default function OverviewPage() {

@@ -8,17 +8,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 
 /**
  * Window-aware, write-behind-batched durable quota store backed by {@code rate_quota_counters}
@@ -45,30 +50,47 @@ public class QuotaStore {
             "DELETE FROM rate_quota_counters WHERE window_end <= ?";
     private static final String RESET_ALL_SQL = "DELETE FROM rate_quota_counters";
 
+    private static final int FLUSH_BATCH_SIZE = 500;
+
     private final RateLimitService rateLimitService;
     private final JdbcTemplate jdbcTemplate;
     private final HardeningP2Properties properties;
     private final Clock clock;
+    private final PlatformTransactionManager transactionManager;
     private final ConcurrentHashMap<CounterKey, CounterEntry> entries = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<CounterKey, CompletableFuture<CounterEntry>> pendingLoads =
+            new ConcurrentHashMap<>();
     private final Object mapCapacityLock = new Object();
 
     @Autowired
     public QuotaStore(RateLimitService rateLimitService,
                       @Autowired(required = false) JdbcTemplate jdbcTemplate,
                       HardeningP2Properties properties,
-                      ObjectProvider<Clock> clockProvider) {
+                      ObjectProvider<Clock> clockProvider,
+                      ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this(rateLimitService, jdbcTemplate, properties,
-                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC());
+                clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                transactionManagerProvider != null
+                        ? transactionManagerProvider.getIfAvailable() : null);
     }
 
     public QuotaStore(RateLimitService rateLimitService,
                       JdbcTemplate jdbcTemplate,
                       HardeningP2Properties properties,
                       Clock clock) {
+        this(rateLimitService, jdbcTemplate, properties, clock, null);
+    }
+
+    public QuotaStore(RateLimitService rateLimitService,
+                      JdbcTemplate jdbcTemplate,
+                      HardeningP2Properties properties,
+                      Clock clock,
+                      PlatformTransactionManager transactionManager) {
         this.rateLimitService = rateLimitService;
         this.jdbcTemplate = jdbcTemplate;
         this.properties = Objects.requireNonNull(properties, "properties must not be null");
         this.clock = clock != null ? clock : Clock.systemUTC();
+        this.transactionManager = transactionManager;
         if (rateLimitService != null) {
             rateLimitService.addResetHook(this::reset);
         }
@@ -184,24 +206,61 @@ public class QuotaStore {
     }
 
     private CounterEntry loadOrCreateEntry(CounterKey key, Instant windowEnd, Instant now, long retryAfterSeconds) {
-        synchronized (mapCapacityLock) {
-            CounterEntry existing = entries.get(key);
-            if (existing != null) {
-                return existing;
-            }
-            int maxEntries = properties.getQuotaStore().getMaxEntries();
-            if (entries.size() >= maxEntries) {
-                pruneExpiredInMemory(now);
-            }
-            if (entries.size() >= maxEntries) {
-                log.warn("QuotaStore active entry limit ({}) reached; failing closed for {}",
-                        maxEntries, maskBucketKey(key.bucketKey()));
+        CounterEntry existing = entries.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        // Single-flight the persisted-count lookup per key outside the capacity lock so
+        // one database round trip never serializes unrelated quota buckets.
+        CompletableFuture<CounterEntry> mine = new CompletableFuture<>();
+        CompletableFuture<CounterEntry> leader = pendingLoads.putIfAbsent(key, mine);
+        if (leader != null) {
+            try {
+                return leader.get();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return null;
+            } catch (ExecutionException failure) {
+                if (failure.getCause() instanceof RuntimeException runtime) {
+                    throw runtime;
+                }
                 return null;
             }
+        }
+        try {
+            existing = entries.get(key);
+            if (existing != null) {
+                mine.complete(existing);
+                return existing;
+            }
             long persistedUsed = loadPersistedCount(key.bucketKey(), key.windowStart());
-            CounterEntry created = new CounterEntry(windowEnd, persistedUsed);
-            entries.put(key, created);
+            CounterEntry created;
+            synchronized (mapCapacityLock) {
+                existing = entries.get(key);
+                if (existing != null) {
+                    mine.complete(existing);
+                    return existing;
+                }
+                int maxEntries = properties.getQuotaStore().getMaxEntries();
+                if (entries.size() >= maxEntries) {
+                    pruneExpiredInMemory(now);
+                }
+                if (entries.size() >= maxEntries) {
+                    log.warn("QuotaStore active entry limit ({}) reached; failing closed for {}",
+                            maxEntries, maskBucketKey(key.bucketKey()));
+                    mine.complete(null);
+                    return null;
+                }
+                created = new CounterEntry(windowEnd, persistedUsed);
+                entries.put(key, created);
+            }
+            mine.complete(created);
             return created;
+        } catch (RuntimeException failure) {
+            mine.completeExceptionally(failure);
+            throw failure;
+        } finally {
+            pendingLoads.remove(key, mine);
         }
     }
 
@@ -224,27 +283,52 @@ public class QuotaStore {
     @PreDestroy
     public void flushPending() {
         Instant now = clock.instant();
-        for (Map.Entry<CounterKey, CounterEntry> mapEntry : entries.entrySet()) {
-            CounterKey key = mapEntry.getKey();
-            CounterEntry counter = mapEntry.getValue();
-            long delta = counter.snapshotPendingDelta();
-            if (delta > 0 && jdbcTemplate != null) {
-                try {
-                    jdbcTemplate.update(UPSERT_SQL, ps -> {
-                        ps.setString(1, key.bucketKey());
-                        ps.setObject(2, OffsetDateTime.ofInstant(key.windowStart(), ZoneOffset.UTC));
-                        ps.setObject(3, OffsetDateTime.ofInstant(counter.windowEnd, ZoneOffset.UTC));
-                        ps.setLong(4, delta);
-                        ps.setObject(5, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
-                    });
-                    counter.acknowledgeFlushed(delta);
-                } catch (RuntimeException ex) {
-                    log.warn("Failed to flush quota counter for {} ({})",
-                            maskBucketKey(key.bucketKey()), ex.getClass().getSimpleName());
+        List<FlushRow> rows = new ArrayList<>();
+        if (jdbcTemplate != null) {
+            for (Map.Entry<CounterKey, CounterEntry> mapEntry : entries.entrySet()) {
+                CounterKey key = mapEntry.getKey();
+                CounterEntry counter = mapEntry.getValue();
+                long delta = counter.snapshotPendingDelta();
+                if (delta > 0) {
+                    rows.add(new FlushRow(key, counter, delta, counter.windowEnd));
                 }
             }
         }
+        if (!rows.isEmpty()) {
+            try {
+                Runnable flush = () -> flushRows(rows, now);
+                if (transactionManager != null) {
+                    // One transaction makes the batched upserts atomic; partial failures
+                    // leave every pending delta unacknowledged for the next tick.
+                    new TransactionTemplate(transactionManager).executeWithoutResult(status -> flush.run());
+                } else {
+                    flush.run();
+                }
+                for (FlushRow row : rows) {
+                    row.counter().acknowledgeFlushed(row.delta());
+                }
+            } catch (RuntimeException ex) {
+                log.warn("Failed to flush {} quota counter(s) ({})",
+                        rows.size(), ex.getClass().getSimpleName());
+            }
+        }
         pruneExpiredInMemory(now);
+    }
+
+    private void flushRows(List<FlushRow> rows, Instant now) {
+        for (int start = 0; start < rows.size(); start += FLUSH_BATCH_SIZE) {
+            List<FlushRow> chunk = rows.subList(start, Math.min(rows.size(), start + FLUSH_BATCH_SIZE));
+            jdbcTemplate.batchUpdate(UPSERT_SQL, chunk, chunk.size(), (ps, row) -> {
+                ps.setString(1, row.key().bucketKey());
+                ps.setObject(2, OffsetDateTime.ofInstant(row.key().windowStart(), ZoneOffset.UTC));
+                ps.setObject(3, OffsetDateTime.ofInstant(row.windowEnd(), ZoneOffset.UTC));
+                ps.setLong(4, row.delta());
+                ps.setObject(5, OffsetDateTime.ofInstant(now, ZoneOffset.UTC));
+            });
+        }
+    }
+
+    private record FlushRow(CounterKey key, CounterEntry counter, long delta, Instant windowEnd) {
     }
 
     @Scheduled(fixedDelayString = "${nexachat.hardening.p2.quota-store.purge-interval-ms:3600000}",

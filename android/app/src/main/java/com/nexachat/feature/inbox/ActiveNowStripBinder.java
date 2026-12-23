@@ -205,20 +205,26 @@ public final class ActiveNowStripBinder {
 
     private void setCaptionWidth(@NonNull TextView caption, float fontScale) {
         ViewGroup.LayoutParams params = caption.getLayoutParams();
-        params.width = Math.round(ActiveNowPeerRules.captionWidthDp(fontScale)
+        int width = Math.round(ActiveNowPeerRules.captionWidthDp(fontScale)
                 * context.getResources().getDisplayMetrics().density);
+        if (params.width == width) {
+            return;
+        }
+        params.width = width;
         caption.setLayoutParams(params);
     }
 
     private void maybePlayEntranceAnimation() {
+        if (entrancePlayed || !strip.isAttachedToWindow()) {
+            return;
+        }
         float durationScale = Settings.Global.getFloat(
                 context.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
         // The one-shot entrance must not be consumed by a bind that runs
         // before the strip is attached to the window (e.g. a state delivery
         // at onStart); deferring keeps the animation for the first attached
         // bind, where the user can actually see it.
-        boolean animatorsEnabled = strip.isAttachedToWindow()
-                && android.animation.ValueAnimator.areAnimatorsEnabled();
+        boolean animatorsEnabled = android.animation.ValueAnimator.areAnimatorsEnabled();
         if (!ActiveNowEntranceAnimationPolicy.shouldPlayEntrance(
                 durationScale, animatorsEnabled, entrancePlayed)) {
             return;

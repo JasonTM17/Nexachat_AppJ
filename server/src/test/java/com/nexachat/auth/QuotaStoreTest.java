@@ -20,9 +20,12 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -89,6 +92,24 @@ class QuotaStoreTest {
         assertThat(store.tryConsume("k1", 5, Duration.ofDays(1)).allowed()).isTrue();
     }
 
+    @Test
+    void flushPendingBatchesMultipleBucketsIntoOneJdbcCall() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-12-09T10:00:00Z"));
+        Map<String, Long> persistedDb = new HashMap<>();
+        JdbcTemplate jdbc = fakeJdbcBackedByMap(persistedDb);
+        HardeningP2Properties props = new HardeningP2Properties();
+        props.getQuotaStore().setMode("enforce");
+        QuotaStore store = new QuotaStore(new RateLimitService(), jdbc, props, clock);
+
+        store.tryConsume("bucket-a", 5, Duration.ofDays(1));
+        store.tryConsume("bucket-b", 5, Duration.ofDays(1));
+        store.flushPending();
+
+        verify(jdbc, times(1)).batchUpdate(anyString(), any(List.class), anyInt(),
+                any(org.springframework.jdbc.core.ParameterizedPreparedStatementSetter.class));
+        assertThat(persistedDb.values()).containsExactlyInAnyOrder(1L, 1L);
+    }
+
     @SuppressWarnings("unchecked")
     private static JdbcTemplate fakeJdbcBackedByMap(Map<String, Long> table) {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
@@ -111,33 +132,51 @@ class QuotaStoreTest {
                     Long count = table.get(compoundKey);
                     return count == null ? List.of() : List.of(count);
                 });
-        when(jdbc.update(anyString(), any(PreparedStatementSetter.class)))
+        when(jdbc.batchUpdate(anyString(), any(List.class), anyInt(),
+                any(org.springframework.jdbc.core.ParameterizedPreparedStatementSetter.class)))
                 .thenAnswer(inv -> {
-                    PreparedStatementSetter setter = inv.getArgument(1);
-                    String[] capturedBucket = new String[1];
-                    OffsetDateTime[] capturedStart = new OffsetDateTime[1];
-                    long[] capturedDelta = new long[1];
-                    PreparedStatement ps = mock(PreparedStatement.class);
-                    doAnswer(a -> {
-                        capturedBucket[0] = a.getArgument(1);
-                        return null;
-                    }).when(ps).setString(org.mockito.ArgumentMatchers.eq(1), anyString());
-                    doAnswer(a -> {
-                        if ((int) a.getArgument(0) == 2) {
-                            capturedStart[0] = a.getArgument(1);
-                        }
-                        return null;
-                    }).when(ps).setObject(any(Integer.class), any());
-                    doAnswer(a -> {
-                        capturedDelta[0] = a.getArgument(1);
-                        return null;
-                    }).when(ps).setLong(org.mockito.ArgumentMatchers.eq(4), any(Long.class));
-                    setter.setValues(ps);
-                    String compoundKey = capturedBucket[0] + "|" + capturedStart[0].toInstant();
-                    table.merge(compoundKey, capturedDelta[0], Long::sum);
-                    return 1;
+                    List<?> rows = inv.getArgument(1);
+                    org.springframework.jdbc.core.ParameterizedPreparedStatementSetter<?> setter =
+                            inv.getArgument(3);
+                    int[] counts = new int[rows.size()];
+                    for (int index = 0; index < rows.size(); index++) {
+                        rowUpsert(table, setter, rows.get(index));
+                        counts[index] = 1;
+                    }
+                    return counts;
                 });
         return jdbc;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> void rowUpsert(Map<String, Long> table,
+                                      org.springframework.jdbc.core.ParameterizedPreparedStatementSetter<T> setter,
+                                      Object row) {
+        String[] capturedBucket = new String[1];
+        OffsetDateTime[] capturedStart = new OffsetDateTime[1];
+        long[] capturedDelta = new long[1];
+        PreparedStatement ps = mock(PreparedStatement.class);
+        try {
+            doAnswer(a -> {
+                capturedBucket[0] = a.getArgument(1);
+                return null;
+            }).when(ps).setString(org.mockito.ArgumentMatchers.eq(1), anyString());
+            doAnswer(a -> {
+                if ((int) a.getArgument(0) == 2) {
+                    capturedStart[0] = a.getArgument(1);
+                }
+                return null;
+            }).when(ps).setObject(any(Integer.class), any());
+            doAnswer(a -> {
+                capturedDelta[0] = a.getArgument(1);
+                return null;
+            }).when(ps).setLong(org.mockito.ArgumentMatchers.eq(4), any(Long.class));
+            setter.setValues(ps, (T) row);
+        } catch (java.sql.SQLException failure) {
+            throw new AssertionError(failure);
+        }
+        String compoundKey = capturedBucket[0] + "|" + capturedStart[0].toInstant();
+        table.merge(compoundKey, capturedDelta[0], Long::sum);
     }
 
     private static final class MutableClock extends Clock {

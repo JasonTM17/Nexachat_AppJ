@@ -252,21 +252,21 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                     """);
             appendLongTermPredicates(sql, parameters, "public.f_unaccent(" + SEARCHABLE_MEDIA_SQL + ")", longTerms);
 
-            // Attachment-bearing TEXT rows: driven from distinct attachment message ids.
+            // Attachment-bearing TEXT rows: scope messages to the conversation first so
+            // the attachment lookup never scans every attachment in the database.
             sql.append("""
                     UNION
                     SELECT m.id, m.seq
-                    FROM (
-                        SELECT DISTINCT a.message_id
-                        FROM message_attachments a
-                        WHERE a.message_id IS NOT NULL
-                    ) linked
-                    JOIN messages m ON m.id = linked.message_id
+                    FROM messages m
                     JOIN users u ON u.id = m.sender_id
                     """).append(ATTACHMENT_LATERAL);
             appendScopeFilters(sql, parameters, conversationId, admittedFrom, senderId);
             sql.append("""
                       AND m.type = 'TEXT'
+                      AND EXISTS (
+                          SELECT 1 FROM message_attachments linked
+                          WHERE linked.message_id = m.id
+                      )
                     """).append(ELIGIBLE_MESSAGE_FILTER);
             appendLongTermPredicates(sql, parameters, "public.f_unaccent(" + SEARCHABLE_MEDIA_SQL + ")", longTerms);
         }

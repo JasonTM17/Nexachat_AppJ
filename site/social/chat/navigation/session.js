@@ -195,6 +195,7 @@ export function createChatSession({
   }
 
   const pageHideHandler = () => {
+    editor.flushDraft?.();
     ask.close();
     wallpaper.close();
     groupCallBanner?.clear();

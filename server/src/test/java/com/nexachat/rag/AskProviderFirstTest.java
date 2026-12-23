@@ -390,6 +390,32 @@ class AskProviderFirstTest {
     }
 
     @Test
+    void exactCacheHitByPredictedModelSkipsEmbedding() {
+        RagEmbeddingService externalEmbeddings = mock(RagEmbeddingService.class);
+        when(externalEmbeddings.modelForConsent(true))
+                .thenReturn("openai-compatible:gemini-embedding-001");
+        RagCitation citation = new RagCitation(meeting.id(), meeting.seq(), "snippet",
+                RagCitation.Role.PRIMARY, "User", java.time.Instant.now());
+        RagQuestionCache.CachedAsk llmEntry = new RagQuestionCache.CachedAsk(
+                "cached llm answer", List.of(citation), AskMode.LLM.name(),
+                List.of(meeting.id()), "hash", SummaryLanguage.VI, 1);
+        when(questionCache.findExact(eq(conversationId),
+                eq("openai-compatible:gemini-embedding-001"), any(), eq(userId)))
+                .thenReturn(Optional.of(llmEntry));
+        AskService externalService = new AskService(
+                rateLimiter, conversationRepository, memberRepository, consentRepository,
+                externalEmbeddings, retrieval, questionCache, llmAnswerService, properties, stats,
+                Clock.systemUTC());
+
+        AskResponse response = externalService.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+
+        assertThat(response.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(response.answer()).isEqualTo("cached llm answer");
+        verify(externalEmbeddings, never()).embedQuestion(any(), any(), anyBoolean(), any());
+    }
+
+    @Test
     void prefilterTermLogic() {
         RetrievalResult retrieval = new RetrievalResult(
                 List.of(new ScoredMessage(meeting, 0.9)), meeting, List.of(), 0.9, 0,

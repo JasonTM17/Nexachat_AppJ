@@ -15,9 +15,13 @@ export function createNotifications({
     return total;
   }
 
+  let lastDesktopUnread = null;
+
   function notifyUnreadCount() {
     const total = computeTotalUnread();
     onUnreadChange(total);
+    if (total === lastDesktopUnread) return;
+    lastDesktopUnread = total;
     try {
       win?.nexachatDesktop?.setUnreadCount?.(total);
     } catch {
