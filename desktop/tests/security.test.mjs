@@ -7,6 +7,7 @@ const require = createRequire(import.meta.url);
 const {
   DEFAULT_START_ORIGIN,
   resolveStartUrl,
+  isAppShellUrl,
   isAllowedOrigin,
   isAllowedPermission,
   sanitizeExternalUrl,
@@ -35,6 +36,44 @@ test('isAllowedOrigin restricts navigation strictly to official origins and deni
   assert.equal(isAllowedOrigin('https://user:pass@nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedOrigin('http://nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedOrigin('file:///etc/passwd', {}), false);
+});
+
+test('isAppShellUrl limits in-window navigation to allowed origins and the /social app route', () => {
+  assert.equal(isAppShellUrl('https://nexachat.io.vn/social/', {}), true);
+  assert.equal(isAppShellUrl('https://nexachat.io.vn/social', {}), true);
+  assert.equal(isAppShellUrl('https://nexachat.io.vn/social/chat?x=1#thread-2', {}), true);
+  assert.equal(isAppShellUrl('https://www.nexachat.io.vn/social/', {}), true);
+  assert.equal(isAppShellUrl('  https://nexachat.io.vn/social/  ', {}), true);
+
+  for (const auxiliary of [
+    'https://nexachat.io.vn/',
+    'https://nexachat.io.vn/download.html#lang-vi',
+    'https://nexachat.io.vn/delete-account.html',
+    'https://nexachat.io.vn/privacy.html',
+    'https://nexachat.io.vn/terms.html',
+    'https://nexachat.io.vn/social-evil/',
+    'https://nexachat.io.vn/social/../download.html',
+    'https://evil.example/social/',
+    'http://nexachat.io.vn/social/',
+    'file:///social/',
+    null,
+    undefined,
+  ]) {
+    assert.equal(isAppShellUrl(auxiliary, {}), false, String(auxiliary));
+  }
+
+  const devEnv = { NEXACHAT_DESKTOP_ORIGIN: 'http://localhost:8080' };
+  assert.equal(isAppShellUrl('http://localhost:8080/social/', devEnv), true);
+  assert.equal(isAppShellUrl('http://localhost:8080/download.html', devEnv), false);
+  assert.equal(isAppShellUrl('https://staging.nexachat.io.vn/social/', { NEXACHAT_DESKTOP_ORIGIN: 'https://staging.nexachat.io.vn' }), true);
+  assert.equal(
+    isAppShellUrl(
+      'https://staging.nexachat.io.vn/social/',
+      { NEXACHAT_DESKTOP_ORIGIN: 'https://staging.nexachat.io.vn' },
+      { isPackaged: true },
+    ),
+    false,
+  );
 });
 
 test('isAllowedPermission denies clipboard-read, sensitive capabilities, and packaged origin overrides', () => {

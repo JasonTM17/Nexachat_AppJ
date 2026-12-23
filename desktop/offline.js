@@ -50,6 +50,17 @@ if (retryFailed && status) {
   status.textContent = copy[language].stillOffline;
 }
 
+// Move focus to the recovery heading on load so assistive technology announces
+// the failure and keyboard users can Tab straight to Retry.
+const headingElement = document.getElementById('offline-heading');
+if (headingElement && typeof headingElement.focus === 'function') {
+  try {
+    headingElement.focus({ preventScroll: true });
+  } catch {
+    // Ignore focus failures in constrained/embedded contexts.
+  }
+}
+
 function setRetryBusy(busy) {
   retryPending = busy;
   retryButton.setAttribute('aria-disabled', busy ? 'true' : 'false');

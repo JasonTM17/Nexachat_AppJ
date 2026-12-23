@@ -1,6 +1,12 @@
 :root {
   color-scheme: dark light;
 }
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
 body, .card {
   box-sizing: border-box;
 }
@@ -40,6 +46,9 @@ p {
 
 h1, p {
   overflow-wrap: anywhere;
+}
+#offline-heading:focus {
+  outline: none;
 }
 button {
   margin-top: 18px;

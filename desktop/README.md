@@ -6,7 +6,7 @@ Official desktop wrapper for NexaChat Social and Messenger, built with Electron 
 
 - Context isolation enabled (`contextIsolation: true`), Node integration disabled (`nodeIntegration: false`), renderer sandbox enabled (`sandbox: true`).
 - Only `https://nexachat.io.vn` and `https://www.nexachat.io.vn` (plus explicit local `NEXACHAT_DESKTOP_ORIGIN` overrides in development) can load inside the application window.
-- All other HTTPS links open in the user's system browser via sanitized `shell.openExternal`.
+- Official auxiliary pages outside the `/social/` app route (such as `/download.html`, `/privacy.html`, and `/delete-account.html`), plus all other HTTPS links, open in the user's system browser via sanitized `shell.openExternal` so the app window stays on the NexaChat app.
 - All permissions default to deny, permitting only notifications, media, clipboard, and geolocation on the allowed NexaChat origin.
 
 ## Window state, language and offline recovery

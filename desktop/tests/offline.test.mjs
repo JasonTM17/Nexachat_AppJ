@@ -24,15 +24,21 @@ function createButton() {
 }
 
 function load(language, retryOnline, search = '') {
+  const focusCalls = [];
   const nodes = {
-    'offline-heading': { textContent: '' },
+    'offline-heading': {
+      textContent: '',
+      focus(...args) {
+        focusCalls.push(args);
+      },
+    },
     'offline-instruction': { textContent: '' },
     'retry-btn': createButton(),
   };
   const document = { documentElement: {}, title: '', getElementById: (id) => nodes[id] };
   const window = { location: { href: 'file:///offline.html', search }, nexachatDesktop: { retryOnline } };
   runInNewContext(pageScript, { document, navigator: { language }, window });
-  return { nodes, document, window };
+  return { nodes, document, window, focusCalls };
 }
 
 test('the offline screen sets one language for the instruction and retry action', () => {
@@ -194,4 +200,26 @@ test('a failing retry bridge reports still offline immediately and restores Retr
     'Still offline. Check your connection and try again.',
   );
   assert.equal(page.timers.size, 0);
+});
+
+test('the offline screen focuses its recovery heading and forces theme color-scheme', () => {
+  for (const search of ['', '?reason=offline', '?reason=crash', '?reason=offline&retryFailed=1']) {
+    const { focusCalls, nodes } = load('en-US', undefined, search);
+    assert.equal(focusCalls.length, 1, search);
+    assert.equal(focusCalls[0].length, 1, search);
+    assert.equal(focusCalls[0][0].preventScroll, true, search);
+    assert.ok(nodes['offline-heading'].textContent.includes('NexaChat'));
+  }
+
+  const html = readFileSync(new URL('../offline.html', import.meta.url), 'utf8');
+  assert.match(html, /<h1 id="offline-heading" tabindex="-1" aria-describedby="offline-instruction">/);
+  assert.match(
+    html,
+    /id="offline-status"[^>]*role="status"[^>]*aria-live="polite"|id="offline-status"[^>]*aria-live="polite"[^>]*role="status"/,
+  );
+
+  const css = readFileSync(new URL('../offline.css', import.meta.url), 'utf8');
+  assert.match(css, /:root\[data-theme="light"\]\s*\{\s*color-scheme:\s*light;/);
+  assert.match(css, /:root\[data-theme="dark"\]\s*\{\s*color-scheme:\s*dark;/);
+  assert.match(css, /#offline-heading:focus\s*\{\s*outline:\s*none;/);
 });

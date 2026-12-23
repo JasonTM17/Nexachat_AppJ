@@ -65,6 +65,14 @@ function isAllowedOrigin(targetUrl, env = process.env, options = {}) {
   }
 }
 
+function isAppShellUrl(targetUrl, env = process.env, options = {}) {
+  if (!isAllowedOrigin(targetUrl, env, options)) return false;
+  const parsed = parseUrl(targetUrl);
+  if (!parsed) return false;
+  const base = DEFAULT_START_PATH.replace(/\/+$/, '') || '/';
+  return parsed.pathname === base || parsed.pathname.startsWith(`${base}/`);
+}
+
 function isAllowedPermission(permission, originUrl, env = process.env, options = {}) {
   if (!ALLOWED_PERMISSIONS.has(String(permission || ''))) {
     return false;
@@ -128,6 +136,7 @@ module.exports = {
   ALLOWED_PERMISSIONS,
   getAllowedOrigins,
   resolveStartUrl,
+  isAppShellUrl,
   isAllowedOrigin,
   isAllowedPermission,
   sanitizeExternalUrl,

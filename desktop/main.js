@@ -4,6 +4,7 @@ const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, screen, shell, dialog } = require('electron');
 const {
   handleWillRedirect,
+  isAppShellUrl,
   isAllowedOrigin,
   isAllowedPermission,
   parseUnreadCount,
@@ -66,6 +67,7 @@ function isOfflinePageUrl(candidate) {
 }
 
 let unresponsivePromptOpen = false;
+let unresponsivePromptWindow = null;
 let retryingFromOffline = false;
 let offlineLoadPending = false;
 
@@ -167,12 +169,16 @@ function loadOfflinePage(query) {
     ...(query || {}),
   };
   offlineLoadPending = true;
-  void Promise.resolve(
-    mainWindow.loadFile(
+  let loading;
+  try {
+    loading = mainWindow.loadFile(
       OFFLINE_HTML,
       Object.keys(fullQuery).length > 0 ? { query: fullQuery } : undefined,
-    ),
-  ).catch((err) => {
+    );
+  } catch (err) {
+    loading = Promise.reject(err);
+  }
+  void Promise.resolve(loading).catch((err) => {
     console.error('[nexachat] failed to load offline recovery page:', err);
   }).finally(() => {
     offlineLoadPending = false;
@@ -181,24 +187,36 @@ function loadOfflinePage(query) {
 
 function applyUnreadBadge(count) {
   const safeCount = parseUnreadCount(count);
-  try {
-    if (typeof app.setBadgeCount === 'function') {
+  if (typeof app.setBadgeCount === 'function') {
+    try {
       app.setBadgeCount(safeCount);
+    } catch {
+      // Ignore unsupported platform badge APIs; tray/overlay still update.
     }
-    if (process.platform === 'darwin' && app.dock && typeof app.dock.setBadge === 'function') {
+  }
+  if (process.platform === 'darwin' && app.dock && typeof app.dock.setBadge === 'function') {
+    try {
       app.dock.setBadge(safeCount > 0 ? String(safeCount > 99 ? '99+' : safeCount) : '');
+    } catch {
+      // Ignore dock badge failures cleanly.
     }
-    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setOverlayIcon === 'function') {
+  }
+  if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setOverlayIcon === 'function') {
+    try {
       mainWindow.setOverlayIcon(
         safeCount > 0 ? createUnreadOverlayIcon() : null,
         safeCount > 0 ? `${safeCount}` : '',
       );
+    } catch {
+      // Ignore Windows taskbar overlay failures cleanly.
     }
-    if (tray && !tray.isDestroyed()) {
+  }
+  if (tray && !(typeof tray.isDestroyed === 'function' && tray.isDestroyed())) {
+    try {
       tray.setToolTip(safeCount > 0 ? `NexaChat (${safeCount})` : 'NexaChat');
+    } catch {
+      // Ignore tray tooltip failures cleanly.
     }
-  } catch {
-    // Ignore platform-specific badge errors cleanly.
   }
 }
 
@@ -351,9 +369,15 @@ function attachNavigationGuards(contents) {
     if (isOfflinePageUrl(targetUrl)) {
       return;
     }
-    if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
+    const allowed = isAllowedOrigin(targetUrl, process.env, securityOptions());
+    if (allowed && isAppShellUrl(targetUrl, process.env, securityOptions())) {
+      return;
+    }
+    // Official auxiliary pages (download, legal, account deletion) belong in
+    // the system browser so the app window never navigates away from the SPA.
+    const safeExternal = sanitizeExternalUrl(targetUrl);
+    if (!allowed || safeExternal) {
       event.preventDefault();
-      const safeExternal = sanitizeExternalUrl(targetUrl);
       if (safeExternal) {
         void shell.openExternal(safeExternal).catch(() => {});
       }
@@ -434,7 +458,7 @@ function createMainWindow() {
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
     // -3 is aborted navigation (normal redirect/cancel).
-    if (!isMainFrame || errorCode === -3) return;
+    if (!isMainFrame || errorCode === -3 || isQuitting) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
       const query = retryingFromOffline
@@ -466,6 +490,7 @@ function createMainWindow() {
   // A crashed or killed renderer would otherwise leave a blank window. Route every
   // unexpected renderer failure to the same recovery page used for network errors.
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (isQuitting || offlineLoadPending) return;
     if (details && details.reason === 'clean-exit') return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
@@ -475,24 +500,39 @@ function createMainWindow() {
 
   mainWindow.on('unresponsive', () => {
     if (!mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
-    unresponsivePromptOpen = true;
+    const win = mainWindow;
     const labels = menuLabels(activeLocale());
-    void dialog.showMessageBox(mainWindow, {
-      type: 'warning',
-      buttons: [labels.reload, labels.quit, labels.wait],
-      defaultId: 2,
-      cancelId: 2,
-      title: labels.unresponsiveTitle,
-      message: labels.unresponsiveMessage,
-    }).then(({ response }) => {
+    unresponsivePromptOpen = true;
+    unresponsivePromptWindow = win;
+    let prompt;
+    try {
+      prompt = dialog.showMessageBox(win, {
+        type: 'warning',
+        buttons: [labels.reload, labels.quit, labels.wait],
+        defaultId: 2,
+        cancelId: 2,
+        title: labels.unresponsiveTitle,
+        message: labels.unresponsiveMessage,
+      });
+    } catch {
+      unresponsivePromptOpen = false;
+      unresponsivePromptWindow = null;
+      return;
+    }
+    void Promise.resolve(prompt).then(({ response } = {}) => {
+      // Ignore a dialog that resolves after its window closed or was replaced.
+      if (mainWindow !== win || win.isDestroyed()) return;
       if (response === 1) {
         isQuitting = true;
         app.quit();
-      } else if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.reload();
+      } else if (response === 0 && typeof win.webContents?.reload === 'function') {
+        win.webContents.reload();
       }
     }).catch(() => {}).finally(() => {
-      unresponsivePromptOpen = false;
+      if (unresponsivePromptWindow === win) {
+        unresponsivePromptOpen = false;
+        unresponsivePromptWindow = null;
+      }
     });
   });
 
@@ -507,11 +547,15 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     cancelWindowStateSave();
+    if (unresponsivePromptWindow === mainWindow) {
+      unresponsivePromptOpen = false;
+      unresponsivePromptWindow = null;
+    }
     mainWindow = null;
   });
 
   void mainWindow.loadURL(startUrl).catch(() => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (isQuitting || !mainWindow || mainWindow.isDestroyed()) return;
     if (!offlineLoadPending && !isOfflinePageUrl(mainWindow.webContents.getURL())) {
       loadOfflinePage({ reason: 'offline' });
     }
@@ -530,6 +574,7 @@ if (!singleLock) {
   });
 
   app.on('child-process-gone', (_event, details) => {
+    if (isQuitting || offlineLoadPending) return;
     if (!details || details.reason === 'clean-exit' || details.type === 'Utility' || details.type === 'GPU') return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
@@ -623,9 +668,12 @@ if (!singleLock) {
         void mainWindow.loadURL(resolveStartUrl(process.env, securityOptions())).catch(() => {
           const hadRetry = retryingFromOffline;
           retryingFromOffline = false;
-          if (!offlineLoadPending && !isOfflinePageUrl(mainWindow?.webContents?.getURL?.())) {
-            loadOfflinePage(hadRetry ? { reason: 'offline', retryFailed: '1' } : { reason: 'offline' });
-          }
+          if (!mainWindow || mainWindow.isDestroyed() || offlineLoadPending) return;
+          const stillOnOfflinePage = isOfflinePageUrl(mainWindow.webContents?.getURL?.());
+          // A failed retry that never committed leaves the offline page as the
+          // current URL; reload it with retryFailed even when hadRetry is true.
+          if (!hadRetry && stillOnOfflinePage) return;
+          loadOfflinePage({ reason: 'offline', ...(hadRetry ? { retryFailed: '1' } : {}) });
         });
       }
     });
