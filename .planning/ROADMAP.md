@@ -61,7 +61,7 @@ Plans:
 |-------|----------------|--------|-----------|
 | 1. AI query lifecycle and race condition hardening | 4/4 | Complete    | 2026-11-21 |
 | 2. Bots and Slash Commands | 4/4 | Awaiting device UAT | — |
-| 3. BotFather and external bot delivery | 12/19 | In Progress|  |
+| 3. BotFather and external bot delivery | 13/19 | In Progress|  |
 
 ## Phase 2 acceptance gate
 
@@ -81,9 +81,9 @@ Independent verification: `human_needed`, 11/12 truths; all six roadmap criteria
 5. Android My Bots and conversation discovery support the new workflows with confirmed scoped state, safe fresh-token handling and EN/VI copy.
 6. Focused real-DB/transport/webhook/Android regression gates, runnable external bot examples and GSD/doc evidence cover the requested upgrade.
 
-**Plans:** 12/19 plans executed
+**Plans:** 13/19 plans executed
 
-**Current scope:** Phase 3 execution in progress — plans 03-01..03-11 complete with focused gates; plans 03-12..03-19 remain. Phase 2 device UAT remains pending.
+**Current scope:** Phase 3 execution in progress — plans 03-01..03-12 complete with focused gates; plans 03-13..03-19 remain. Phase 2 device UAT remains pending.
 
 | Feature group | Plans | Deliverable |
 |---|---|---|
