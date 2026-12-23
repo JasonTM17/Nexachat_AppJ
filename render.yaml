@@ -8,6 +8,17 @@
 #
 # Blueprint reference: https://render.com/docs/blueprint-spec
 # Owner guide: docs/operations/deploy-render.md
+#
+# Live service note: the production Render service `nexachat-api`
+# (srv-dbq87hon74is73cdqhkg) was created through the Render API, is NOT
+# Blueprint-managed, and treats this file as the reference specification only.
+# Editing this file does not update the live service; apply changes manually
+# (dashboard or one PUT per env var) and keep these live settings aligned:
+#   - auto-deploy OFF (manual deploy of the exact commit SHA)
+#   - health check path /actuator/health/readiness
+#     (covers db, flyway, diskSpace and refreshReplay)
+#   - Dockerfile ./server/Dockerfile, context ./server, PORT 8080
+#   - every envVars entry and JAVA_OPTS below
 
 services:
   - type: web
@@ -94,6 +105,11 @@ services:
       # overwritten CF-Connecting-IP, so each client gets its own rate-limit
       # bucket. If Render moves the peer off this range, buckets fall back to
       # the shared proxy peer (safe, just coarse). See docs/operations/deploy-render.md.
+      #
+      # RENDER-SPECIFIC EXCEPTION: 10.0.0.0/8 is the Render private network peer
+      # range. Do NOT copy this pair to the Azure VM or other hosts; there, set
+      # NEXACHAT_TRUSTED_PROXY_CIDRS to only the exact local Caddy hop
+      # (127.0.0.1/32 and/or ::1/128, or the specific Docker bridge subnet).
       - key: NEXACHAT_TRUSTED_PROXY_CIDRS
         value: "10.0.0.0/8,::1/128"
       # Cloudflare overwrites this single-value header on traffic to a Render

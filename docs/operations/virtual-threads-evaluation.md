@@ -91,7 +91,7 @@ What is **not** a pinning risk here, so it should stay out of the discussion:
   `mail/ResendMailSender.java:108` (the Resend retry pause), unmounts instead of
   pinning, and it runs on `otpMailTaskExecutor`, not on the request path.
 - JDBC and HTTP calls park on sockets, not on monitors. On JDK 21 the JDK's
-  socket implementations unmount a blocked virtual thread, so a slow Neon
+  socket implementations unmount a blocked virtual thread, so a slow PostgreSQL
   round-trip does not hold a carrier — unless the call is made inside one of the
   `synchronized` sections above. That is why the table matters more than the
   query count.
@@ -203,7 +203,7 @@ above:
 
 - there is no runtime comparison yet (the tables in §5 are empty), so any claim
   about gains would be a guess;
-- the only blocking on the request path today is Neon round-trips, which the
+- the only blocking on the request path today is PostgreSQL round-trips, which the
   explicit 4–8 thread STOMP executor and the Hikari pool already absorb;
 - the `synchronized` inventory sits exactly on the SEND path, on a scheduler
   that would have a single carrier under `-XX:ActiveProcessorCount=1`;

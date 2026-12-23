@@ -34,7 +34,7 @@ quick start remain in [README.md](../README.md).
 | Document | Summary |
 |---|---|
 | [operations/operations.md](operations/operations.md) | Docker Compose, environment variables, Mailpit, OAuth, and R8 checks. |
-| [operations/production-runbook.md](operations/production-runbook.md) | Azure VM primary + Render backup + Neon/Azure/Vercel production topology, deploy/rollback, logs, and incident playbooks. |
+| [operations/production-runbook.md](operations/production-runbook.md) | Azure VM primary + Render backup + Azure Database for PostgreSQL Flexible Server/Azure Blob/Vercel production topology, deploy/rollback, logs, and incident playbooks. |
 | [operations/deploy-azure.md](operations/deploy-azure.md) | Primary Azure VM rollout/rollback: immutable `sha-<7>` image, health/config-hash checks, proxy trust, `deploy_all.py` pattern. |
 | [operations/deploy-render.md](operations/deploy-render.md) | Manual Render Free backup/failover deploy, shared database/storage setup, and the free-tier performance profile. |
 | [operations/backup-recovery.md](operations/backup-recovery.md) | Paired PostgreSQL and object-storage backup/local restore (local, S3, Azure Blob; `tools/backup/`), plus the owner-action backup/restore-drill checklist. |

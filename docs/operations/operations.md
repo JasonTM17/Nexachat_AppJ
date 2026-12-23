@@ -64,7 +64,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones; startup bootstrap promotes operator-seeded accounts, and staff-role accounts with these phones/verified emails may read `/api/v1/rag/stats` and non-health actuator endpoints) | Empty | `+84900000001` |
 | `NEXACHAT_MAX_JSON_BODY_BYTES` | No (ceiling for JSON request bodies) | `1048576` (1 MiB) | `1048576` |
 | `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (validity cache TTL in seconds, `0` reads current validity from PostgreSQL) | `60` | `0` on a shared primary |
-| `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer) | Empty | `10.0.0.0/8,172.16.0.0/12` |
+| `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer; keep it to the exact proxy hop, never a broad RFC1918 range) | Empty | `127.0.0.1/32` (exact local Caddy hop; add `::1/128` or the specific Docker bridge subnet only if that is the real peer) |
 | `NEXACHAT_CLIENT_IP_HEADER` | No (header read for the client address when the peer is a trusted proxy; `X-Forwarded-For` is read right to left) | `X-Forwarded-For` | `CF-Connecting-IP` |
 | `NEXACHAT_VERCEL_ORIGIN_SECRET` | No (32+ byte shared secret or comma-separated rotation pair; Vercel's `site/vercel.json` route sets `X-NexaChat-Origin-Secret` on `/api/*` rewrites, and Render uses Vercel's `X-Vercel-Forwarded-For` visitor address only when it matches) | Empty | Same value in Vercel Production and Render |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES` | No (shared per-account failed-sign-in budget on `/auth/login`; `429 SIGN_IN_LOCKED` when exhausted, reset by a successful sign-in; values below 1 fail startup) | `10` | `10` |
@@ -781,6 +781,96 @@ claiming a configured number. Startup also promotes operator-seeded
 `NEXACHAT_ADMIN_PHONES` accounts to ADMIN (see
 [known-limitations.md](../quality/known-limitations.md)).
 
+### Admin Ops/Release dashboard
+
+The admin console's Ops/Release page is backed by the following endpoints (all
+answers are `Cache-Control: no-store`):
+
+- `GET /api/v1/admin/ops/status` — staff (`ADMIN` or `MODERATOR`). Returns own
+  release metadata, Flyway current version/applied/failed counts and DB health,
+  app-update metadata (`latestVersionName`/`latestVersionCode`), effective alert
+  pipeline settings and queue/retention status, peer checks for Azure primary,
+  Render backup and the Vercel site (release/version, `appUpdate`, TLS
+  certificate expiry days), backup manifest freshness and restore-drill
+  evidence, plus a `driftFlags` list (`deploy_drift`, `version_drift`,
+  `peer_down`, `cert_expiring`, `backup_stale`, `restore_drill_missing`,
+  `restore_drill_stale`, `alert_pipeline_disabled`, `alert_pipeline_dry_run`,
+  `flyway_failed`, `database_down`). Outbound peers are probed in parallel with
+  short bounded timeouts and cached for `NEXACHAT_OPS_PROBE_CACHE_SECONDS`
+  (default 30 s); a down peer is reported as `DOWN`/`UNREACHABLE` and never
+  fails the endpoint.
+- `GET|PUT /api/v1/admin/ops/alert-pipeline` — `ADMIN` only. `PUT` body:
+  `{enabled, dryRun, referenceOnly, expectedRevision, reason}`. `reason` is
+  mandatory (≤500 chars); a stale `expectedRevision` answers
+  `409 ADMIN_OPS_SETTINGS_CONFLICT` and records an attempt audit row. Success
+  writes before/after audit action `ADMIN_OPS_ALERT_PIPELINE_UPDATE` and updates
+  runtime behavior without a restart: immediately on the handling instance and
+  on other instances within ~2 s (short hot-path cache; if the DB read fails the
+  last-known value or env/`AdminProperties` default is used). Runtime flags
+  drive enqueue/drain/process behavior; the stored row lives in
+  `admin_runtime_settings` (migration `V92`).
+- `GET|PUT /api/v1/admin/ops/release-expectation` — `GET` is staff-readable,
+  `PUT` is `ADMIN` only and audited as
+  `ADMIN_OPS_RELEASE_EXPECTATION_UPDATE` with the same revision guard. Body
+  `{sha, version, tag, expectedRevision, reason}`; `sha` must be 7–64 hex
+  characters and at least one field is required. When no row exists the
+  expected release derives from the instance's own release metadata.
+- `GET /api/v1/meta/runtime` — anonymous minimal deployment metadata
+  `{releaseSha, version, builtAt}` (sanitized; never hostnames, paths, env
+  values or secrets). Values come from `nexachat.build.*` /
+  `NEXACHAT_BUILD_SHA` / `SOURCE_COMMIT` / `GITHUB_SHA` /
+  `RENDER_GIT_COMMIT` / `VERCEL_GIT_COMMIT_SHA` (fallback `"unknown"`), and
+  `NEXACHAT_BUILD_BUILT_AT` / `BUILD_TIMESTAMP` / `SOURCE_DATE_EPOCH` for
+  `builtAt`.
+
+Ops configuration (`nexachat.admin.ops.*`, all optional; defaults in
+`application.yml`): `NEXACHAT_OPS_AZURE_API_URL`
+(`https://api.nexachat.io.vn`), `NEXACHAT_OPS_RENDER_API_URL`
+(`https://nexachat-api-rl1v.onrender.com`), `NEXACHAT_OPS_SITE_URL`
+(`https://nexachat.io.vn`), `NEXACHAT_OPS_BACKUP_DIR`,
+`NEXACHAT_OPS_RESTORE_DRILL_FILE`, `NEXACHAT_OPS_PROBE_CACHE_SECONDS` (30),
+`NEXACHAT_OPS_CONNECT_TIMEOUT_MS` (3000), `NEXACHAT_OPS_READ_TIMEOUT_MS`
+(4000), `NEXACHAT_OPS_CERT_EXPIRY_WARN_DAYS` (14),
+`NEXACHAT_OPS_BACKUP_STALE_HOURS` (24), `NEXACHAT_OPS_RESTORE_DRILL_MAX_AGE_DAYS`
+(90). Backup freshness and restore-drill evidence are reported only when the
+directory/file is configured; otherwise `configured=false`/`UNKNOWN` with no
+endpoint failure. See
+[backup-recovery.md](backup-recovery.md#scheduled-offsite-backup-automation-design-owner-operated)
+for the manifest/evidence layout and `tools/backup/verify_freshness.py`.
+
+For the Azure VM's untracked `.env` / `docker-compose.override.yml`, run the
+read-only key-name audit script (never prints secret values):
+
+```sh
+python tools/ops/vm_env_drift.py \
+  --env-file /opt/nexachat/.env \
+  --compose-file docker-compose.yml \
+  --override-file docker-compose.override.yml
+# optional running-container check:
+docker inspect nexachat-app --format '{{range .Config.Env}}{{println .}}{{end}}' \
+  > /tmp/nexachat-container.env
+python tools/ops/vm_env_drift.py --env-file /opt/nexachat/.env \
+  --compose-file docker-compose.yml --override-file docker-compose.override.yml \
+  --container-env-file /tmp/nexachat-container.env
+```
+
+Exit codes: `0` no drift, `2` drift found (stale env keys not forwarded, compose
+keys missing from the env file, or container/env mismatch), `1` usage/read
+error. It is an audit helper only; production `.env` files are never edited by
+automation.
+
+### Vercel static cache caveat
+
+`site/vercel.json` applies immutable caching to `/admin/assets/(.*)` and
+`stale-while-revalidate` to unversioned `/social/*.js|css` and other static
+assets. Vercel header rules have no status condition, so a missing asset path
+(such as an old content-hashed admin chunk after a deploy) can cache its 404
+with the same header. Vercel's static config cannot condition headers on 404;
+the admin bundle stays content-hashed and this limitation is documented in
+`site/README.md` and `docs/quality/known-limitations.md`. After a deploy that
+changes the admin bundle, hard-refresh stale clients or purge the affected
+asset path if a cached 404 is reported.
+
 ### Reverse proxies and client IP for rate limits
 
 Production enables `server.forward-headers-strategy=framework` so Spring honors
@@ -800,11 +890,15 @@ left-most entry is never used. A single-value header such as `CF-Connecting-IP`
 (Render) must hold exactly one address; anything else falls back to the peer. The
 default empty list is safe for direct exposure; set it to the subnet your reverse
 proxy connects from when TLS terminates in front of the JVM. Render's values are in
-[deploy-render.md](deploy-render.md). On the primary Azure VM, Caddy is the
+[deploy-render.md](deploy-render.md#8-client-ip-behind-renders-proxy); its
+`10.0.0.0/8,::1/128` pair is a Render-platform-specific exception and must not
+be copied to other hosts. On the primary Azure VM, Caddy is the
 reverse proxy; set `NEXACHAT_TRUSTED_PROXY_CIDRS` to only the local Caddy-to-app
-peer (exact loopback address or the specific Docker bridge subnet, not a broad
+peer (exact loopback address such as `127.0.0.1/32` (plus `::1/128` when Caddy
+connects over IPv6 loopback) or the specific Docker bridge subnet, not a broad
 RFC1918 range) and keep `NEXACHAT_CLIENT_IP_HEADER=X-Forwarded-For` when Caddy
-appends to it. An empty CIDR list collapses every client into one per-IP bucket
+appends to it. Never copy a broad RFC1918 default as a shortcut: it trusts
+spoofed forwarding headers from any peer in that range. An empty CIDR list collapses every client into one per-IP bucket
 (e.g. 10 failed logins per 5 minutes platform-wide), and an overly broad CIDR
 trusts spoofed forwarding headers. Verify with the two-network probe in
 [deploy-azure.md](deploy-azure.md) after any edge change. Browser Social traffic

@@ -141,6 +141,9 @@ public class SecurityConfig {
                                 "/api/social/v1/session/refresh",
                                 "/api/social/v1/session/restore").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                        // Minimal anonymous release metadata (releaseSha/version/builtAt only)
+                        // used by the Admin Ops/Release peer deployment checks.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/meta/runtime").permitAll()
                         // The Social bootstrap is anonymous by design: the page
                         // must learn whether the surface is enabled before it
                         // offers login. It projects flags and published copy

@@ -4,6 +4,7 @@ import com.nexachat.rag.safety.SafetyRagService;
 import com.nexachat.summary.ConversationAiOptOuts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -35,14 +36,28 @@ public class AlertScanService {
     private final SensitiveMessageScanner scanner;
     private final ConversationAiOptOuts optOuts;
     private final AdminProperties properties;
+    private final AdminOpsSettingsService runtimeSettings;
     private final SafetyRagService guidance;
     private final SafetySignalRepository signals;
 
+    /** Legacy constructor: uses {@link AdminProperties} for alert pipeline flags only. */
     public AlertScanService(AlertRuleRepository ruleRepository,
                             AlertRepository alertRepository,
                             SensitiveMessageScanner scanner,
                             ConversationAiOptOuts optOuts,
                             AdminProperties properties, SafetyRagService guidance,
+                            SafetySignalRepository signals) {
+        this(ruleRepository, alertRepository, scanner, optOuts, properties, null, guidance, signals);
+    }
+
+    @Autowired
+    public AlertScanService(AlertRuleRepository ruleRepository,
+                            AlertRepository alertRepository,
+                            SensitiveMessageScanner scanner,
+                            ConversationAiOptOuts optOuts,
+                            AdminProperties properties,
+                            AdminOpsSettingsService runtimeSettings,
+                            SafetyRagService guidance,
                             SafetySignalRepository signals) {
         this.guidance = guidance;
         this.signals = signals;
@@ -51,6 +66,20 @@ public class AlertScanService {
         this.scanner = scanner;
         this.optOuts = optOuts;
         this.properties = properties;
+        this.runtimeSettings = runtimeSettings;
+    }
+
+    /**
+     * Effective controls for this task: runtime DB settings when wired (change
+     * without restart), else the static AdminProperties fallback.
+     */
+    private AdminOpsSettingsService.RuntimeAlertPipeline flags() {
+        if (runtimeSettings != null) {
+            return runtimeSettings.runtimeAlertPipeline();
+        }
+        AdminProperties.Alerts alerts = properties.alerts();
+        return new AdminOpsSettingsService.RuntimeAlertPipeline(
+                alerts.enabled(), alerts.dryRun(), alerts.referenceOnly());
     }
 
     /**
@@ -60,7 +89,8 @@ public class AlertScanService {
      * @throws OptedOutSkip when the sender opted out of AI analysis here
      */
     public int process(AlertScanQueue.ScanTask task) {
-        if (!properties.alerts().enabled()) return 0;
+        AdminOpsSettingsService.RuntimeAlertPipeline flags = flags();
+        if (!flags.enabled()) return 0;
         if (optOuts.isOptedOut(task.conversationId(), task.senderId())) {
             throw new OptedOutSkip();
         }
@@ -77,9 +107,9 @@ public class AlertScanService {
             log.warn("Alert scan aborted: a rule exceeded the step budget");
             return 0;
         }
-        if (properties.alerts().referenceOnly()) {
+        if (flags.referenceOnly()) {
             var warning = guidance.assess(task.content(), true);
-            if (properties.alerts().dryRun()) return 0;
+            if (flags.dryRun()) return 0;
             // Generic built-in keywords alone are insufficient evidence for these three risks.
             String category = matches.stream().map(SensitiveMessageScanner.Match::rule)
                     .filter(rule -> "CRITICAL".equals(rule.severity()) || "HIGH".equals(rule.severity()))
@@ -94,7 +124,7 @@ public class AlertScanService {
             return 0;
         }
         Map<String, SensitiveMessageScanner.CategoryMatch> grouped = scanner.byCategory(matches);
-        boolean dryRun = properties.alerts().dryRun();
+        boolean dryRun = flags.dryRun();
         int created = 0;
         for (SensitiveMessageScanner.CategoryMatch group : grouped.values()) {
             if (dryRun) {

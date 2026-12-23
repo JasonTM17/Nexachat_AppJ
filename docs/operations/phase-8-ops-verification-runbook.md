@@ -1,6 +1,6 @@
 # Phase 8 Ops Verification Runbook (Owner-Gated Production Switches)
 
-This runbook captures the operator verification checklist before flipping any paid or destructive environment variables in `render.yaml` on Render Free + Neon Serverless Postgres + shared Azure Blob Storage (the legacy Supabase S3 bucket retains historical files only).
+This runbook captures the operator verification checklist before flipping any paid or destructive environment variables in `render.yaml` on Render Free + Azure Database for PostgreSQL Flexible Server 18.7 + shared Azure Blob Storage (the legacy Supabase S3 bucket retains historical files only; Neon Serverless is optional/legacy standalone only and not the production database).
 
 ## 1. Pre-Switch Verification Checklist
 

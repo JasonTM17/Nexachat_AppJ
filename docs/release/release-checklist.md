@@ -123,15 +123,16 @@ applies pending migrations on that boot. There is no separate migration command.
 1. **Backup first** (destructive restore is the only rollback):
    - **Local Compose demo only:** `bash demo/backup.sh`. This script inspects `docker compose ps -q db` and
      dumps only the local container database to `demo/backups/`. It does
-     **not** connect to hosted Neon Postgres and does **not** back up production
+     **not** connect to hosted Azure Database for PostgreSQL Flexible Server and does **not** back up production
      object storage.
-   - **Hosted production (Neon Postgres + Azure Blob Storage primary, legacy
+   - **Hosted production (Azure Database for PostgreSQL Flexible Server 18.7 + Azure Blob Storage primary, legacy
      Supabase S3):** `demo/backup.sh` must **not** be used for production
      releases. New production uploads go to the shared private Azure Blob
      container (`NEXACHAT_STORAGE_PROVIDER=azure`); the former Supabase S3
      bucket retains historical files. Production requires an explicit target
-     identity verification, a hosted database snapshot/dump (e.g. Neon branch
-     or `pg_dump` targeting the Neon endpoint), and paired object storage
+     identity verification, a hosted database snapshot/dump (e.g. Azure
+     Flexible Server point-in-time restore/automated backup or `pg_dump`
+     targeting the Azure PostgreSQL endpoint with `sslmode=require`), and paired object storage
      backup. `tools/backup/backup.py` supports `azure` (standard-library
      SharedKey REST GET) and, with `BACKUP_LEGACY_S3_FALLBACK=1` plus the
      legacy Supabase S3 settings, captures Azure new uploads and historical
@@ -155,7 +156,7 @@ applies pending migrations on that boot. There is no separate migration command.
 
 The production topology now has two API targets: the primary Azure VM
 (`deploy-azure.md`) and the manual Render backup/failover service `nexachat-api`
-(`deploy-render.md`). Both share Neon Postgres and the Azure Blob container.
+(`deploy-render.md`). Both share Azure Database for PostgreSQL Flexible Server 18.7 and the Azure Blob container.
 Push to `main` does not deploy either target; every release is triggered
 manually for the exact commit SHA. Back up the database (§3) before step 4;
 Flyway applies pending migrations when the first deployed instance boots.
@@ -274,7 +275,7 @@ label ([deploy-azure.md](../operations/deploy-azure.md)); never deploy
   sign-in from that APK would fail with `400`. Phone sign-in keeps working.
 - **Database**: Migrations are strictly forward-only (`validate-on-migrate: true`).
   Do not attempt a reverse Flyway migration. If a rolled-back commit cannot run
-  on the migrated schema, deploy a forward fix commit. Hosted Neon Postgres backups
+  on the migrated schema, deploy a forward fix commit. Hosted Azure Database for PostgreSQL Flexible Server backups
   must be paired with object storage backups for both Azure Blob Storage (new
   uploads) and the legacy Supabase S3 bucket (historical files) to preserve
   attachment consistency; `tools/backup/backup.py` with

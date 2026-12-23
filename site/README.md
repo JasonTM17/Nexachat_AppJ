@@ -89,6 +89,25 @@ In `site/vercel.json`, the deployment ignore command is configured as:
 ```
 This ensures multi-commit pushes do not mistakenly skip builds when changes touch `site/`, while skipping builds safely when only non-site files change. See [docs/operations/domain-and-app-links.md](../docs/operations/domain-and-app-links.md#8-vercel-build-skip-ignorecommand) for details.
 
+## Vercel cache headers and 404 limitation
+
+`site/vercel.json` sets long-lived immutable caching on content-hashed
+`/admin/assets/(.*)` files and `public, max-age=0, stale-while-revalidate=604800`
+on unversioned `/social/*.js|css` and other static assets. Vercel `headers`
+rules match by request path only and cannot be conditioned on the response
+status, so a **missing** file under those patterns (for example an old hashed
+admin chunk requested by a stale cached `index.html`/open tab after a deploy,
+or a removed Social asset) can also receive the long-lived/SWR
+`Cache-Control` on its 404 response and stay cached at the browser or CDN
+edge. Static `vercel.json` configuration cannot express "only cache 200
+responses" for these patterns; `site/check.py` pins the header patterns so they
+must not be loosened ad hoc. Keep the admin bundle content-hashed (the build
+already emits `index-<hash>.js|css`; never rename it to an unversioned path) and
+clear/purge the deploy alias or hard-refresh a client that cached an old 404.
+The Admin Ops/Release dashboard and release notes surface version drift; treat
+this 404 caching behavior as a platform limitation documented in
+`docs/quality/known-limitations.md`.
+
 ## Site Validation & Testing
 
 - **Static site checks:** `python site/check.py` validates HTML validity, link resolution, digital asset links JSON/fingerprints, security headers in `vercel.json`, token formats, and ignore-command execution.

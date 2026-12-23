@@ -9,23 +9,38 @@ rollout and rollback are in [deploy-azure.md](deploy-azure.md).
 |---|---|---|
 | API (backup) | Render web service `nexachat-api` (`srv-dbq87hon74is73cdqhkg`) | API-created, manual deploy, ephemeral disk; live backup URL `https://nexachat-api-rl1v.onrender.com` (the older `nexachat-api.onrender.com` hostname is not the NexaChat API) |
 | API (primary) | Azure VM `nexachat-vm` behind Caddy | `https://api.nexachat.io.vn`; see [deploy-azure.md](deploy-azure.md) |
-| Database | Shared PostgreSQL | Use the primary API's database |
+| Database | Shared Azure Database for PostgreSQL Flexible Server 18.7 | Use the primary API's database (direct PostgreSQL connection with TLS) |
 | Uploads | Azure Blob Storage | Use the same account and private container on both servers |
 | Site | Vercel | unchanged |
 
 References: [Render Blueprint spec](https://render.com/docs/blueprint-spec),
 [Render Free limits](https://render.com/docs/free), [Render port binding](https://render.com/docs/web-services#port-binding),
 [Render health checks](https://render.com/docs/health-checks), [Render custom domains](https://render.com/docs/custom-domains),
-[Neon connection pooling](https://neon.com/docs/connect/connection-pooling).
+[Neon connection pooling](https://neon.com/docs/connect/connection-pooling) (optional legacy Neon setup only).
 
 ## 1. Connect to the shared database
 
-For production, use the existing database credentials and a direct PostgreSQL
-connection. Creating a second database would separate media records and access
-controls. The Neon setup and performance measurements below describe the
-original standalone deployment.
+For production, use the existing **Azure Database for PostgreSQL Flexible
+Server 18.7** credentials and a direct PostgreSQL connection with TLS
+(`sslmode=require`) for the JDBC URL
+(`jdbc:postgresql://<server>.postgres.database.azure.com:5432/nexachat?sslmode=require`),
+then set `DATABASE_URL`, `DATABASE_USER` and `DATABASE_PASSWORD`. Creating a
+second database would separate media records and access controls. The server
+host, database role/password and firewall rules live in the Azure portal and
+the existing primary API environment; never commit them.
 
-### Optional standalone Neon setup
+Use a direct endpoint, not a transaction-mode pooler: Flyway and the scheduled
+jobs use **session-level** advisory locks (`server/src/main/java/com/nexachat/ops/ScheduledAdvisoryLock.java:30`),
+which a PgBouncer transaction pooler does not support. The Render profile caps
+Hikari at 5 connections (`server/src/main/resources/application-render.yml`),
+which is ample for one small instance and stays well inside PostgreSQL
+`max_connections`.
+
+### Optional legacy standalone Neon setup
+
+The Neon setup and historical performance measurements below describe the
+original standalone deployment and are **not** the current production database.
+Keep them only for standalone/legacy environments that still use Neon.
 
 1. Create a Neon project in **AWS ap-southeast-1 (Singapore)** — the same region
    as the Render service — with PostgreSQL 18, database `nexachat`, role
@@ -36,15 +51,11 @@ original standalone deployment.
    `jdbc:postgresql://<host>/nexachat?sslmode=require`, then set
    `DATABASE_URL`, `DATABASE_USER` and `DATABASE_PASSWORD`.
 
-Use the direct string, not the `-pooler` one. Flyway and the scheduled jobs use
-**session-level** advisory locks (`server/src/main/java/com/nexachat/ops/ScheduledAdvisoryLock.java:30`),
-which Neon's PgBouncer transaction mode does not support. The Render profile
-caps Hikari at 5 connections (`server/src/main/resources/application-render.yml`),
-far below Neon's 105 available application connections on 0.25 CU.
-
-Neon Free includes **100 CU-hours per project per month** — 400 hours at
-0.25 CU. Let the compute scale to zero when idle (it suspends after 5 minutes);
-an always-on database would exhaust the monthly allowance in about 16 days.
+Use the direct string, not the `-pooler` one (PgBouncer transaction mode does
+not support the session advisory locks above). Neon Free includes **100
+CU-hours per project per month** — 400 hours at 0.25 CU — so a standalone Neon
+Free deployment must let compute suspend after 5 minutes; an always-on database
+would exhaust the monthly allowance in about 16 days.
 
 Flyway runs on every boot (`application.yml:33`, validation at
 `application-prod.yml:46-47`), so the first start applies all migrations; there
@@ -80,6 +91,11 @@ Because auto-deploy is disabled and the service is not Blueprint-managed:
   so even re-creating the service from the Blueprint requires a manual deploy.
 - Environment variables in `render.yaml` are **not** applied automatically.
   `render.yaml` serves as the reference specification for variables and JVM settings.
+- Manual service settings must also mirror `render.yaml`: auto-deploy off
+  (`autoDeployTrigger: 'off'`), health check path
+  `/actuator/health/readiness`, Dockerfile/context `./server/Dockerfile` and
+  `./server`, and port `8080`. Confirm them in the Render Dashboard after any
+  service recreation; editing `render.yaml` does not change the live service.
 - Every release requires an environment variable diff against `render.yaml` and a
   manual deploy of the exact commit SHA.
 
@@ -275,7 +291,7 @@ here. Resend uses HTTPS and is the configured provider.
   made back to back. Readiness reported `db`, `flyway`, `diskSpace` and
   `refreshReplay` UP. The first live deploy (Singapore, Free) measured **123 s**
   from container start to a healthy check; Spring Boot itself reported started
-  in 106.6 s, including the first Flyway run on Neon. The Android client waits up to 150 s for health before an
+  in 106.6 s, including the first Flyway run on PostgreSQL. The Android client waits up to 150 s for health before an
   auth request, so documented 120–185 s cold starts can exceed the client wait. Render allows 15 minutes for a new deploy to pass its health
   check. `tools/perf/jvm-footprint.sh` reproduces the local measurement (it
   builds the image, caps the container at 0.1 CPU / 512 MB, starts a throw-away
@@ -304,35 +320,34 @@ here. Resend uses HTTPS and is the configured provider.
   minutes** — it is not a liveness-only ping. It does not warm Render.
 - Render's 750 free hours cover one always-on service (~720–744 h/month). For
   the backup service, the `render` profile closes idle database connections and
-  spaces background jobs so Neon can suspend while the backup is idle. If a
-  second monitor is added in the Render dashboard or elsewhere, keep it inside
-  the same 15-minute window. The liveness endpoint
+  spaces background jobs so an idle backup container holds minimal resources
+  against the shared database. If a second monitor is added in the Render
+  dashboard or elsewhere, keep it inside the same 15-minute window. The liveness endpoint
   (`server/src/main/resources/application.yml:73-74`) checks `ping` only; the
   database-checks live under readiness
-  (`/actuator/health/readiness`, `application.yml:75-76`). The primary VM's
-  always-on process, readiness canary and default 60-second jobs can defeat the
-  Neon Free suspend budget; confirm the actual Neon plan
-  ([production-runbook.md](production-runbook.md) §3/§8).
-- **Neon free budget and sleep profile:** Neon Free provides 100 CU-hours per project
-  per month (~400 h at 0.25 CU), so the Neon compute must suspend after 5 minutes
-  without queries; an always-on database would exhaust the monthly allowance in about
-  16 days. Confirm the actual plan and primary behavior in the Neon console; the
-  always-on Azure primary with a 10-minute readiness canary and default 60-second
-  jobs can keep Neon awake if it is on Free. The `render` profile
+  (`/actuator/health/readiness`, `application.yml:75-76`). Current production
+  uses Azure Database for PostgreSQL Flexible Server 18.7 (no Neon compute
+  suspension); see [production-runbook.md](production-runbook.md) §3/§8.
+- **Render Free profile and database wake profile:** The `render` profile
   (`server/src/main/resources/application-render.yml`) configures the backup
-  instance:
+  instance for 0.1 CPU / 512 MB:
   - Hikari `minimum-idle: 0` (`application-render.yml:29`) and `idle-timeout: 60000`
     (`application-render.yml:30`), so idle database connections are closed after 1
-    minute rather than held open;
+    minute rather than held open while the container is idle;
   - 30-minute background job intervals for RAG backfill (`nexachat.rag.index.backfill-interval-ms: 1800000`,
     `application-render.yml:51`) and refresh-replay token cleanup (`nexachat.auth.refresh-replay.cleanup-interval-ms: 1800000`,
-    `application-render.yml:54`), ensuring scheduled tasks do not wake Neon every minute.
-- **Reminder scheduler and Neon idle:** `ReminderScheduler` arms an in-memory
+    `application-render.yml:54`), keeping scheduled work infrequent on the small
+    container.
+
+  These values also suit legacy standalone Neon deployments where Free compute
+  auto-suspends after 5 minutes (100 CU-hours/month; an always-on database would
+  exhaust the allowance in about 16 days), but Neon is optional/legacy only and
+  not the production database.
+- **Reminder scheduler idle fallback:** `ReminderScheduler` arms an in-memory
   timer for the next due moment (`server/src/main/java/com/nexachat/reminder/ReminderScheduler.java:166-205`)
   and re-arms after commit (`onScheduleChanged`, lines 144–149), with a 30-minute idle fallback
   configured on Render (`nexachat.reminders.max-idle-ms: 1800000` at `server/src/main/resources/application-render.yml:46-48`).
-  Reminders wake the database only when one is due or on the 30-minute safety idle tick,
-  allowing Neon to suspend its compute during periods without user activity.
+  Reminders wake the database only when one is due or on the 30-minute safety idle tick.
 - The Android client times out at 10 s connect / 15 s read
   (`android/app/src/main/java/com/nexachat/core/network/NetworkModule.java:45-46`).
   If a request arrives during a cold start or redeploy, the client displays a
@@ -364,7 +379,7 @@ different fixes, and only the first two are deliberate:
 | Symptom | Cause | Deliberate? |
 |---|---|---|
 | First request after ≥ 15 idle minutes takes tens of seconds; the Render dashboard shows a container start | Render Free idle shutdown (`render.yaml:5-6`) | Yes — Render is backup-only and not kept warm; the primary Azure API stays warm |
-| Container warm but the first request is still slow, and `/actuator/health/readiness` is slow while `/actuator/health/liveness` is instant | Neon suspends compute after 5 idle minutes and Hikari holds no idle connection (`minimum-idle: 0`, `application-render.yml:27-30`) | Yes — the price of staying inside 100 CU-hours/month |
+| Container warm but the first request is still slow, and `/actuator/health/readiness` is slow while `/actuator/health/liveness` is instant | Hikari holds no idle connection (`minimum-idle: 0`, `application-render.yml:27-30`), so the first request opens a new connection to the shared PostgreSQL server; legacy standalone Neon deployments additionally pay a compute-resume wait after 5 idle minutes | Yes — the price of a lean Render Free pool (and legacy Neon suspend) |
 | Container and database warm, requests still slower than a laptop | 0.1 CPU, Tomcat `threads.max: 20`, Hikari pool 5, SerialGC and C1-only JIT | No — a configuration ceiling, quantified by the measurements below |
 
 The distinction matters when reading a report: a "cold instance" figure that
@@ -381,16 +396,16 @@ it. Every knob below is deliberate and documented at its source:
 |---|---|---|---|
 | Tomcat request threads | max 20, min-spare 2 | "0.1 CPU cannot use Tomcat's default 200 request threads; a small pool keeps the 512 MB box from spending memory on idle stacks" | `application-render.yml:10-16` |
 | Tomcat accept queue / connections | `accept-count: 50`, `max-connections: 200` | queue instead of refusing while all 20 threads are busy | `application-render.yml:17-18` |
-| Hikari pool size | max 5 | Neon 0.25 CU allows 105 application connections; one instance needs far fewer | `application-render.yml:23-26` |
-| Hikari idle policy | `minimum-idle: 0`, `idle-timeout: 60000` | "Hold no idle connection, so Neon Free can suspend its compute (after 5 idle minutes) while an uptime monitor keeps this service awake" | `application-render.yml:27-30` |
-| Hikari timeouts | connect 20 s, validate 3 s, max lifetime 20 min, leak warn 60 s | bounds a slow Neon wake instead of blocking a request thread forever | `application-render.yml:31-34` |
+| Hikari pool size | max 5 | one 0.1 CPU instance needs far fewer connections than the shared Azure Database for PostgreSQL Flexible Server allows (legacy Neon 0.25 CU allowed 105) | `application-render.yml:23-26` |
+| Hikari idle policy | `minimum-idle: 0`, `idle-timeout: 60000` | idle connections are released after 1 minute on the small Render box (also lets legacy standalone Neon Free compute suspend) | `application-render.yml:27-30` |
+| Hikari timeouts | connect 20 s, validate 3 s, max lifetime 20 min, leak warn 60 s | bounds a slow database connection/wake instead of blocking a request thread forever | `application-render.yml:31-34` |
 | Heap | `-XX:MaxRAMPercentage=50.0` of 512 MB | leaves room for metaspace, code cache, thread stacks and direct buffers inside the cgroup (`render.yaml:40-45`) | `render.yaml:48` |
 | GC and JIT | `-XX:+UseSerialGC`, `-XX:TieredStopAtLevel=1` (C1 only) | "avoid competing GC/JIT threads on 0.1 CPU" (`render.yaml:42-43`) | `render.yaml:49,53` |
 | Thread stacks | `-Xss512k` | 20 Tomcat threads plus the STOMP executor have to fit in the same 512 MB | `render.yaml:50` |
 | Processors the JVM sees | `-XX:ActiveProcessorCount=1` | sizes every JVM default pool (ForkJoin, GC, schedulers) to one CPU, matching the real quota | `render.yaml:52` |
 | Metaspace | `-XX:MaxMetaspaceSize=192m` | caps the non-heap half of the fit; the former 128m cap was hit with `OutOfMemoryError: Metaspace`; overflow still exits via `-XX:+ExitOnOutOfMemoryError` | `render.yaml:51,54` |
 | Boot archive | `-XX:SharedArchiveFile=/app/application.jsa` (AppCDS, built into the image) | cuts boot time (§7 above); `-Xshare` stays on `auto`, so a missing archive only warns | `render.yaml:44-45,55` |
-| Background jobs | 30-minute cadence (`reminders.max-idle-ms`, `rag.index.backfill-interval-ms`, `refresh-replay.cleanup-interval-ms`, `disappearing.purge-interval-ms` = 1800000) | "so they do not keep the Neon compute awake" | `application-render.yml:46-57` |
+| Background jobs | 30-minute cadence (`reminders.max-idle-ms`, `rag.index.backfill-interval-ms`, `refresh-replay.cleanup-interval-ms`, `disappearing.purge-interval-ms` = 1800000) | keeps scheduled work infrequent on the small Render box (and legacy standalone Neon idle-friendly) | `application-render.yml:46-57` |
 | Upload concurrency | `nexachat.uploads.max-concurrent: 2` | each in-flight upload buffers up to 25 MB on a ~256 MB max heap | `application-render.yml:58-61` |
 
 **Metaspace OOM note (2026-12-15).** Render application logs recorded
@@ -417,7 +432,7 @@ There is no runtime dataset for this profile yet. The three scenarios below are
 the standard, and each result table is filled only from a run that recorded its
 command, its app SHA and its evidence directory. Rules for all three: one
 variable per run, UTC timestamps, record `{scenario, run_at_utc, samples,
-min/p50/p95/max ms, app_sha, region, keep-warm state, Neon-suspended y/n}`,
+min/p50/p95/max ms, app_sha, region, keep-warm state, db-cold-start y/n (legacy standalone Neon-suspended y/n)}`,
 and keep raw output outside the repository. Server-side percentiles can be
 cross-checked with the PromQL in
 [docs/operations/free-tier-observability.md](free-tier-observability.md).
@@ -456,15 +471,18 @@ provisioning plus Spring boot end to end.
 
 *Not measured yet — fill in when runtime numbers exist.*
 
-**B — Neon wake only.** This is the state users actually meet: container kept
-warm by the cron, only the database asleep. This is the scenario the Android client
-notices as "slow first message after a quiet period".
+**B — Database-pool cold wake (legacy standalone Neon compute resume).** This
+is the state users meet when the container is warm but the first request opens
+a new database connection (`minimum-idle: 0`); on legacy standalone Neon Free
+deployments the compute may also need to resume after 5 idle minutes. It is the
+scenario the Android client notices as "slow first message after a quiet period".
 
 1. Prime the Render instance with one request if measuring that backup service;
    it is not kept warm automatically. The Azure primary API is always warm.
-2. Stop all database traffic for at least 5 minutes. Do not poll
-   `/actuator/health/readiness` during the window - its `db` indicator
-   (`application.yml:75-76`) would itself wake Neon and reset the timer.
+2. Let idle connections close (1 minute idle timeout). Legacy standalone Neon
+   Free deployments must also stop all database traffic for at least 5 minutes;
+   do not poll `/actuator/health/readiness` during that window because its `db`
+   indicator (`application.yml:75-76`) would wake Neon.
 3. Time the first database-touching request, then a real send:
 
    ```sh
@@ -476,8 +494,8 @@ notices as "slow first message after a quiet period".
    ```
 
 4. Repeat until the wake path is stable, and record whether the second request
-   in the same burst is already fast — that separates "Neon wake" from "first
-   query plan".
+   in the same burst is already fast — that separates connection/compute wake
+   from "first query plan".
 
 | Run (UTC) | first readiness (s) | first login (s) | second login (s) | Notes / evidence dir |
 |---|---|---|---|---|
@@ -517,16 +535,17 @@ above (label **measured**) and reports copied from GH#319 (label
 | Scenario A / B / C | — | tables above | not measured yet |
 
 The issue-reported "cold instance" rows are scenario B, not A: the container
-was being kept warm and only Neon had suspended. They must not be compared
-with the 123 s spin-up figure, and any of them may change once a scenario B run
-is recorded.
+was being kept warm and only the legacy Neon database compute had suspended
+(historical standalone topology; current production uses Azure Database for
+PostgreSQL Flexible Server). They must not be compared with the 123 s spin-up
+figure, and any of them may change once a scenario B run is recorded.
 
-On this box, p95 follows the number of Neon round-trips a request makes more
-than it follows CPU: a request that finds a suspended pool pays the wake, and
-the same request against a warm pool returns in milliseconds. That is why
-`minimum-idle: 0` and the 30-minute job cadence are documented as intentional
-rather than tuned away, and why thread-pool sizing — including the
-virtual-thread evaluation in
+On this box, p95 follows the number of database round-trips a request makes more
+than it follows CPU: a request that finds a cold/closed pool pays the wake or
+connection open, and the same request against a warm pool returns in
+milliseconds. That is why `minimum-idle: 0` and the 30-minute job cadence are
+documented as intentional rather than tuned away, and why thread-pool sizing —
+including the virtual-thread evaluation in
 [docs/operations/virtual-threads-evaluation.md](virtual-threads-evaluation.md)
 — is a separate decision from the free-tier budget.
 
@@ -558,10 +577,13 @@ NEXACHAT_CLIENT_IP_HEADER=CF-Connecting-IP
 The existing `10.0.0.0/8` entry covers the [private network](https://render.com/docs/private-network)
 peer seen on [Render](https://rohitpaulk.com/articles/render-rails-remote-ip).
 Direct requests to this service also reached the container through IPv6
-loopback. The additional `::1/128` entry trusts only that one address. Keep
-this exception specific to this service and verify that only trusted processes
-can reach the local listener. Other deployments must establish their own proxy
-boundaries. Recheck the peer after platform changes.
+loopback. The additional `::1/128` entry trusts only that one address. **This
+pair is a Render-platform-specific exception, not a template for other hosts.**
+Keep this exception specific to this service and verify that only trusted
+processes can reach the local listener. Other deployments must establish their
+own proxy boundaries: on the Azure VM set only the exact local Caddy hop
+(loopback `127.0.0.1/32`/`::1/128` or the specific Docker bridge subnet), never
+a broad RFC1918 range. Recheck the peer after platform changes.
 
 `ClientIpResolver` reads the configured header only when the socket peer is in
 the trusted range. With `X-Forwarded-For` it walks the chain right-to-left and
@@ -666,13 +688,15 @@ Migration checksum mismatch for migration version 36
 (10, 28 or 36 — whichever edited file that database applied). Redeploying
 the same commit loops on the same failure; the fix is one `flyway repair`.
 
-**One-time fix.** Run repair against the direct Neon URL from the service's
-`DATABASE_URL` (Render Dashboard → Environment, or the env-var diff in §3),
-then redeploy the exact SHA:
+**One-time fix.** Run repair against the direct PostgreSQL URL from the
+service's `DATABASE_URL` (Render Dashboard → Environment, or the env-var diff
+in §3; current production is Azure Database for PostgreSQL Flexible Server;
+legacy standalone Neon uses its direct non-pooler host), then redeploy the
+exact SHA:
 
 ```sh
 mvn -q -f server/pom.xml org.flywaydb:flyway-maven-plugin:11.13.3:repair \
-  -Dflyway.url="jdbc:postgresql://<neon-host>/nexachat?sslmode=require" \
+  -Dflyway.url="jdbc:postgresql://<postgres-host>/nexachat?sslmode=require" \
   -Dflyway.user="$DATABASE_USER" \
   -Dflyway.password="$DATABASE_PASSWORD" \
   -Dflyway.locations=filesystem:server/src/main/resources/db/migration

@@ -75,7 +75,7 @@ To scrape the primary Azure VM or Render backup:
 
 The only automated production alert is the 10-minute GitHub Actions readiness
 canary for the primary (`api.nexachat.io.vn/actuator/health/readiness`, which
-checks DB/Flyway and therefore wakes Neon); it opens or closes a GitHub issue
+checks DB/Flyway with a real query against the shared PostgreSQL server); it opens or closes a GitHub issue
 labeled `ops-alert` and is not a paging system.
 
 ## PromQL for capacity review
@@ -135,8 +135,8 @@ quota number out of an old document; read the current limit from the console.
 |---|---|---|---|
 | Primary Azure VM (`nexachat-vm`) | Azure portal VM metrics + SSH `docker inspect nexachat-app` / `docker logs nexachat-app` | VM CPU/memory/disk pressure, container status/health/restart count, image revision label, disk free under `STORAGE_ROOT`, errors in logs | After each deploy and weekly |
 | Render backup memory | Render dashboard → the `nexachat-api` service (backup/failover) → Metrics → Memory | The service's memory curve against the ceiling shown for the current plan; restarts or `ExitOnOutOfMemoryError` in logs | After each backup deploy, after a large media/group exercise, and weekly |
-| Neon compute hours | Neon console → project → Usage / Billing | Compute hours used against the allowance shown for the current plan; confirm the actual plan and whether compute is suspending when idle. If on Free, the always-on primary, 10-minute readiness canary and default 60-second jobs can prevent suspend and exhaust the monthly allowance | Weekly, and after a period of unusual traffic |
-| Neon storage | Neon console → project → Storage / Branches | Database size, WAL and branch growth; unexpected growth after retention or backup work | Weekly and after a retention run |
+| Azure Database for PostgreSQL Flexible Server 18.7 | Azure portal → PostgreSQL Flexible Server → Monitoring / Metrics / Compute + Storage | CPU, memory, IOPS, active connections, storage used and growth against the selected tier; configured automated backup/PITR retention. The historical Neon console checks (CU-hours, auto-suspend, branch storage) apply only to optional legacy standalone Neon deployments | Weekly, after unusual traffic, and after a retention run |
+| Legacy standalone Neon (optional, not production) | Neon console → project → Usage / Billing / Storage | Only if a non-production or standalone deployment still uses Neon: compute hours against plan allowance, suspend behavior, storage/branch growth | Weekly only for deployments using Neon |
 | Azure Blob Storage (production primary) | Azure portal → shared storage account → Metrics / Capacity | Container bytes, egress and operations against the plan shared with the primary Azure API; versioning/soft-delete coverage for backups | Weekly and after a media-heavy test |
 | Legacy Supabase storage (historical files only) | Supabase dashboard → Storage → Usage | Object bytes, object count and egress against the allowance shown for the current plan; new uploads go to Azure Blob Storage | Weekly while historical data remains on Supabase |
 | Other S3-compatible storage | The bucket console (for example Cloudflare R2) | Bucket bytes, object count and operations against the current plan | Weekly if that provider is the configured `s3` backend |
@@ -172,7 +172,7 @@ mvn -B -f server/pom.xml \
 - A stream that never reaches EOF or close is not recorded until it ends; the
   request timeout and server logs remain the evidence for a stuck response.
 - The meters describe server work, not provider billing. A quiet Render backup
-  can sleep and a Neon compute can suspend, so a scrape gap is not itself an
-  outage; the primary Azure VM is always on.
+  can sleep (and a legacy standalone Neon compute can suspend), so a scrape gap
+  is not itself an outage; the primary Azure VM is always on.
 - `operation.bytes` for `OPEN_RANGE` is the total object size, while
   `stream.bytes` is the slice actually read.

@@ -204,6 +204,21 @@ nexachat:
     reveal:
       # Per-actor sliding-window cap on audited plaintext reveals.
       per-minute: ${NEXACHAT_ADMIN_REVEAL_PER_MINUTE:10}
+    ops:
+      # Admin Ops/Release dashboard: peer tier probes (bounded timeouts, cached
+      # outbound results), optional backup manifest directory and restore-drill
+      # evidence file. Disabled/unset backup paths report configured=false.
+      azure-api-url: ${NEXACHAT_OPS_AZURE_API_URL:https://api.nexachat.io.vn}
+      render-api-url: ${NEXACHAT_OPS_RENDER_API_URL:https://nexachat-api-rl1v.onrender.com}
+      site-url: ${NEXACHAT_OPS_SITE_URL:https://nexachat.io.vn}
+      backup-dir: ${NEXACHAT_OPS_BACKUP_DIR:}
+      restore-drill-file: ${NEXACHAT_OPS_RESTORE_DRILL_FILE:}
+      probe-cache-seconds: ${NEXACHAT_OPS_PROBE_CACHE_SECONDS:30}
+      connect-timeout-ms: ${NEXACHAT_OPS_CONNECT_TIMEOUT_MS:3000}
+      read-timeout-ms: ${NEXACHAT_OPS_READ_TIMEOUT_MS:4000}
+      cert-expiry-warn-days: ${NEXACHAT_OPS_CERT_EXPIRY_WARN_DAYS:14}
+      backup-stale-hours: ${NEXACHAT_OPS_BACKUP_STALE_HOURS:24}
+      restore-drill-max-age-days: ${NEXACHAT_OPS_RESTORE_DRILL_MAX_AGE_DAYS:90}
   location-live:
     # Ephemeral live-location sessions. Off by default (privacy surface);
     # in-memory only, so a restart ends active sessions.

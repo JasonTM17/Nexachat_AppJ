@@ -91,13 +91,17 @@ supported by the tool.
 
 **Owner action:** choose and operate a scheduled offsite backup path (external
 scheduler/cloud job or provider-native protection) with failure alerting, and
-record a restore drill. Until that exists, RPO/RTO are unproven.
+record a restore drill. Until that exists, RPO/RTO are unproven. A read-only
+verification helper (`tools/backup/verify_freshness.py`) and the Admin Ops
+status endpoint can check manifest freshness and restore-drill evidence once
+the owner configures a directory/file (see "Scheduled offsite backup automation
+design" below); they do not take or upload backups themselves.
 
 ### Recommended targets (not yet guaranteed)
 
 | Measure | Recommendation | Notes |
 |---|---|---|
-| RPO | ≤ 24 h for a full paired bundle; ≤ 5–15 min only if Neon point-in-time recovery/branching is enabled on a paid plan | The free-tier and current repository tooling provide no PITR evidence. |
+| RPO | ≤ 24 h for a full paired bundle; ≤ 5–15 min only if Azure Database for PostgreSQL Flexible Server point-in-time restore (or legacy standalone Neon PITR/branching) is configured with a matching retention window | The current repository tooling provides no PITR evidence; confirm the configured retention in the provider portal. |
 | RTO | ≤ 4 h to a working staging/hosted replacement during a drill | Depends on database size, media size and operator availability; measure in the drill. |
 | Retention | 7 daily, 4 weekly, 3 monthly offsite copies (or the owner's policy) | Keep at least one copy in a separate account/region with immutability/object lock where available. |
 | Drill cadence | After every schema-changing release that affects backup/restore, and at least quarterly | Record date, bundle `created_at`, bytes, restore duration and gaps. |
@@ -110,8 +114,11 @@ record a restore drill. Until that exists, RPO/RTO are unproven.
       (dead-man switch). Do not add a workflow that silently stores secrets or
       dumps in the repository.
 - [ ] **Enable provider-native protection as a backstop.**
-      - Neon: enable PITR/history retention or scheduled branches if the plan
-        supports it; record the retention window.
+      - Azure Database for PostgreSQL Flexible Server 18.7: configure automated
+        backups / point-in-time restore retention and record the retention
+        window from the Azure portal. (Legacy standalone Neon deployments:
+        enable PITR/history retention or scheduled branches if the plan
+        supports it.)
       - Azure Blob Storage: enable versioning, soft delete and (if available)
         immutability for the shared private container, or schedule a separate
         export/copy of the container.
@@ -137,7 +144,7 @@ record a restore drill. Until that exists, RPO/RTO are unproven.
       export NEXACHAT_STORAGE_S3_BUCKET=<legacy-bucket>
       export NEXACHAT_STORAGE_S3_ACCESS_KEY_ID=<legacy-key-id>
       export NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY=<legacy-secret>
-      export BACKUP_DB_URL=<direct-neon-jdbc-url>
+      export BACKUP_DB_URL=<azure-postgresql-jdbc-url-with-sslmode-require>
       export BACKUP_DB_USER=<role>
       export BACKUP_DB_PASSWORD_FILE=<path-to-db-password-file>
       umask 077
@@ -226,12 +233,90 @@ delete disposable copies after recording the result.
       the operator record. Destroy the disposable database, storage directory,
       decrypted copies and downloaded bundle per the retention policy.
 - [ ] **Hosted recovery (manual, not automated).** `restore.py` does not target
-      Azure, S3, Neon or any remote host. For real recovery, the owner must use
-      a Neon branch/PITR or import the dump into a new hosted database, restore
-      objects into the Azure Blob container (and legacy S3 where applicable),
-      point `DATABASE_URL` and storage settings at the recovered targets, and
-      run health + `prod-smoke.sh`. Rehearse that path in a non-production
-      project before relying on it.
+      Azure, S3 or any remote host. For real recovery, the owner must use an
+      Azure Database for PostgreSQL Flexible Server point-in-time restore or
+      import the dump into a new hosted database (legacy standalone Neon
+      deployments: a Neon branch/PITR), restore objects into the Azure Blob
+      container (and legacy S3 where applicable), point `DATABASE_URL` and
+      storage settings at the recovered targets, and run health +
+      `prod-smoke.sh`. Rehearse that path in a non-production project before
+      relying on it.
+
+## Scheduled offsite backup automation design (owner-operated)
+
+No workflow, cron unit or upload job is added to the repository: any scheduler
+with production credentials is owner-operated outside this repo. The design
+below keeps that boundary while giving the Admin Ops dashboard and an external
+scheduler a verifiable signal.
+
+1. **Capture** on the owner scheduler (daily, in a drained/maintenance window
+   or from a provider snapshot consistency point) with credentials only in the
+   scheduler's secret store or `*_FILE` env vars:
+
+   ```sh
+   python tools/backup/backup.py --target "prod-$(date -u +%F)" \
+     --output "$NEW_EMPTY_BUNDLE_DIR" --quiesced
+   ```
+
+   The destination must be a new empty directory outside any repository or
+   synced folder; a non-zero exit, missing `complete.marker`, non-empty
+   `reconciliation.missing` or missing key fails the run before upload.
+2. **Verify and encrypt** the bundle (hash snippet above), then encrypt with an
+   operator-held key (for example `age`/GPG/KMS) or upload only to encrypted
+   object storage with a least-privilege write-only role, versioning and object
+   lock. Store the key separately. Prune old copies only after the new copy is
+   verified offsite.
+3. **Publish a status-visible copy (optional).** Point
+   `NEXACHAT_OPS_BACKUP_DIR` at a read-only directory containing either one
+   completed bundle (`manifest.json` + `complete.marker`) or immediate bundle
+   subdirectories. The dashboard and `verify_freshness.py` pick the newest
+   completed bundle by `created_at`; incomplete bundles are ignored. Do not put
+   credentials in that directory.
+4. **Record restore-drill evidence** after the quarterly/after-migration drill:
+
+   ```json
+   {
+     "drilledAt": "2026-12-20T09:00:00Z",
+     "bundleCreatedAt": "2026-12-20T02:00:00Z",
+     "result": "PASS"
+   }
+   ```
+
+   Save it as `<backup-dir>/restore-drill.json` or point
+   `NEXACHAT_OPS_RESTORE_DRILL_FILE` at it. Only the timestamp is evaluated;
+   never store credentials or user data in this evidence file.
+5. **Verify freshness (cron/systemd timer/monitoring):**
+
+   ```sh
+   python tools/backup/verify_freshness.py \
+     --backup-dir /protected/backups \
+     --restore-drill-file /protected/backups/restore-drill.json \
+     --max-age-hours 24 \
+     --restore-drill-max-age-days 90
+   ```
+
+   It prints JSON without absolute paths or secret values and exits `0` (fresh
+   backup + OK drill), `2` (missing/stale backup or absent/stale/invalid drill),
+   or `1` (unset/unreadable backup directory). Pass
+   `--allow-missing-restore-drill` to fail only on backup freshness. Schedule
+   it outside the repository and alert on non-zero exit or a missed run
+   (dead-man switch).
+
+   Example owner-host cron entry (values/keys stay in the owner environment):
+
+   ```cron
+   17 3 * * * /owner/bin/nexachat-backup.sh >> /var/log/nexachat-backup.log 2>&1
+   47 4 * * * python /opt/nexachat/tools/backup/verify_freshness.py --backup-dir /protected/backups >> /var/log/nexachat-backup-check.log 2>&1
+   ```
+
+6. **Dashboard integration.** When the server runs with
+   `NEXACHAT_OPS_BACKUP_DIR` (and optional `NEXACHAT_OPS_RESTORE_DRILL_FILE`),
+   `GET /api/v1/admin/ops/status` reports the latest bundle age, stale flag
+   (default `>24h`, `NEXACHAT_OPS_BACKUP_STALE_HOURS`) and restore-drill status
+   (default stale `>90d`, `NEXACHAT_OPS_RESTORE_DRILL_MAX_AGE_DAYS`), and adds
+   `backup_stale`, `restore_drill_missing` or `restore_drill_stale` to
+   `driftFlags`. When the directory is unset or unreadable, the endpoint reports
+   `configured=false`/`UNKNOWN` and never fails.
 
 ## Reference discovery
 
@@ -347,6 +432,8 @@ Record total backup bytes, wall duration, and the recovery point timestamp from 
 ```bash
 python -m unittest discover -s tools/backup -p "test_*.py" -v
 ```
+
+Freshness/restore-drill verification tests live in `tools/backup/test_freshness.py`.
 
 Negative coverage includes interrupted capture, corrupt/missing objects, non-empty targets,
 traversal keys, active writers, manifest version mismatch, log redaction of secrets,

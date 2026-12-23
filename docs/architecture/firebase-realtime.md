@@ -163,7 +163,8 @@ Call status projection (`/calls/{callId}`) can passively refine the call-screen 
   `online:true` row readable until the sweeper removes it. Android's
   `EphemeralTimeRules`/`FirebaseEphemeralStateSource` already ignore expired
   bridges. The default sweeper interval is 60 s; the Render profile uses 30 min
-  to avoid waking the free Neon database, so a raw/modified peer client can see
+  to keep background work infrequent on the 0.1 CPU / 512 MB Render Free box
+  (and legacy standalone Neon idle), so a raw/modified peer client can see
   a stale online row for up to that window. Enable Firebase on Render only with
   a shorter sweep or after checking this trade-off.
 - **DIRECT reader edges are projection-trusted:** rules require explicit

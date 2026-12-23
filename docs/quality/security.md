@@ -273,7 +273,9 @@ the implementing source file.
   normalized E.164 phone; AuthService.java), preventing distributed IP rotation
   from brute-forcing an account. Without
   `NEXACHAT_TRUSTED_PROXY_CIDRS`, rate limits key off the socket peer and
-  `X-Forwarded-For` is treated as client-spoofable; when the immediate peer
+  `X-Forwarded-For` is treated as client-spoofable; keep this allow-list narrow
+  (the exact local Caddy loopback/bridge hop on the Azure VM; never a broad
+  RFC1918 range on an untrusted network). When the immediate peer
   matches a configured CIDR, `ClientIpResolver` reads `NEXACHAT_CLIENT_IP_HEADER`
   (`X-Forwarded-For` right to left, skipping trusted hops, or a single-value header
   such as `CF-Connecting-IP` on Render) for invite and other IP-keyed buckets.
@@ -773,7 +775,8 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   encrypted media, and revokes a user's devices on logout-all and account
   deletion. All other content remains plaintext at rest, protected only in
   transit (TLS in production). Production disaster recovery requires paired
-  backups of Neon database snapshots and production object storage: Azure Blob
+  backups of Azure Database for PostgreSQL Flexible Server 18.7 snapshots/dumps
+  and production object storage: Azure Blob
   Storage for new uploads plus the legacy Supabase S3 bucket for historical
   files. `tools/backup/backup.py` supports `local`, `s3` and `azure`; for
   `azure` it reads Azure Blob Storage over standard-library SharedKey REST and,

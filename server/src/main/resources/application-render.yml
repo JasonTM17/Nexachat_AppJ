@@ -20,12 +20,14 @@ server:
 spring:
   datasource:
     hikari:
-      # Neon free compute (0.25 CU) allows 105 application connections
-      # (https://neon.com/docs/connect/connection-pooling). One Render instance
-      # with a direct (non-pooled) connection needs far fewer.
+      # Production shares an Azure Database for PostgreSQL Flexible Server 18.7
+      # instance with the Azure primary. One small Render instance with a direct
+      # (non-pooled) connection needs far fewer connections than the server
+      # allows; these values also suit optional legacy standalone Neon setups.
       maximum-pool-size: 5
-      # Hold no idle connection, so Neon Free can suspend its compute (after 5
-      # idle minutes) while an uptime monitor keeps this service awake.
+      # Hold no idle connection while the Render backup container is idle; this
+      # keeps the 0.1 CPU / 512 MB box lean (and lets legacy standalone Neon
+      # compute suspend after 5 idle minutes).
       minimum-idle: 0
       idle-timeout: 60000
       connection-timeout: 20000
@@ -33,9 +35,9 @@ spring:
       max-lifetime: 1200000
       leak-detection-threshold: 60000
 
-# Background jobs that need no prompt schedule run far apart here, so they do
-# not keep the Neon compute awake. RAG indexes lazily at query time; expired
-# refresh-replay payloads are already unusable.
+# Background jobs that need no prompt schedule run far apart here to keep the
+# small Render container (and legacy standalone Neon idle) light. RAG indexes
+# lazily at query time; expired refresh-replay payloads are already unusable.
 nexachat:
   security:
     cors-allowed-origins: ${NEXACHAT_CORS_ALLOWED_ORIGINS:https://nexachat.io.vn}
@@ -46,13 +48,13 @@ nexachat:
     # env var is not set; NEXACHAT_ADMIN_ALLOWED_ORIGINS still wins when set.
     allowed-origins: ${NEXACHAT_ADMIN_ALLOWED_ORIGINS:https://nexachat.io.vn}
   reminders:
-    # Let Neon suspend while ensuring this instance rechecks for work created elsewhere.
+    # Keep the idle safety recheck infrequent while still noticing work created elsewhere.
     max-idle-ms: 1800000
   firebase:
     projection:
       # Presence reads do not enforce per-bridge lease expiry; the sweeper removes
-      # expired rows. Render keeps a longer interval to let Neon sleep, so an
-      # abnormally disconnected device can leave an online row readable for up to
+      # expired rows. Render keeps a longer interval to keep background work light,
+      # so an abnormally disconnected device can leave an online row readable for up to
       # 30 minutes (Android ignores expired bridge leases client-side).
       lease-sweep-interval-ms: 1800000
   rag:
@@ -69,7 +71,7 @@ nexachat:
     refresh-replay:
       cleanup-interval-ms: 1800000
   disappearing:
-    # Same coarse cadence as the other sweeps so Neon Free can suspend.
+    # Same coarse cadence as the other sweeps to keep the small instance light.
     purge-interval-ms: 1800000
   notes:
     purge-interval-ms: 1800000

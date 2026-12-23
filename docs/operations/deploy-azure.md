@@ -11,7 +11,7 @@ secret values.
 |---|---|---|
 | API | Azure VM `nexachat-vm` in resource group `NEXACHAT-PROD-RG`, public IP `104.208.81.127`, SSH user `azureuser`, app directory `/opt/nexachat`, Compose service `nexachat-app` | Render Free service `srv-dbq87hon74is73cdqhkg` at `https://nexachat-api-rl1v.onrender.com` |
 | TLS / edge | Caddy on the VM (`Via: 1.1 Caddy`, Let's Encrypt for `api.nexachat.io.vn`) | Render edge + Cloudflare |
-| Database | Shared Neon Serverless Postgres, direct endpoint (never the `-pooler` endpoint) | Same database |
+| Database | Shared Azure Database for PostgreSQL Flexible Server 18.7 (direct PostgreSQL connection with TLS; host/plan recorded outside the repository) | Same database |
 | Object storage | Shared private Azure Blob Storage container (`NEXACHAT_STORAGE_PROVIDER=azure`); legacy Supabase S3 bucket is historical only | Same account/container |
 | Site / admin bundle | Vercel project `prj_eanbAYRy8PomolDiKMnfT1NLOpPh` at `https://nexachat.io.vn` | n/a |
 
@@ -201,15 +201,19 @@ hash equality in the operator change record.
 
 ## 5. Shared database, Blob storage and backup notes
 
-- **Database**: the primary VM and Render backup share one Neon PostgreSQL 18
-  database through the direct endpoint. Flyway applies migrations on whichever
-  instance boots first; deploy the primary first and keep the shared schema
-  backward-compatible for the backup, or roll both together. Confirm the actual
-  Neon plan in the Neon console: the documented free-tier budget (100
-  compute-hours/month) assumes compute suspends after 5 minutes, while the
-  always-on primary, the 10-minute readiness canary and default 60-second jobs
-  can keep it awake; see [production-runbook.md](production-runbook.md) and
-  [known-limitations.md](../quality/known-limitations.md).
+- **Database**: the primary VM and Render backup share one Azure Database for
+  PostgreSQL Flexible Server 18.7 database. Use a direct PostgreSQL connection
+  with TLS (`sslmode=require`); do not route Flyway or the application through a
+  transaction-mode pooler because Flyway and `ScheduledAdvisoryLock` rely on
+  session-level advisory locks. Flyway applies migrations on whichever instance
+  boots first; deploy the primary first and keep the shared schema
+  backward-compatible for the backup, or roll both together. Plan tier, host
+  name and backup retention are Azure portal settings not recorded in the
+  repository; review them with the manual checks in
+  [production-runbook.md](production-runbook.md) §8 and
+  [free-tier-observability.md](free-tier-observability.md). The historical
+  Neon Serverless setup is optional/standalone only and is not the production
+  database; see [deploy-render.md](deploy-render.md#optional-legacy-standalone-neon-setup).
 - **Object storage**: both APIs write new uploads to the same private Azure
   Blob container; the legacy Supabase S3 bucket holds historical files only.
   Rotate the Azure account key on the VM and Render in a coordinated window
