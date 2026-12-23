@@ -118,6 +118,27 @@ public final class ChatRowRenderInputsTest {
     }
 
     @Test
+    public void receiptRosterSignatureChangeRebuildsOnlyWhenSignatureChanges() {
+        ChatRowRenderInputs memo = new ChatRowRenderInputs();
+        List<ChatMessage> messages = messages("a");
+        long now = Instant.parse("2025-05-01T12:00:00Z").toEpochMilli();
+
+        assertTrue(memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                Set.of(), now, "1|me|u-an=An:5"));
+        assertFalse("an identical roster emission must not rebuild",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "1|me|u-an=An:5"));
+        assertTrue("a watermark advance must rebuild the receipt row",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "1|me|u-an=An:8"));
+        assertTrue("a showSeen flip must rebuild",
+                memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                        Set.of(), now, "0|me|u-an=An:8"));
+        assertFalse(memo.requiresRebuild(messages, true, 0L, 0L, null, -1, 0,
+                Set.of(), now, "0|me|u-an=An:8"));
+    }
+
+    @Test
     public void localDayStartMatchesSameDayAndDiffersAcrossMidnight() {
         long morning = Instant.parse("2025-05-01T00:00:01Z").toEpochMilli();
         long night = Instant.parse("2025-05-01T23:59:59Z").toEpochMilli();

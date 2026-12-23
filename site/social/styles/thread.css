@@ -553,6 +553,15 @@
   color: var(--muted);
 }
 
+.chat-msg-receipt {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: end;
+}
+
 .chat-messages-stage:has(.chat-wallpaper-layer[data-preset], .chat-wallpaper-img:not([hidden]))
     :is(.chat-msg-sender, .chat-msg-meta) {
   background: var(--surface);

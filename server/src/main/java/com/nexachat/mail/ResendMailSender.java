@@ -70,20 +70,68 @@ public final class ResendMailSender implements MailSender {
                 "tags", List.of(
                         Map.of("name", "category", "value", "otp"),
                         Map.of("name", "purpose", "value", email.purpose().name().toLowerCase(Locale.ROOT))));
+        deliver(body, email.idempotencyKey(), "an OTP message");
+    }
+
+    @Override
+    public void sendWelcome(WelcomeEmail email) {
+        if (!isAvailable()) {
+            throw new IllegalStateException("Resend mail is not configured");
+        }
+        WelcomeMailContent content = WelcomeMailContent.forGoogleSignUp(
+                email.displayName(), email.recipient(), email.createdAt(), email.locale());
+        Map<String, Object> body = Map.of(
+                "from", from,
+                "to", List.of(email.recipient()),
+                "subject", content.subject(),
+                "text", content.text(),
+                "html", content.html(),
+                "headers", Map.of(
+                        "Auto-Submitted", "auto-generated",
+                        "X-Auto-Response-Suppress", "All"),
+                "tags", List.of(
+                        Map.of("name", "category", "value", "welcome"),
+                        Map.of("name", "provider", "value", "google")));
+        deliver(body, email.idempotencyKey(), "a welcome message");
+    }
+
+    @Override
+    public void sendAnnouncement(AnnouncementEmail email) {
+        if (!isAvailable()) {
+            throw new IllegalStateException("Resend mail is not configured");
+        }
+        AnnouncementMailContent content = AnnouncementMailContent.forAnnouncement(email);
+        String typeTag = email.category().name().toLowerCase(Locale.ROOT);
+        Map<String, Object> body = Map.of(
+                "from", from,
+                "to", List.of(email.recipient()),
+                "subject", content.subject(),
+                "text", content.text(),
+                "html", content.html(),
+                "headers", Map.of(
+                        "Auto-Submitted", "auto-generated",
+                        "X-Auto-Response-Suppress", "All"),
+                "tags", List.of(
+                        Map.of("name", "category", "value", "announcement"),
+                        Map.of("name", "type", "value", typeTag)));
+        deliver(body, email.idempotencyKey(), "an announcement message");
+    }
+
+    private void deliver(Map<String, Object> body, String idempotencyKey, String label) {
         for (int attempt = 1; ; attempt++) {
             try {
-                post(body, email.idempotencyKey());
+                post(body, idempotencyKey);
                 return;
             } catch (RestClientResponseException exception) {
                 HttpStatusCode status = exception.getStatusCode();
                 boolean transientFailure = status.value() == 429 || status.is5xxServerError();
-                log.warn("Resend rejected an OTP message: status={} error={} attempt={}",
-                        status.value(), errorName(exception), attempt);
+                log.warn("Resend rejected {}: status={} error={} attempt={}",
+                        label, status.value(), errorName(exception), attempt);
                 if (!transientFailure || attempt >= 2) {
                     throw new IllegalStateException("Resend delivery failed with status " + status.value());
                 }
             } catch (ResourceAccessException exception) {
-                log.warn("Resend could not be reached for an OTP message: attempt={}", attempt);
+                log.warn("Resend could not be reached for {}: attempt={}", label, attempt);
                 if (attempt >= 2) {
                     throw new IllegalStateException("Resend delivery failed: provider unreachable");
                 }

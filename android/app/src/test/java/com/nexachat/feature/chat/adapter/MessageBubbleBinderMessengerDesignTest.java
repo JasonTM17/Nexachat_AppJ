@@ -50,6 +50,7 @@ import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.ReactionChip;
 import com.nexachat.feature.chat.ChatBubbleColors;
+import com.nexachat.feature.chat.ReceiptSummary;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -193,6 +194,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
         final TextView time = mock(TextView.class);
         final TextView edited = mock(TextView.class);
         final TextView deliveryText = mock(TextView.class);
+        final TextView groupReceiptText = mock(TextView.class);
         final CircularProgressIndicator sending = mock(CircularProgressIndicator.class);
         final ImageView deliveryIcon = mock(ImageView.class);
         final ImageView timerIcon = mock(ImageView.class);
@@ -246,6 +248,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
             when(meta.findViewById(R.id.timerIcon)).thenReturn(timerIcon);
             when(meta.findViewById(R.id.starIcon)).thenReturn(starIcon);
             when(meta.findViewById(R.id.deliveryStatusText)).thenReturn(deliveryText);
+            when(meta.findViewById(R.id.groupReceiptText)).thenReturn(groupReceiptText);
             when(meta.findViewById(R.id.sendingProgress)).thenReturn(sending);
             when(meta.findViewById(R.id.seenAvatar1)).thenReturn(seenAvatar);
             SimpleDateFormat format = new SimpleDateFormat("HH:mm", Locale.US);
@@ -578,7 +581,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
             verify(f.time).setAlpha(0.80f);
             verify(f.seenAvatar).setVisibility(View.VISIBLE);
             verify(f.seenAvatar).setName("Direct Peer");
-            verify(f.seenAvatar).setContentDescription("s" + R.string.cd_bubble_seen_by);
+            verify(f.seenAvatar).setContentDescription("s" + R.string.receipt_seen_by_name);
             verify(f.deliveryIcon, never()).setImageResource(R.drawable.ic_visibility);
             clearInvocations(f.time, f.deliveryIcon, f.seenAvatar);
 
@@ -590,6 +593,57 @@ public final class MessageBubbleBinderMessengerDesignTest {
             verify(f.deliveryIcon).setImageTintList(env.listFor(COLOR_READ_TICK_DAY));
             verify(f.deliveryIcon, atLeastOnce()).setAlpha(1.0f);
             verify(f.time).setAlpha(0.80f);
+        }
+    }
+
+    @Test
+    public void groupReceiptSummaryShowsNamesInWrappingTextAndHidesGenericDeliveryIcons() {
+        Fixture f = new Fixture(false);
+        f.stubTheme();
+        try (Env env = new Env(false)) {
+            ChatMessage own = textMessage("m-own", "hello", true, DeliveryStatus.SENT);
+            ReceiptSummary both = new ReceiptSummary(List.of("An"), List.of("Binh", "Chi"));
+            when(f.groupReceiptText.getText()).thenReturn("Seen: An · Not seen: Binh, Chi");
+            f.binder.bindPartial(f.views, MessageListItem.message(
+                            own, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                            both),
+                    MessageRowPayload.META);
+
+            verify(f.groupReceiptText).setVisibility(View.VISIBLE);
+            verify(f.groupReceiptText).setText("s" + R.string.receipt_seen_and_unseen);
+            verify(f.groupReceiptText).setTextColor(COLOR_OUTGOING_TEXT_DAY);
+            verify(f.groupReceiptText, atLeastOnce()).setAlpha(1.0f);
+            verify(f.deliveryIcon, atLeastOnce()).setVisibility(View.GONE);
+            verify(f.seenAvatar, atLeastOnce()).setVisibility(View.GONE);
+            verify(f.deliveryText, atLeastOnce()).setVisibility(View.GONE);
+            verify(f.root).setContentDescription("Seen: An · Not seen: Binh, Chi");
+            assertTrue("names are included in the row announcement",
+                    f.groupReceiptText.getText().toString().contains("An")
+                            && f.groupReceiptText.getText().toString().contains("Binh"));
+
+            clearInvocations(f.groupReceiptText, f.context);
+            ReceiptSummary seenOnly = new ReceiptSummary(List.of("An", "Binh"), List.of());
+            f.binder.bindPartial(f.views, MessageListItem.message(
+                            own, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                            seenOnly),
+                    MessageRowPayload.META);
+            verify(f.groupReceiptText).setText("s" + R.string.receipt_seen_names);
+
+            clearInvocations(f.groupReceiptText);
+            ReceiptSummary unseenOnly = new ReceiptSummary(List.of(), List.of("Chi"));
+            f.binder.bindPartial(f.views, MessageListItem.message(
+                            own, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                            unseenOnly),
+                    MessageRowPayload.META);
+            verify(f.groupReceiptText).setText("s" + R.string.receipt_unseen_names);
+
+            clearInvocations(f.groupReceiptText);
+            f.binder.bindPartial(f.views, MessageListItem.message(
+                            own, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                            null),
+                    MessageRowPayload.META);
+            verify(f.groupReceiptText, atLeastOnce()).setVisibility(View.GONE);
+            verify(f.groupReceiptText, never()).setText(any(CharSequence.class));
         }
     }
 

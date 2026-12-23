@@ -3,6 +3,7 @@ import { parseShared, isStructuredWireToken } from '../../social-location.js';
 import { messageTimeline, createMessageTimeDisclosure } from './message-time.js';
 import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
+import { buildReceiptDescriptor } from '../domain/receipts.js';
 import { bindReactionTray, dismissReactions } from '../../reaction-tray.js';
 
 export function createThreadView({
@@ -121,8 +122,21 @@ export function createThreadView({
     return empty;
   }
 
+  function receiptTextFor(conv, msgSeq, convReadSeq, convDeliveredSeq) {
+    const { account } = getState();
+    const descriptor = buildReceiptDescriptor({
+      conv,
+      accountId: account?.id,
+      msgSeq,
+      convReadSeq,
+      convDeliveredSeq,
+      memberFallback: tr('memberFallback'),
+    });
+    return descriptor ? tr(descriptor.key, descriptor.vars) : '';
+  }
+
   function updateLastOwnReceiptInPlace(convId) {
-    const { activeConversationId, account } = getState();
+    const { activeConversationId, account, conv } = getState();
     if (!els.messagesList || convId !== activeConversationId) return;
     const msgs = messagesByConv.get(convId) || [];
     const lastOwnMsg = [...msgs].reverse().find((m) => account && m.senderId === account.id && Number.isFinite(m.seq));
@@ -135,10 +149,9 @@ export function createThreadView({
     }
     const convReadSeq = Math.max(readReceiptByConv.get(convId) || 0);
     const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(convId) || 0);
-    const receiptKey = lastOwnMsg.seq <= convReadSeq ? 'readTag'
-      : lastOwnMsg.seq <= convDeliveredSeq ? 'deliveredTag'
-        : 'sentTag';
-    receiptEl.textContent = tr(receiptKey);
+    const text = receiptTextFor(conv, lastOwnMsg.seq, convReadSeq, convDeliveredSeq);
+    receiptEl.textContent = text;
+    receiptEl.setAttribute('title', text);
   }
 
   function renderMessages({ preserveScroll = false, incoming = false } = {}) {
@@ -322,10 +335,12 @@ export function createThreadView({
         meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
       }
       if (own && lastOwnMsg && lastOwnMsg.id === msg.id && Number.isFinite(msg.seq)) {
-        const receiptKey = msg.seq <= convReadSeq ? 'readTag'
-          : msg.seq <= convDeliveredSeq ? 'deliveredTag'
-            : 'sentTag';
-        meta.append(el('span', 'chat-msg-receipt', tr(receiptKey)));
+        const text = receiptTextFor(conv, msg.seq, convReadSeq, convDeliveredSeq);
+        if (text) {
+          const receipt = el('span', 'chat-msg-receipt', text);
+          receipt.setAttribute('title', text);
+          meta.append(receipt);
+        }
       }
       row.append(bubble);
       if (meta.children.length) row.append(meta);

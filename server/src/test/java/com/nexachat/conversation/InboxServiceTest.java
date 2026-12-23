@@ -84,6 +84,22 @@ class InboxServiceTest {
                 lastRead, delivered, showSeen, false, null, false, unread, List.of(), false);
     }
 
+    private static InboxMemberHydration member(UUID conversationId, Conversation.Type type,
+                                              UUID memberId, String name, String avatar,
+                                              ConversationMember.Role role, long lastRead,
+                                              long delivered, boolean showSeen, boolean blocked,
+                                              long unread) {
+        return new InboxMemberHydration(conversationId, type, memberId, name, avatar, role,
+                lastRead, delivered, showSeen, false, null, blocked, unread, List.of(), false);
+    }
+
+    private static InboxConversationRow groupRow(UUID id) {
+        return new InboxConversationRow(
+                id, Conversation.Type.GROUP, "Project Room", null, null, 12L,
+                Instant.parse("2026-01-02T03:04:05Z"), 0L, false, null, false,
+                false, null);
+    }
+
     @Test
     void listInbox_empty_returnsEmptyList() {
         when(memberRepository.findInboxConversations(userId, false)).thenReturn(List.of());
@@ -443,6 +459,134 @@ class InboxServiceTest {
         assertThat(hiddenByCaller.peerReadSeq()).isZero();
         assertThat(hiddenByCaller.peerDeliveredSeq()).isEqualTo(10L);
         verifyNoInteractions(userRepository);
+    }
+
+    // ------------------------------------------------ per-member read receipts
+
+    @Test
+    void listInbox_projectsPerMemberReadAndDeliveryWatermarksRespectingShowSeenAndSelf() {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 12L, 12L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberC, "C", null,
+                                ConversationMember.Role.MEMBER, 5L, 9L, false, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        assertThat(entry.members()).hasSize(3);
+        InboxEntry.Member self = memberEntry(entry, userId);
+        assertThat(self.lastReadSeq()).isNull();
+        assertThat(self.lastDeliveredSeq()).isNull();
+        InboxEntry.Member visible = memberEntry(entry, memberB);
+        assertThat(visible.lastReadSeq()).isEqualTo(12L);
+        assertThat(visible.lastDeliveredSeq()).isEqualTo(12L);
+        InboxEntry.Member hiddenRead = memberEntry(entry, memberC);
+        assertThat(hiddenRead.lastReadSeq()).isNull();
+        assertThat(hiddenRead.lastDeliveredSeq()).isEqualTo(9L);
+        assertThat(entry.peerReadSeq()).isEqualTo(12L);
+        assertThat(entry.peerDeliveredSeq()).isEqualTo(12L);
+    }
+
+    @Test
+    void listInbox_callerHidesSeen_omitsMemberReadButKeepsDeliveryForPeers() {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, false, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 12L, 12L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberC, "C", null,
+                                ConversationMember.Role.MEMBER, 5L, 9L, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        assertThat(entry.members()).allSatisfy(m -> assertThat(m.lastReadSeq()).isNull());
+        assertThat(memberEntry(entry, userId).lastDeliveredSeq()).isNull();
+        assertThat(memberEntry(entry, memberB).lastDeliveredSeq()).isEqualTo(12L);
+        assertThat(memberEntry(entry, memberC).lastDeliveredSeq()).isEqualTo(9L);
+        assertThat(entry.peerReadSeq()).isZero();
+        assertThat(entry.peerDeliveredSeq()).isEqualTo(12L);
+    }
+
+    @Test
+    void listInbox_blockedMemberHidesBothWatermarksAndAvatar() {
+        UUID memberB = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B",
+                                "/api/v1/files/avatars/b.png", ConversationMember.Role.MEMBER,
+                                12L, 12L, true, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        InboxEntry.Member blocked = memberEntry(entry, memberB);
+        assertThat(blocked.lastReadSeq()).isNull();
+        assertThat(blocked.lastDeliveredSeq()).isNull();
+        assertThat(blocked.avatarUrl()).isNull();
+        assertThat(entry.peerReadSeq()).isZero();
+        assertThat(entry.peerDeliveredSeq()).isZero();
+    }
+
+    @Test
+    void listInbox_visibleMemberWithZeroWatermarkEmitsZeroNotNull() {
+        UUID memberB = UUID.randomUUID();
+        when(memberRepository.findInboxConversations(userId, false))
+                .thenReturn(List.of(groupRow(conversationId)));
+        when(hydrationRepository.findMemberHydration(userId, List.of(conversationId)))
+                .thenReturn(List.of(
+                        member(conversationId, Conversation.Type.GROUP, userId, "Me", null,
+                                ConversationMember.Role.ADMIN, 0L, 0L, true, 0L),
+                        member(conversationId, Conversation.Type.GROUP, memberB, "B", null,
+                                ConversationMember.Role.MEMBER, 0L, 0L, true, 0L)));
+
+        InboxEntry entry = inboxService.listInbox(userId, null).get(0);
+
+        InboxEntry.Member visible = memberEntry(entry, memberB);
+        assertThat(visible.lastReadSeq()).isEqualTo(0L);
+        assertThat(visible.lastDeliveredSeq()).isEqualTo(0L);
+    }
+
+    @Test
+    void inboxEntry_memberWatermarksSerializeOmittedWhenHiddenAndZeroWhenVisible() throws Exception {
+        UUID memberB = UUID.randomUUID();
+        UUID memberC = UUID.randomUUID();
+        InboxEntry.Member hidden = new InboxEntry.Member(memberC, "C", null, "MEMBER");
+        InboxEntry.Member visible = new InboxEntry.Member(
+                memberB, "B", null, "MEMBER", 0L, 0L);
+        com.fasterxml.jackson.databind.ObjectMapper mapper =
+                new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+
+        com.fasterxml.jackson.databind.JsonNode hiddenNode = mapper.valueToTree(hidden);
+        assertThat(hiddenNode.has("lastReadSeq")).isFalse();
+        assertThat(hiddenNode.has("lastDeliveredSeq")).isFalse();
+        assertThat(hiddenNode.get("role").asText()).isEqualTo("MEMBER");
+
+        com.fasterxml.jackson.databind.JsonNode visibleNode = mapper.valueToTree(visible);
+        assertThat(visibleNode.get("lastReadSeq").asLong()).isZero();
+        assertThat(visibleNode.get("lastDeliveredSeq").asLong()).isZero();
+        assertThat(visibleNode.get("lastReadSeq").isNumber()).isTrue();
+    }
+
+    private static InboxEntry.Member memberEntry(InboxEntry entry, UUID userId) {
+        return entry.members().stream()
+                .filter(m -> m.userId().equals(userId))
+                .findFirst()
+                .orElseThrow();
     }
 
     @Test

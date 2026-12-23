@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -8,6 +9,7 @@ import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageRepository;
+import com.nexachat.data.ReadEvent;
 import com.nexachat.data.TypingEvent;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Flowable;
@@ -83,10 +85,14 @@ final class ChatTypingController {
     }
 
     void setMembers(List<GroupMember> members) {
-        groupTypingIds = members.stream()
+        List<GroupMember> current = mutableGroupMembers.getValue();
+        List<GroupMember> merged = GroupReceiptRules.mergeWatermarks(current, members);
+        groupTypingIds = merged.stream()
                 .map(GroupMember::getUserId)
                 .collect(java.util.stream.Collectors.toSet());
-        mutableGroupMembers.setValue(members);
+        if (!merged.equals(current)) {
+            mutableGroupMembers.setValue(merged);
+        }
         if (ephemeralRouter != null && ui.current().isGroup()) {
             ephemeralRouter.setTypingScope(conversationId, groupTypingIds);
         }
@@ -94,6 +100,26 @@ final class ChatTypingController {
 
     LiveData<List<GroupMember>> members() {
         return mutableGroupMembers;
+    }
+
+    /**
+     * Folds a realtime read watermark into the loaded group roster. Only a
+     * visible (non-null watermark) member of this conversation advances, and
+     * only monotonically; the LiveData update re-renders the receipt row.
+     */
+    void onReadEvent(@NonNull ReadEvent event, @Nullable String viewerUserId) {
+        List<GroupMember> current = mutableGroupMembers.getValue();
+        if (current == null || current.isEmpty()) return;
+        List<GroupMember> updated = GroupReceiptRules.applyReadEvent(
+                current,
+                event.getConversationId(),
+                conversationId,
+                viewerUserId,
+                event.getUserId(),
+                event.getUpToSeq());
+        if (updated != current) {
+            mutableGroupMembers.setValue(updated);
+        }
     }
 
     /** Resolve display names from the roster, falling back to named STOMP events. */

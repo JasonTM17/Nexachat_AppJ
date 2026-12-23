@@ -120,6 +120,7 @@ class GoogleSignInServiceTest {
         assertThat(result.response().newAccount()).isTrue();
         assertThat(result.response().user().phone()).isNull();
         verify(eventPublisher).publishEvent(any(UserAccountCreatedEvent.class));
+        verify(eventPublisher).publishEvent(any(GoogleAccountCreatedEvent.class));
     }
 
     @Test
@@ -235,5 +236,6 @@ class GoogleSignInServiceTest {
 
         assertThat(result.created()).isFalse();
         assertThat(result.response().newAccount()).isNull();
+        verify(eventPublisher, never()).publishEvent(any(GoogleAccountCreatedEvent.class));
     }
 }

@@ -50,7 +50,8 @@ public final class MessageListDiffCallback extends DiffUtil.ItemCallback<Message
                 && oldItem.isSeenReceipt() == newItem.isSeenReceipt()
                 && oldItem.isDeliveredReceipt() == newItem.isDeliveredReceipt()
                 && oldItem.isPulsing() == newItem.isPulsing()
-                && oldItem.isStarred() == newItem.isStarred();
+                && oldItem.isStarred() == newItem.isStarred()
+                && Objects.equals(oldItem.getReceiptSummary(), newItem.getReceiptSummary());
     }
 
     /**

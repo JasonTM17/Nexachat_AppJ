@@ -1,4 +1,5 @@
 import { sortConversations } from '../domain/messages.js';
+import { mergeMemberWatermarks } from '../domain/receipts.js';
 import { reconcileInbox } from '../data/repository.js';
 
 export function createPageController({
@@ -7,7 +8,7 @@ export function createPageController({
   renderThreadHeader, handleChatError,
 }) {
   const { messagesByConv, hasOlderByConv } = history;
-  const { renderMessages } = thread;
+  const { renderMessages, updateLastOwnReceiptInPlace } = thread;
   const { renderInboxStatus, renderInbox } = inbox;
   const { applyComposerAvailability, setComposerStatus } = editor;
 
@@ -43,9 +44,15 @@ export function createPageController({
       try {
         const data = await repository.list({ archived: true });
         if (epoch !== state.sessionEpoch || !state.account) return;
+        const previousById = new Map(state.conversations
+          .filter((conv) => conv?.id)
+          .map((conv) => [conv.id, conv]));
         const archived = (Array.isArray(data) ? data : [])
           .filter((conv) => conv?.id)
-          .map((conv) => ({ ...conv, archived: true }));
+          .map((conv) => ({
+            ...mergeMemberWatermarks(previousById.get(conv.id), conv),
+            archived: true,
+          }));
         const archivedIds = new Set(archived.map((conv) => conv.id));
         const nextById = new Map();
         for (const conv of state.conversations) {
@@ -71,6 +78,7 @@ export function createPageController({
           applyComposerAvailability();
           const activeIsResolved = state.conversations.some((conv) => conv.id === state.activeConversationId);
           if (!activeWasResolved && activeIsResolved) renderMessages({ preserveScroll: true });
+          if (activeIsResolved) updateLastOwnReceiptInPlace(state.activeConversationId);
         }
       } catch (error) {
         if (epoch !== state.sessionEpoch) return;
@@ -119,8 +127,11 @@ export function createPageController({
           }
         }
         const byId = new Map();
+        const previousById = new Map();
         for (const conv of state.conversations) {
-          if (conv?.archived) byId.set(conv.id, conv);
+          if (!conv?.id) continue;
+          previousById.set(conv.id, conv);
+          if (conv.archived) byId.set(conv.id, conv);
         }
         // A confirmed local exclusion can land while this read is in flight.
         // Overlay it so a stale response cannot revert the chat or close Ask.
@@ -130,15 +141,19 @@ export function createPageController({
           : null;
         const keepLocalAiOptOut = conv => localAiOptOut?.has(conv.id)
           ? { ...conv, aiOptOut: localAiOptOut.get(conv.id) } : conv;
+        const keepLocalState = conv => mergeMemberWatermarks(
+          previousById.get(conv.id),
+          keepLocalAiOptOut(conv),
+        );
         for (const conv of data) {
-          if (conv?.id) byId.set(conv.id, keepLocalAiOptOut(conv));
+          if (conv?.id) byId.set(conv.id, keepLocalState(conv));
         }
         if (archivedList) {
           for (const [id, conv] of [...byId]) {
             if (conv.archived) byId.delete(id);
           }
           for (const conv of archivedList) {
-            if (conv?.id) byId.set(conv.id, { ...keepLocalAiOptOut(conv), archived: true });
+            if (conv?.id) byId.set(conv.id, { ...keepLocalState(conv), archived: true });
           }
         }
         state.conversations = reconcileInbox([...byId.values()], pendingOpenedConvs);
@@ -149,6 +164,7 @@ export function createPageController({
         if (state.activeConversationId) {
           renderThreadHeader();
           applyComposerAvailability();
+          updateLastOwnReceiptInPlace(state.activeConversationId);
         }
       } catch (error) {
         if (epoch !== state.sessionEpoch) return;
