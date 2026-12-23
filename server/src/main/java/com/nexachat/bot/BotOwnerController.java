@@ -4,10 +4,13 @@ import com.nexachat.bot.dto.BotOwnerDtos;
 import com.nexachat.bot.dto.BotOwnerDtos.CommandsDto;
 import com.nexachat.bot.dto.BotOwnerDtos.CommandsRequest;
 import com.nexachat.bot.dto.BotOwnerDtos.CreateBotRequest;
+import com.nexachat.bot.dto.BotOwnerDtos.DeliveryDto;
 import com.nexachat.bot.dto.BotOwnerDtos.FreshBotCredential;
 import com.nexachat.bot.dto.BotOwnerDtos.OwnerBotDto;
 import com.nexachat.bot.dto.BotOwnerDtos.OwnerBotPage;
 import com.nexachat.bot.dto.BotOwnerDtos.PatchBotRequest;
+import com.nexachat.bot.dto.BotOwnerDtos.WebhookRequest;
+import com.nexachat.bot.delivery.BotWebhookService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -42,9 +45,11 @@ public class BotOwnerController {
     private static final String IDEMPOTENCY_HEADER = "Idempotency-Key";
 
     private final BotOwnerService ownerService;
+    private final BotWebhookService webhookService;
 
-    public BotOwnerController(BotOwnerService ownerService) {
+    public BotOwnerController(BotOwnerService ownerService, BotWebhookService webhookService) {
         this.ownerService = ownerService;
+        this.webhookService = webhookService;
     }
 
     @GetMapping
@@ -113,6 +118,33 @@ public class BotOwnerController {
                                           @PathVariable UUID id) {
         ownerService.deleteBot(user(principal), id);
         return ResponseEntity.noContent().build();
+    }
+
+    @PutMapping("/{id}/webhook")
+    public DeliveryDto putWebhook(@AuthenticationPrincipal JwtPrincipal principal,
+                                  @PathVariable UUID id,
+                                  HttpServletRequest request) {
+        byte[] raw = readBody(request, BotOwnerDtos.MAX_GENERAL_BODY_BYTES);
+        requireBody(raw);
+        WebhookRequest body = BotOwnerDtos.parseStrict(raw, WebhookRequest.class);
+        return webhookService.setOwnerWebhook(user(principal), id,
+                new BotWebhookService.OwnerWebhookInput(body.url(), body.secretAction(),
+                        body.secretToken(), Boolean.TRUE.equals(body.dropPendingUpdates())));
+    }
+
+    @DeleteMapping("/{id}/webhook")
+    public DeliveryDto deleteWebhook(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable UUID id,
+            @RequestParam(name = "dropPendingUpdates", defaultValue = "false")
+            boolean dropPendingUpdates) {
+        return webhookService.deleteOwnerWebhook(user(principal), id, dropPendingUpdates);
+    }
+
+    @GetMapping("/{id}/delivery")
+    public DeliveryDto delivery(@AuthenticationPrincipal JwtPrincipal principal,
+                                @PathVariable UUID id) {
+        return webhookService.getOwnerDelivery(user(principal), id);
     }
 
     private static UUID user(JwtPrincipal principal) {

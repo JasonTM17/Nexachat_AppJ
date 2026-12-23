@@ -2,13 +2,17 @@ package com.nexachat.bot;
 
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.bot.dto.BotApiDtos;
+import com.nexachat.bot.dto.BotApiDtos.DeleteWebhookRequest;
 import com.nexachat.bot.dto.BotApiDtos.EmptyRequest;
 import com.nexachat.bot.dto.BotApiDtos.GetUpdatesRequest;
 import com.nexachat.bot.dto.BotApiDtos.SendMessageRequest;
 import com.nexachat.bot.dto.BotApiDtos.SetMyCommandsRequest;
+import com.nexachat.bot.dto.BotApiDtos.SetWebhookRequest;
 import com.nexachat.bot.dto.BotOwnerDtos;
 import com.nexachat.bot.dto.BotOwnerDtos.CommandsRequest;
+import com.nexachat.bot.dto.BotOwnerDtos.DeliveryDto;
 import com.nexachat.bot.dto.BotOwnerDtos.OwnerCommandRequest;
+import com.nexachat.bot.delivery.BotWebhookService;
 import com.nexachat.bot.security.BotPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -54,16 +58,19 @@ public class BotApiController {
     private final MessageService messageService;
     private final BotDeliveryRepository delivery;
     private final RateLimitService rateLimitService;
+    private final BotWebhookService webhookService;
 
     public BotApiController(BotOwnerService ownerService, BotRegistryRepository registry,
                             BotPollingService pollingService, MessageService messageService,
-                            BotDeliveryRepository delivery, RateLimitService rateLimitService) {
+                            BotDeliveryRepository delivery, RateLimitService rateLimitService,
+                            BotWebhookService webhookService) {
         this.ownerService = ownerService;
         this.registry = registry;
         this.pollingService = pollingService;
         this.messageService = messageService;
         this.delivery = delivery;
         this.rateLimitService = rateLimitService;
+        this.webhookService = webhookService;
     }
 
     @PostMapping("/getMe")
@@ -189,13 +196,63 @@ public class BotApiController {
         return BotApiDtos.success(true);
     }
 
+    @PostMapping("/setWebhook")
+    public ResponseEntity<Map<String, Object>> setWebhook(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        SetWebhookRequest body = readRequest(request, SetWebhookRequest.class,
+                BotOwnerDtos.MAX_GENERAL_BODY_BYTES, null, true);
+        enforceMutationLimit(principal);
+        webhookService.setBotWebhook(principal.botId(), principal.credentialGeneration(),
+                new BotWebhookService.BotWebhookInput(body.url(), body.secretToken(),
+                        Boolean.TRUE.equals(body.dropPendingUpdates())));
+        return BotApiDtos.success(true);
+    }
+
+    @PostMapping("/deleteWebhook")
+    public ResponseEntity<Map<String, Object>> deleteWebhook(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        DeleteWebhookRequest body = readRequest(request, DeleteWebhookRequest.class,
+                BotOwnerDtos.MAX_GENERAL_BODY_BYTES, new DeleteWebhookRequest(null), false);
+        enforceMutationLimit(principal);
+        webhookService.deleteBotWebhook(principal.botId(), principal.credentialGeneration(),
+                Boolean.TRUE.equals(body.dropPendingUpdates()));
+        return BotApiDtos.success(true);
+    }
+
+    @PostMapping("/getWebhookInfo")
+    public ResponseEntity<Map<String, Object>> getWebhookInfo(
+            @AuthenticationPrincipal BotPrincipal principal, HttpServletRequest request) {
+        requirePrincipal(principal);
+        readRequest(request, EmptyRequest.class, BotOwnerDtos.MAX_GENERAL_BODY_BYTES,
+                new EmptyRequest(), false);
+        DeliveryDto deliveryState = webhookService.getBotWebhookInfo(
+                principal.botId(), principal.credentialGeneration());
+        Map<String, Object> result = new LinkedHashMap<>();
+        boolean webhook = "WEBHOOK".equals(deliveryState.mode());
+        result.put("url", webhook && deliveryState.url() != null ? deliveryState.url() : "");
+        result.put("pending_update_count", deliveryState.pendingUpdateCount());
+        result.put("max_connections", 1);
+        if (deliveryState.lastErrorAt() != null) {
+            result.put("last_error_date", deliveryState.lastErrorAt().getEpochSecond());
+        }
+        if (deliveryState.lastErrorCode() != null) {
+            result.put("last_error_message", deliveryState.lastErrorCode());
+        }
+        result.put("secret_configured", deliveryState.secretConfigured());
+        result.put("generation", deliveryState.generation());
+        return BotApiDtos.success(result);
+    }
+
     /**
      * Exact method rejection: every Bot API method is POST-only. Non-POST
      * requests to known paths get the bot envelope instead of the human error
      * shape.
      */
     @RequestMapping(value = {"/getMe", "/getUpdates", "/sendMessage", "/setMyCommands",
-            "/getMyCommands", "/deleteMyCommands"},
+            "/getMyCommands", "/deleteMyCommands", "/setWebhook", "/deleteWebhook",
+            "/getWebhookInfo"},
             method = {RequestMethod.GET, RequestMethod.HEAD, RequestMethod.PUT,
                     RequestMethod.PATCH, RequestMethod.DELETE, RequestMethod.OPTIONS,
                     RequestMethod.TRACE})

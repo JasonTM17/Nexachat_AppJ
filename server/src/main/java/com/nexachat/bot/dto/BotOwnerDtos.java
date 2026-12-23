@@ -48,6 +48,20 @@ public final class BotOwnerDtos {
     public record CommandsRequest(List<OwnerCommandRequest> commands) {
     }
 
+    /**
+     * Owner PUT webhook body. {@code secretToken} is optional and redacted from
+     * {@link #toString()} so accidental log/APM capture cannot leak it.
+     */
+    public record WebhookRequest(String url, String secretAction, String secretToken,
+                                 Boolean dropPendingUpdates) {
+        @Override
+        public String toString() {
+            return "WebhookRequest[url=" + url + ", secretAction=" + secretAction
+                    + ", secretToken=" + (secretToken == null ? "null" : "<redacted>")
+                    + ", dropPendingUpdates=" + dropPendingUpdates + "]";
+        }
+    }
+
     public record CommandsDto(List<BotCatalog.BotCommandDto> commands, long metadataVersion) {
     }
 

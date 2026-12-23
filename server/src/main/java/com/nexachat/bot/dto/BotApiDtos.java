@@ -49,6 +49,24 @@ public final class BotApiDtos {
     public record SetMyCommandsRequest(List<ApiCommand> commands) {
     }
 
+    /** Exact snake_case setWebhook request; null secret_token means omitted (KEEP). */
+    public record SetWebhookRequest(
+            @JsonProperty("url") String url,
+            @JsonProperty("secret_token") String secretToken,
+            @JsonProperty("drop_pending_updates") Boolean dropPendingUpdates) {
+        @Override
+        public String toString() {
+            return "SetWebhookRequest[url=" + url
+                    + ", secret_token=" + (secretToken == null ? "null" : "<redacted>")
+                    + ", drop_pending_updates=" + dropPendingUpdates + "]";
+        }
+    }
+
+    /** Exact snake_case deleteWebhook request. */
+    public record DeleteWebhookRequest(
+            @JsonProperty("drop_pending_updates") Boolean dropPendingUpdates) {
+    }
+
     /** Success envelope {@code {ok:true, result}} with no-store caching. */
     public static ResponseEntity<Map<String, Object>> success(Object result) {
         Map<String, Object> body = new LinkedHashMap<>();

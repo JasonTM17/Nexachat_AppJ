@@ -50,6 +50,12 @@ public class BotWebhookService {
     /** Owner PUT webhook input; {@code secretAction} is parsed strictly by this service. */
     public record OwnerWebhookInput(String url, String secretAction, String secretToken,
                                     boolean dropPendingUpdates) {
+        @Override
+        public String toString() {
+            return "OwnerWebhookInput[url=" + url + ", secretAction=" + secretAction
+                    + ", secretToken=" + (secretToken == null ? "null" : "<redacted>")
+                    + ", dropPendingUpdates=" + dropPendingUpdates + "]";
+        }
     }
 
     /**
@@ -58,6 +64,12 @@ public class BotWebhookService {
      * secret. An empty {@code url} deletes the webhook.
      */
     public record BotWebhookInput(String url, String secretToken, boolean dropPendingUpdates) {
+        @Override
+        public String toString() {
+            return "BotWebhookInput[url=" + url
+                    + ", secretToken=" + (secretToken == null ? "null" : "<redacted>")
+                    + ", dropPendingUpdates=" + dropPendingUpdates + "]";
+        }
     }
 
     private record OwnerState(String accountKind, boolean deleted, boolean suspended) {
@@ -96,6 +108,7 @@ public class BotWebhookService {
         if (input == null) {
             throw validation("Request body is required", "body");
         }
+        requireOwnedBotExists(ownerId, botId);
         SecretAction action = parseSecretAction(input.secretAction());
         String secret = validateSecretForAction(action, input.secretToken(), SECRET_FIELD_OWNER);
         if (input.url() == null || input.url().isBlank()) {
@@ -104,7 +117,6 @@ public class BotWebhookService {
         requireEncryptionKey();
         String canonicalUrl = resolveWebhookUrl(input.url());
 
-        requireOwnedBotExists(ownerId, botId);
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
         lockOwnedBotForUpdate(ownerId, botId);
