@@ -413,7 +413,11 @@ public class MessageService {
             capture = botSourceAdmission.capture(conversationId, senderId);
             userRepository.lockForShareSorted(capture.parentUserIds());
         } else {
-            lockUserParentForShare(senderId);
+            // Ordinary sends keep the FK-equivalent KEY SHARE parent lock: it
+            // serializes with account mutations exactly like a message insert
+            // does, without blocking on unrelated deleted_at updates and
+            // breaking the account-deletion lock-order contract.
+            lockUserParent(senderId);
         }
         messageRepository.lockIdempotencyKey(senderId, request.clientMessageId());
         if (capture != null) {
@@ -1844,9 +1848,9 @@ public class MessageService {
 
     // ------------------------------------------------------------- internals
 
-    private void lockUserParentForShare(UUID userId) {
+    private void lockUserParent(UUID userId) {
         if (userRepository != null) {
-            userRepository.lockForShareSorted(List.of(userId));
+            userRepository.lockForKeyShareSorted(List.of(userId));
         }
     }
 

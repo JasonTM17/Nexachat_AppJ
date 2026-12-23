@@ -1,6 +1,7 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.nexachat.bot.BotRegistryRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
@@ -52,6 +53,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 class MembershipGuardMatrixIT extends SecurityITBase {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private BotRegistryRepository botRegistryRepository;
+
     private static final String MATRIX = "/authz-route-matrix.tsv";
     private static final String PROBE_EMOJI = "👍";
     private static final byte[] PROBE_PNG = HexFormat.of().parseHex(
@@ -100,6 +104,9 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     @Test
     void membershipGuardMatrixMatchesCurrentBehavior() throws Exception {
         Fixtures f = fixtures();
+        // SecurityITBase truncates users CASCADE before each test, which also
+        // clears the V100 built-in bot seed rows; restore them for the bot routes.
+        botRegistryRepository.seedBuiltins();
         Probe group = new Probe(f.groupId(), f.groupMessageId(), f.otherMember().userId(),
                 f.labelId(), f.pollId(), f.optionId(), f.reminderId(), f.requestId(),
                 f.attachmentId(), f.attachmentUrl());
@@ -512,8 +519,9 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                             Expectation expected) throws Exception {
         var exchange = perform(op, probe, actor);
         var response = exchange.andReturn().getResponse();
+        String responseBody = response.getContentAsString();
         assertThat(response.getStatus())
-                .as("%s %s %s: %s caller", op.probeId(), op.method(), op.path(), caseName)
+                .as("%s %s %s: %s caller (body=%s)", op.probeId(), op.method(), op.path(), caseName, responseBody)
                 .isEqualTo(expected.status());
         JsonNode envelope = body(exchange.andReturn());
         assertThat(envelope.size())
@@ -899,6 +907,15 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         // signaling routes: unknown, outsider, removed and DIRECT all answer NOT_MEMBER.
         ops.put("rest-312", groupOnlyMember("rest-312", "GET",
                 "/api/v1/conversations/{conversationId}/group-call/active", null));
+        // Conversation bots resolve the conversation before membership; only a
+        // GROUP install/remove requires admin, and DIRECT conversations allow
+        // either member to manage bots.
+        ops.put("rest-407", member("rest-407", "GET",
+                "/api/v1/conversations/{conversationId}/bots"));
+        ops.put("rest-408", member("rest-408", "PUT",
+                "/api/v1/conversations/{conversationId}/bots/helper_bot").withNonAdmin(NOT_ADMIN));
+        ops.put("rest-409", member("rest-409", "DELETE",
+                "/api/v1/conversations/{conversationId}/bots/helper_bot").withNonAdmin(NOT_ADMIN));
 
         return Map.copyOf(ops);
     }
