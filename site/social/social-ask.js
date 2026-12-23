@@ -152,6 +152,10 @@ export function initChatAsk({
   let hasAnswer = false;
   let lastQuestion = '';
   let lastFailed = false;
+  // Answered questions only stay verified for 15 minutes and are bound to the
+  // exact question, answer and receipt returned by the server.
+  const MAX_PRIOR_TURNS = 3;
+  let priorTurns = [];
 
   const manage = get('manage');
   const exclusion = get('exclusion');
@@ -425,8 +429,18 @@ export function initChatAsk({
     hasAnswer = false;
     lastQuestion = '';
     lastFailed = false;
+    priorTurns = [];
     status.textContent = '';
     refreshSubmitLabel();
+  }
+
+  function rememberTurn(question, data) {
+    const receipt = typeof data?.historyReceipt === 'string' ? data.historyReceipt : '';
+    const answer = typeof data?.answer === 'string' ? data.answer : '';
+    if (!question || !receipt.trim() || !answer.trim()) return;
+    priorTurns = priorTurns.filter((turn) => turn.question !== question);
+    priorTurns.push({ question, answer, receipt });
+    if (priorTurns.length > MAX_PRIOR_TURNS) priorTurns = priorTurns.slice(-MAX_PRIOR_TURNS);
   }
 
   function updateForm() {
@@ -777,9 +791,13 @@ export function initChatAsk({
       clearFollowups();
       if (reason === 'RAG_DISABLED') status.textContent = text.unavailable;
       else if (reason === 'CONSENT_REQUIRED') {
+        priorTurns = [];
         status.textContent = text.consent;
         void reviewPrivacy(true);
-      } else if (reason === 'CONTEXT_CHANGED') status.textContent = text.changed;
+      } else if (reason === 'CONTEXT_CHANGED') {
+        priorTurns = [];
+        status.textContent = text.changed;
+      }
       else if (reason === 'PROMPT_INJECTION') status.textContent = text.blocked;
       else if (CLARIFY_REASONS.has(reason) || (!reason && data?.retryable !== true)) {
         const base = reason === 'LOW_SCORE' ? text.lowScore
@@ -798,11 +816,13 @@ export function initChatAsk({
         && typeof data?.answer === 'string' && data.answer.trim() && items.length) {
       if (items.some(({ citation }) => sourceUnavailable(citation.messageId))) {
         lastFailed = true;
+        priorTurns = [];
         if (!hasAnswer) clearFollowups();
         status.textContent = text.changed;
         refreshSubmitLabel();
         return;
       }
+      rememberTurn(question, data);
       renderAnswer(data, question, items);
       const suggested = cleanQuestions(data?.suggestedQuestions, 3);
       renderFollowups(suggested.length ? suggested : (text.fallbackFollowups || []), text.followupLabel);
@@ -866,7 +886,12 @@ export function initChatAsk({
     status.textContent = text.loading;
     stop.focus();
     try {
-      const answer = await client.askConversation(scope.id, question, { signal: controller.signal });
+      const verifiedPriorTurns = priorTurns
+        .filter((turn) => turn.question !== question)
+        .slice(-MAX_PRIOR_TURNS);
+      const answer = await client.askConversation(scope.id, question, {
+        signal: controller.signal, verifiedPriorTurns,
+      });
       if (pending !== controller || !dialog.open || currentChat()?.id !== scope?.id) return;
       show(answer, question);
     } catch (error) {

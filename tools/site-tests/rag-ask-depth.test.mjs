@@ -277,7 +277,7 @@ function createAskEnv({
   const loadCalls = [];
   const client = {
     askConversation: async (id, question, options) => {
-      calls.push([id, question, options?.signal]);
+      calls.push([id, question, options?.signal, options?.verifiedPriorTurns]);
       if (askConversation) return askConversation(id, question, options);
       const entry = activeCalls.find((c) => !c.done);
       if (!entry) throw new Error('Unexpected ask call');
@@ -521,6 +521,56 @@ test('Ask surfaces provenance chips and degraded, omitted and redacted notices',
   assert.equal(env.result.querySelector('.chat-ask-mode-chip').textContent, 'Câu trả lời của AI');
   assert.deepEqual(env.result.querySelectorAll('.chat-ask-notice').map((n) => n.textContent), ['Câu trả lời có thể chưa đầy đủ.']);
   assert.match(env.status.textContent, /Câu trả lời có thể chưa đầy đủ\./);
+});
+
+test('Ask sends verified prior turns for follow-ups and drops them after a context change', async () => {
+  const outcomes = [
+    {
+      mode: 'LLM',
+      answer: 'Họp lúc 9 giờ sáng.',
+      citations: [citationFixture('m-1')],
+      historyReceipt: 'receipt-1',
+    },
+    {
+      mode: 'LLM',
+      answer: 'Ở phòng 402.',
+      citations: [citationFixture('m-1')],
+      historyReceipt: 'receipt-2',
+    },
+    {
+      mode: 'NOT_FOUND',
+      notFoundReason: 'CONTEXT_CHANGED',
+    },
+    {
+      mode: 'LLM',
+      answer: 'An phụ trách.',
+      citations: [citationFixture('m-1')],
+    },
+  ];
+  const env = createAskEnv({
+    messagesByConv: { alice: [messageFixture('m-1')] },
+    rowIds: ['m-1'],
+    askConversation: async () => outcomes.shift(),
+  });
+
+  env.ask('Họp lúc mấy giờ?');
+  await flush();
+  assert.deepEqual(env.calls[0][3], []);
+
+  env.ask('Còn địa điểm thì sao?');
+  await flush();
+  assert.deepEqual(env.calls[1][3], [
+    { question: 'Họp lúc mấy giờ?', answer: 'Họp lúc 9 giờ sáng.', receipt: 'receipt-1' },
+  ]);
+
+  env.ask('Ai phụ trách?');
+  await flush();
+  assert.equal(env.status.textContent, 'Tin nhắn đã thay đổi. Hãy hỏi lại để xem kết quả mới.');
+  assert.deepEqual(env.calls[2][3].map((turn) => turn.receipt), ['receipt-1', 'receipt-2']);
+
+  env.ask('Ai phụ trách?');
+  await flush();
+  assert.deepEqual(env.calls[3][3], []);
 });
 
 test('Ask keeps the answered question and answer while editing and only replaces it on the next successful answer', async () => {

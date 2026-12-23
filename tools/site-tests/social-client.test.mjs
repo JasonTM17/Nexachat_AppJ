@@ -1367,6 +1367,33 @@ test('Ask posts only a bounded question to the selected chat using the session a
   assert.deepEqual(JSON.parse(init.body), { question: 'Họp lúc nào?', language: 'AUTO' });
 });
 
+test('Ask forwards only the latest three complete verified prior turns', async () => {
+  const sent = [];
+  const client = await signedInClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('access-chat', 'refresh-chat'));
+    sent.push({ url, init });
+    return jsonResponse(200, { mode: 'LLM' });
+  });
+  const turns = [
+    { question: 'Q1', answer: 'A1', receipt: 'r1', extra: 'drop' },
+    { question: 'Q2', answer: 'A2', receipt: 'r2' },
+    { question: 'Q3', answer: 'A3', receipt: 'r3' },
+    { question: 'Q4', answer: 'A4', receipt: 'r4' },
+    { question: 'missing receipt', answer: 'A5', receipt: ' ' },
+  ];
+  await client.askConversation('alice', ' Còn địa điểm? ', { verifiedPriorTurns: turns });
+  assert.equal(sent.length, 1);
+  assert.deepEqual(JSON.parse(sent[0].init.body), {
+    question: 'Còn địa điểm?',
+    language: 'AUTO',
+    verifiedPriorTurns: [
+      { question: 'Q2', answer: 'A2', receipt: 'r2' },
+      { question: 'Q3', answer: 'A3', receipt: 'r3' },
+      { question: 'Q4', answer: 'A4', receipt: 'r4' },
+    ],
+  });
+});
+
 test('Rate-limited Ask errors expose the Retry-After header alongside the payload details', async () => {
   const client = await signedInClient(async (url) => {
     if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('access-ask', 'refresh-ask'));
