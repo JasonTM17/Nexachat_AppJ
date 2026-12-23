@@ -152,7 +152,10 @@ final class ChatComposer {
         configureMentionPicker();
         setupEmojiShortcutSuggestion();
         binding.composerBar.getRoot().addOnLayoutChangeListener(
-                (v, l, t, r, b, ol, ot, or, ob) -> excludeAttachFromBackGesture());
+                (v, l, t, r, b, ol, ot, or, ob) -> {
+                    excludeAttachFromBackGesture();
+                    updateScheduleButton();
+                });
         excludeAttachFromBackGesture();
         binding.composerBar.sendButton.setOnClickListener(v -> {
             if (!binding.composerBar.sendButton.isEnabled()) {
