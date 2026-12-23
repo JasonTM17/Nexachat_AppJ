@@ -10,6 +10,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
+import com.google.android.material.chip.Chip;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.timepicker.MaterialTimePicker;
@@ -18,6 +19,7 @@ import com.nexachat.R;
 import com.nexachat.core.ui.PreviewText;
 import com.nexachat.databinding.SheetScheduleSendBinding;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -42,9 +44,11 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
 
     private SheetScheduleSendBinding binding;
     private ScheduledMessagesViewModel viewModel;
+    private final Clock clock = Clock.systemUTC();
     private String draftBody = "";
     @Nullable private String editId;
     private Instant selected;
+    @Nullable private ScheduleTimePresets.Preset selectedPreset;
     private long initialSavedSequence;
 
     @NonNull
@@ -95,6 +99,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
             selected = Instant.ofEpochMilli(
                     savedInstanceState.getLong(STATE_SEND_AT, selected.toEpochMilli()));
         }
+        selectedPreset = ScheduleTimePresets.match(selected, clock, ZoneId.systemDefault());
         initialSavedSequence = viewModel.getUiState().getValue() == null
                 ? 0L : viewModel.getUiState().getValue().getSavedSequence();
         if (editId == null) {
@@ -102,6 +107,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         } else {
             binding.scheduleSendBody.setVisibility(View.GONE);
             binding.scheduleSendBodyEditLayout.setVisibility(View.VISIBLE);
+            binding.scheduleSendBodyLabel.setText(R.string.scheduled_editor_message);
             String initialEdit = savedInstanceState != null
                     ? savedInstanceState.getString(STATE_BODY_EDIT, draftBody)
                     : draftBody;
@@ -114,6 +120,9 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         binding.scheduleSendDate.setOnClickListener(ignored -> pickDate());
         binding.scheduleSendTime.setOnClickListener(ignored -> pickTime());
         binding.scheduleSendSubmit.setOnClickListener(ignored -> submit());
+        bindPreset(binding.schedulePresetTonight, ScheduleTimePresets.Preset.TONIGHT_20);
+        bindPreset(binding.schedulePresetTomorrowMorning, ScheduleTimePresets.Preset.TOMORROW_09);
+        bindPreset(binding.schedulePresetTomorrowNight, ScheduleTimePresets.Preset.TOMORROW_20);
         reattachPickerListeners();
         renderSelection();
         applySheetInsets(binding.getRoot());
@@ -144,6 +153,53 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
                 ScheduledMessageText.dateOnly(requireContext(), selected)));
         binding.scheduleSendTime.setText(getString(R.string.scheduled_time_field,
                 ScheduledMessageText.timeOnly(requireContext(), selected)));
+        ScheduledMessageUiState state = viewModel.getUiState().getValue();
+        renderPresets(state != null && state.isScheduling());
+    }
+
+    private void bindPreset(@NonNull Chip chip, @NonNull ScheduleTimePresets.Preset preset) {
+        chip.setOnClickListener(ignored -> selectPreset(preset));
+    }
+
+    /** Applies one quick-time preset as the selected send time and refreshes the sheet. */
+    private void selectPreset(@NonNull ScheduleTimePresets.Preset preset) {
+        if (binding == null || viewModel == null) {
+            return;
+        }
+        ScheduledMessageUiState state = viewModel.getUiState().getValue();
+        if (state != null && state.isScheduling()) {
+            return;
+        }
+        ZoneId zone = ZoneId.systemDefault();
+        if (!ScheduleTimePresets.isAvailable(preset, clock, zone)) {
+            return;
+        }
+        selected = ScheduleTimePresets.timeFor(preset, clock, zone);
+        selectedPreset = preset;
+        renderSelection();
+    }
+
+    /** Single-select preset highlight; chips are disabled while submitting or outside the window. */
+    private void renderPresets(boolean scheduling) {
+        if (binding == null) {
+            return;
+        }
+        ZoneId zone = ZoneId.systemDefault();
+        renderPreset(binding.schedulePresetTonight, ScheduleTimePresets.Preset.TONIGHT_20,
+                scheduling, zone);
+        renderPreset(binding.schedulePresetTomorrowMorning,
+                ScheduleTimePresets.Preset.TOMORROW_09, scheduling, zone);
+        renderPreset(binding.schedulePresetTomorrowNight,
+                ScheduleTimePresets.Preset.TOMORROW_20, scheduling, zone);
+    }
+
+    private void renderPreset(
+            @NonNull Chip chip,
+            @NonNull ScheduleTimePresets.Preset preset,
+            boolean scheduling,
+            @NonNull ZoneId zone) {
+        chip.setEnabled(!scheduling && ScheduleTimePresets.isAvailable(preset, clock, zone));
+        chip.setChecked(selectedPreset == preset);
     }
 
     private void render(@NonNull ScheduledMessageUiState state) {
@@ -153,6 +209,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         binding.scheduleSendSubmit.setEnabled(!state.isScheduling());
         binding.scheduleSendDate.setEnabled(!state.isScheduling());
         binding.scheduleSendTime.setEnabled(!state.isScheduling());
+        renderPresets(state.isScheduling());
         if (editId != null) {
             binding.scheduleSendBodyEdit.setEnabled(!state.isScheduling());
         }
@@ -227,6 +284,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
             java.time.ZonedDateTime current = selected.atZone(zone);
             selected = ScheduledMessageTime.combine(
                     day, current.getHour(), current.getMinute(), zone);
+            selectedPreset = null;
             renderSelection();
         });
     }
@@ -240,6 +298,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
                     picker.getHour(),
                     picker.getMinute(),
                     zone);
+            selectedPreset = null;
             renderSelection();
         });
     }

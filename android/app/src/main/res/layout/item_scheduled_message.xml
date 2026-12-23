@@ -5,21 +5,22 @@
     android:layout_height="wrap_content"
     android:layout_marginHorizontal="@dimen/space_md"
     android:layout_marginTop="@dimen/space_sm"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
     app:cardCornerRadius="@dimen/corner_xl"
     app:cardElevation="0dp"
-    app:strokeWidth="0dp">
+    app:strokeColor="?attr/colorOutlineVariant"
+    app:strokeWidth="@dimen/control_stroke_width">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:gravity="top"
         android:minHeight="@dimen/min_touch_target"
         android:orientation="horizontal"
         android:paddingStart="@dimen/space_md"
-        android:paddingTop="@dimen/space_sm"
+        android:paddingTop="@dimen/space_md"
         android:paddingEnd="@dimen/space_xs"
-        android:paddingBottom="@dimen/space_sm">
+        android:paddingBottom="@dimen/space_md">
 
         <LinearLayout
             android:layout_width="0dp"
@@ -31,7 +32,7 @@
                 android:id="@+id/scheduledBody"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:textAppearance="?attr/textAppearanceTitleMedium"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
                 android:textColor="?attr/colorOnSurface" />
 
             <com.google.android.material.button.MaterialButton
@@ -43,22 +44,41 @@
                 android:text="@string/preview_show_more"
                 android:visibility="gone" />
 
-            <TextView
-                android:id="@+id/scheduledTime"
+            <LinearLayout
+                android:id="@+id/scheduledTimeRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:textAppearance="?attr/textAppearanceBodyMedium"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:layout_marginTop="@dimen/space_sm"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_schedule_send"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
+                <TextView
+                    android:id="@+id/scheduledTime"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_xs"
+                    android:layout_weight="1"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/scheduledStatus"
-                android:layout_width="match_parent"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
-                android:ellipsize="end"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant" />
+                android:layout_marginTop="@dimen/space_sm"
+                android:background="@drawable/bg_schedule_status_pill"
+                android:paddingHorizontal="@dimen/space_inset"
+                android:paddingVertical="@dimen/space_xs"
+                android:textAppearance="?attr/textAppearanceLabelMedium"
+                android:textColor="?attr/colorOnSecondaryContainer" />
         </LinearLayout>
 
         <ImageButton

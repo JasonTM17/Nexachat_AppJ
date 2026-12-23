@@ -109,6 +109,17 @@
                 android:textColor="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
+        <ImageButton
+            android:id="@+id/scheduleButton"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/scheduled_editor_title"
+            android:padding="12dp"
+            android:src="@drawable/ic_schedule_send"
+            android:visibility="gone"
+            app:tint="?attr/colorPrimary" />
+
         <FrameLayout
             android:id="@+id/composerActionSlot"
             android:layout_width="@dimen/min_touch_target"

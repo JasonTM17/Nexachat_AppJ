@@ -120,6 +120,7 @@ final class ChatComposer {
 
     void restoreShortcuts() {
         if (binding != null) updateComposerShortcuts(binding.composerBar.messageInput.length() > 0);
+        updateScheduleButton();
         refreshEmojiShortcutSuggestion();
     }
 
@@ -140,6 +141,7 @@ final class ChatComposer {
         updateMentionPicker(input, binding.composerBar.messageInput.getSelectionStart());
         boolean hasText = input != null && !input.isBlank();
         updateComposerButtons(hasText || editing != null);
+        updateScheduleButton(state);
         if (binding.stickerPanel.getVisibility() == View.VISIBLE && !canOpenStickerPanel()) {
             hideStickerPanel();
         }
@@ -187,6 +189,19 @@ final class ChatComposer {
                         .ACTION_LONG_CLICK,
                 fragment.getString(R.string.scheduled_editor_title),
                 (view, args) -> view.performLongClick());
+        // Dedicated schedule button: opens the editor directly and never sends.
+        binding.composerBar.scheduleButton.setOnClickListener(v -> {
+            if (binding == null || viewModel == null || viewModel.isEditing()) {
+                return;
+            }
+            if (!hasSendableDraftText()) {
+                return;
+            }
+            openScheduleSend();
+        });
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(
+                binding.composerBar.scheduleButton,
+                fragment.getString(R.string.scheduled_editor_title));
         binding.composerBar.messageInput.setOnEditorActionListener((text, actionId, event) -> {
             if (actionId == EditorInfo.IME_ACTION_SEND) { binding.composerBar.sendButton.performClick(); return true; }
             return false;
@@ -282,6 +297,7 @@ final class ChatComposer {
         });
         binding.composerBar.recordingOverlay.addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> {
+                    updateScheduleButton();
                     if (v.getVisibility() == View.VISIBLE) {
                         hideEmojiShortcutSuggestion();
                         if (binding != null
@@ -530,6 +546,29 @@ final class ChatComposer {
             ChatComposerEditPresentation.applySendButton(
                     binding.composerBar.sendButton, viewModel.isEditing());
         }
+        updateScheduleButton();
+    }
+
+    private void updateScheduleButton() {
+        updateScheduleButton(currentState.get());
+    }
+
+    /** Toggles the dedicated schedule button; GONE so hidden states leave no layout gap. */
+    private void updateScheduleButton(@Nullable ChatViewModel.UiState state) {
+        if (binding == null) return;
+        boolean recording = binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE;
+        boolean e2ee = state != null && state.isE2eeEnabled();
+        boolean show = ScheduleButtonRules.shouldShow(
+                hasSendableDraftText(), viewModel.isEditing(), recording, e2ee,
+                windowWidthDp.getAsInt());
+        binding.composerBar.scheduleButton.setVisibility(show ? View.VISIBLE : View.GONE);
+        binding.composerBar.scheduleButton.setEnabled(show);
+    }
+
+    private boolean hasSendableDraftText() {
+        if (binding == null) return false;
+        Editable text = binding.composerBar.messageInput.getText();
+        return text != null && !text.toString().isBlank();
     }
 
     /**

@@ -100,4 +100,59 @@ public final class ChatComposerLayoutContractTest {
         assertTrue(chat.contains("case SCHEDULE_DRAFT -> composer.scheduleDraft();"));
         assertTrue(chat.contains("viewModel != null && viewModel.isEditing()"));
     }
+
+    @Test public void composerScheduleButtonIs48DpWithNamedCopyImmediatelyBeforeActionSlot()
+            throws Exception {
+        Element button = view("layout/include_chat_composer_bar.xml", "scheduleButton");
+        assertEquals("ImageButton", button.getTagName());
+        assertEquals("@dimen/min_touch_target", button.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("@dimen/min_touch_target", button.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@string/scheduled_editor_title",
+                button.getAttributeNS(ANDROID, "contentDescription"));
+        assertEquals("@drawable/ic_schedule_send", button.getAttributeNS(ANDROID, "src"));
+        assertEquals("?attr/colorPrimary", button.getAttributeNS(APP, "tint"));
+        assertEquals("gone", button.getAttributeNS(ANDROID, "visibility"));
+
+        Element root = view("layout/include_chat_composer_bar.xml", "composerRoot");
+        Element inputRow = (Element) root.getElementsByTagName("LinearLayout").item(0);
+        int scheduleIndex = -1;
+        int slotIndex = -1;
+        int childIndex = 0;
+        for (int i = 0; i < inputRow.getChildNodes().getLength(); i++) {
+            if (!(inputRow.getChildNodes().item(i) instanceof Element child)) {
+                continue;
+            }
+            String id = child.getAttributeNS(ANDROID, "id");
+            if ("@+id/scheduleButton".equals(id)) scheduleIndex = childIndex;
+            if ("@+id/composerActionSlot".equals(id)) slotIndex = childIndex;
+            childIndex++;
+        }
+        assertTrue("scheduleButton must exist in the composer action row", scheduleIndex >= 0);
+        assertEquals("scheduleButton must sit directly before the Send/Mic slot",
+                scheduleIndex + 1, slotIndex);
+    }
+
+    @Test public void composerScheduleButtonUsesPureRulesAndOpensEditorWithoutSending()
+            throws Exception {
+        String composer = new String(java.nio.file.Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(composer.contains("ScheduleButtonRules.shouldShow("));
+        assertTrue(composer.contains("binding.composerBar.scheduleButton.setOnClickListener"));
+        assertTrue(composer.contains("updateScheduleButton(state);"));
+        assertTrue(composer.contains("updateScheduleButton();"));
+        assertTrue(composer.contains("binding.composerBar.scheduleButton.setVisibility("));
+        assertTrue(composer.contains("binding.composerBar.scheduleButton.setEnabled("));
+        assertTrue(composer.contains("binding.composerBar.scheduleButton,\n"
+                + "                fragment.getString(R.string.scheduled_editor_title)"));
+        int clickStart = composer.indexOf("binding.composerBar.scheduleButton.setOnClickListener");
+        int clickEnd = composer.indexOf("messageInput.setOnEditorActionListener", clickStart);
+        assertTrue(clickStart >= 0 && clickEnd > clickStart);
+        String clickHandler = composer.substring(clickStart, clickEnd);
+        assertTrue("schedule button opens the editor", clickHandler.contains("openScheduleSend();"));
+        assertTrue("blank draft is a no-op", clickHandler.contains("hasSendableDraftText()"));
+        assertFalse("schedule button must never send", clickHandler.contains("viewModel.send("));
+        assertFalse("schedule button must not submit edits",
+                clickHandler.contains("viewModel.submitEdit("));
+    }
 }
