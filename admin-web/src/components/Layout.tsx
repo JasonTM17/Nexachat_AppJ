@@ -1,51 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
-import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { tokenStore } from '../api';
-import { NavIcon, type NavIconName } from './NavIcon';
+import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../lib/navigation';
+import { NavIcon } from './NavIcon';
 import { AdminPreferences } from './AdminPreferences';
 import { AdminBrand } from './AdminBrand';
 import { RouteErrorBoundary } from './ErrorBoundary';
-
-const NAV: { to: string; key: StringKey; icon: NavIconName; adminOnly?: boolean }[] = [
-  { to: '/overview', key: 'nav.overview', icon: 'overview' },
-  { to: '/users', key: 'nav.users', icon: 'users' },
-  { to: '/alerts', key: 'nav.alerts', icon: 'alerts' },
-  { to: '/feed', key: 'nav.feed', icon: 'feed' },
-  { to: '/reports', key: 'nav.reports', icon: 'reports' },
-  { to: '/social', key: 'nav.social', icon: 'social', adminOnly: true },
-  { to: '/e2ee', key: 'nav.e2ee', icon: 'encryption', adminOnly: true },
-  { to: '/rules', key: 'nav.rules', icon: 'rules' },
-  { to: '/audit', key: 'nav.audit', icon: 'audit' },
-  { to: '/system', key: 'nav.system', icon: 'system' },
-];
-
-const TITLES: Record<string, StringKey> = {
-  '/overview': 'nav.overview',
-  '/users': 'nav.users',
-  '/alerts': 'nav.alerts',
-  '/feed': 'nav.feed',
-  '/reports': 'nav.reports',
-  '/social': 'nav.social',
-  '/e2ee': 'nav.e2ee',
-  '/rules': 'nav.rules',
-  '/audit': 'nav.audit',
-  '/system': 'nav.system',
-};
-
-const BLURBS: Record<string, StringKey> = {
-  '/overview': 'page.overview',
-  '/users': 'page.users',
-  '/alerts': 'page.alerts',
-  '/feed': 'page.feed',
-  '/reports': 'page.reports',
-  '/social': 'page.social',
-  '/e2ee': 'page.e2ee',
-  '/rules': 'page.rules',
-  '/audit': 'page.audit',
-  '/system': 'page.system',
-};
+import { SessionCountdown } from './SessionCountdown';
+import { CommandPalette } from './CommandPalette';
 
 export default function Layout() {
   const { t } = useI18n();
@@ -54,9 +18,24 @@ export default function Layout() {
   const location = useLocation();
   const navRef = useRef<HTMLElement>(null);
   const [signingOut, setSigningOut] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
-  const title = TITLES[location.pathname] ?? 'app.name';
-  const blurb = BLURBS[location.pathname];
+  const title = ROUTE_TITLES[location.pathname] ?? 'app.name';
+  const blurb = ROUTE_BLURBS[location.pathname];
+
+  // Global Ctrl/⌘+K opens the command palette from anywhere in the shell.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setPaletteOpen(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const closePalette = useCallback(() => setPaletteOpen(false), []);
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -110,6 +89,10 @@ export default function Layout() {
     return () => observer.disconnect();
   }, [location.pathname, t, isAdmin]);
 
+  const shortcut = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform ?? '')
+    ? '⌘K'
+    : 'Ctrl K';
+
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
@@ -118,7 +101,7 @@ export default function Layout() {
       <aside className="sidebar">
         <AdminBrand />
         <nav ref={navRef} aria-label={t('nav.primary')}>
-          {NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
+          {ADMIN_NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
             <NavLink
               key={item.to}
               to={item.to}
@@ -150,12 +133,25 @@ export default function Layout() {
             {blurb && <p className="page-blurb">{t(blurb)}</p>}
           </div>
           <div className="topbar-actions">
+            <button
+              type="button"
+              className="btn ghost sm palette-trigger"
+              aria-haspopup="dialog"
+              aria-label={t('palette.trigger')}
+              title={t('palette.trigger')}
+              onClick={() => setPaletteOpen(true)}
+            >
+              <span aria-hidden="true">⌕</span>
+              <span className="palette-trigger-label">{t('palette.trigger')}</span>
+              <kbd aria-hidden="true">{shortcut}</kbd>
+            </button>
             {me && (
               <span className="who">
                 {me.displayName && <span className="who-name">{me.displayName}</span>}
                 <span className="chip">{labelFromMap(ROLE_KEYS, me.role, t)}</span>
               </span>
             )}
+            <SessionCountdown />
             <AdminPreferences />
           </div>
         </header>
@@ -165,6 +161,7 @@ export default function Layout() {
           </RouteErrorBoundary>
         )}
       </main>
+      {paletteOpen && <CommandPalette onClose={closePalette} />}
     </div>
   );
 }

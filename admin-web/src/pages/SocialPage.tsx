@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiException, type SocialAdminState, type SocialAnnouncement } from '../api';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
+import { enumParam, useUrlState } from '../lib/url-state';
 import {
   Chip,
   ConfirmDialog,
@@ -16,6 +17,9 @@ import {
 const TITLE_MAX = 100;
 const BODY_MAX = 500;
 const EMPTY_DRAFT: SocialAnnouncement = { titleVi: '', bodyVi: '', titleEn: '', bodyEn: '' };
+const SOCIAL_URL_PARAMS = {
+  preview: enumParam(['', 'vi', 'en'] as const, ''),
+};
 
 type PendingAction =
   | { kind: 'flags'; webEnabled: boolean; videoUploadsEnabled: boolean; shortVideosVisible?: boolean }
@@ -48,7 +52,9 @@ export default function SocialPage() {
 
   const [draftForm, setDraftForm] = useState(EMPTY_DRAFT);
   const [draftBusy, setDraftBusy] = useState(false);
-  const [previewLang, setPreviewLang] = useState<'vi' | 'en'>(lang);
+  // The preview language is shareable; the draft itself never goes in the URL.
+  const [url, updateUrl] = useUrlState(SOCIAL_URL_PARAMS);
+  const previewLang = (url.preview || lang) as 'vi' | 'en';
 
   const [pending, setPending] = useState<PendingAction | null>(null);
   const [pendingBusy, setPendingBusy] = useState(false);
@@ -433,7 +439,7 @@ export default function SocialPage() {
                 className="select"
                 aria-label={t('social.cms.previewLang')}
                 value={previewLang}
-                onChange={(e) => setPreviewLang(e.target.value as 'vi' | 'en')}
+                onChange={(e) => updateUrl({ preview: e.target.value })}
               >
                 <option value="vi">VI</option>
                 <option value="en">EN</option>

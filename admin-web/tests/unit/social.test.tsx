@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import SocialPage from '../../src/pages/SocialPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -62,9 +63,11 @@ function renderPage({ lang }: { lang?: 'en' | 'vi' } = {}) {
   if (lang) localStorage.setItem('admin.lang', lang);
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <SocialPage />
-      </SessionProvider>
+      <MemoryRouter initialEntries={['/social']}>
+        <SessionProvider>
+          <SocialPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 }

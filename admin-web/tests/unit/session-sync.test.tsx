@@ -93,7 +93,7 @@ describe('cross-tab admin session lifecycle', () => {
     expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
   });
 
-  it('surfaces the unconfirmed-revocation warning when a remote sign-out cannot revoke this tab token', async () => {
+  it('suppresses the false revocation warning when another tab signs out intentionally even if this tab revoke fails', async () => {
     tokenStore.set('access-a', 'refresh-a');
     vi.mocked(revokeSession).mockResolvedValue(false);
     renderApp();
@@ -103,9 +103,12 @@ describe('cross-tab admin session lifecycle', () => {
       dispatchStorageSignal('signout', 'evt-signout-revoke-failed');
     });
 
-    expect(await screen.findByText(/could not confirm that the server revoked this session/i))
-      .toBeInTheDocument();
+    expect(await screen.findByLabelText('Email or phone')).toBeInTheDocument();
     expect(revokeSession).toHaveBeenCalledWith('refresh-a', 'access-a');
+    // Intentional duplicate-tab logout must not scare the operator with an
+    // unconfirmed-revocation warning.
+    expect(screen.queryByText(/could not confirm that the server revoked this session/i)).toBeNull();
+    expect(sessionStorage.getItem(SESSION_EXPIRED_KEY)).toBeNull();
   });
 
   it('drops a remote sign-out revocation warning once a newer sign-in owns the tab', async () => {

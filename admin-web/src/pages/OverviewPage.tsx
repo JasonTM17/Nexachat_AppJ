@@ -5,6 +5,7 @@ import { useSession } from '../auth';
 import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { timeLocale } from '../lib/locale';
+import { enumParam, useUrlState } from '../lib/url-state';
 import {
   Chip,
   ErrorBlock,
@@ -127,6 +128,10 @@ function deltaVsYesterday(
 
 // Rates format through Intl so the decimal separator follows the display
 // locale instead of a hardcoded en-US percent string.
+const OVERVIEW_URL_PARAMS = {
+  days: enumParam(['7', '30', '90'] as const, '7'),
+};
+
 function fmtPercent(rate: number): string {
   return new Intl.NumberFormat(timeLocale(), {
     style: 'percent',
@@ -138,7 +143,8 @@ function fmtPercent(rate: number): string {
 export default function OverviewPage() {
   const { t } = useI18n();
   const { isAdmin } = useSession();
-  const [days, setDays] = useState<7 | 30 | 90>(7);
+  const [url, updateUrl] = useUrlState(OVERVIEW_URL_PARAMS);
+  const days = Number(url.days) as 7 | 30 | 90;
   const [data, setData] = useState<Overview | null>(null);
   const [e2eeStats, setE2eeStats] = useState<E2eeAdminSnapshot | null>(null);
   const [failed, setFailed] = useState(false);
@@ -265,7 +271,7 @@ export default function OverviewPage() {
             type="button"
             className={`btn sm ${days === n ? 'primary' : 'ghost'}`}
             aria-pressed={days === n}
-            onClick={() => setDays(n)}
+            onClick={() => updateUrl({ days: String(n) })}
           >
             {t(`overview.range.${n}` as 'overview.range.7')}
           </button>

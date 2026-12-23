@@ -208,7 +208,7 @@ function isVisible(element: HTMLElement): boolean {
   return element.offsetParent !== null || element.getClientRects().length > 0;
 }
 
-function useModalLayer(
+export function useModalLayer(
   close: () => void,
   ref: RefObject<HTMLElement | null>,
   initialFocus?: RefObject<HTMLElement | null>,

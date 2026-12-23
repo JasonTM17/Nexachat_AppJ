@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import {
   api,
   type Page,
@@ -14,8 +13,16 @@ import UserE2eeDevices from '../components/UserE2eeDevices';
 import UserNotices from '../components/UserNotices';
 import UserSessions from '../components/UserSessions';
 import { useSession } from '../auth';
-import { useDebouncedValue, useLatestRequest } from '../lib/async';
+import { useLatestRequest } from '../lib/async';
 import { expectPage, expectRecords, isRecord, malformedResponse } from '../lib/shape';
+import {
+  enumParam,
+  pageParam,
+  textParam,
+  useUrlDraft,
+  useUrlState,
+  uuidParam,
+} from '../lib/url-state';
 import {
   Chip,
   ConfirmDialog,
@@ -32,6 +39,18 @@ import {
 } from '../components/ui';
 
 const PAGE_SIZE = 25;
+
+// `userId` is the legacy deep-link param still emitted by alerts/feed/reports/
+// e2ee links; `user` is the canonical drawer param written by this page and
+// the command palette. Both are validated and cleared together on close.
+const USER_URL_PARAMS = {
+  q: textParam('', 254),
+  status: enumParam(['', 'active', 'suspended', 'deleted'] as const, ''),
+  role: enumParam(['', 'USER', 'MODERATOR', 'ADMIN'] as const, ''),
+  page: pageParam(),
+  user: uuidParam(),
+  userId: uuidParam(),
+};
 
 type Action =
   | { kind: 'suspend' }
@@ -54,9 +73,17 @@ function normalizeUserDetail(value: unknown): UserDetail {
 export default function UsersPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
-  const [search, setSearch] = useState('');
-  const [status, setStatus] = useState('');
-  const [role, setRole] = useState('');
+  const [url, updateUrl] = useUrlState(USER_URL_PARAMS);
+  const commitSearch = useCallback(
+    (next: string) => updateUrl({ q: next, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const searchDraft = useUrlDraft(url.q, commitSearch, 300);
+  const search = searchDraft.value;
+  const setSearch = searchDraft.setValue;
+  const searchInput = url.q;
+  const status = url.status;
+  const role = url.role;
   const [data, setData] = useState<Page<UserSummary> | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<UserDetail | null>(null);
@@ -71,21 +98,20 @@ export default function UsersPage() {
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
   const [detailFailed, setDetailFailed] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<unknown>(null);
-  const searchInput = useDebouncedValue(search, 300);
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
   const latestDeleted = useLatestRequest();
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selected?.user.id ?? null;
+  const detailBusyRef = useRef<string | null>(null);
+  detailBusyRef.current = detailBusy;
   const formatError = useApiErrorMessage();
   const toast = useToast();
 
-  const filterKey = `${searchInput}\0${status}\0${role}`;
-  const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
-  const effectivePage = pagination.key === filterKey ? pagination.page : 0;
+  const effectivePage = Number(url.page);
   const setPage = useCallback(
-    (nextPage: number) => setPagination({ key: filterKey, page: nextPage }),
-    [filterKey],
+    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
+    [updateUrl],
   );
 
   const params = useMemo(() => {
@@ -118,11 +144,14 @@ export default function UsersPage() {
         // a filtered status) can leave it empty past the end of the list; step
         // back to the last page that still has rows.
         if (res.items.length === 0 && requestedPage > 0) {
-          setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+          updateUrl(
+            { page: String(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)) },
+            { replace: true },
+          );
         }
       },
     );
-  }, [params, effectivePage, latest, setPage]);
+  }, [params, effectivePage, latest, updateUrl]);
 
   useEffect(() => {
     load();
@@ -132,7 +161,11 @@ export default function UsersPage() {
   // not surface only in a banner above the (possibly scrolled-away) table,
   // where the click would read as dead. `latestDetail` drops responses for
   // anything but the newest click.
-  const openDetail = (id: string, bannerOnFailure = false, silent = false) => {
+  const openDetail = (
+    id: string,
+    options: { syncUrl?: boolean; bannerOnFailure?: boolean; silent?: boolean } = {},
+  ) => {
+    const { syncUrl = false, bannerOnFailure = false, silent = false } = options;
     setActionError(null);
     setDetailFailed(null);
     if (!silent) {
@@ -146,6 +179,7 @@ export default function UsersPage() {
         if (res) {
           if (!silent) setAction(null);
           setSelected(res);
+          if (syncUrl) updateUrl({ user: id, userId: '' });
         } else if (selectedIdRef.current || bannerOnFailure) {
           setActionError(err);
         } else {
@@ -156,20 +190,55 @@ export default function UsersPage() {
     );
   };
 
-  // Reports and alert queues deep-link here with ?userId=<uuid>. Open the
-  // drawer once per id so a failed lookup surfaces as a banner while a closing
-  // drawer does not immediately reopen.
-  const [searchParams] = useSearchParams();
-  const deepUserId = searchParams.get('userId');
-  const deepLinkOpenedRef = useRef<string | null>(null);
+  const closeDetail = useCallback(
+    (clearUrl: boolean) => {
+      // Cancel any in-flight detail fetch so a late response cannot reopen the
+      // drawer the user just dismissed; the row's busy and error markers
+      // belong to the dismissed view too.
+      latestDetail.cancel();
+      setActionError(null);
+      setDetailBusy(null);
+      setDetailFailed(null);
+      setSelected(null);
+      if (clearUrl) updateUrl({ user: '', userId: '' }, { replace: true });
+    },
+    [latestDetail, updateUrl],
+  );
+
+  // URL-backed drawer: deep links, palette jumps, row clicks, and back/forward
+  // all converge on `?user=<uuid>` (or legacy `?userId=<uuid>`). Removing the
+  // param closes the drawer; opening one pushes a history entry so Back
+  // dismisses it naturally.
+  const urlOpenId = url.user || url.userId;
+  const urlOpenedRef = useRef<string | null>(null);
+  const previousUrlOpenIdRef = useRef('');
   useEffect(() => {
-    if (!deepUserId || !/^[0-9a-fA-F-]{36}$/.test(deepUserId)) return;
-    if (deepLinkOpenedRef.current === deepUserId || selectedIdRef.current === deepUserId) return;
-    deepLinkOpenedRef.current = deepUserId;
-    openDetail(deepUserId, true);
+    const previous = previousUrlOpenIdRef.current;
+    previousUrlOpenIdRef.current = urlOpenId;
+    if (!urlOpenId) {
+      urlOpenedRef.current = null;
+      // Only a real param removal (Back/Forward) closes the drawer; a row
+      // click resolves before its own URL param lands, so an absent param
+      // from the start must not dismiss the drawer that just opened.
+      if (previous && (selectedIdRef.current !== null || detailBusyRef.current !== null)) {
+        closeDetail(false);
+      }
+      return;
+    }
+    if (selectedIdRef.current === urlOpenId) {
+      urlOpenedRef.current = urlOpenId;
+      return;
+    }
+    if (urlOpenedRef.current === urlOpenId) return;
+    urlOpenedRef.current = urlOpenId;
+    if (selectedIdRef.current && selectedIdRef.current !== urlOpenId) {
+      setSelected(null);
+      setActionError(null);
+    }
+    openDetail(urlOpenId, { bannerOnFailure: true });
     // openDetail is recreated per render; the effect is keyed on the URL id.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deepUserId]);
+  }, [urlOpenId, closeDetail]);
 
   const runAction = async (reason: string) => {
     if (!selected || !action || detailBusy) return;
@@ -207,14 +276,14 @@ export default function UsersPage() {
       toast.show(t('users.success.action'));
       // Refresh the detail silently so mounted investigation panels (notices,
       // sessions, activity, monitor) keep their loaded state and purpose.
-      openDetail(id, false, true);
+      openDetail(id, { silent: true });
       load();
     } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
       // failure is shown inside the drawer instead (see below). Refetch the
       // detail as well: the server may have applied part of the action
       // before failing, and the drawer must not stay stale.
-      openDetail(id, false, true);
+      openDetail(id, { silent: true });
       setActionError(err);
       setAction(null);
     } finally {
@@ -271,8 +340,7 @@ export default function UsersPage() {
             aria-label={t('users.col.status')}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value);
-              setPage(0);
+              updateUrl({ status: e.target.value, page: '0' });
               setShowDeleted(false);
             }}
           >
@@ -289,8 +357,7 @@ export default function UsersPage() {
             aria-label={t('users.col.role')}
             value={role}
             onChange={(e) => {
-              setRole(e.target.value);
-              setPage(0);
+              updateUrl({ role: e.target.value, page: '0' });
               setShowDeleted(false);
             }}
           >
@@ -354,10 +421,8 @@ export default function UsersPage() {
           onClearFilters={
             search || status || role
               ? () => {
-                  setSearch('');
-                  setStatus('');
-                  setRole('');
-                  setPage(0);
+                  searchDraft.reset('');
+                  updateUrl({ q: '', status: '', role: '', page: '0' }, { replace: true });
                 }
               : undefined
           }
@@ -382,12 +447,12 @@ export default function UsersPage() {
                     tabIndex={0}
                     aria-busy={detailBusy === u.id || undefined}
                     className={detailBusy === u.id ? 'row-loading' : undefined}
-                    onClick={() => openDetail(u.id)}
+                    onClick={() => openDetail(u.id, { syncUrl: true })}
                     onKeyDown={(e) => {
                       if (e.target !== e.currentTarget) return;
                       if (e.key !== 'Enter' && e.key !== ' ') return;
                       e.preventDefault();
-                      openDetail(u.id);
+                      openDetail(u.id, { syncUrl: true });
                     }}
                   >
                     <td data-label={t('users.col.user')}>
@@ -434,16 +499,7 @@ export default function UsersPage() {
           key={selected.user.id}
           title={selected.user.displayName ?? selected.user.phone ?? selected.user.id}
           sub={selected.user.id}
-          onClose={() => {
-            // Cancel any in-flight detail fetch so a late response cannot
-            // reopen the drawer the user just dismissed; the row's busy and
-            // error markers belong to the dismissed view too.
-            latestDetail.cancel();
-            setActionError(null);
-            setDetailBusy(null);
-            setDetailFailed(null);
-            setSelected(null);
-          }}
+          onClose={() => closeDetail(true)}
         >
           {actionError !== null && (
             <div className="form-error" role="alert">
@@ -524,11 +580,15 @@ export default function UsersPage() {
             <>
               {!selected.user.deletedAt && (
                 <>
-                  <LoginHistory key={selected.user.id} userId={selected.user.id} onOpen={openDetail} />
+                  <LoginHistory
+                    key={selected.user.id}
+                    userId={selected.user.id}
+                    onOpen={(id) => openDetail(id, { syncUrl: true, bannerOnFailure: true })}
+                  />
                   <UserSessions
                     key={'sessions-' + selected.user.id}
                     userId={selected.user.id}
-                    onChanged={() => openDetail(selected.user.id, false, true)}
+                    onChanged={() => openDetail(selected.user.id, { silent: true })}
                   />
                   <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
                 </>
@@ -538,7 +598,7 @@ export default function UsersPage() {
                 <UserE2eeDevices
                   key={'e2ee-' + selected.user.id}
                   userId={selected.user.id}
-                  onChanged={() => openDetail(selected.user.id, false, true)}
+                  onChanged={() => openDetail(selected.user.id, { silent: true })}
                 />
               )}
             </>

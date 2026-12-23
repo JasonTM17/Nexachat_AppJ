@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
-import { SESSION_EXPIRED_KEY } from '../api';
+import { IDLE_SIGNED_OUT_KEY, SESSION_EXPIRED_KEY } from '../api';
 import { AdminPreferences } from '../components/AdminPreferences';
 import { AdminBrand } from '../components/AdminBrand';
 import { useApiErrorMessage } from '../components/ui';
@@ -16,11 +16,15 @@ export default function LoginPage() {
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [sessionExpired, setSessionExpired] = useState(() => Boolean(sessionStorage.getItem(SESSION_EXPIRED_KEY)));
+  const [idleSignedOut, setIdleSignedOut] = useState(() => Boolean(sessionStorage.getItem(IDLE_SIGNED_OUT_KEY)));
   useEffect(() => {
-    // Consume the flag on mount: it is shown once and never lingers into a
+    // Consume the flags on mount: each is shown once and never lingers into a
     // later visit or a fresh login.
     if (sessionStorage.getItem(SESSION_EXPIRED_KEY)) {
       sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    }
+    if (sessionStorage.getItem(IDLE_SIGNED_OUT_KEY)) {
+      sessionStorage.removeItem(IDLE_SIGNED_OUT_KEY);
     }
   }, []);
   useEffect(() => {
@@ -31,6 +35,7 @@ export default function LoginPage() {
     e.preventDefault();
     if (busy) return;
     setSessionExpired(false);
+    setIdleSignedOut(false);
     setError(null);
     setBusy(true);
     try {
@@ -56,6 +61,11 @@ export default function LoginPage() {
             {sessionExpired && (
               <div className="form-notice" role="status">
                 {t('login.notice.sessionExpired')}
+              </div>
+            )}
+            {idleSignedOut && (
+              <div className="form-notice" role="status">
+                {t('login.notice.idle')}
               </div>
             )}
             {signOutWarning && (

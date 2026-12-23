@@ -10,6 +10,7 @@ import {
 } from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { expectRecords } from '../lib/shape';
+import { enumParam, textParam, useUrlDraft, useUrlState } from '../lib/url-state';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
 import { useSession } from '../auth';
 
@@ -42,6 +43,13 @@ const FIELD_LABEL_KEYS: Record<string, StringKey> = {
   locale: 'rules.field.locale',
   description: 'rules.field.description',
   reason: 'common.reason',
+};
+
+const RULES_URL_PARAMS = {
+  q: textParam('', 200),
+  category: enumParam(['', ...CATEGORIES] as const, ''),
+  type: enumParam(['', ...TYPES] as const, ''),
+  enabled: enumParam(['', 'on', 'off'] as const, ''),
 };
 
 function categoryLabel(
@@ -121,10 +129,17 @@ export default function RulesPage() {
   } | null>(null);
   const [editBusy, setEditBusy] = useState(false);
 
-  const [search, setSearch] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [typeFilter, setTypeFilter] = useState('');
-  const [enabledFilter, setEnabledFilter] = useState('');
+  const [url, updateUrl] = useUrlState(RULES_URL_PARAMS);
+  const commitSearch = useCallback(
+    (value: string) => updateUrl({ q: value }, { replace: true }),
+    [updateUrl],
+  );
+  const searchDraft = useUrlDraft(url.q, commitSearch, 0);
+  const search = searchDraft.value;
+  const setSearch = searchDraft.setValue;
+  const categoryFilter = url.category;
+  const typeFilter = url.type;
+  const enabledFilter = url.enabled;
 
   const [testType, setTestType] = useState('KEYWORD');
   const [testPattern, setTestPattern] = useState('');
@@ -365,10 +380,8 @@ export default function RulesPage() {
   }, [testType, testPattern, testSample, latest]);
 
   const clearFilters = () => {
-    setSearch('');
-    setCategoryFilter('');
-    setTypeFilter('');
-    setEnabledFilter('');
+    searchDraft.reset('');
+    updateUrl({ q: '', category: '', type: '', enabled: '' }, { replace: true });
   };
 
   if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />;
@@ -675,7 +688,7 @@ export default function RulesPage() {
           <select
             className="select"
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
+            onChange={(e) => updateUrl({ category: e.target.value })}
           >
             <option value="">{t('rules.filter.categoryAll')}</option>
             {CATEGORIES.map((c) => (
@@ -688,7 +701,7 @@ export default function RulesPage() {
           <select
             className="select"
             value={typeFilter}
-            onChange={(e) => setTypeFilter(e.target.value)}
+            onChange={(e) => updateUrl({ type: e.target.value })}
           >
             <option value="">{t('rules.filter.typeAll')}</option>
             {TYPES.map((tp) => (
@@ -701,7 +714,7 @@ export default function RulesPage() {
           <select
             className="select"
             value={enabledFilter}
-            onChange={(e) => setEnabledFilter(e.target.value)}
+            onChange={(e) => updateUrl({ enabled: e.target.value })}
           >
             <option value="">{t('rules.filter.enabledAll')}</option>
             <option value="on">{t('rules.filter.enabledOn')}</option>

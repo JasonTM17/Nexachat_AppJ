@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { api, exportAuditCsv, type AuditEntry, type Page } from '../api';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
-import { useDebouncedValue, useLatestRequest } from '../lib/async';
+import { useLatestRequest } from '../lib/async';
 import { expectPage } from '../lib/shape';
+import {
+  dateTimeLocalParam,
+  enumParam,
+  pageParam,
+  textParam,
+  useUrlDraft,
+  useUrlState,
+} from '../lib/url-state';
 import UserActivityHistory from '../components/UserActivityHistory';
 import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson, useApiErrorMessage } from '../components/ui';
 
@@ -77,6 +84,18 @@ export const AUDIT_TARGET_TYPES = [
   'AUDIT',
 ] as const;
 
+const AUDIT_URL_PARAMS = {
+  tab: enumParam(['audit', 'history'] as const, 'audit'),
+  actor: textParam('', 254),
+  action: textParam('', 50),
+  target: textParam('', 64),
+  targetType: enumParam(['', ...AUDIT_TARGET_TYPES] as const, ''),
+  ip: textParam('', 64),
+  from: dateTimeLocalParam(),
+  to: dateTimeLocalParam(),
+  page: pageParam(),
+};
+
 function parseDateTimeLocal(value: string): { iso: string | null; invalid: boolean } {
   if (!value) return { iso: null, invalid: false };
   const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(value.trim());
@@ -112,29 +131,66 @@ export default function AuditPage() {
   // instead of letting them fill the form and collect a guaranteed 403.
   const canUseHistory = me ? me.role === 'ADMIN' : true;
   const formatError = useApiErrorMessage();
-  const [searchParams] = useSearchParams();
-  const queryAction = searchParams.get('action') ?? '';
-  const [actor, setActor] = useState('');
-  const [action, setAction] = useState(queryAction);
-  const [target, setTarget] = useState('');
-  const [targetType, setTargetType] = useState('');
-  const [ip, setIp] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [tab, setTab] = useState<'audit' | 'history'>('audit');
+  const [url, updateUrl] = useUrlState(AUDIT_URL_PARAMS);
+  const tab: 'audit' | 'history' = canUseHistory ? url.tab : 'audit';
+  const setTab = useCallback(
+    (next: 'audit' | 'history') => updateUrl({ tab: next === 'audit' ? '' : next }),
+    [updateUrl],
+  );
+  // Text controls keep a local draft for responsive typing; the debounced
+  // value lives in the URL and is also what the list query/export use.
+  const commitActor = useCallback(
+    (value: string) => updateUrl({ actor: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const commitAction = useCallback(
+    (value: string) => updateUrl({ action: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const commitTarget = useCallback(
+    (value: string) => updateUrl({ target: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const commitIp = useCallback(
+    (value: string) => updateUrl({ ip: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const commitFrom = useCallback(
+    (value: string) => updateUrl({ from: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const commitTo = useCallback(
+    (value: string) => updateUrl({ to: value, page: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const actorDraft = useUrlDraft(url.actor, commitActor, SEARCH_DEBOUNCE_MS);
+  const actionDraft = useUrlDraft(url.action, commitAction, SEARCH_DEBOUNCE_MS);
+  const targetDraft = useUrlDraft(url.target, commitTarget, SEARCH_DEBOUNCE_MS);
+  const ipDraft = useUrlDraft(url.ip, commitIp, SEARCH_DEBOUNCE_MS);
+  const fromDraft = useUrlDraft(url.from, commitFrom, SEARCH_DEBOUNCE_MS);
+  const toDraft = useUrlDraft(url.to, commitTo, SEARCH_DEBOUNCE_MS);
+  const actor = actorDraft.value;
+  const setActor = actorDraft.setValue;
+  const action = actionDraft.value;
+  const setAction = actionDraft.setValue;
+  const target = targetDraft.value;
+  const setTarget = targetDraft.setValue;
+  const targetType = url.targetType;
+  const ip = ipDraft.value;
+  const setIp = ipDraft.setValue;
+  const from = fromDraft.value;
+  const setFrom = fromDraft.setValue;
+  const to = toDraft.value;
+  const setTo = toDraft.setValue;
   const [historyMounted, setHistoryMounted] = useState(false);
-
-  useEffect(() => {
-    setAction(queryAction);
-  }, [queryAction]);
 
   useEffect(() => {
     if (tab === 'history') setHistoryMounted(true);
   }, [tab]);
 
   useEffect(() => {
-    if (!canUseHistory && tab === 'history') setTab('audit');
-  }, [canUseHistory, tab]);
+    if (!canUseHistory && url.tab === 'history') updateUrl({ tab: '' }, { replace: true });
+  }, [canUseHistory, url.tab, updateUrl]);
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [dataParams, setDataParams] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -143,10 +199,10 @@ export default function AuditPage() {
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<unknown>(null);
   const [expandedDetailIds, setExpandedDetailIds] = useState<Set<number>>(() => new Set());
-  const actorInput = useDebouncedValue(actor, SEARCH_DEBOUNCE_MS);
-  const actionInput = useDebouncedValue(action, SEARCH_DEBOUNCE_MS);
-  const targetInput = useDebouncedValue(target, SEARCH_DEBOUNCE_MS);
-  const ipInput = useDebouncedValue(ip, SEARCH_DEBOUNCE_MS);
+  const actorInput = url.actor;
+  const actionInput = url.action;
+  const targetInput = url.target;
+  const ipInput = url.ip;
   const latest = useLatestRequest();
   const actorTrimmed = actor.trim();
   const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
@@ -159,12 +215,11 @@ export default function AuditPage() {
   const dateRangeInvalid = Boolean(
     fromParsed.invalid || toParsed.invalid || (fromIso && toIsoValue && fromIso > toIsoValue),
   );
-  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${from}\0${to}`;
-  const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
-  const effectivePage = pagination.key === filterKey ? pagination.page : 0;
+  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}\0${targetType}\0${ipInput}\0${url.from}\0${url.to}`;
+  const effectivePage = Number(url.page);
   const setPage = useCallback(
-    (nextPage: number) => setPagination({ key: filterKey, page: nextPage }),
-    [filterKey],
+    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
+    [updateUrl],
   );
 
   const filterParams = useMemo(() => {
@@ -175,10 +230,12 @@ export default function AuditPage() {
     if (targetType) q.set('targetType', targetType);
     if (targetInput.trim()) q.set('targetId', targetInput.trim());
     if (ipInput.trim()) q.set('ip', ipInput.trim());
-    if (fromIso) q.set('from', fromIso);
-    if (toIsoValue) q.set('to', toIsoValue);
+    const committedFrom = parseDateTimeLocal(url.from).iso;
+    const committedTo = parseDateTimeLocal(url.to).iso;
+    if (committedFrom) q.set('from', committedFrom);
+    if (committedTo) q.set('to', committedTo);
     return q;
-  }, [actorInput, actionInput, targetInput, targetType, ipInput, fromIso, toIsoValue]);
+  }, [actorInput, actionInput, targetInput, targetType, ipInput, url.from, url.to]);
 
   const params = useMemo(() => {
     const q = new URLSearchParams(filterParams);
@@ -250,7 +307,10 @@ export default function AuditPage() {
           setDataParams(params);
           setLoadError(null);
           if (res.items.length === 0 && requestedPage > 0) {
-            setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+            updateUrl(
+              { page: String(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1)) },
+              { replace: true },
+            );
           }
         } else {
           setLoadError(err);
@@ -258,7 +318,7 @@ export default function AuditPage() {
         }
       },
     );
-  }, [dateRangeInvalid, params, effectivePage, latest, setPage]);
+  }, [dateRangeInvalid, params, effectivePage, latest, updateUrl]);
 
   useEffect(() => {
     load();
@@ -355,8 +415,8 @@ export default function AuditPage() {
             aria-label={t('audit.filter.preset')}
             value={AUDIT_ACTION_PRESETS.includes(action as (typeof AUDIT_ACTION_PRESETS)[number]) ? action : ''}
             onChange={(e) => {
-              setAction(e.target.value);
-              setPage(0);
+              actionDraft.reset(e.target.value);
+              updateUrl({ action: e.target.value, page: '0' });
             }}
           >
             <option value="">{t('audit.filter.presetAll')}</option>
@@ -393,7 +453,7 @@ export default function AuditPage() {
             className="select"
             aria-label={t('audit.filter.targetType')}
             value={targetType}
-            onChange={(e) => setTargetType(e.target.value)}
+            onChange={(e) => updateUrl({ targetType: e.target.value, page: '0' })}
           >
             <option value="">{t('audit.filter.targetTypeAll')}</option>
             {AUDIT_TARGET_TYPES.map((value) => (
@@ -494,14 +554,25 @@ export default function AuditPage() {
               onClearFilters={
                 actor || action || target || targetType || ip || from || to
                   ? () => {
-                      setActor('');
-                      setAction('');
-                      setTarget('');
-                      setTargetType('');
-                      setIp('');
-                      setFrom('');
-                      setTo('');
-                      setPage(0);
+                      actorDraft.reset('');
+                      actionDraft.reset('');
+                      targetDraft.reset('');
+                      ipDraft.reset('');
+                      fromDraft.reset('');
+                      toDraft.reset('');
+                      updateUrl(
+                        {
+                          actor: '',
+                          action: '',
+                          target: '',
+                          targetType: '',
+                          ip: '',
+                          from: '',
+                          to: '',
+                          page: '0',
+                        },
+                        { replace: true },
+                      );
                     }
                   : undefined
               }

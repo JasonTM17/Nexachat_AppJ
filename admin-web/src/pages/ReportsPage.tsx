@@ -17,6 +17,13 @@ import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectPage, expectRecords } from '../lib/shape';
 import {
+  UUID_RE,
+  enumParam,
+  pageParam,
+  useUrlState,
+  uuidParam,
+} from '../lib/url-state';
+import {
   Chip,
   ConfirmDialog,
   Empty,
@@ -65,19 +72,36 @@ const REASON_HINT_KEY: Record<SafetyReportTargetType, StringKey> = {
   CONVERSATION: 'reports.target.hint.conversation',
 };
 
+const REPORTS_URL_PARAMS = {
+  status: enumParam(['OPEN', 'REVIEWED', 'DISMISSED'] as const, 'OPEN'),
+  targetType: enumParam(['', 'USER', 'MESSAGE', 'CONVERSATION'] as const, ''),
+  assignee: {
+    fallback: '',
+    parse: (raw: string | null) => {
+      if (!raw) return '';
+      if (raw === 'ME' || raw === 'UNASSIGNED') return raw;
+      return UUID_RE.test(raw) ? raw.toLowerCase() : '';
+    },
+  },
+  page: pageParam(),
+  report: uuidParam(),
+};
+
 export default function ReportsPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
-  const [status, setStatus] = useState<FeedReportStatus>('OPEN');
-  const [targetType, setTargetType] = useState<SafetyReportTargetType | ''>('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [url, updateUrl] = useUrlState(REPORTS_URL_PARAMS);
+  const status = url.status as FeedReportStatus;
+  const targetType = url.targetType as SafetyReportTargetType | '';
+  const assigneeFilter = url.assignee;
+  const page = Number(url.page);
+  const reportId = url.report;
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
   const [assigneesFailed, setAssigneesFailed] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<{
     report: SafetyReport;
     userId: string;
   } | null>(null);
-  const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<SafetyReport> | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -121,7 +145,9 @@ export default function ReportsPage() {
           setLoadError(null);
           setStale(false);
           const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-          if (page > totalPages - 1) setPage(totalPages - 1);
+          if (page > totalPages - 1) {
+            updateUrl({ page: String(totalPages - 1) }, { replace: true });
+          }
         } else {
           setLoadError(err);
           if (dataKeyRef.current === requestKey) setStale(true);
@@ -129,7 +155,7 @@ export default function ReportsPage() {
         }
       },
     );
-  }, [status, targetType, assigneeFilter, page, queryKey, latest]);
+  }, [status, targetType, assigneeFilter, page, queryKey, latest, updateUrl]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
@@ -157,6 +183,15 @@ export default function ReportsPage() {
     if (isAdmin) loadAssignees();
   }, [isAdmin, loadAssignees]);
   useVisiblePolling(pollLoad, POLL_MS);
+
+  // Deep-linked report (?report=<uuid>): expand the full snapshot and
+  // highlight the matching row when visible; otherwise show a clear hint.
+  const reportMissing = Boolean(reportId && data && !data.items.some((r) => r.id === reportId));
+  useEffect(() => {
+    if (!reportId || !data) return;
+    if (!data.items.some((r) => r.id === reportId)) return;
+    setExpanded((previous) => (previous.has(reportId) ? previous : new Set(previous).add(reportId)));
+  }, [reportId, data]);
 
   const assign = (report: SafetyReport, userId: string | null, fromDialog = false) => {
     setBusyIds((prev) => new Set(prev).add(report.id));
@@ -316,8 +351,7 @@ export default function ReportsPage() {
             aria-label={t('feed.status')}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value as FeedReportStatus);
-              setPage(0);
+              updateUrl({ status: e.target.value, page: '0', report: '' });
             }}
           >
             {STATUSES.map((s) => (
@@ -332,8 +366,7 @@ export default function ReportsPage() {
             aria-label={t('reports.filter.targetType')}
             value={targetType}
             onChange={(e) => {
-              setTargetType(e.target.value as SafetyReportTargetType | '');
-              setPage(0);
+              updateUrl({ targetType: e.target.value, page: '0', report: '' });
             }}
           >
             {TYPES.map(([value, key]) => (
@@ -348,8 +381,7 @@ export default function ReportsPage() {
             aria-label={t('feed.assignment.assignee')}
             value={assigneeFilter}
             onChange={(e) => {
-              setAssigneeFilter(e.target.value);
-              setPage(0);
+              updateUrl({ assignee: e.target.value, page: '0', report: '' });
             }}
           >
             <option value="">{t('feed.assignment.anyone')}</option>
@@ -376,6 +408,19 @@ export default function ReportsPage() {
         </div>
       )}
 
+      {reportMissing && (
+        <div className="deep-link-banner" role="status">
+          <span>{t('deepLink.reportNotFound', { id: reportId })}</span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => updateUrl({ report: '' }, { replace: true })}
+          >
+            {t('common.close')}
+          </button>
+        </div>
+      )}
+
       {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} retrying={refreshing} />}
 
       {failed ? null : !data ? (
@@ -387,10 +432,10 @@ export default function ReportsPage() {
           onClearFilters={
             filtered
               ? () => {
-                  setStatus('OPEN');
-                  setTargetType('');
-                  setAssigneeFilter('');
-                  setPage(0);
+                  updateUrl(
+                    { status: 'OPEN', targetType: '', assignee: '', page: '0', report: '' },
+                    { replace: true },
+                  );
                 }
               : undefined
           }
@@ -422,7 +467,11 @@ export default function ReportsPage() {
                   const assignedToMe = !!me && report.assigneeId === me.userId;
                   const ageDays = Math.floor((Date.now() - Date.parse(report.createdAt)) / 86_400_000);
                   return (
-                    <tr className="plain" key={report.id}>
+                    <tr
+                      className={report.id === reportId ? 'plain row-highlight' : 'plain'}
+                      key={report.id}
+                      data-report-id={report.id}
+                    >
                       <td data-label={t('reports.col.type')} className="col-lo">
                         {t(TYPE_KEY[report.targetType])}
                       </td>
@@ -527,7 +576,11 @@ export default function ReportsPage() {
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager
+            page={page}
+            totalPages={totalPages}
+            onPage={(next) => updateUrl({ page: String(next), report: '' })}
+          />
         </>
       )}
 

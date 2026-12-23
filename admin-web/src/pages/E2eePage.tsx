@@ -14,8 +14,14 @@ import {
 } from '../api';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
-import { useDebouncedValue } from '../lib/async';
 import { expectPage } from '../lib/shape';
+import {
+  enumParam,
+  pageParam,
+  textParam,
+  useUrlDraft,
+  useUrlState,
+} from '../lib/url-state';
 import {
   Chip,
   ConfirmDialog,
@@ -52,6 +58,17 @@ function emptyPage<T>(): Page<T> {
   return { items: [], page: 0, size: PAGE_SIZE, total: 0, hasMore: false };
 }
 
+const E2EE_URL_PARAMS = {
+  convState: enumParam(['ENABLED', 'DISABLED', 'ALL'] as const, 'ENABLED'),
+  convVersion: enumParam(['', '1', '2'] as const, ''),
+  convQ: textParam('', 100),
+  convPage: pageParam(),
+  devStatus: enumParam(['ACTIVE', 'REVOKED', 'ALL'] as const, 'ACTIVE'),
+  devV2: enumParam(['', 'true', 'false'] as const, ''),
+  devUser: textParam('', 36),
+  devPage: pageParam(),
+};
+
 export default function E2eePage() {
   const { t } = useI18n();
   const { isAdmin, loading: sessionLoading } = useSession();
@@ -69,34 +86,45 @@ export default function E2eePage() {
   const [requireV2, setRequireV2] = useState(false);
   const [maxActiveDevices, setMaxActiveDevices] = useState('10');
 
-  const [conversations, setConversations] = useState<Page<E2eeConversationSummary> | null>(null);
-  const [convState, setConvState] = useState<E2eeConversationState>('ENABLED');
-  const [convVersion, setConvVersion] = useState<'' | '1' | '2'>('');
-  const [convSearch, setConvSearch] = useState('');
-  const debouncedConvSearch = useDebouncedValue(convSearch.trim(), SEARCH_DEBOUNCE_MS);
-  const convFilterKey = `${convState}\0${convVersion}\0${debouncedConvSearch}`;
-  const [convPagination, setConvPagination] = useState(() => ({ key: convFilterKey, page: 0 }));
-  const convPage = convPagination.key === convFilterKey ? convPagination.page : 0;
-  const setConvPage = useCallback(
-    (page: number) => setConvPagination({ key: convFilterKey, page }),
-    [convFilterKey],
+  const [url, updateUrl] = useUrlState(E2EE_URL_PARAMS);
+  const convState = url.convState as E2eeConversationState;
+  const convVersion = url.convVersion as '' | '1' | '2';
+  const convPage = Number(url.convPage);
+  const deviceStatus = url.devStatus as E2eeDeviceStatus;
+  const deviceV2 = url.devV2 as '' | 'true' | 'false';
+  const devicePage = Number(url.devPage);
+  const commitConvSearch = useCallback(
+    (value: string) => updateUrl({ convQ: value, convPage: '0' }, { replace: true }),
+    [updateUrl],
   );
+  const commitDeviceUser = useCallback(
+    (value: string) => updateUrl({ devUser: value, devPage: '0' }, { replace: true }),
+    [updateUrl],
+  );
+  const convSearchDraft = useUrlDraft(url.convQ, commitConvSearch, SEARCH_DEBOUNCE_MS);
+  const deviceUserDraft = useUrlDraft(url.devUser, commitDeviceUser, SEARCH_DEBOUNCE_MS);
+  const convSearch = convSearchDraft.value;
+  const setConvSearch = convSearchDraft.setValue;
+  const deviceUserId = deviceUserDraft.value;
+  const setDeviceUserId = deviceUserDraft.setValue;
+  const debouncedConvSearch = url.convQ.trim();
+  const debouncedDeviceUserId = url.devUser.trim();
+  const deviceUserIdInvalid = debouncedDeviceUserId !== '' && !UUID_RE.test(debouncedDeviceUserId);
+
+  const setConvPage = useCallback(
+    (page: number) => updateUrl({ convPage: String(Math.max(0, page)) }),
+    [updateUrl],
+  );
+  const setDevicePage = useCallback(
+    (page: number) => updateUrl({ devPage: String(Math.max(0, page)) }),
+    [updateUrl],
+  );
+
+  const [conversations, setConversations] = useState<Page<E2eeConversationSummary> | null>(null);
   const [convLoading, setConvLoading] = useState(false);
   const [convError, setConvError] = useState<unknown>(null);
 
   const [devices, setDevices] = useState<Page<E2eeDeviceRosterEntry> | null>(null);
-  const [deviceStatus, setDeviceStatus] = useState<E2eeDeviceStatus>('ACTIVE');
-  const [deviceV2, setDeviceV2] = useState<'' | 'true' | 'false'>('');
-  const [deviceUserId, setDeviceUserId] = useState('');
-  const debouncedDeviceUserId = useDebouncedValue(deviceUserId.trim(), SEARCH_DEBOUNCE_MS);
-  const deviceUserIdInvalid = debouncedDeviceUserId !== '' && !UUID_RE.test(debouncedDeviceUserId);
-  const deviceFilterKey = `${deviceStatus}\0${deviceV2}\0${debouncedDeviceUserId}`;
-  const [devicePagination, setDevicePagination] = useState(() => ({ key: deviceFilterKey, page: 0 }));
-  const devicePage = devicePagination.key === deviceFilterKey ? devicePagination.page : 0;
-  const setDevicePage = useCallback(
-    (page: number) => setDevicePagination({ key: deviceFilterKey, page }),
-    [deviceFilterKey],
-  );
   const [deviceLoading, setDeviceLoading] = useState(false);
   const [deviceError, setDeviceError] = useState<unknown>(null);
 
@@ -175,7 +203,7 @@ export default function E2eePage() {
         if (data.items.length === 0 && page > 0) {
           const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
           loadedConvPage.current = lastPage;
-          setConvPage(lastPage);
+          updateUrl({ convPage: String(lastPage) }, { replace: true });
         }
       })
       .catch((err) => {
@@ -184,12 +212,14 @@ export default function E2eePage() {
         // A failed page turn must not leave the pager requesting the same
         // failed page forever ("Next" would become a no-op). Snap back to the
         // page whose rows are still on screen.
-        if (page !== loadedConvPage.current) setConvPage(loadedConvPage.current);
+        if (page !== loadedConvPage.current) {
+          updateUrl({ convPage: String(loadedConvPage.current) }, { replace: true });
+        }
       })
       .finally(() => {
         if (req === convRequest.current) setConvLoading(false);
       });
-  }, [convState, convVersion, debouncedConvSearch, setConvPage]);
+  }, [convState, convVersion, debouncedConvSearch, updateUrl]);
 
   const loadDevices = useCallback((page: number) => {
     const req = ++deviceRequest.current;
@@ -218,18 +248,20 @@ export default function E2eePage() {
         if (data.items.length === 0 && page > 0) {
           const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
           loadedDevicePage.current = lastPage;
-          setDevicePage(lastPage);
+          updateUrl({ devPage: String(lastPage) }, { replace: true });
         }
       })
       .catch((err) => {
         if (req !== deviceRequest.current) return;
         setDeviceError(err ?? true);
-        if (page !== loadedDevicePage.current) setDevicePage(loadedDevicePage.current);
+        if (page !== loadedDevicePage.current) {
+          updateUrl({ devPage: String(loadedDevicePage.current) }, { replace: true });
+        }
       })
       .finally(() => {
         if (req === deviceRequest.current) setDeviceLoading(false);
       });
-  }, [deviceStatus, deviceV2, debouncedDeviceUserId, deviceUserIdInvalid, setDevicePage]);
+  }, [deviceStatus, deviceV2, debouncedDeviceUserId, deviceUserIdInvalid, updateUrl]);
 
   useEffect(() => {
     conflictBaseline.current = null;
@@ -561,7 +593,7 @@ export default function E2eePage() {
                 className="select"
                 aria-label={t('e2ee.conversations.filter.state')}
                 value={convState}
-                onChange={(e) => setConvState(e.target.value as E2eeConversationState)}
+                onChange={(e) => updateUrl({ convState: e.target.value, convPage: '0' })}
               >
                 <option value="ENABLED">{t('e2ee.conversations.filter.state.enabled')}</option>
                 <option value="DISABLED">{t('e2ee.conversations.filter.state.disabled')}</option>
@@ -574,7 +606,7 @@ export default function E2eePage() {
                 className="select"
                 aria-label={t('e2ee.conversations.filter.version')}
                 value={convVersion}
-                onChange={(e) => setConvVersion(e.target.value as '' | '1' | '2')}
+                onChange={(e) => updateUrl({ convVersion: e.target.value, convPage: '0' })}
               >
                 <option value="">{t('e2ee.conversations.filter.version.all')}</option>
                 <option value="2">{t('e2ee.conversations.filter.version.v2')}</option>
@@ -696,7 +728,7 @@ export default function E2eePage() {
                 className="select"
                 aria-label={t('e2ee.roster.filter.status')}
                 value={deviceStatus}
-                onChange={(e) => setDeviceStatus(e.target.value as E2eeDeviceStatus)}
+                onChange={(e) => updateUrl({ devStatus: e.target.value, devPage: '0' })}
               >
                 <option value="ACTIVE">{t('e2ee.devices.active')}</option>
                 <option value="REVOKED">{t('e2ee.devices.revoked')}</option>
@@ -709,7 +741,7 @@ export default function E2eePage() {
                 className="select"
                 aria-label={t('e2ee.roster.filter.supportsV2')}
                 value={deviceV2}
-                onChange={(e) => setDeviceV2(e.target.value as '' | 'true' | 'false')}
+                onChange={(e) => updateUrl({ devV2: e.target.value, devPage: '0' })}
               >
                 <option value="">{t('common.all')}</option>
                 <option value="true">{t('e2ee.roster.filter.supportsV2.v2')}</option>

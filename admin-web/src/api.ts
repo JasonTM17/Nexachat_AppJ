@@ -74,6 +74,8 @@ const HEALTH_TIMEOUT_MS = 10_000;
 // and removes it, and a fresh login or deliberate sign-out clears it too.
 export const SESSION_EXPIRED_EVENT = 'admin:session-expired';
 export const SESSION_EXPIRED_KEY = 'admin.sessionExpired';
+// Set when the inactivity lock signs the operator out; consumed once on login.
+export const IDLE_SIGNED_OUT_KEY = 'admin.idleSignedOut';
 
 let sessionGeneration = 0;
 // In-memory marker for "this tab held a session". It survives an external
@@ -306,9 +308,69 @@ function timeoutFor(path: string): number {
     : REQUEST_TIMEOUT_MS;
 }
 
-export async function api<T>(
+export interface ApiOptions {
+  method?: string;
+  body?: unknown;
+  auth?: boolean;
+  asBlob?: boolean;
+  signal?: AbortSignal;
+  /** Internal: set false on the authority probe itself to avoid recursion. */
+  verifyAuthority?: boolean;
+}
+
+/**
+ * A 403 NOT_ADMIN on an authenticated request might mean the operator's role
+ * was changed or removed mid-session. Re-check `/me` once (shared across
+ * concurrent failures); if the caller is still staff keep the original
+ * rejection so admin-only surfaces show their normal permission error, and if
+ * they are no longer staff expire the session so the app routes to login.
+ */
+let authorityProbe: { generation: number; promise: Promise<void> } | null = null;
+
+async function verifyStaffAuthority(generation: number): Promise<void> {
+  if (generation !== sessionGeneration) return;
+  if (authorityProbe && authorityProbe.generation === generation) {
+    await authorityProbe.promise;
+    return;
+  }
+  const probe = (async () => {
+    try {
+      const me = await api<MeResponse>('/api/v1/admin/me', { verifyAuthority: false });
+      if (generation !== sessionGeneration) return;
+      if (!me || (me.role !== 'ADMIN' && me.role !== 'MODERATOR')) {
+        expireSession(generation);
+      }
+    } catch (err) {
+      if (generation !== sessionGeneration) return;
+      if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+        expireSession(generation);
+      }
+    } finally {
+      if (authorityProbe?.generation === generation) authorityProbe = null;
+    }
+  })();
+  authorityProbe = { generation, promise: probe };
+  await probe;
+}
+
+export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
+  if (options.auth === false || options.verifyAuthority === false) {
+    return apiRequest<T>(path, options);
+  }
+  const generation = sessionGeneration;
+  try {
+    return await apiRequest<T>(path, options);
+  } catch (err) {
+    if (err instanceof ApiException && err.status === 403 && err.code === 'NOT_ADMIN') {
+      await verifyStaffAuthority(generation);
+    }
+    throw err;
+  }
+}
+
+async function apiRequest<T>(
   path: string,
-  options: { method?: string; body?: unknown; auth?: boolean; asBlob?: boolean; signal?: AbortSignal } = {},
+  options: ApiOptions = {},
 ): Promise<T> {
   const { method = 'GET', body, auth = true, asBlob = false, signal } = options;
   const generation = auth ? sessionGeneration : null;
@@ -717,6 +779,8 @@ export interface MeResponse {
   userId: string;
   role: string;
   displayName: string | null;
+  /** Optional server-provided session deadline (ISO string or epoch). */
+  expiresAt?: string | number | null;
 }
 
 export type FeedReportStatus = 'OPEN' | 'REVIEWED' | 'DISMISSED';

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import RulesPage from '../../src/pages/RulesPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -46,9 +47,11 @@ const renderPage = ({ withSession = true } = {}) => {
   if (withSession) sessionStorage.setItem('admin.accessToken', 'tok');
   return render(
     <I18nProvider>
-      <SessionProvider>
-        <RulesPage />
-      </SessionProvider>
+      <MemoryRouter initialEntries={['/rules']}>
+        <SessionProvider>
+          <RulesPage />
+        </SessionProvider>
+      </MemoryRouter>
     </I18nProvider>,
   );
 };

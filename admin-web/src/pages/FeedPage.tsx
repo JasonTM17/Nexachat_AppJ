@@ -20,6 +20,13 @@ import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import { expectPage, expectRecords } from '../lib/shape';
 import {
+  UUID_RE,
+  enumParam,
+  pageParam,
+  useUrlState,
+  uuidParam,
+} from '../lib/url-state';
+import {
   Chip,
   ConfirmDialog,
   Empty,
@@ -71,19 +78,36 @@ const STATE_TONE: Record<FeedTargetState, string> = {
   DELETED: 'low',
 };
 
+const FEED_URL_PARAMS = {
+  status: enumParam(['OPEN', 'REVIEWED', 'DISMISSED'] as const, 'OPEN'),
+  content: enumParam(['ALL', 'SHORT_VIDEO', 'NOTE', 'POST', 'COMMENT'] as const, 'ALL'),
+  assignee: {
+    fallback: '',
+    parse: (raw: string | null) => {
+      if (!raw) return '';
+      if (raw === 'ME' || raw === 'UNASSIGNED') return raw;
+      return UUID_RE.test(raw) ? raw.toLowerCase() : '';
+    },
+  },
+  page: pageParam(),
+  report: uuidParam(),
+};
+
 export default function FeedPage() {
   const { t } = useI18n();
   const { isAdmin, me } = useSession();
-  const [status, setStatus] = useState<FeedReportStatus>('OPEN');
-  const [content, setContent] = useState<FeedContentFilter>('ALL');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [url, updateUrl] = useUrlState(FEED_URL_PARAMS);
+  const status = url.status as FeedReportStatus;
+  const content = url.content as FeedContentFilter;
+  const assigneeFilter = url.assignee;
+  const page = Number(url.page);
+  const reportId = url.report;
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
   const [assigneesFailed, setAssigneesFailed] = useState(false);
   const [editingAssignment, setEditingAssignment] = useState<{
     report: FeedReport;
     userId: string;
   } | null>(null);
-  const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<FeedReport> | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -133,7 +157,9 @@ export default function FeedPage() {
           // no longer exists; clamp and let the effect refetch once so the
           // pager never reads "page > total".
           const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-          if (page > totalPages - 1) setPage(totalPages - 1);
+          if (page > totalPages - 1) {
+            updateUrl({ page: String(totalPages - 1) }, { replace: true });
+          }
         } else {
           setLoadError(err);
           // A failed refetch for a DIFFERENT filter must not keep showing the
@@ -144,7 +170,7 @@ export default function FeedPage() {
         }
       },
     );
-  }, [status, page, content, assigneeFilter, queryKey, latest]);
+  }, [status, page, content, assigneeFilter, queryKey, latest, updateUrl]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
@@ -172,6 +198,16 @@ export default function FeedPage() {
     if (isAdmin) loadAssignees();
   }, [isAdmin, loadAssignees]);
   useVisiblePolling(pollLoad, POLL_MS);
+
+  // Deep-linked report (?report=<uuid> from the command palette): expand and
+  // highlight the matching row when it is on the loaded page, otherwise show
+  // a clear hint that the report is outside the current filter/page.
+  const reportMissing = Boolean(reportId && data && !data.items.some((r) => r.id === reportId));
+  useEffect(() => {
+    if (!reportId || !data) return;
+    if (!data.items.some((r) => r.id === reportId)) return;
+    setExpanded((previous) => (previous.has(reportId) ? previous : new Set(previous).add(reportId)));
+  }, [reportId, data]);
 
   const run = async (
     report: FeedReport,
@@ -287,8 +323,7 @@ export default function FeedPage() {
             aria-label={t('feed.status')}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value as FeedReportStatus);
-              setPage(0);
+              updateUrl({ status: e.target.value, page: '0', report: '' });
               // Keep the previous list while the refetch is in flight (the
               // stale-until-replaced pattern used by Users/Alerts/Audit)
               // instead of flashing the full loading state.
@@ -302,8 +337,7 @@ export default function FeedPage() {
         <label className="filter-field">
           <span>{t('feed.filter.content')}</span>
           <select className="select" value={content} onChange={(e) => {
-            setContent(e.target.value as FeedContentFilter);
-            setPage(0);
+            updateUrl({ content: e.target.value, page: '0', report: '' });
           }}>
             {CONTENTS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
           </select>
@@ -311,8 +345,7 @@ export default function FeedPage() {
         <label className="filter-field">
           <span>{t('feed.assignment.assignee')}</span>
           <select className="select" value={assigneeFilter} onChange={(e) => {
-            setAssigneeFilter(e.target.value);
-            setPage(0);
+            updateUrl({ assignee: e.target.value, page: '0', report: '' });
           }}>
             <option value="">{t('feed.assignment.anyone')}</option>
             <option value="ME">{t('feed.assignment.mine')}</option>
@@ -341,6 +374,19 @@ export default function FeedPage() {
         </div>
       )}
 
+      {reportMissing && (
+        <div className="deep-link-banner" role="status">
+          <span>{t('deepLink.reportNotFound', { id: reportId })}</span>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={() => updateUrl({ report: '' }, { replace: true })}
+          >
+            {t('common.close')}
+          </button>
+        </div>
+      )}
+
       {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} retrying={refreshing} />}
 
       {failed ? null : !data ? (
@@ -352,10 +398,10 @@ export default function FeedPage() {
           onClearFilters={
             filtered
               ? () => {
-                  setStatus('OPEN');
-                  setContent('ALL');
-                  setAssigneeFilter('');
-                  setPage(0);
+                  updateUrl(
+                    { status: 'OPEN', content: 'ALL', assignee: '', page: '0', report: '' },
+                    { replace: true },
+                  );
                 }
               : undefined
           }
@@ -397,7 +443,11 @@ export default function FeedPage() {
                   const canAssign = r.status === 'OPEN' && r.assignmentRevision !== undefined;
                   const assignedToMe = !!me && r.assigneeId === me.userId;
                   return (
-                    <tr className="plain" key={r.id}>
+                    <tr
+                      className={r.id === reportId ? 'plain row-highlight' : 'plain'}
+                      key={r.id}
+                      data-report-id={r.id}
+                    >
                       <td data-label={t('feed.col.type')} className="col-lo">
                         {typeLabel}
                       </td>
@@ -530,7 +580,11 @@ export default function FeedPage() {
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager
+            page={page}
+            totalPages={totalPages}
+            onPage={(next) => updateUrl({ page: String(next), report: '' })}
+          />
         </>
       )}
 

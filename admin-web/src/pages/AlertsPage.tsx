@@ -18,6 +18,7 @@ import {
   isRecord,
   malformedResponse,
 } from '../lib/shape';
+import { enumParam, pageParam, useUrlState, uuidParam } from '../lib/url-state';
 import {
   Chip,
   ConfirmDialog,
@@ -50,6 +51,14 @@ const CATEGORIES = [
   'CUSTOM',
 ];
 const STATUSES = ['OPEN', 'ACKNOWLEDGED', 'RESOLVED', 'DISMISSED'];
+
+const ALERT_URL_PARAMS = {
+  status: enumParam(['', ...STATUSES] as const, 'OPEN'),
+  severity: enumParam(['', ...SEVERITIES] as const, ''),
+  category: enumParam(['', ...CATEGORIES] as const, ''),
+  page: pageParam(),
+  alert: uuidParam(),
+};
 
 type Pending =
   | { kind: 'status'; status: string }
@@ -185,10 +194,15 @@ function normalizeAlertDetail(value: unknown): AlertDetail {
 export default function AlertsPage() {
   const { t } = useI18n();
   const { me, isAdmin } = useSession();
-  const [status, setStatus] = useState('OPEN');
-  const [severity, setSeverity] = useState('');
-  const [category, setCategory] = useState('');
-  const [page, setPage] = useState(0);
+  const [url, updateUrl] = useUrlState(ALERT_URL_PARAMS);
+  const status = url.status;
+  const severity = url.severity;
+  const category = url.category;
+  const page = Number(url.page);
+  const setPage = useCallback(
+    (nextPage: number) => updateUrl({ page: String(Math.max(0, nextPage)) }),
+    [updateUrl],
+  );
   const [data, setData] = useState<AlertPage | null>(null);
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -284,7 +298,9 @@ export default function AlertsPage() {
         // page no longer exists; clamp and let the params effect refetch once
         // so the pager never reads "page > total".
         const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
-        if (page > totalPages - 1) setPage(totalPages - 1);
+        if (page > totalPages - 1) {
+          updateUrl({ page: String(totalPages - 1) }, { replace: true });
+        }
       } else {
         setLoadError(err);
         // Keep rows only for the same query; a failed refetch after a filter
@@ -293,7 +309,7 @@ export default function AlertsPage() {
         else setFailed(true);
       }
     });
-  }, [params, latest, page]);
+  }, [params, latest, page, updateUrl]);
 
   useEffect(() => {
     // A new query means a failed action's banner no longer describes the
@@ -330,7 +346,11 @@ export default function AlertsPage() {
   // if the request fails, an inline error right where the click happened —
   // a banner above the (possibly scrolled-away) table would read as a dead
   // click. `latestDetail` drops responses for anything but the newest click.
-  const openDetail = (id: string) => {
+  const openDetail = (
+    id: string,
+    options: { syncUrl?: boolean; bannerOnFailure?: boolean } = {},
+  ) => {
+    const { syncUrl = false, bannerOnFailure = false } = options;
     const sameAlert = openIdRef.current === id;
     openIdRef.current = id;
     if (detail?.alert.id !== id) {
@@ -343,8 +363,10 @@ export default function AlertsPage() {
     setDetailBusy(id);
     latestDetail(api<unknown>(`/api/v1/admin/alerts/${id}`).then(normalizeAlertDetail), (res, err) => {
       setDetailBusy(null);
-      if (res) setDetail(res);
-      else if (sameAlert && openIdRef.current === id) {
+      if (res) {
+        setDetail(res);
+        if (syncUrl) updateUrl({ alert: id });
+      } else if ((sameAlert && openIdRef.current === id) || bannerOnFailure) {
         setActionError(err);
       } else {
         setDetailError(err);
@@ -352,6 +374,54 @@ export default function AlertsPage() {
       }
     });
   };
+
+  const closeDetail = useCallback(
+    (clearUrl: boolean) => {
+      // Cancel any in-flight detail fetch so a late response cannot reopen
+      // the drawer the user just dismissed; the row's busy and error markers
+      // belong to the dismissed view too.
+      openIdRef.current = null;
+      latestDetail.cancel();
+      setDetailBusy(null);
+      setDetailFailed(null);
+      setNoteText('');
+      clearRevealed();
+      setDetail(null);
+      if (clearUrl) updateUrl({ alert: '' }, { replace: true });
+    },
+    [latestDetail, clearRevealed, updateUrl],
+  );
+
+  // URL-backed drawer: ?alert=<uuid> deep links, palette jumps, row clicks,
+  // and back/forward all converge here. Removing the param closes the drawer.
+  const urlAlertId = url.alert;
+  const urlOpenedRef = useRef<string | null>(null);
+  const previousUrlAlertIdRef = useRef('');
+  useEffect(() => {
+    const previous = previousUrlAlertIdRef.current;
+    previousUrlAlertIdRef.current = urlAlertId;
+    if (!urlAlertId) {
+      urlOpenedRef.current = null;
+      // Only a real param removal (Back/Forward) closes the drawer; a row
+      // click resolves before its own URL param lands, so an absent param
+      // from the start must not dismiss the drawer that just opened.
+      if (previous && openIdRef.current !== null) closeDetail(false);
+      return;
+    }
+    if (detail?.alert.id === urlAlertId) {
+      urlOpenedRef.current = urlAlertId;
+      return;
+    }
+    if (urlOpenedRef.current === urlAlertId) return;
+    urlOpenedRef.current = urlAlertId;
+    if (detail && detail.alert.id !== urlAlertId) {
+      setDetail(null);
+      setActionError(null);
+    }
+    openDetail(urlAlertId, { bannerOnFailure: true });
+    // openDetail is recreated per render; the effect is keyed on the URL id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlAlertId, detail, closeDetail]);
 
   const confirm = async (reason: string) => {
     if (!pending) return;
@@ -595,9 +665,8 @@ export default function AlertsPage() {
             aria-label={t('alerts.col.status')}
             value={status}
             onChange={(e) => {
-              setStatus(e.target.value);
+              updateUrl({ status: e.target.value, page: '0' });
               setChecked(new Set());
-              setPage(0);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -613,9 +682,8 @@ export default function AlertsPage() {
             aria-label={t('alerts.col.severity')}
             value={severity}
             onChange={(e) => {
-              setSeverity(e.target.value);
+              updateUrl({ severity: e.target.value, page: '0' });
               setChecked(new Set());
-              setPage(0);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -631,9 +699,8 @@ export default function AlertsPage() {
             aria-label={t('alerts.col.category')}
             value={category}
             onChange={(e) => {
-              setCategory(e.target.value);
+              updateUrl({ category: e.target.value, page: '0' });
               setChecked(new Set());
-              setPage(0);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -675,11 +742,8 @@ export default function AlertsPage() {
           onClearFilters={
             status !== 'OPEN' || severity || category
               ? () => {
-                  setStatus('OPEN');
-                  setSeverity('');
-                  setCategory('');
+                  updateUrl({ status: 'OPEN', severity: '', category: '', page: '0' }, { replace: true });
                   setChecked(new Set());
-                  setPage(0);
                 }
               : undefined
           }
@@ -718,14 +782,14 @@ export default function AlertsPage() {
                     tabIndex={0}
                     aria-busy={detailBusy === a.id || undefined}
                     className={detailBusy === a.id ? 'row-loading' : undefined}
-                    onClick={() => openDetail(a.id)}
+                    onClick={() => openDetail(a.id, { syncUrl: true })}
                     onKeyDown={(e) => {
                       // Inner controls (the select checkbox) keep their own
                       // key semantics; only the row itself activates.
                       if (e.target !== e.currentTarget) return;
                       if (e.key !== 'Enter' && e.key !== ' ') return;
                       e.preventDefault();
-                      openDetail(a.id);
+                      openDetail(a.id, { syncUrl: true });
                     }}
                   >
                     <td className="alert-select" onClick={(e) => e.stopPropagation()}>
@@ -795,18 +859,7 @@ export default function AlertsPage() {
         <Drawer
           title={`${categoryLabel(detail.alert.category, t)} · ${labelFromMap(SEVERITY_KEYS, detail.alert.severity, t)}`}
           sub={detail.alert.id}
-          onClose={() => {
-            // Cancel any in-flight detail fetch so a late response cannot
-            // reopen the drawer the user just dismissed; the row's busy and
-            // error markers belong to the dismissed view too.
-            openIdRef.current = null;
-            latestDetail.cancel();
-            setDetailBusy(null);
-            setDetailFailed(null);
-            setNoteText('');
-            clearRevealed();
-            setDetail(null);
-          }}
+          onClose={() => closeDetail(true)}
         >
           {actionError !== null && (
             <div className="form-error" role="alert">
