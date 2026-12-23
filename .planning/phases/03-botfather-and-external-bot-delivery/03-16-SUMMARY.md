@@ -116,6 +116,7 @@ None - no code defect was found during the declared compile gates. The Task 2 up
 - `python tools/checks/check-android-strings.py` exits 1 on `values-vi/strings.xml: bot_delivery_mode_webhook still matches English: 'Webhook'`.
 - Provenance: the key was added by committed root staging `d56102453` in 03-14 and matches the approved UI-SPEC Vietnamese copy (`Webhook`); neither the string nor the checker allowlist is in this plan's `files_modified`/ownership.
 - Per the mandatory ownership constraint, `values/strings.xml`, `values-vi/strings.xml` and `tools/checks/check-android-strings.py` were not modified. The checker reported zero issues in 03-16 layouts or copy; remaining work is a root-owned allowlist/copy decision for that approved loanword.
+- **Root resolution:** commit `b5f1399a6` added `bot_delivery_mode_webhook` to `IDENTICAL_LOCALE_ALLOWLIST` in `tools/checks/check-android-strings.py` because the UI-SPEC explicitly approves the Vietnamese loanword `Webhook`. Re-running `python tools/checks/check-android-strings.py` now reports `PASS: no issues` (exit 0) and `--self-test` reports `SELF-TEST PASS`.
 
 ## Issues Encountered
 

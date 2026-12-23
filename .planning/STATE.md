@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-14-PLAN.md
-last_updated: "2026-12-23T10:46:10.274Z"
+stopped_at: Completed 03-15-PLAN.md
+last_updated: "2026-12-23T10:57:45.685Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 30
-  completed_plans: 24
+  completed_plans: 25
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
-Plan: 16 of 19
+Plan: 17 of 19
 Status: Ready to execute
 Last activity: 2026-12-22 -- Phase 03 execution started
 
@@ -68,6 +68,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - [Phase 03]: Android discovery keeps legacy bot fields while adding bounded paginated discovery, complete installed metadata independent of paging, query/session/version fences, and local slash revalidation without per-keystroke network.
 - [Phase 03]: Fresh token receipt is foreground-only, non-restorable and consumes its event once; window guard refcounts FLAG_SECURE per window and clipboard guard expires only its own 120s sensitive clip; all phase EN/VI bot copy added selectively.
 - [Phase 03]: Native owner management screen exposes Profile/Commands/Delivery with real owner APIs, 100 editable Unicode commands, confirmed drafts and a connected WebhookSecretEditorGuard disabling saved state/autofill/suggestions and scrubbing secret refs on every exit.
+- [Phase 03]: Profile My Bots entry, native owner list and create bottom sheet reach the real management destination by UUID; fresh creation consumes the one-time receipt event and resolves the approved Vietnamese Webhook loanword in the checker allowlist.
 
 ### Roadmap Evolution
 
@@ -78,7 +79,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 execution in progress: plans 03-01..03-15 complete with focused gates; plans 03-16..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 execution in progress: plans 03-01..03-16 complete with focused gates; plans 03-17..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
@@ -90,8 +91,8 @@ Phase 3 execution in progress: plans 03-01..03-15 complete with focused gates; p
 
 ## Session Continuity
 
-Last session: 2026-12-23T10:46:10.232Z
-Stopped at: Completed 03-15-PLAN.md
+Last session: 2026-12-23T10:57:45.673Z
+Stopped at: Completed 03-16-PLAN.md
 Resume file: None
 
 ## Performance Metrics
@@ -110,3 +111,4 @@ Resume file: None
 | Phase 03 P13 | 8m | 2 tasks | 11 files |
 | Phase 03 P14 | 13m | 2 tasks | 9 files |
 | Phase 03 P15 | 14m | 2 tasks | 12 files |
+| Phase 03 P16 | 9m | 2 tasks | 10 files |
