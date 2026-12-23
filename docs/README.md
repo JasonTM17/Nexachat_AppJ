@@ -8,6 +8,8 @@ quick start remain in [README.md](../README.md).
 | Document | Summary |
 |---|---|
 | [architecture/architecture.md](architecture/architecture.md) | Modular monolith layout, Flyway migrations, sync cursors, and sequence diagrams. |
+| [architecture/bots-slash-commands.md](architecture/bots-slash-commands.md) | Built-in bot usage, installation and slash commands, durable replies and extension constraints. |
+| [architecture/botfather-external-bots.md](architecture/botfather-external-bots.md) | Owner-managed external bots, one-time tokens, exact Bot API, polling/webhook delivery, locks and configuration. |
 | [architecture/api-contract.md](architecture/api-contract.md) | REST `/api/v1` route inventory, feature matrix, and migration history. |
 | [architecture/streaks.md](architecture/streaks.md) | Chat streaks: data model, day boundary and grace rules, reminder push. |
 | [architecture/public-feed.md](architecture/public-feed.md) | Public feed: plaintext posts/comments/reactions, visibility predicate, moderation lifecycle. |
