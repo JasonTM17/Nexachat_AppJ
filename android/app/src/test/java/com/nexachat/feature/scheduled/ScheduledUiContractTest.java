@@ -189,7 +189,7 @@ public final class ScheduledUiContractTest {
                 "binding.scheduleSendBodyLabel.setText(R.string.scheduled_editor_message)",
                 "PreviewText.DRAFT.bindExpandable(",
                 "STATE_SEND_AT",
-                "applySheetInsets(binding.getRoot())",
+                "ImeInsets.applySystemBarBottomPadding(binding.getRoot())",
                 "viewModel.schedule(draftBody, selected)",
                 "viewModel.edit(editId,",
                 "ScheduledMessageText.editorError(error)"}) {
