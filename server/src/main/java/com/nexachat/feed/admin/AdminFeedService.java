@@ -138,6 +138,11 @@ public class AdminFeedService {
 
     private record UnhiddenComment(UUID postId, UUID authorId, String body) {}
 
+    private record RescanComment(UUID id, UUID authorId, String body) {}
+
+    /** Upper bound on live comments re-queued when a hidden post is restored. */
+    private static final int MAX_UNHIDE_RESCAN_COMMENTS = 200;
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
     private final AdminAuditService auditService;
@@ -392,7 +397,9 @@ public class AdminFeedService {
      * Unhides a post; idempotent, audited. Restoring a live, nonblank body
      * publishes a {@link ContentSafetyEvent} inside the transaction so the
      * existing after-commit content-safety listener re-scans content whose
-     * signal was removed when it was hidden.
+     * signal was removed when it was hidden. Live comments whose signals
+     * {@link #hidePost} deleted are re-queued too, newest first and bounded so
+     * one restore cannot flood the event list or bounded scan queue.
      */
     @Transactional
     public void unhidePost(UUID actorId, User.Role actorRole, UUID postId, String reason, String ip) {
@@ -414,7 +421,37 @@ public class AdminFeedService {
                     cleanReason, null, ip);
             publishContentRescan(ContentSafetyEvent.SourceType.POST, postId,
                     post.authorId(), post.body());
+            publishCommentRescans(postId);
             log.info("Feed post {} unhidden by {}", postId, actorId);
+        }
+    }
+
+    /**
+     * Publishes comment scan events for the restored post's live nonblank
+     * comments. {@code hidePost} deletes the post's and its comments' signals
+     * in one statement, so restoring only the post event would leave flagged
+     * comments without signals. Each event is delivered to the existing
+     * AFTER_COMMIT listener after the unhide commits; the query is bounded so
+     * a huge thread cannot create unbounded in-transaction events.
+     */
+    private void publishCommentRescans(UUID postId) {
+        if (eventPublisher == null) {
+            return;
+        }
+        List<RescanComment> comments = jdbc.query("""
+                        SELECT id, author_id, body
+                        FROM public_comments
+                        WHERE post_id = ? AND deleted_at IS NULL AND hidden_at IS NULL
+                          AND body IS NOT NULL AND btrim(body) <> ''
+                        ORDER BY created_at DESC, id DESC
+                        LIMIT ?
+                        """, (rs, row) -> new RescanComment(
+                        rs.getObject("id", UUID.class),
+                        rs.getObject("author_id", UUID.class),
+                        rs.getString("body")), postId, MAX_UNHIDE_RESCAN_COMMENTS);
+        for (RescanComment comment : comments) {
+            publishContentRescan(ContentSafetyEvent.SourceType.COMMENT, comment.id(),
+                    comment.authorId(), comment.body());
         }
     }
 
