@@ -80,7 +80,11 @@ public final class AdminAuditCsv {
         // Some importers trim leading whitespace before classifying a cell;
         // neutralize a trigger at the first non-whitespace character too.
         int index = 0;
-        while (index < value.length() && Character.isWhitespace(value.charAt(index))) {
+        while (index < value.length()) {
+            char current = value.charAt(index);
+            if (!Character.isWhitespace(current) && !Character.isSpaceChar(current)) {
+                break;
+            }
             index++;
         }
         if (index > 0 && index < value.length() && isFormulaTrigger(value.charAt(index))) {

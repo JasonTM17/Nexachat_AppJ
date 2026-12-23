@@ -426,7 +426,7 @@ export default function AuditPage() {
         </label>
         {dateRangeInvalid && (
           <span className="form-error" id="audit-date-range-error" role="alert">
-            {t('common.error')}
+            {t('audit.filter.dateInvalid')}
           </span>
         )}
         <button

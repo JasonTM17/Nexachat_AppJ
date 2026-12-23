@@ -73,6 +73,7 @@ class AdminAuditCsvTest {
         assertThat(AdminAuditCsv.neutralizeFormula(" =1+1")).isEqualTo("' =1+1");
         assertThat(AdminAuditCsv.neutralizeFormula("   +SUM(A1)")).isEqualTo("'   +SUM(A1)");
         assertThat(AdminAuditCsv.neutralizeFormula("\n@cmd")).isEqualTo("'\n@cmd");
+        assertThat(AdminAuditCsv.neutralizeFormula("\u00a0=1+1")).isEqualTo("'\u00a0=1+1");
         assertThat(AdminAuditCsv.neutralizeFormula(" - text")).isEqualTo("' - text");
         assertThat(AdminAuditCsv.neutralizeFormula(" leading space")).isEqualTo(" leading space");
         assertThat(AdminAuditCsv.neutralizeFormula("   ")).isEqualTo("   ");

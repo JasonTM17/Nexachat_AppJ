@@ -175,7 +175,7 @@ describe('AuditPage', () => {
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-22T12:00' } });
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-21T12:00' } });
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid time range.');
     const callsWhileInvalid = apiMock.mock.calls.length;
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
