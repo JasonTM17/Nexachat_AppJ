@@ -110,9 +110,21 @@ async function mockSocialAdmin(
       return json(route, 200, snapshot(mock.state));
     }
 
+    if (method === 'GET' && path === '/api/v1/admin/social/settings/email-broadcasts') {
+      return json(route, 200, {
+        mailAvailable: true,
+        autoReleaseEmailEnabled: false,
+        eligibleRecipientCount: 0,
+        emailAnnouncedVersionCode: 0,
+        emailAnnouncedAt: null,
+        currentAppUpdate: null,
+        history: [],
+      });
+    }
+
     const raw = request.postData();
     const body = raw ? JSON.parse(raw) as Record<string, unknown> : {};
-    if (path.startsWith('/api/v1/admin/social/settings')) {
+    if (method !== 'GET' && path.startsWith('/api/v1/admin/social/settings')) {
       mock.calls.push({ method, path, body });
     }
 
@@ -289,7 +301,7 @@ test.describe('social settings', () => {
     expect(mock.calls[2]).toEqual({
       method: 'POST',
       path: '/api/v1/admin/social/settings/announcement/publish',
-      body: { expectedRevision: 3 },
+      body: { expectedRevision: 3, sendEmail: true },
     });
 
     await page.getByRole('button', { name: 'Take down' }).click();
