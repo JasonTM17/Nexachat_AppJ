@@ -17,6 +17,7 @@ import com.google.android.material.color.MaterialColors;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.feature.summary.adapter.SummaryCitationAdapter;
 import com.nexachat.summary.SummaryParticipant;
 import com.nexachat.feature.summary.adapter.SummaryCitationItem;
@@ -203,7 +204,7 @@ public final class SummarySheetContentBinder {
                     messageSenderMap.get(messageId),
                     createdAt == null ? 0L : createdAt,
                     System.currentTimeMillis(),
-                    java.util.Locale.getDefault());
+                    AppLocaleManager.contextLocale(context));
             String label = senderTime != null
                     ? senderTime
                     : seq != null

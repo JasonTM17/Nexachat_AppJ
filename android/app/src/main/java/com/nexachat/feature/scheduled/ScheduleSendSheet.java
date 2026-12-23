@@ -17,6 +17,7 @@ import com.google.android.material.timepicker.TimeFormat;
 import com.nexachat.R;
 import com.nexachat.core.ui.PreviewText;
 import com.nexachat.databinding.SheetScheduleSendBinding;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.time.Duration;
 import java.time.Instant;
@@ -116,7 +117,9 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         binding.scheduleSendSubmit.setOnClickListener(ignored -> submit());
         reattachPickerListeners();
         renderSelection();
-        applySheetInsets(binding.getRoot());
+        // SOFT_INPUT_ADJUST_RESIZE handles the keyboard in edit mode; system-bar-only
+        // padding avoids double-lifting and collapsing the scrollable form.
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
 

@@ -12,6 +12,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetReportBinding;
 import com.nexachat.feature.notes.NotesRepository;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -129,7 +130,17 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
         binding.reportReasons.setOnCheckedStateChangeListener(
                 (group, checkedIds) -> refreshSubmitEnabled());
         binding.reportSubmit.setOnClickListener(ignored -> submit());
-        applySheetInsets(binding.getRoot());
+        // SOFT_INPUT_ADJUST_RESIZE already lifts the window above the keyboard; adding ime()
+        // padding on top double-lifts and squeezes the reason chips and details field.
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
+        refreshSubmitEnabled();
+    }
+
+    @Override
+    public void onViewStateRestored(@Nullable Bundle savedInstanceState) {
+        super.onViewStateRestored(savedInstanceState);
+        // Restored chip selection arrives after onViewCreated; re-sync the button.
+        refreshSubmitEnabled();
     }
 
     /** Submit stays disabled while a submission is in flight, even if the reason changes. */
@@ -215,6 +226,9 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        // Clearing the subscription cancels an in-flight report; release the
+        // in-flight lock so a recreated view (rotation) can submit again.
+        submitting = false;
         disposables.clear();
         binding = null;
         reasonByChipId = null;

@@ -80,6 +80,20 @@ public final class FormSheetRotationContractTest {
                         == onViewCreated.lastIndexOf("openScheduler()"));
     }
 
+    @Test
+    public void reportSheetReleasesInFlightLockWhenRecreatedAndResyncsSubmit() throws Exception {
+        String source = read("com/nexachat/feature/safety/ReportSheetFragment.java");
+        String onDestroyView = methodBody(source, "public void onDestroyView(");
+        assertTrue("rotation cancels the report subscription, so the in-flight lock must reset",
+                onDestroyView.contains("submitting = false"));
+        assertTrue(onDestroyView.contains("disposables.clear()"));
+        String restored = methodBody(source, "public void onViewStateRestored(");
+        assertTrue("restored chip selection arrives after onViewCreated; resync submit there",
+                restored.contains("refreshSubmitEnabled()"));
+        String viewCreated = methodBody(source, "public void onViewCreated(");
+        assertTrue(viewCreated.contains("refreshSubmitEnabled()"));
+    }
+
     private static String methodBody(String source, String signature) {
         int start = source.indexOf(signature);
         assertTrue("missing method " + signature, start >= 0);

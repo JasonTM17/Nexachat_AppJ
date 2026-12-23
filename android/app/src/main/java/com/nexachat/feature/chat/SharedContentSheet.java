@@ -10,6 +10,7 @@ import androidx.fragment.app.Fragment;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetSharedContentBinding;
 import com.nexachat.feature.chat.live.LiveLocationRules;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 
 /**
@@ -114,7 +115,9 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
             return;
         }
         binding.sharedCancel.setOnClickListener(v -> dismiss());
-        applySheetInsets(view);
+        // SOFT_INPUT_ADJUST_RESIZE handles the label keyboard; adding ime() padding
+        // here would double-lift the confirmation sheet.
+        ImeInsets.applySystemBarBottomPadding(view);
     }
 
     private void bindLocation(@NonNull Bundle args) {

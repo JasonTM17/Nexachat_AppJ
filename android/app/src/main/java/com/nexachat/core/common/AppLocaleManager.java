@@ -9,6 +9,7 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.os.LocaleList;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Locale;
 
@@ -50,6 +51,20 @@ public final class AppLocaleManager {
             return LanguageOption.fromTag(tags);
         }
         return LanguageOption.fromTag(prefs(context).getString(KEY_TAG, null));
+    }
+
+    /**
+     * Locale active for {@code context}'s resources: the per-app locale on API 33+
+     * or the wrapped locale below 33, falling back to {@link Locale#getDefault()}
+     * when the configuration has no locale. {@code Locale.getDefault()} alone is not
+     * reliable after a cold start because only an explicit change mirrors it.
+     */
+    @NonNull
+    public static Locale contextLocale(@Nullable Context context) {
+        Resources resources = context == null ? null : context.getResources();
+        Configuration config = resources == null ? null : resources.getConfiguration();
+        LocaleList locales = config == null ? null : config.getLocales();
+        return locales != null && !locales.isEmpty() ? locales.get(0) : Locale.getDefault();
     }
 
     /**

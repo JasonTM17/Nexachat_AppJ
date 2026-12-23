@@ -12,6 +12,7 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.List;
 import java.util.Set;
+import java.io.IOException;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -56,6 +57,39 @@ public final class BlockedUsersViewModelTest {
         assertEquals(1, state.getItems().size());
         assertEquals("u2", state.getItems().get(0).userId());
         assertEquals("u1", repository.unblockedId);
+    }
+
+    @Test
+    public void failedUnblockRestoresTheRowInPlaceAndSurfacesOneShotError() {
+        repository.failUnblock = true;
+
+        viewModel.unblock("u1");
+
+        BlockedUsersViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals("failed unblock must restore the still-blocked row", 2, state.getItems().size());
+        assertEquals("u1", state.getItems().get(0).userId());
+        assertEquals("u2", state.getItems().get(1).userId());
+        assertTrue("failure must surface the snackbar error flag", state.isError());
+        assertFalse("no full-screen reload spinner may replace the list", state.isLoading());
+        assertTrue("next cursor must survive the rollback", state.hasMore());
+
+        viewModel.consumeError();
+        assertFalse(viewModel.getUiState().getValue().isError());
+        assertEquals(2, viewModel.getUiState().getValue().getItems().size());
+    }
+
+    @Test
+    public void unblockingWhileAPageLoadsClearsTheInvalidatedLoadingFlag() {
+        SingleSubject<BlockedPage> page2 = SingleSubject.create();
+        repository.nextPage = page2;
+        viewModel.loadMore();
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+
+        viewModel.unblock("u1");
+
+        BlockedUsersViewModel.UiState state = viewModel.getUiState().getValue();
+        assertFalse("ignored page response must not leave loading stuck true", state.isLoading());
+        assertEquals(1, state.getItems().size());
     }
 
     @Test
@@ -108,6 +142,7 @@ public final class BlockedUsersViewModelTest {
 
     private static final class FakeRepository implements SafetyRepository {
         String unblockedId;
+        boolean failUnblock;
         Single<BlockedPage> nextPage;
 
         @Override public Completable blockUser(String userId) {
@@ -116,7 +151,9 @@ public final class BlockedUsersViewModelTest {
 
         @Override public Completable unblockUser(String userId) {
             unblockedId = userId;
-            return Completable.complete();
+            return failUnblock
+                    ? Completable.error(new IOException("offline"))
+                    : Completable.complete();
         }
 
         @Override public Single<Boolean> blockStatus(String userId) {

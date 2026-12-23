@@ -52,6 +52,27 @@ public final class FormSheetKeyboardContractTest {
     }
 
     @Test
+    public void everyTextEntryBottomSheetAvoidsDoubleImePadding() throws Exception {
+        String[] sheets = {
+                "com/nexachat/feature/safety/ReportSheetFragment.java",
+                "com/nexachat/feature/scheduled/ScheduleSendSheet.java",
+                "com/nexachat/feature/chat/SharedContentSheet.java",
+                "com/nexachat/feature/chat/map/LocationPickerDialog.java"
+        };
+        for (String relative : sheets) {
+            String sheet = read(relative);
+            assertTrue(relative + " must extend the resizing sheet scaffold",
+                    sheet.contains("extends NexaBottomSheetFragment"));
+            assertTrue(relative + " must keep system-bar padding for its resizing window",
+                    sheet.contains("ImeInsets.applySystemBarBottomPadding("));
+            assertFalse(relative + " must not add ime() padding on top of SOFT_INPUT_ADJUST_RESIZE",
+                    sheet.contains("applySheetInsets("));
+            assertFalse(relative + " must not call applyBottomPadding directly",
+                    sheet.contains("ImeInsets.applyBottomPadding("));
+        }
+    }
+
+    @Test
     public void bottomOffsetUsesTheLargerOfTheBarAndTheKeyboard() {
         assertTrue(ImeInsets.bottomOffset(12, 48, 0) == 60);
         assertTrue(ImeInsets.bottomOffset(12, 48, 320) == 332);

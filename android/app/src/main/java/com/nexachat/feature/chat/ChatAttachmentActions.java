@@ -9,11 +9,13 @@ import android.provider.ContactsContract;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.fragment.app.Fragment;
+import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.PhoneNormalizer;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
@@ -37,6 +39,7 @@ final class ChatAttachmentActions {
     private final java.util.function.BiConsumer<String, String> openInFullApp;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private FragmentChatBinding binding;
+    private boolean contactChatInFlight;
 
     ChatAttachmentActions(Fragment fragment, FragmentChatBinding binding, ChatViewModel viewModel,
             ChatFeedback feedback, ContactsRepository contactsRepository,
@@ -55,6 +58,7 @@ final class ChatAttachmentActions {
     }
 
     void detach() {
+        contactChatInFlight = false;
         subscriptions.dispose();
         binding = null;
     }
@@ -123,13 +127,15 @@ final class ChatAttachmentActions {
     }
 
     void onMessageContact(@NonNull SharedContent.Contact contact) {
-        if (!fragment.isAdded()) {
+        if (!fragment.isAdded() || contactChatInFlight) {
             return;
         }
+        contactChatInFlight = true;
         subscriptions.add(contactsRepository.openDirectConversation(null, contact.getPhone())
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> {
+                    contactChatInFlight = false;
                     if (!fragment.isAdded()) {
                         return;
                     }
@@ -142,16 +148,27 @@ final class ChatAttachmentActions {
                         }
                         Bundle args = new Bundle();
                         args.putString("conversationId", resolvedConversationId);
+                        if (fragment.isStateSaved()) {
+                            return;
+                        }
+                        NavController nav;
                         try {
-                            NavHostFragment.findNavController(fragment)
-                                    .navigate(R.id.chatFragment, args);
-                        } catch (RuntimeException ignored) {
+                            nav = NavHostFragment.findNavController(fragment);
+                        } catch (IllegalStateException | IllegalArgumentException noNavHost) {
+                            openInFullApp.accept(resolvedConversationId, null);
+                            return;
+                        }
+                        if (!SafeNavigation.navigateIfAt(
+                                nav, R.id.chatFragment, R.id.chatFragment, args, null)
+                                && nav.getCurrentDestination() != null
+                                && nav.getCurrentDestination().getId() == R.id.chatFragment) {
                             openInFullApp.accept(resolvedConversationId, null);
                         }
                     } else {
                         feedback.showComposerSnackbar(R.string.error_generic);
                     }
                 }, error -> {
+                    contactChatInFlight = false;
                     if (fragment.isAdded()) {
                         feedback.showComposerSnackbar(R.string.error_generic);
                     }
@@ -207,12 +224,26 @@ final class ChatAttachmentActions {
             args.putParcelableArrayList("mediaItems", mediaItems);
             args.putInt("initialIndex", initialIndex);
         }
+        if (fragment.isStateSaved()) {
+            return;
+        }
+        NavController nav;
         try {
-            NavHostFragment.findNavController(fragment).navigate(R.id.mediaViewerFragment, args);
-        } catch (RuntimeException ignored) {
+            nav = NavHostFragment.findNavController(fragment);
+        } catch (IllegalStateException | IllegalArgumentException noNavHost) {
             if (binding != null) {
                 feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
             }
+            return;
+        }
+        // Repeat taps must not push a second media viewer; only a real failure on
+        // the chat destination surfaces the generic error.
+        if (!SafeNavigation.navigateIfAt(
+                nav, R.id.chatFragment, R.id.mediaViewerFragment, args, null)
+                && nav.getCurrentDestination() != null
+                && nav.getCurrentDestination().getId() == R.id.chatFragment
+                && binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
         }
     }
 

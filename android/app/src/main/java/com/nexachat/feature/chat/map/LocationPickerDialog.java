@@ -17,6 +17,7 @@ import com.nexachat.databinding.ItemPlaceResultBinding;
 import com.nexachat.feature.chat.CurrentLocationFetcher;
 import com.nexachat.feature.chat.LocationPickerRules;
 import com.nexachat.feature.chat.SharedContent;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -102,7 +103,9 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         super.onViewCreated(view, savedInstanceState);
         Bundle args = getArguments();
         endToEndEncrypted = args != null && args.getBoolean(ARG_E2EE, false);
-        applySheetInsets(view);
+        // SOFT_INPUT_ADJUST_RESIZE handles the search keyboard; ime() padding on top
+        // would double-lift the map and push the share actions off-screen.
+        ImeInsets.applySystemBarBottomPadding(view);
         boolean mapTilesAllowed = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
         if (mapTilesAllowed) {
             binding.pickerMap.setTileSource(TileSourceFactory.MAPNIK);

@@ -25,6 +25,7 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.ui.SummaryUiRules;
 import com.nexachat.databinding.BottomSheetSummaryBinding;
 import com.nexachat.summary.AiConsentRepository;
@@ -41,7 +42,6 @@ import com.nexachat.summary.SummaryViewModel;
 import com.nexachat.summary.SummaryViewModel.Mode;
 import dagger.hilt.android.AndroidEntryPoint;
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 import javax.inject.Inject;
 
@@ -485,7 +485,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         // Explicit choices use the actual result language for headings, including local fallback.
         boolean followApp = viewModel.language() == SummaryLanguage.AUTO
                 || summary.getLanguage() == SummaryLanguage.AUTO;
-        return SummaryTextFormatter.toShareText(summary, followApp ? Locale.getDefault() : null);
+        return SummaryTextFormatter.toShareText(summary,
+                followApp ? AppLocaleManager.contextLocale(requireContext()) : null);
     }
 
     private String languageName(SummaryLanguage language) {
@@ -648,7 +649,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         SummaryPeriod period = summary.getPeriod();
         String dateLabel = period == null
                 ? null
-                : SummaryHeaderText.dateLabel(period.getDate(), Locale.getDefault());
+                : SummaryHeaderText.dateLabel(period.getDate(),
+                        AppLocaleManager.contextLocale(requireContext()));
         String zone = period == null ? null : period.getTimeZone();
         String processor = null;
         if (SummaryUiRules.shouldShowEngineBadge(summary.getGeneratedBy())) {

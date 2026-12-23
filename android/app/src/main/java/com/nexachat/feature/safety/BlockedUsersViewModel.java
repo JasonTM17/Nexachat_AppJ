@@ -100,20 +100,61 @@ public final class BlockedUsersViewModel extends ViewModel {
         if (state == null) {
             return;
         }
-        listGeneration++;
+        int removedIndex = -1;
+        SafetyRepository.BlockedUser removed = null;
         List<SafetyRepository.BlockedUser> remaining = new ArrayList<>();
         for (SafetyRepository.BlockedUser row : state.items) {
-            if (!userId.equals(row.userId())) {
+            if (userId.equals(row.userId())) {
+                removed = row;
+                removedIndex = remaining.size();
+            } else {
                 remaining.add(row);
             }
         }
-        // The error flag is one-shot: an unblock must not re-publish a stale
-        // failure right after its own success snackbar.
-        uiState.setValue(new UiState(remaining, state.loading, false, state.nextCursor));
+        if (removed == null) {
+            return;
+        }
+        listGeneration++;
+        // Invalidated page loads never deliver a completion, so drop the spinner
+        // instead of leaving loading=true forever. The cursor stays for a retry.
+        uiState.setValue(new UiState(remaining, false, false, state.nextCursor));
+        SafetyRepository.BlockedUser failedRow = removed;
+        int failedIndex = removedIndex;
         disposables.add(safetyRepository.unblockUser(userId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> unblockedEvent.setValue(userId), ignored -> refresh()));
+                .subscribe(() -> unblockedEvent.setValue(userId),
+                        ignored -> restoreAfterFailedUnblock(failedRow, failedIndex)));
+    }
+
+    /**
+     * A failed unblock restores the optimistically removed row in place and
+     * raises the one-shot error flag so the screen shows a failure snackbar
+     * instead of silently flashing a full reload.
+     */
+    private void restoreAfterFailedUnblock(
+            @NonNull SafetyRepository.BlockedUser removed, int originalIndex) {
+        UiState state = uiState.getValue();
+        if (state == null) {
+            return;
+        }
+        List<SafetyRepository.BlockedUser> restored = new ArrayList<>(state.items.size() + 1);
+        boolean present = false;
+        for (SafetyRepository.BlockedUser row : state.items) {
+            if (removed.userId().equals(row.userId())) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            int insertAt = Math.max(0, Math.min(originalIndex, state.items.size()));
+            restored.addAll(state.items.subList(0, insertAt));
+            restored.add(removed);
+            restored.addAll(state.items.subList(insertAt, state.items.size()));
+        } else {
+            restored.addAll(state.items);
+        }
+        uiState.setValue(new UiState(restored, state.loading, true, state.nextCursor));
     }
 
     public void refresh() {

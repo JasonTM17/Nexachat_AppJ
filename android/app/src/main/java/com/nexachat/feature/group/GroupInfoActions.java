@@ -11,6 +11,8 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
+import androidx.navigation.NavDestination;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -18,6 +20,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentGroupDetailBinding;
@@ -63,6 +66,8 @@ final class GroupInfoActions {
         ui.joinCall.setOnClickListener(v -> GroupCallActivity.start(
                 context, conversationId, joinAsVideo()));
         ui.searchTile.setOnClickListener(v -> {
+            // A double tap must not pop again past the chat screen.
+            if (!onGroupDetailDestination()) return;
             fragment.getParentFragmentManager().setFragmentResult(
                     "groupSearch:" + conversationId, new Bundle());
             NavHostFragment.findNavController(fragment).navigateUp();
@@ -154,7 +159,22 @@ final class GroupInfoActions {
     private void open(int destination) {
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(fragment).navigate(destination, args);
+        // Repeat taps on a tile must not push a second copy of the destination.
+        SafeNavigation.navigateIfAt(fragment, R.id.groupDetailFragment, destination, args);
+    }
+
+    /** True only while this helper's group-detail destination is current and attached. */
+    private boolean onGroupDetailDestination() {
+        if (!fragment.isAdded() || fragment.isStateSaved()) {
+            return false;
+        }
+        try {
+            NavController nav = NavHostFragment.findNavController(fragment);
+            NavDestination current = nav.getCurrentDestination();
+            return current != null && current.getId() == R.id.groupDetailFragment;
+        } catch (IllegalStateException noNavHost) {
+            return false;
+        }
     }
 
     private void enableSettings() {
@@ -338,6 +358,7 @@ final class GroupInfoActions {
         pinDialog = dialogs.track(new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.group_pins_label)
                 .setItems(labels, (dialog, index) -> {
+                    if (!onGroupDetailDestination()) return;
                     Bundle result = new Bundle();
                     result.putString("messageId", pins.get(index).getId());
                     fragment.getParentFragmentManager().setFragmentResult("groupPin:" + conversationId, result);
