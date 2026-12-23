@@ -1,5 +1,124 @@
 # Testing
 
+## Phase 3: BotFather and external bot delivery
+
+Phase 3 adds the owner BotFather API, the isolated Bot API, authoritative
+commands, exclusive polling/webhooks, encrypted webhook secrets and the Android
+My Bots/conversation discovery flow. Plan 03-19 changes examples, docs and
+configuration only; it adds no production code. Use JDK 23 with server target
+21, the existing Maven/Gradle stack and the owned disposable PostgreSQL 16 test
+instance on `127.0.0.1:55448` (`nexachat_test`/`nexachat`; never a production
+database). Preserve Maven heap bounds: `MAVEN_OPTS='-Xmx1024m
+-XX:ActiveProcessorCount=2'`, test fork
+`-DargLine='-Xmx768m -XX:MaxMetaspaceSize=384m -XX:ActiveProcessorCount=2'`,
+`-DforkCount=1 -DreuseForks=false`; split Spring context batches and avoid
+stacking a third native-heavy context. Stop idle daemons on page-file/memory
+errors and retry; never skip or weaken a test.
+
+### Scoped commands
+
+```bash
+# Runnable examples (stdlib only; loopback/injected transports, no real bot)
+python -m unittest discover -s tools/bot-examples -p test_bot_examples.py -v
+python tools/bot-examples/polling_bot.py --help
+python tools/bot-examples/webhook_bot.py --help
+
+# Static contracts
+python tools/checks/check-api-contract.py
+python tools/checks/check-markdown-links.py
+python tools/checks/check-android-strings.py
+python tools/checks/check-botfather-ui-contract.py
+
+# Android focused JVM + debug APK (Git Bash; run via cmd //c on Windows)
+cmd //c "android\gradlew.bat -p android :app:testDebugUnitTest --tests com.nexachat.feature.bot.* --tests com.nexachat.feature.bot.owner.* :app:assembleDebug --console=plain"
+
+# Server unit/integration gates (set IT_DB_URL/user/password to the owned test DB)
+MAVEN_OPTS='-Xmx1024m -XX:ActiveProcessorCount=2' mvn -B -f server/pom.xml \
+  '-Dtest=BotCommandsTest,BotCommandRouterTest,BotPollingServiceTest,BotOwnerServiceTest,BotTokenSecurityTest,BotMessageDispatchTest' \
+  '-Dit.test=BotOwnerFlowIT,BotDiscoveryIT,ExternalBotFlowIT,ExternalBotConcurrencyIT,ExternalBotAdmissionIT,ExternalBotLifecycleIT,BotWebhookControlIT,BotWebhookDeliveryIT,BotWebhookConcurrencyIT' \
+  '-DargLine=-Xmx768m -XX:MaxMetaspaceSize=384m -XX:ActiveProcessorCount=2' \
+  '-DforkCount=1' '-DreuseForks=false' verify
+```
+
+The examples cover every Bot API method/path/header/body, exact envelopes,
+mode errors, invalid secrets, header/body bounds, returned-prefix terminal
+gaps, unprocessed-row ACK blocking, lost response, restart replay, durable
+webhook before 2xx, duplicate delivery, background worker dedup and
+secret/token log redaction. Server tests cover current PostgreSQL races and
+policy/lifecycle behavior (see
+[botfather-external-bots.md](../architecture/botfather-external-bots.md)).
+The server command above is the documented scoped suite; 03-19 did not rerun
+the server ITs because it changes no server source (current preserved backend
+reports remain under their `nexachat-botfather-03-01..18` evidence roots).
+Android tests cover discovery/installed/slash state, owner token/secret
+receipt/editor guards, repository/view-model scopes and owner/chat integration.
+
+### Current evidence (2026-12-23)
+
+Evidence root for 03-19:
+`C:\Users\ADMIN\AppData\Local\Temp\nexachat-botfather-03-19-01a29cc3`.
+Raw commands, exit codes, logs and copied XML/APK metadata are stored per run.
+
+| Gate | Result | Evidence |
+|---|---|---|
+| `tools/bot-examples` contract tests | PASS exit 0; 25 tests, 0 failures/errors/skips | `task1-unittest-command.txt`, `task1-unittest.log`, `task1-unittest-exit.txt` |
+| `polling_bot.py --help`, `webhook_bot.py --help` | PASS exit 0 both | `task1-polling-help-*`, `task1-webhook-help-*` |
+| `check-markdown-links.py` | PASS exit 0; 363 relative links in 180 Markdown files (final run) | `task2-markdown-links-final.log`, `task2-markdown-links-final-exit.txt` |
+| `check-android-strings.py` | PASS exit 0; no issues in `android/app/src/main/res` | `task2-android-strings-*` |
+| `check-botfather-ui-contract.py` | PASS exit 0; 765 checks | `task2-botfather-ui-*` |
+| Android focused JVM + debug APK | PASS exit 0; BUILD SUCCESSFUL in 32s; 13 XML reports, 145 tests, 0 failures/0 errors/0 skipped; APK 49,048,232 bytes, SHA-256 `6919ef36df1f4138e5a36aa08f3d7d398b0c9d9491f4bb0bb59ff061235e4175` (unchanged; Gradle reported packaging UP-TO-DATE) | `task2-gradle-command.txt`, `task2-gradle.log`, `task2-gradle-exit.txt`, `task2-gradle/` (XML + `apk-output-metadata.json`) |
+| `check-api-contract.py` | **BLOCKED exit 1**: 267 controller routes vs 258 contract entries, 0 stale, 9 missing — all nine are `TRACE /api/v1/bot-api/*`. The static `DOC_ROUTE` regex accepts GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS but not TRACE, while `BotApiController.rejectMethod` maps `RequestMethod.TRACE`; no documentation line can satisfy the checker. The nine TRACE lines are documented in `api-contract.md`; a one-line checker extension (add `TRACE` to `DOC_ROUTE`) is required outside 03-19's owned files. | `task2-api-contract-command.txt`, `task2-api-contract.log`, `task2-api-contract-exit.txt` |
+
+Android passing classes (13): `BotsViewModelTest` 27,
+`SlashCommandRulesTest` 12, `BotCommandsEditorRulesTest` 9,
+`BotOwnerIntegrationTest` 4, `BotOwnerUiActionsTest` 13, `BotTokenReceiptTest`
+10, `FreshTokenEventTest` 4, `MyBotsRepositoryTest` 15, `MyBotsViewModelTest`
+22, `TokenClipboardGuardTest` 8, `TokenWindowGuardTest` 9,
+`WebhookSecretDraftTest` 6, `WebhookSecretEditorGuardTest` 6 = 145 tests.
+The debug APK is `D:/@University/Nexachat_AppJ/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+### Failure and recovery history
+
+- **03-19 development fix (not counted as coverage):** the first local
+  `unittest` development run failed with 18 teardown errors because SQLite
+  connections were not explicitly closed and held temp files on Windows. The
+  examples now close every connection in a context manager; the recorded final
+  gate passed 25 tests. The pre-evidence failed run was not preserved as a gate.
+- **03-19 API contract blocker (preserved):** see the table above; the failure
+  log is saved separately and not counted as a pass.
+- **Prior server/Android recovery (preserved under earlier roots):** 03-18
+  admission IT attempt 1 failed on a fixture username not ending in `bot` plus
+  metadata-version expectation; 03-18 Gradle attempt 1 failed test compilation
+  because `MyBotsViewModel.loadMore()` returns void; 03-17 Gradle attempts
+  included a wrong CLI resolution and `Discovery.hasNextCursor()` compile fix;
+  earlier plans recorded their own failed attempts separately. Those failures
+  were fixed in tests/fixtures only and are not counted as extra coverage or as
+  passed gates.
+- No fork JVM crash, page-file/Gradle memory error, skipped/weakened test or
+  package-manager install occurred in 03-19.
+
+### Pending runtime/device limits
+
+Both `02-UAT.md` groups remain **pending**, not passed. No device/emulator/AVD
+is available in this workspace. The following Phase 3 device flows are also
+pending runtime acceptance and are not certified by source checks, JVM tests or
+the debug APK:
+
+- EN/VI and light/night appearance, portrait and landscape layout;
+- IME/keyboard placement, 200% font scale and long/Unicode message text;
+- TalkBack/DPAD focus, selection, announcements and touch-target behavior;
+- state restoration across rotation/process death, session switching and
+  backgrounding;
+- token receipt/clipboard 120s cleanup, window/secret-editor background
+  scrubbing and no-restore/no-log behavior on a device;
+- real backend flows: owner create/rotate/reconcile, discovery/installed
+  metadata refresh, poll and webhook delivery, block/E2EE/unavailable states.
+
+No screenshots, certification, deployment, push, PR or real messages were
+produced. Device acceptance must remain pending until a real device/emulator
+run records results; do not treat this document or the APK as a device pass or
+claim a future code review passed.
+
 ## Bots + Slash Commands
 
 The feature uses synthetic users and the disposable PostgreSQL integration-test

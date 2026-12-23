@@ -26,7 +26,9 @@
 | [Calls](#calls--apiv1calls-and-apiv1conversations) | `/api/v1/calls` | ICE configuration, direct call history, and WebRTC signaling integration |
 | [Conversation Summary](#conversation-summary-api) | `/api/v1/conversations/{id}/summary` | Consent-gated catch-up summary (local extractive & OpenAI-compatible LLM) |
 | [Conversation Ask (RAG)](#conversation-ask-api-rag) | `/api/v1/conversations/{id}/ask` | Hybrid retrieval-augmented chat QA with citation validation and local lexical fallback |
-| [Bots and slash commands](#bots-and-slash-commands) | `/api/v1/bots`, `/api/v1/conversations/{id}/bots` | Built-in bot discovery, per-chat installation and durable command replies |
+| [Bots and slash commands](#bots-and-slash-commands) | `/api/v1/bots`, `/api/v1/conversations/{id}/bots` | Built-in and external bot catalog/discovery, per-chat installation, authoritative commands and durable command replies |
+| [BotFather owner API](#botfather-owner-api--apiv1botsme) | `/api/v1/bots/me` | Owner-managed bot profiles, commands, one-time tokens, rotate/revoke/delete and delivery control |
+| [Bot API](#bot-api--apiv1bot-api) | `/api/v1/bot-api` | Isolated bot-token `getMe`/`getUpdates`/`sendMessage`/command/webhook POST methods |
 | [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak) | `/api/v1/streaks`, `/api/v1/conversations/{id}/streak` | Direct-chat streaks, per-user check-in streak, opt-in daily reminder push |
 | [Public feed](#public-feed--apiv1feed) | `/api/v1/feed` | Plaintext public posts, image upload, comments, emoji reactions, feed reporting |
 | [Admin feed moderation](#admin-feed-moderation--apiv1adminfeed) | `/api/v1/admin/feed` | Report queue and hide/unhide/resolve actions for feed posts and comments |
@@ -67,6 +69,8 @@ Android client can consume the API but no dedicated screen is merged into
 | Chat streaks and check-in streak | V42 | Shipped — inbox streak badges, settings `streakReminders` toggle | `StreakFlowIT`, `StreakRulesTest`, `StreakServiceTest`, Android streak suites |
 | Public feed | V43 | Shipped — feed tab, composer, comments, reactions, report action; admin `/feed` moderation page | `FeedFlowIT`, `FeedAdminFlowIT`, `FeedRetentionIT`, admin-web `feed.test.tsx` |
 | Bots and slash commands | V47–V48 | Shipped — chat Bots sheet, installation/help and qualified composer suggestions | `BotCommandsTest`, `BotFlowIT`, `BotConcurrencyIT`, Android `BotsViewModelTest`, `SlashCommandRulesTest` |
+| Dynamic external bots / BotFather | V49 | Shipped — Profile → My Bots create/list/manage, command editor, delivery/webhook secret editor; conversation Installed/Discover; discovery and installed metadata refetch on owner save/resume | `BotOwnerServiceTest`, `BotTokenSecurityTest`, `BotOwnerFlowIT`, `BotDiscoveryIT`, `BotPollingServiceTest`, `ExternalBotConcurrencyIT`, `ExternalBotFlowIT`, `ExternalBotAdmissionIT`, `ExternalBotLifecycleIT`, `BotWebhookControlIT`, `BotWebhookDeliveryIT`, `BotWebhookConcurrencyIT`, `BotCommandRouterTest`, Android `BotsViewModelTest`, `MyBots*`, `BotCommandsEditorRulesTest`, `BotTokenReceiptTest`, `BotOwnerIntegrationTest` |
+| External Bot API and runnable examples | V49 | n/a (external client; owner UI above) | `tools/bot-examples/test_bot_examples.py`, `ExternalBotFlowIT`, `ExternalBotLifecycleIT` |
 
 ## Migration history
 
@@ -118,27 +122,139 @@ Android client can consume the API but no dedicated screen is merged into
 | V44 | `V44__streak_contiguous_run_floors.sql` | Per-side contiguous-run floor columns (`low_cont`/`high_cont`, `open_cont`/`sent_cont`) on the streak tables so late-arriving records can still complete a streak day. |
 | V47 | `V47__conversation_bots.sql` | Suspended credential-free built-in bot identities, narrow credential constraints and per-conversation bot installation. |
 | V48 | `V48__bot_membership_boundary.sql` | Durable exclusion of built-in bot identities from the human membership roster. |
+| V49 | `V49__dynamic_bot_registry.sql` | `users.account_kind` HUMAN/BOT, dynamic `bots`/`bot_commands` registry, installation/membership epochs, durable `bot_updates`/`bot_delivery`/`bot_credential_operations` and generic BOT-reference triggers. |
 
 ## Bots and slash commands
 
-See [Bots + Slash Commands](bots-slash-commands.md) for command examples, routing,
-the durable reply transaction and built-in extension constraints. All routes use
-the regular JWT; conversation reads require membership, and group mutations
-require current ADMIN role. Direct members can manage bots. Encrypted chats and
-the caller's own block are unavailable; a peer's private block is not disclosed.
+See [Bots + Slash Commands](bots-slash-commands.md) for built-in usage,
+dynamic discovery/commands and routing, and
+[BotFather and external bot delivery](botfather-external-bots.md) for the full
+owner/Bot API, schema, locks, delivery transport and configuration contract. All
+routes in this section use the regular human JWT; conversation reads require
+membership, and group mutations require current ADMIN role. Direct members can
+manage bots. Encrypted chats and the caller's own block are unavailable; a
+peer's private block is not disclosed.
 
 | Endpoint | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/v1/bots` | user | — | `200` `BotDto[]` | 401 |
-| `GET /api/v1/conversations/{conversationId}/bots` | member | — | `200` `ConversationBotsDto` | 401/403 · 404 |
-| `PUT /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent enable) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
-| `DELETE /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent disable) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
+| `GET /api/v1/bots` | user | — | `200` `BotDto[]` (≤50; available built-ins first, then `(username,id)`) | 401 |
+| `GET /api/v1/bots/discover` | user | Query `q?` (username prefix 0–32), `limit?` (1–50, default 20), `cursor?` (opaque, bound to normalized `q`) | `200` `BotPage{items,nextCursor}` keyset `(username,id)` | 400 `VALIDATION_FAILED` · 401 |
+| `GET /api/v1/conversations/{conversationId}/bots` | member | — | `200` `ConversationBotsDto` (complete confirmed installed + uninstalled built-in profiles) | 401/403 · 404 |
+| `PUT /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent enable; ≤32 installs) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
+| `DELETE /api/v1/conversations/{conversationId}/bots/{username}` | member; group ADMIN | — | `200` `ConversationBotsDto` (idempotent disable; unavailable rows removable) | 401/403 · 404 · `VALIDATION_FAILED` 400 · `E2EE_AI_UNAVAILABLE` / `BLOCKED` |
 
-`BotDto = {id, username, displayName, description, installed, commands}` where
-commands contain `{command, description, usage}`. `ConversationBotsDto =
-{bots, canManage, available, unavailableReason}` contains the whole catalog and
-confirmed installation flags. No new send endpoint is added: slash commands use
-the existing REST/STOMP message transports.
+`BotDto = {id, username, displayName, description, installed, kind, enabled,
+metadataVersion, commands}` where commands contain `{command, description,
+usage}`; `kind` is `BUILTIN`/`EXTERNAL`. `BotPage = {items, nextCursor}`.
+`ConversationBotsDto = {bots, canManage, available, unavailableReason}` contains
+the complete confirmed installed set plus uninstalled built-in profiles, not a
+first discovery page. Discovery pages never replace installed state or slash
+suggestions. No new send endpoint is added: slash commands use the existing
+REST/STOMP message transports, and external replies use the Bot API below.
+External bots, command definitions and updates live in Flyway V49 (see
+[migration history](#migration-history)).
+
+## BotFather owner API — `/api/v1/bots/me`
+
+Human-JWT, camelCase DTOs, no-store responses. The current active HUMAN owner is
+re-checked under locks; other-owner, built-in or deleted bots return `404
+BOT_NOT_FOUND`. Only create/rotate return a raw token (`FreshBotCredential`),
+once, with `Idempotency-Key` UUID; replaying the same operation+fingerprint
+returns `409 TOKEN_ALREADY_ISSUED` with safe `details.botId`, a mismatched
+operation/fingerprint returns `409 BOT_IDEMPOTENCY_CONFLICT`, and lost receipts
+are reconciled by fetch plus an explicit new rotate. General bodies are bounded
+to 64 KiB; only `PUT /api/v1/bots/me/{id}/commands` accepts 512 KiB raw UTF-8 JSON
+(including whitespace/escapes). Token format is `nxb_<UUID>.<base64url-secret>`
+(SHA-256 stored, constant-time; no cache/JWT fallback). Delete revokes/fences,
+drops pending updates and clears webhook config/secret while keeping
+users/history/username. Rotate/revoke/delete increment credential/delivery
+generations and fence leases; revoke preserves pending.
+
+| Endpoint | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `GET /api/v1/bots/me` | owner JWT | Query `limit?` (1–50, default 20), `cursor?` | `200` `OwnerBotPage{items,nextCursor}` keyset `(createdAt,id)` | 400 `VALIDATION_FAILED` · 401 |
+| `POST /api/v1/bots/me` | owner JWT | `{username, displayName, description}` + `Idempotency-Key: <uuid>` | `201` `FreshBotCredential{bot,token,credentialGeneration}` | 400 · `409 BOT_USERNAME_TAKEN` · `409 TOKEN_ALREADY_ISSUED` · `409 BOT_IDEMPOTENCY_CONFLICT` · 429 |
+| `GET /api/v1/bots/me/{id}` | owner JWT | — | `200` `OwnerBotDto` | 401 · `404 BOT_NOT_FOUND` |
+| `PATCH /api/v1/bots/me/{id}` | owner JWT | `{displayName?, description?, enabled?}` | `200` `OwnerBotDto` | 400 · 401 · `404 BOT_NOT_FOUND` |
+| `PUT /api/v1/bots/me/{id}/commands` | owner JWT | `{commands:[{command, description, usageSuffix?}]}` (≤100; raw body ≤512 KiB) | `200` `CommandsDto{commands,metadataVersion}` (atomic replace) | 400 · 401 · 404 · 413 `PAYLOAD_TOO_LARGE` |
+| `POST /api/v1/bots/me/{id}/token/rotate` | owner JWT | — + `Idempotency-Key: <uuid>` | `200` `FreshBotCredential` | 400 · 401 · 404 · `409 TOKEN_ALREADY_ISSUED` · `409 BOT_IDEMPOTENCY_CONFLICT` |
+| `DELETE /api/v1/bots/me/{id}/token` | owner JWT | — | `200` `OwnerBotDto` (`credentialActive=false`) | 401 · `404 BOT_NOT_FOUND` |
+| `DELETE /api/v1/bots/me/{id}` | owner JWT | — | `204` empty | 401 · `404 BOT_NOT_FOUND` |
+| `PUT /api/v1/bots/me/{id}/webhook` | owner JWT | `{url, secretAction: KEEP\|REPLACE\|CLEAR, secretToken?, dropPendingUpdates=false}` | `200` `DeliveryDto` | 400 · 401 · 404 · `503 BOT_WEBHOOK_KEY_MISSING` |
+| `DELETE /api/v1/bots/me/{id}/webhook` | owner JWT | Query `dropPendingUpdates?` | `200` `DeliveryDto` (`mode=POLLING`) | 401 · 404 |
+| `GET /api/v1/bots/me/{id}/delivery` | owner JWT | — | `200` `DeliveryDto` (real READY/CLAIMED counts; safe error code) | 401 · 404 |
+
+`OwnerBotDto = {id, username, displayName, description, enabled, commands,
+metadataVersion, credentialActive, credentialGeneration, createdAt, delivery}`;
+`DeliveryDto = {mode, url, secretConfigured, pendingUpdateCount,
+inFlightCount, lastSuccessAt, lastErrorAt, lastErrorCode, nextRetryAt,
+generation}`. `OwnerBotPage = {items, nextCursor}`. Owner quota is 20
+non-deleted bots; username `^[a-z][a-z0-9_]{4,31}$` ending `bot`, immutable and
+unique including tombstones; `displayName` 1–60; `description` 0–512; command
+`^[a-z0-9_]{1,32}$`, description 1–256, `usageSuffix` ≤128, ≤100 unique rows.
+
+## Bot API — `/api/v1/bot-api`
+
+Isolated `@Order(1)` security chain authenticated **only** by exactly one
+`X-NexaChat-Bot-Token` header. `Authorization`, duplicate token headers and
+query/path credential keys are rejected with `401 BOT_TOKEN_INVALID`; the
+principal carries only `(botId, credentialGeneration)` and has no human
+JWT/STOMP privileges. Every method is POST JSON; all success/error responses
+are no-store. Envelopes: success `{ok:true,result}`; failure
+`{ok:false,error_code:HTTP,code,description,parameters?}` with the actual HTTP
+status and bounded `Retry-After`/`parameters.retry_after` for 429. `Update` and
+`BotMessage` are snake_case; int64 fields are JSON integers (JS clients use
+lossless parsing/`BigInt`). Unknown/camelCase/Telegram-only fields return
+`400 UNSUPPORTED_FIELD`; general bodies are ≤64 KiB and only `setMyCommands`
+accepts raw serialized UTF-8 JSON ≤512 KiB (524,288 bytes) before parsing.
+
+| Endpoint | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/bot-api/getMe` | bot token | `{}` | `200` `{id,username,display_name,is_bot:true,commands}` | 400 · 401 · 403 |
+| `POST /api/v1/bot-api/getUpdates` | bot token | `{offset?, limit? 1..100 default 100, timeout? 0..30 default 0}` | `200` `Update[]` ascending | 400 `BOT_OFFSET_INVALID` · 401 · 403 · 409 `BOT_WEBHOOK_ACTIVE` / `BOT_POLL_CONFLICT` / `BOT_DELIVERY_CHANGED` · 429 · 503 `BOT_DELIVERY_CAPACITY` |
+| `POST /api/v1/bot-api/sendMessage` | bot token | `{chat_id, text, source_update_id, reply_to_message_id, client_message_id}` (UUIDs/int64/text) | `200` `BotMessage` | 400 · 401 · 403 `BOT_UNAVAILABLE`/`BOT_CHAT_UNAVAILABLE` · 404 `BOT_SOURCE_NOT_FOUND` · 409 `BOT_IDEMPOTENCY_CONFLICT` · 429 |
+| `POST /api/v1/bot-api/setMyCommands` | bot token | `{commands:[{command,description,usage_suffix?}]}` (raw ≤512 KiB) | `200` `true` | 400 · 401 · 403 · 413 · 429 |
+| `POST /api/v1/bot-api/getMyCommands` | bot token | `{}` | `200` `[{command,description,usage_suffix}]` | 400 · 401 · 403 |
+| `POST /api/v1/bot-api/deleteMyCommands` | bot token | `{}` | `200` `true` | 400 · 401 · 403 · 429 |
+| `POST /api/v1/bot-api/setWebhook` | bot token | `{url, secret_token?, drop_pending_updates?}` | `200` `true` | 400 · 401 · 403 · 409 · 429 · 503 `BOT_WEBHOOK_KEY_MISSING` |
+| `POST /api/v1/bot-api/deleteWebhook` | bot token | `{drop_pending_updates?}` | `200` `true` | 400 · 401 · 403 · 409 · 429 |
+| `POST /api/v1/bot-api/getWebhookInfo` | bot token | `{}` | `200` `{url,pending_update_count,max_connections:1,last_error_date?,last_error_message?,secret_configured,generation}` | 400 · 401 · 403 |
+
+Every Bot API path is POST-only. Non-POST methods return the bot envelope
+`405 METHOD_NOT_ALLOWED`:
+
+| Path | Rejected methods |
+|---|---|
+| `/api/v1/bot-api/getMe` | `GET /api/v1/bot-api/getMe`, `HEAD /api/v1/bot-api/getMe`, `PUT /api/v1/bot-api/getMe`, `PATCH /api/v1/bot-api/getMe`, `DELETE /api/v1/bot-api/getMe`, `OPTIONS /api/v1/bot-api/getMe`, `TRACE /api/v1/bot-api/getMe` |
+| `/api/v1/bot-api/getUpdates` | `GET /api/v1/bot-api/getUpdates`, `HEAD /api/v1/bot-api/getUpdates`, `PUT /api/v1/bot-api/getUpdates`, `PATCH /api/v1/bot-api/getUpdates`, `DELETE /api/v1/bot-api/getUpdates`, `OPTIONS /api/v1/bot-api/getUpdates`, `TRACE /api/v1/bot-api/getUpdates` |
+| `/api/v1/bot-api/sendMessage` | `GET /api/v1/bot-api/sendMessage`, `HEAD /api/v1/bot-api/sendMessage`, `PUT /api/v1/bot-api/sendMessage`, `PATCH /api/v1/bot-api/sendMessage`, `DELETE /api/v1/bot-api/sendMessage`, `OPTIONS /api/v1/bot-api/sendMessage`, `TRACE /api/v1/bot-api/sendMessage` |
+| `/api/v1/bot-api/setMyCommands` | `GET /api/v1/bot-api/setMyCommands`, `HEAD /api/v1/bot-api/setMyCommands`, `PUT /api/v1/bot-api/setMyCommands`, `PATCH /api/v1/bot-api/setMyCommands`, `DELETE /api/v1/bot-api/setMyCommands`, `OPTIONS /api/v1/bot-api/setMyCommands`, `TRACE /api/v1/bot-api/setMyCommands` |
+| `/api/v1/bot-api/getMyCommands` | `GET /api/v1/bot-api/getMyCommands`, `HEAD /api/v1/bot-api/getMyCommands`, `PUT /api/v1/bot-api/getMyCommands`, `PATCH /api/v1/bot-api/getMyCommands`, `DELETE /api/v1/bot-api/getMyCommands`, `OPTIONS /api/v1/bot-api/getMyCommands`, `TRACE /api/v1/bot-api/getMyCommands` |
+| `/api/v1/bot-api/deleteMyCommands` | `GET /api/v1/bot-api/deleteMyCommands`, `HEAD /api/v1/bot-api/deleteMyCommands`, `PUT /api/v1/bot-api/deleteMyCommands`, `PATCH /api/v1/bot-api/deleteMyCommands`, `DELETE /api/v1/bot-api/deleteMyCommands`, `OPTIONS /api/v1/bot-api/deleteMyCommands`, `TRACE /api/v1/bot-api/deleteMyCommands` |
+| `/api/v1/bot-api/setWebhook` | `GET /api/v1/bot-api/setWebhook`, `HEAD /api/v1/bot-api/setWebhook`, `PUT /api/v1/bot-api/setWebhook`, `PATCH /api/v1/bot-api/setWebhook`, `DELETE /api/v1/bot-api/setWebhook`, `OPTIONS /api/v1/bot-api/setWebhook`, `TRACE /api/v1/bot-api/setWebhook` |
+| `/api/v1/bot-api/deleteWebhook` | `GET /api/v1/bot-api/deleteWebhook`, `HEAD /api/v1/bot-api/deleteWebhook`, `PUT /api/v1/bot-api/deleteWebhook`, `PATCH /api/v1/bot-api/deleteWebhook`, `DELETE /api/v1/bot-api/deleteWebhook`, `OPTIONS /api/v1/bot-api/deleteWebhook`, `TRACE /api/v1/bot-api/deleteWebhook` |
+| `/api/v1/bot-api/getWebhookInfo` | `GET /api/v1/bot-api/getWebhookInfo`, `HEAD /api/v1/bot-api/getWebhookInfo`, `PUT /api/v1/bot-api/getWebhookInfo`, `PATCH /api/v1/bot-api/getWebhookInfo`, `DELETE /api/v1/bot-api/getWebhookInfo`, `OPTIONS /api/v1/bot-api/getWebhookInfo`, `TRACE /api/v1/bot-api/getWebhookInfo` |
+
+TRACE is also rejected on every Bot API path (`405 METHOD_NOT_ALLOWED`, bot
+envelope):
+
+```text
+TRACE /api/v1/bot-api/getMe
+TRACE /api/v1/bot-api/getUpdates
+TRACE /api/v1/bot-api/sendMessage
+TRACE /api/v1/bot-api/setMyCommands
+TRACE /api/v1/bot-api/getMyCommands
+TRACE /api/v1/bot-api/deleteMyCommands
+TRACE /api/v1/bot-api/setWebhook
+TRACE /api/v1/bot-api/deleteWebhook
+TRACE /api/v1/bot-api/getWebhookInfo
+```
+
+Polling offset ACK, returned-prefix gap semantics, webhook URL/DNS/TLS policy,
+encrypted secrets, retry/lease/generation rules and the stable key are documented
+in [botfather-external-bots.md](botfather-external-bots.md). The Bot API is
+NexaChat-specific, not a complete Telegram API; unsupported fields are rejected
+rather than silently ignored.
 
 ## Operational notes
 
@@ -187,6 +303,12 @@ the existing REST/STOMP message transports.
 | `nexachat.retention.jobs.public-feed.enabled` | `false` | Opt-in hard-purge job for soft-deleted feed content and unbound images. |
 | `nexachat.retention.jobs.public-feed.retention-days` | `30` | Soft-deleted posts/comments are purged after this many days. |
 | `nexachat.retention.jobs.public-feed.unbound-hours` | `24` | Uploaded feed images never bound to a post are purged after this many hours. |
+| `NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY` | empty | Base64 of exactly 32 random bytes for AES-GCM webhook secret encryption; the same key on all replicas. Blank keeps polling/replies usable while webhook config returns `503 BOT_WEBHOOK_KEY_MISSING` and the worker fails closed; malformed supplied key fails startup. Never commit a real key. |
+| `nexachat.bot.delivery.dns.*` | threads 2, queue 16, timeout 2000 ms, max-answers 8 | Bounded public DNS resolution limits for webhook destinations. |
+| `nexachat.bot.delivery.http.*` | pool 1s, connect 2s, TLS 2s, read 4s, total 10s, concurrency 4, request 64 KiB, response 4 KiB, headers 16 KiB/64/8 KiB | Per-attempt outbound webhook limits. |
+| `nexachat.bot.delivery.worker.*` | lease 30s, retry-max 300s, ttl 24h, cleanup 200 | Webhook worker lease/retry/TTL/cleanup bounds. |
+| `nexachat.bot.delivery.encryption.key-version` | `1` | AAD key version bound to encrypted webhook secrets. |
+| `nexachat.bot.poll.refresh-ms` / `cleanup-ms` | `500` / `60000` | Polling refresh and bounded TTL cleanup cadence. |
 
 These keys are Spring properties; override them with the matching
 `NEXACHAT_*` environment variable (relaxed binding) or a profile-specific
@@ -212,6 +334,15 @@ These keys are Spring properties; override them with the matching
   gated.
 - **Recall:** 24-hour default window, inclusive boundary; a current group admin
   may recall any group message regardless of age.
+- **BotFather/external bots:** owner quota 20 bots; conversation install cap 32;
+  discovery `q` 0–32 chars and limit 1–50 (default 20); command defs ≤100 per bot
+  (`^[a-z0-9_]{1,32}$`, description 1–256 codepoints, suffix ≤128); update queue
+  cap 10,000/bot; TTL `min(source expiry, 24h)`; poll waiters 100; webhook one
+  in-flight/bot, global 4. Owner/bot general JSON body ≤64 KiB; command-only
+  `setMyCommands`/`PUT commands` raw UTF-8 JSON ≤512 KiB including whitespace
+  and escapes. Bot `sendMessage` text is 1–4096 Unicode codepoints and
+  attributed content ≤10,000 UTF-16 units. Webhook URLs ≤2048 chars on HTTPS
+  443/8443; webhook secret `[A-Za-z0-9_-]{1,256}`.
 
 ## Conventions
 
@@ -230,6 +361,11 @@ These keys are Spring properties; override them with the matching
   by design.
 - **Content type:** `application/json` unless noted (user/group avatars and
   attachments use `multipart/form-data`). Timestamps are ISO-8601 UTC (`Instant`).
+- **Bot API auth/envelope exception:** `/api/v1/bot-api/**` uses its own
+  isolated security chain with exactly one `X-NexaChat-Bot-Token` header (no
+  Bearer JWT) and the bot envelope `{ok:true,result}` /
+  `{ok:false,error_code,code,description,parameters?}`; every method is POST
+  snake_case. See [Bot API](#bot-api--apiv1bot-api).
 - **Error envelope** (all non-2xx responses):
 
   ```json
@@ -298,7 +434,23 @@ These keys are Spring properties; override them with the matching
 | `IDEMPOTENCY_KEY_REUSED` | 409 | Same `Idempotency-Key` reused for a different endpoint or payload |
 | `MIME_NOT_ALLOWED` | 415 | Uploaded bytes failed the magic-byte sniff |
 | `FILE_TOO_LARGE` | 413 | Upload exceeds the configured max size |
-| `PAYLOAD_TOO_LARGE` | 413 | JSON request body exceeds `nexachat.security.max-json-body-bytes` (default 1 MiB) |
+| `PAYLOAD_TOO_LARGE` | 413 | JSON request body exceeds `nexachat.security.max-json-body-bytes` (default 1 MiB); owner/bot JSON bodies use the stricter 64 KiB / 512 KiB command-only bounds |
+| `UNSUPPORTED_FIELD` | 400 | Strict owner/bot JSON contained an unknown field (including camelCase aliases in Bot API requests) |
+| `BOT_NOT_FOUND` | 404 | Owner bot id is absent, other-owner, built-in or deleted |
+| `BOT_USERNAME_TAKEN` | 409 | Bot username is already used (including tombstones) |
+| `TOKEN_ALREADY_ISSUED` | 409 | Same create/rotate operation id and fingerprint already issued a one-time token; reconcile and rotate explicitly |
+| `BOT_IDEMPOTENCY_CONFLICT` | 409 | Same idempotency key reused for a different operation/fingerprint or the same `client_message_id` with different reply content |
+| `BOT_TOKEN_INVALID` | 401 | Missing/malformed/revoked/stale bot token or invalid Bot API credential placement (generic) |
+| `BOT_UNAVAILABLE` | 403 | Bot disabled/deleted, owner inactive or suspended |
+| `BOT_SOURCE_NOT_FOUND` | 404 | Bot update/source is absent, recalled, edited, expired or otherwise ineligible |
+| `BOT_CHAT_UNAVAILABLE` | 403 | Conversation/E2EE/block/install is not available for this bot update (no peer-block detail) |
+| `BOT_OFFSET_INVALID` | 400 | `getUpdates` offset is negative or greater than `next_update_id + 1` |
+| `BOT_WEBHOOK_ACTIVE` | 409 | Polling requested while the bot is in WEBHOOK mode |
+| `BOT_POLL_CONFLICT` | 409 | Another poll lease is active for this bot |
+| `BOT_DELIVERY_CHANGED` | 409 | Delivery configuration/generation changed under an in-flight poll or claim |
+| `BOT_QUEUE_FULL` | 429 | Bot update queue reached the 10,000 pending cap |
+| `BOT_WEBHOOK_KEY_MISSING` | 503 | Webhook encryption key is not configured; webhook config/delivery fails closed |
+| `BOT_DELIVERY_CAPACITY` | 503 | Bounded poll waiter/delivery capacity is exhausted |
 | `RATE_LIMITED` | 429 | Per-user/IP rate limit exceeded |
 | `SIGN_IN_LOCKED` | 429 | The account's shared failed-sign-in budget is exhausted (`details.retryAfterSeconds`, `details.scope=account`); only possible for an account that exists |
 | `E2EE_DEVICE_CONFLICT` | 409 | Device id reused with a different key/owner, or the id was revoked |

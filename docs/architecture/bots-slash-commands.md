@@ -1,8 +1,9 @@
 # Bots + Slash Commands
 
-NexaChat provides two built-in bots in ordinary direct and group conversations.
-Users explicitly enable bots per chat; bots process slash commands rather than
-reading chat history. The Android interface is available in English and Vietnamese.
+NexaChat provides two built-in bots in ordinary direct and group conversations,
+plus owner-registered **external bots** through BotFather. Users explicitly
+enable bots per chat; bots process slash commands rather than reading chat
+history. The Android interface is available in English and Vietnamese.
 
 ## Use a bot
 
@@ -57,22 +58,34 @@ conversation state; group mutations additionally require current ADMIN role.
 
 | Method and route | Response |
 |---|---|
-| `GET /api/v1/bots` | `BotDto[]`; global catalog, `installed=false` |
+| `GET /api/v1/bots` | `BotDto[]`; legacy catalog capped at 50, built-ins first, `installed=false` |
+| `GET /api/v1/bots/discover?q=&limit=20&cursor=` | `BotPage{items,nextCursor}`; bounded username-prefix discovery |
 | `GET /api/v1/conversations/{conversationId}/bots` | `ConversationBotsDto` |
 | `PUT /api/v1/conversations/{conversationId}/bots/{username}` | `ConversationBotsDto` after enabling |
 | `DELETE /api/v1/conversations/{conversationId}/bots/{username}` | `ConversationBotsDto` after disabling |
 
 ```text
 BotDto: {id, username, displayName, description, installed,
-         commands: [{command, description, usage}]}
+         commands: [{command, description, usage}],
+         kind: BUILTIN|EXTERNAL, enabled, metadataVersion}
+BotPage: {items: BotDto[], nextCursor}
 ConversationBotsDto: {bots: BotDto[], canManage, available, unavailableReason}
 ```
 
-`bots` contains the full catalog with per-chat installation flags. An unavailable
-state has `available=false`, `canManage=false` and reason `E2EE` or `BLOCKED`.
-Existing typed errors include `NOT_MEMBER`, `NOT_ADMIN`, `E2EE_AI_UNAVAILABLE`,
-`BLOCKED` and `VALIDATION_FAILED` for an unknown bot. Membership and authorization
-remain authoritative even if a client holds an older state.
+`GET /api/v1/bots` orders available built-ins first (`helper_bot`, `dice_bot`)
+then other bots by `(username,id)`; `discover` uses keyset `(username,id)` with
+`q` prefix 0–32 characters and limit 1–50 (default 20). Discovery pages are
+independent and never replace the confirmed Installed state or slash
+suggestions. `ConversationBotsDto.bots` contains the complete confirmed
+installed set (up to 32 dynamic bots plus uninstalled built-in profiles), not
+only a first discovery page; installed unavailable rows remain removable.
+`kind`, `enabled` and `metadataVersion` are additive on `BotDto`; commands are
+read from the authoritative persistent definitions for both built-ins and
+external bots. An unavailable state has `available=false`, `canManage=false`
+and reason `E2EE` or `BLOCKED`. Existing typed errors include `NOT_MEMBER`,
+`NOT_ADMIN`, `E2EE_AI_UNAVAILABLE`, `BLOCKED` and `VALIDATION_FAILED` for an
+unknown bot or invalid discovery cursor. Membership and authorization remain
+authoritative even if a client holds an older state.
 
 ## Persistence and transaction contract
 
@@ -81,7 +94,11 @@ V47 seeds stable, suspended, credential-free bot identities and creates
 permit exactly these non-authenticating identities and forbid assigning them login
 credentials. V48 prevents bot IDs from entering `conversation_members`; public
 DIRECT/GROUP/invite relationship validation also rejects bot targets with typed
-errors. Enabling a bot never changes the two-human DIRECT roster.
+errors. V49 generalizes those constraints with immutable `users.account_kind`
+(`HUMAN`/`BOT`), the dynamic `bots`/`bot_commands` registry, installation and
+membership epochs, the durable update/delivery queues and generic BOT-reference
+triggers; see [botfather-external-bots.md](botfather-external-bots.md#data-model-flyway-v49).
+Enabling a bot never changes the two-human DIRECT roster.
 
 `MessageService.send` dispatches only newly inserted eligible human TEXT commands.
 Bounded handlers run inside that source transaction. The private reply writer
@@ -113,6 +130,42 @@ both revalidate scope, enabled bot and supported command before insertion. Recor
 edit, attachment, block/E2EE and argument-caret states suppress suggestions. The
 portrait/landscape panel uses accessible wrapping rows and a bounded viewport.
 
+## External bots and dynamic commands
+
+Phase 3 adds owner-registered external bots without changing the built-in
+handlers. See [BotFather and external bot delivery](botfather-external-bots.md)
+for the full owner API, Bot API, schema, locks, webhook transport/encryption and
+configuration contract.
+
+- A human owner manages bots under `/api/v1/bots/me` (create with a one-time
+  token, profile/`enabled`, atomic commands, rotate/revoke/delete, delivery
+  configuration). Bots are suspended credential-free BOT accounts with no human
+  membership, JWT or credential/roster access.
+- Commands saved by the owner or through Bot API `setMyCommands` are the same
+  persistent definitions consumed by catalog, Installed help, slash suggestions
+  and routing. `metadataVersion` bumps on replacement and drives client
+  invalidation; there are no per-keystroke server requests.
+- Conversation Installed/Discover use the additive `GET /api/v1/bots/discover`
+  and complete `ConversationBotsDto` metadata described above. Enabling a
+  discovered bot falls back to the confirmed installation mutation only when
+  the bot is absent from the current conversation DTO; the client then
+  invalidates/refetches once and never optimistically enables after a rejected
+  request.
+- External updates are created atomically with eligible human slash messages
+  and delivered by exclusive polling (`getUpdates` with returned-prefix offset
+  ACK) or signed public HTTPS webhooks (`setWebhook`/`deleteWebhook`/
+  `getWebhookInfo`), with durable retries, at-least-once delivery and
+  receiver-side dedup by `(bot_id, update_id)`. Replies use the restricted
+  normal writer and never grant human roster/read/streak/presence credit or
+  recurse into new updates.
+- Built-in command metadata is seeded in `bot_commands` and routes through the
+  existing bounded built-in handler path byte-for-byte. Mixed built-in/external
+  ambiguity or external guidance produces deterministic system notices rather
+  than impersonating an external bot.
+
+Runnable polling/webhook examples, including state/mode/dedup/security
+commands, are in [tools/bot-examples/README.md](../../tools/bot-examples/README.md).
+
 ## Extend the built-ins
 
 1. Add a stable UUID, username and command metadata to `BotCatalog`; add bounded
@@ -126,14 +179,21 @@ portrait/landscape panel uses accessible wrapping rows and a bounded viewport.
 4. Android reads the new metadata automatically; add localized UI copy only when
    introducing a new user-facing state.
 
-This feature hosts built-in handlers in NexaChat. Third-party webhooks, bot tokens,
-external hosting and a public Telegram-compatible Bot API are outside this scope.
+This feature hosts built-in handlers inside NexaChat. Third-party bots are
+registered through BotFather and run externally against the isolated NexaChat
+Bot API; the public surface is NexaChat-specific (UUID identities, snake_case
+POST methods) and is not a complete Telegram-compatible API. Telegram
+credentials are never reused. Deployment, publishing and real third-party
+messages remain out of scope for the repository checks.
 
 ## Verification
 
-See [testing.md](../quality/testing.md#bots--slash-commands) for runnable scoped
-commands and evidence. GSD plans/summaries are in
-`.planning/phases/02-bots-slash-commands/`. PostgreSQL tests use synthetic accounts
-and a private disposable database. JVM/build evidence does not establish device
-appearance or runtime keyboard, orientation, large-text, TalkBack/DPAD and restored
-sheet interaction; no device/emulator was available for those checks.
+See [testing.md](../quality/testing.md#phase-3-botfather-and-external-bot-delivery)
+for runnable scoped commands and evidence. GSD plans/summaries are in
+`.planning/phases/02-bots-slash-commands/` and
+`.planning/phases/03-botfather-and-external-bot-delivery/`. PostgreSQL tests use
+synthetic accounts and a private disposable database. JVM/build evidence does
+not establish device appearance or runtime keyboard, orientation, large-text,
+TalkBack/DPAD and restored sheet interaction; no device/emulator was available
+for those checks. Both `02-UAT.md` groups and the Phase 3 device flows remain
+pending runtime acceptance.
