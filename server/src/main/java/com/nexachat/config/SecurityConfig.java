@@ -5,9 +5,14 @@ import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.BcryptBoundedPasswordEncoder;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
+import com.nexachat.bot.security.BotTokenAuthFilter;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -51,19 +56,25 @@ public class SecurityConfig {
     private final RagStatsAuthorizationManager ragStatsAuthorizationManager;
     private final SecurityProperties securityProperties;
     private final AdminProperties adminProperties;
+    private final BotTokenAuthFilter botTokenAuthFilter;
+    private final ObjectMapper objectMapper;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
                           AuthSecurityErrorHandler securityErrorHandler,
                           SecurityHeadersFilter securityHeadersFilter,
                           RagStatsAuthorizationManager ragStatsAuthorizationManager,
                           SecurityProperties securityProperties,
-                          AdminProperties adminProperties) {
+                          AdminProperties adminProperties,
+                          BotTokenAuthFilter botTokenAuthFilter,
+                          ObjectMapper objectMapper) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.securityErrorHandler = securityErrorHandler;
         this.securityHeadersFilter = securityHeadersFilter;
         this.ragStatsAuthorizationManager = ragStatsAuthorizationManager;
         this.securityProperties = securityProperties;
         this.adminProperties = adminProperties;
+        this.botTokenAuthFilter = botTokenAuthFilter;
+        this.objectMapper = objectMapper;
     }
 
     @Bean
@@ -71,7 +82,50 @@ public class SecurityConfig {
         return new BcryptBoundedPasswordEncoder(new BCryptPasswordEncoder(12));
     }
 
+    /**
+     * Bot API has its own isolated servlet filter; preventing Boot's implicit
+     * filter auto-registration guarantees it only runs inside the ordered bot
+     * chain (never as an unauthenticated global filter).
+     */
     @Bean
+    public FilterRegistrationBean<BotTokenAuthFilter> botTokenAuthFilterRegistration(
+            BotTokenAuthFilter filter) {
+        FilterRegistrationBean<BotTokenAuthFilter> registration = new FilterRegistrationBean<>(filter);
+        registration.setEnabled(false);
+        return registration;
+    }
+
+    /**
+     * Order 1: isolated {@code /api/v1/bot-api} chain authenticated only by
+     * {@code X-NexaChat-Bot-Token} through {@link BotTokenAuthFilter}. No human
+     * JWT parsing or human authorities are installed here.
+     */
+    @Bean
+    @Order(1)
+    public SecurityFilterChain botApiSecurityFilterChain(HttpSecurity http) throws Exception {
+        http
+                .securityMatcher(BotTokenAuthFilter.BOT_API_PREFIX,
+                        BotTokenAuthFilter.BOT_API_PREFIX + "/**")
+                .csrf(csrf -> csrf.disable())
+                .cors(cors -> cors.disable())
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint((request, response, failure) ->
+                                BotTokenAuthFilter.writeError(response, objectMapper,
+                                        HttpServletResponse.SC_UNAUTHORIZED, "BOT_TOKEN_INVALID",
+                                        "Bot token is not valid"))
+                        .accessDeniedHandler((request, response, denied) ->
+                                BotTokenAuthFilter.writeError(response, objectMapper,
+                                        HttpServletResponse.SC_FORBIDDEN, "BOT_UNAVAILABLE",
+                                        "Bot is unavailable")))
+                .addFilterBefore(botTokenAuthFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterAfter(securityHeadersFilter, HeaderWriterFilter.class);
+        return http.build();
+    }
+
+    @Bean
+    @Order(2)
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .csrf(csrf -> csrf.disable())

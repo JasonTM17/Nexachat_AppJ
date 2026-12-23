@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.StreamReadConstraints;
 import com.fasterxml.jackson.core.StreamReadFeature;
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException;
 import com.nexachat.bot.BotCatalog;
@@ -135,10 +136,16 @@ public final class BotOwnerDtos {
         return output.toByteArray();
     }
 
-    /** Parses a bounded JSON object with strict duplicate/unknown/trailing-token checks. */
+    /**
+     * Parses a bounded JSON object with strict duplicate/unknown/trailing-token checks.
+     * JSON constraints (syntax, nesting depth, string/number/name length, duplicate
+     * and trailing tokens) are validated in a tree pass before strict DTO binding so
+     * constraint violations take precedence over unknown-field rejection.
+     */
     public static <T> T parseStrict(byte[] body, Class<T> type) {
         try {
-            return STRICT_MAPPER.readValue(body, type);
+            JsonNode tree = STRICT_MAPPER.readValue(body, JsonNode.class);
+            return STRICT_MAPPER.readValue(STRICT_MAPPER.treeAsTokens(tree), type);
         } catch (UnrecognizedPropertyException unsupported) {
             throw ApiException.of(ApiErrorCode.UNSUPPORTED_FIELD, "Unsupported request field");
         } catch (java.io.IOException malformed) {

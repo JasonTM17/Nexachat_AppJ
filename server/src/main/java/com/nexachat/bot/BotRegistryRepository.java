@@ -10,6 +10,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
@@ -107,7 +108,7 @@ public class BotRegistryRepository {
         args.add(ownerId);
         if (afterCreatedAt != null && afterId != null) {
             sql += " AND (b.created_at, b.id) > (?, ?)";
-            args.add(afterCreatedAt);
+            args.add(OffsetDateTime.ofInstant(afterCreatedAt, ZoneOffset.UTC));
             args.add(afterId);
         }
         sql += " ORDER BY b.created_at, b.id LIMIT ?";
