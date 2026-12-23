@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
@@ -163,6 +163,26 @@ describe('AuditPage', () => {
     expect(apiMock).not.toHaveBeenLastCalledWith(expect.stringContaining('actorId'));
     expect(screen.getByText('Enter the full 36-character UUID')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  });
+
+  it('blocks refresh and CSV export while the date range is invalid', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    exportMock.mockResolvedValue(new Blob(['id,createdAt\r\n'], { type: 'text/csv;charset=utf-8' }));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-22T12:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-21T12:00' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
+    const callsWhileInvalid = apiMock.mock.calls.length;
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(exportMock).not.toHaveBeenCalled();
+    expect(apiMock.mock.calls.length).toBe(callsWhileInvalid);
   });
 
   it('debounces a complete actor UUID into the query', async () => {

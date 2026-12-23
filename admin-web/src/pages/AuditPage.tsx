@@ -204,7 +204,7 @@ export default function AuditPage() {
   }, [filterKey]);
 
   const exportCsv = useCallback(async () => {
-    if (exporting) return;
+    if (exporting || dateRangeInvalid) return;
     setExporting(true);
     setExportError(null);
     try {
@@ -226,7 +226,7 @@ export default function AuditPage() {
     } finally {
       setExporting(false);
     }
-  }, [exporting, exportParams]);
+  }, [dateRangeInvalid, exporting, exportParams]);
 
   const load = useCallback(() => {
     if (dateRangeInvalid) return;
@@ -433,7 +433,7 @@ export default function AuditPage() {
           type="button"
           className="btn ghost"
           onClick={load}
-          disabled={refreshing}
+          disabled={refreshing || dateRangeInvalid}
         >
           {t('common.refresh')}
         </button>
@@ -442,7 +442,7 @@ export default function AuditPage() {
             type="button"
             className="btn ghost"
             onClick={() => void exportCsv()}
-            disabled={exporting || actorInvalid}
+            disabled={exporting || actorInvalid || dateRangeInvalid}
             aria-busy={exporting || undefined}
           >
             {t(exporting ? 'audit.export.busy' : 'audit.export.action')}

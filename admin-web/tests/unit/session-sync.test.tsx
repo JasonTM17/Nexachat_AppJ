@@ -132,6 +132,28 @@ describe('cross-tab admin session lifecycle', () => {
     expect(screen.queryByText(/could not confirm that the server revoked this session/i)).toBeNull();
   });
 
+  it('still revokes its own refresh token when a bare sign-out marker arrives first', async () => {
+    tokenStore.set('access-a', 'refresh-a');
+    renderApp();
+    expect(await screen.findByText('Root')).toBeInTheDocument();
+
+    // A storage-only sign-out marker must never clear this tab's tokens ahead
+    // of the sessionSync handler, which needs them to revoke this lineage.
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'admin.signOutAt',
+        newValue: String(Date.now()),
+      }));
+    });
+    act(() => {
+      dispatchStorageSignal('signout', 'evt-signout-after-marker');
+    });
+
+    expect(revokeSession).toHaveBeenCalledTimes(1);
+    expect(revokeSession).toHaveBeenCalledWith('refresh-a', 'access-a');
+    expect(tokenStore.access).toBeNull();
+  });
+
   it('shows the expired notice when boot /admin/me rejects with 403', async () => {
     tokenStore.set('access-a', 'refresh-a');
     apiMock.mockImplementationOnce(() =>

@@ -316,15 +316,15 @@ export default function FeedPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
-          {isAdmin && assigneesFailed && (
-            <span className="form-error dialog-inline-error" role="alert">
-              <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
-              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
-                {t('common.retry')}
-              </button>
-            </span>
-          )}
         </label>
+        {isAdmin && assigneesFailed && (
+          <span className="form-error dialog-inline-error" role="alert">
+            <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
+            <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+              {t('common.retry')}
+            </button>
+          </span>
+        )}
       </div>
 
       {/* An action failure must not hide the queue underneath it: the banner

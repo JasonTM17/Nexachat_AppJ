@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import FeedPage from '../../src/pages/FeedPage';
 import { I18nProvider } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
 import {
   ApiException,
   feedReportsPath,
@@ -62,6 +63,7 @@ const renderPage = () =>
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('feed api helpers', () => {
@@ -93,6 +95,42 @@ describe('FeedPage', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument();
+  });
+
+  it('keeps the assignee-load error outside the select label and retries loading assignees', async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    let failAssignees = true;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/feed/assignees') {
+        return failAssignees
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve([{ userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' }]);
+      }
+      if (path.startsWith('/api/v1/admin/feed/reports?')) return Promise.resolve(page([report()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <FeedPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.closest('label')).toBeNull();
+    expect(screen.getByLabelText('Assignee')).toBeInTheDocument();
+
+    failAssignees = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/assignees');
   });
 
   it('falls back to the author id when there is no display name', async () => {
