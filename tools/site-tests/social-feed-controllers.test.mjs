@@ -230,6 +230,108 @@ test('late activity counts cannot overwrite a newer response or cross into anoth
   assert.equal(els.activityDisclosure.hidden, true);
 });
 
+test('activity rows separate unread dot/bold from read weight and update on mark-all-read without dropping items', async () => {
+  const { readFileSync } = await import('node:fs');
+  function fakeNode(tag = 'div') {
+    return {
+      tag,
+      className: '',
+      textContent: '',
+      type: '',
+      hidden: false,
+      dataset: {},
+      children: [],
+      attrs: {},
+      listeners: {},
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = [...nodes]; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
+      click() { for (const fn of this.listeners.click || []) fn({ target: this }); },
+      focus() {},
+    };
+  }
+  function findByClass(node, cls) {
+    const out = [];
+    const walk = (n) => {
+      if ((n.className || '').split(/\s+/).includes(cls)) out.push(n);
+      for (const c of n.children || []) walk(c);
+    };
+    walk(node);
+    return out;
+  }
+  const disclosure = fakeNode('details');
+  disclosure.open = true;
+  disclosure.hidden = false;
+  const els = {
+    activityDisclosure: disclosure,
+    activityUnreadBadge: fakeNode('span'),
+    activityMarkRead: fakeNode('button'),
+    activityList: fakeNode('div'),
+    activityStatus: fakeNode('p'),
+  };
+  const markCalls = [];
+  const client = {
+    async listActivity() {
+      return {
+        items: [
+          { id: 'u-1', kind: 'FRIEND_ACCEPTED', actorId: 'a-1', actorName: 'An', read: false, createdAt: '2026-12-23T05:00:00Z' },
+          { id: 'r-1', kind: 'CONTACT_ADDED', actorId: 'a-2', actorName: 'Binh', read: true, createdAt: '2026-12-23T04:00:00Z' },
+        ],
+        unreadCount: 1,
+      };
+    },
+    async markActivityRead(ids) { markCalls.push(ids); return { count: 0 }; },
+  };
+  const el = (tag, className, text) => {
+    const node = fakeNode(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
+  const activity = createActivity({
+    client,
+    session: newSession(),
+    els,
+    el,
+    t: (key, vars = {}) => (vars.name ? `${vars.name}:${key}` : key),
+    setStatus() {},
+    createAvatarNode: () => fakeNode('span'),
+    openPost() {},
+    openFriends() {},
+    openAuthorProfile() {},
+  });
+
+  for (const fn of disclosure.listeners.toggle || []) fn();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+
+  assert.equal(els.activityList.children.length, 2, 'read and read history items stay in the list');
+  const unreadRow = els.activityList.children[0];
+  const readRow = els.activityList.children[1];
+  assert.ok(unreadRow.className.includes('is-unread'));
+  assert.equal(findByClass(unreadRow, 'activity-unread-dot').length, 1, 'unread row renders an explicit dot indicator');
+  assert.equal(findByClass(readRow, 'activity-unread-dot').length, 0, 'read row has no unread dot');
+  assert.equal(els.activityMarkRead.hidden, false);
+
+  els.activityMarkRead.click();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(markCalls, [null]);
+  assert.equal(els.activityUnreadBadge.hidden, true);
+  assert.equal(els.activityMarkRead.hidden, true);
+  assert.equal(els.activityList.children.length, 2, 'mark-all-read keeps items clickable in history');
+  for (const row of els.activityList.children) {
+    assert.ok(!row.className.includes('is-unread'), 'marked rows drop unread styling immediately');
+    assert.equal(findByClass(row, 'activity-unread-dot').length, 0);
+  }
+
+  const css = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+  const baseTextRule = css.match(/\.activity-item-text\s*\{[^}]*\}/)?.[0] || '';
+  const unreadTextRule = css.match(/\.activity-item\.is-unread \.activity-item-text\s*\{[^}]*\}/)?.[0] || '';
+  assert.match(baseTextRule, /font-weight:\s*400/);
+  assert.match(unreadTextRule, /font-weight:\s*700/);
+  assert.match(css, /\.activity-disclosure\[open\] \.activity-unread-badge\s*\{\s*opacity:\s*0/);
+});
+
 function composerHarness(request, { prepareImage } = {}) {
   const els = {
     postBody: new EventTarget(), postMedia: new EventTarget(), postSubmit: new EventTarget(),

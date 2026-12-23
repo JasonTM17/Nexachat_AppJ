@@ -85,6 +85,11 @@ export function createActivity({
       const meta = formatRelativeTime(item.createdAt, currentLanguage());
       if (meta) body.append(el('span', 'activity-item-time', meta));
       row.append(body);
+      if (!item.read) {
+        const dot = el('span', 'activity-unread-dot');
+        dot.setAttribute('aria-hidden', 'true');
+        row.append(dot);
+      }
       row.addEventListener('click', () => {
         if (els.activityDisclosure) els.activityDisclosure.open = false;
         if (!item.read && item.id && typeof client.markActivityRead === 'function') {
