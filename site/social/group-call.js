@@ -2031,7 +2031,16 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     } finally {
       gainBusy = false;
     }
-    if (!ended && !closed) setAudioStatus(t.gainUnsupported, true);
+    if (ended || closed) return;
+    setAudioStatus(t.gainUnsupported, true);
+    // A slider raise during the recovery teardown must be applied to the raw
+    // (or newly switched) capture instead of leaving UI/prefs out of sync.
+    if (audioPrefs.micGain !== 1 && !audioSwitching) {
+      gainDirty = false;
+      void applyMicGain(Math.round(audioPrefs.micGain * 100));
+    } else if (audioPrefs.micGain === 1) {
+      gainDirty = false;
+    }
   }
 
   async function replaceMicrophoneCapture({

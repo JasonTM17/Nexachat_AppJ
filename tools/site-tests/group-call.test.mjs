@@ -4219,6 +4219,67 @@ test('mic gain raised again during graph teardown does not get lost on the raw t
   await flush();
 });
 
+test('mic gain raised during recovery teardown is applied to a fresh graph instead of staying raw', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio');
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const first = Ctx.instances[0];
+  const sender = f.instances[0].senders[0];
+  assert.equal(sender.track, first.outputTrack);
+  const deliver = sender.replaceTrack.bind(sender);
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    return deliver(next);
+  };
+
+  first.state = 'suspended';
+  first.resume = async () => { throw new Error('needs a user gesture'); };
+  f.setVisibility('hidden');
+  f.setVisibility('visible');
+  await flush();
+  await flush();
+  assert.equal(f.micGain().value, '100');
+  assert.equal(first.closed, false, 'recovery teardown is waiting for the swap');
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(Ctx.instances.length, 2);
+  const second = Ctx.instances[1];
+  assert.equal(second.gain.gain.value, 1.5);
+  assert.equal(first.closed, true);
+  assert.equal(sender.track, second.outputTrack);
+  assert.equal(f.micGain().value, '150');
+  assert.equal(f.micGainOutput().textContent, '150%');
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
 test('Web Audio resume that never settles times out and falls back to raw capture', async () => {
   const Ctx = fakeAudioContext({ startState: 'suspended', resumeHangs: true });
   const micA = makeTrack('audio');
