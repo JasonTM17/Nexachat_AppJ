@@ -7,6 +7,7 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.config.ClientIpResolver;
+import com.nexachat.user.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
@@ -180,8 +181,10 @@ public class AdminSafetyReportController {
     public ResponseEntity<AdminReportEvidenceService.Evidence> evidence(
             @PathVariable UUID reportId, @Valid @RequestBody EvidenceRequest body,
             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireAdmin();
-        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        if (AdminGuard.role() == User.Role.ADMIN) {
+            stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
+        }
         AdminReportEvidenceService.Evidence evidence = evidenceService.viewEvidence(actor,
                 AdminGuard.role(), reportId, body.purpose(), body.reason(),
                 clientIpResolver.rateLimitClientIp(request));

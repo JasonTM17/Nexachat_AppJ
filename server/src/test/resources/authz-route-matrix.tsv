@@ -370,3 +370,9 @@ GET	/api/v1/admin/e2ee/over-cap	ADMIN_STAFF	admin_staff	rest-368
 GET	/api/v1/admin/e2ee/conversations/{conversationId}	ADMIN_STAFF	admin_staff	rest-369
 POST	/api/v1/admin/e2ee/users/{userId}/revoke-all	ADMIN_STAFF	admin_staff	rest-370
 GET	/api/v1/admin/e2ee/policy/history	ADMIN_STAFF	admin_staff	rest-371
+GET	/api/v1/meta/runtime	PUBLIC_AUTH	public_auth	rest-372
+GET	/api/v1/admin/ops/status	ADMIN_STAFF	admin_staff	rest-373
+GET	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-374
+PUT	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-375
+GET	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-376
+PUT	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-377

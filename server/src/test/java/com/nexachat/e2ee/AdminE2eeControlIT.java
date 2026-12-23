@@ -357,11 +357,13 @@ class AdminE2eeControlIT {
         // Replay is idempotent and must not overwrite the original provenance.
         mockMvc.perform(post("/api/v1/admin/e2ee/devices/" + aliceDev + "/revoke")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Second reason"))))
                 .andExpect(status().isNoContent());
         mockMvc.perform(post("/api/v1/admin/e2ee/devices/" + UUID.randomUUID() + "/revoke")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Missing device"))))
                 .andExpect(status().isNotFound());
@@ -509,6 +511,7 @@ class AdminE2eeControlIT {
 
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "expectedRevision", 1,
@@ -553,6 +556,7 @@ class AdminE2eeControlIT {
         // Effective cap 1 => Carol (2 active devices) is over cap.
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "expectedRevision", 2,
@@ -647,6 +651,7 @@ class AdminE2eeControlIT {
 
         mockMvc.perform(post("/api/v1/admin/e2ee/devices/" + aliceDev + "/revoke")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Lost phone"))))
                 .andExpect(status().isNoContent());
@@ -695,6 +700,7 @@ class AdminE2eeControlIT {
 
         mockMvc.perform(post("/api/v1/admin/e2ee/devices/" + dev1 + "/revoke")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Single first"))))
                 .andExpect(status().isNoContent());
@@ -815,6 +821,7 @@ class AdminE2eeControlIT {
 
         // Summary audit rows carry actor, reason and revoked device ids.
         MvcResult auditRes = mockMvc.perform(get("/api/v1/admin/audit")
+                        .param("purpose", "e2ee_revoke_all_audit")
                         .param("action", "E2EE_USER_DEVICES_REVOKE")
                         .param("targetId", dave.id().toString())
                         .header("Authorization", "Bearer " + admin.token()))
@@ -850,6 +857,7 @@ class AdminE2eeControlIT {
         first.put("reason", "Pilot one");
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(first)))
                 .andExpect(status().isOk())
@@ -866,6 +874,7 @@ class AdminE2eeControlIT {
         second.put("reason", "Tighten two");
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(second)))
                 .andExpect(status().isOk())
@@ -882,6 +891,7 @@ class AdminE2eeControlIT {
         stale.put("reason", "Stale should not record");
         mockMvc.perform(patch("/api/v1/admin/e2ee/settings")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(stale)))
                 .andExpect(status().isConflict())

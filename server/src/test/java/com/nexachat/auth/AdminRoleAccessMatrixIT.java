@@ -25,7 +25,7 @@ class AdminRoleAccessMatrixIT extends SecurityITBase {
             "/api/v1/admin/me",
             "/api/v1/admin/overview",
             "/api/v1/admin/system/health",
-            "/api/v1/admin/audit",
+            "/api/v1/admin/audit?purpose=role_matrix",
             "/api/v1/admin/users",
             "/api/v1/admin/users/deleted",
             "/api/v1/admin/alerts",
