@@ -33,13 +33,36 @@ public final class SmtpMailSender implements MailSender {
             throw new IllegalStateException("SMTP mail is not configured");
         }
         OtpMailContent content = OtpMailContent.forCode(email.purpose(), email.code(), email.locale());
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+    }
+
+    @Override
+    public void sendWelcome(WelcomeEmail email) {
+        if (!isAvailable()) {
+            throw new IllegalStateException("SMTP mail is not configured");
+        }
+        WelcomeMailContent content = WelcomeMailContent.forGoogleSignUp(
+                email.displayName(), email.recipient(), email.createdAt(), email.locale());
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+    }
+
+    @Override
+    public void sendAnnouncement(AnnouncementEmail email) {
+        if (!isAvailable()) {
+            throw new IllegalStateException("SMTP mail is not configured");
+        }
+        AnnouncementMailContent content = AnnouncementMailContent.forAnnouncement(email);
+        sendMultipart(email.recipient(), content.subject(), content.text(), content.html());
+    }
+
+    private void sendMultipart(String recipient, String subject, String text, String html) {
         MimeMessage message = javaMailSender.createMimeMessage();
         try {
             MimeMessageHelper helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
             helper.setFrom(properties.smtp().from());
-            helper.setTo(email.recipient());
-            helper.setSubject(content.subject());
-            helper.setText(content.text(), content.html());
+            helper.setTo(recipient);
+            helper.setSubject(subject);
+            helper.setText(text, html);
             message.setHeader("Auto-Submitted", "auto-generated");
             message.setHeader("X-Auto-Response-Suppress", "All");
             javaMailSender.send(message);

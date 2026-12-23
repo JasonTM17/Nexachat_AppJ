@@ -30,6 +30,18 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             """)
     Optional<User> findActiveByVerifiedEmail(@Param("email") String email);
 
+    /** Active, non-suspended accounts with verified email addresses for broadcast notices. */
+    @Query("""
+            SELECT new com.nexachat.mail.EmailRecipient(u.id, u.email, u.displayName)
+            FROM User u
+            WHERE u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+              AND u.email IS NOT NULL
+              AND u.emailVerifiedAt IS NOT NULL
+            ORDER BY u.id
+            """)
+    List<com.nexachat.mail.EmailRecipient> findActiveVerifiedEmailRecipients();
+
     boolean existsByPhoneAndDeletedAtIsNull(String phone);
 
     boolean existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(String email);

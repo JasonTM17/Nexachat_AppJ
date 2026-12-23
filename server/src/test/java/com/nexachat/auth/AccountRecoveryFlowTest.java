@@ -144,6 +144,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
 
     static final class CapturingMailSender implements MailSender {
         private final LinkedBlockingQueue<SentOtp> sent = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.WelcomeEmail> sentWelcomes = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.AnnouncementEmail> sentAnnouncements = new LinkedBlockingQueue<>();
         private final AtomicReference<SendBarrier> nextBarrier = new AtomicReference<>();
         private volatile boolean available = true;
         private volatile SentOtp lastAttempted;
@@ -175,6 +177,16 @@ class AccountRecoveryFlowTest extends SecurityITBase {
             sent.add(attempt);
         }
 
+        @Override
+        public void sendWelcome(com.nexachat.mail.WelcomeEmail email) {
+            sentWelcomes.add(email);
+        }
+
+        @Override
+        public void sendAnnouncement(com.nexachat.mail.AnnouncementEmail email) {
+            sentAnnouncements.add(email);
+        }
+
         OtpEmail lastEmail() {
             return lastEmail;
         }
@@ -185,6 +197,8 @@ class AccountRecoveryFlowTest extends SecurityITBase {
 
         void clear() {
             sent.clear();
+            sentWelcomes.clear();
+            sentAnnouncements.clear();
             available = true;
             nextBarrier.set(null);
             lastAttempted = null;
