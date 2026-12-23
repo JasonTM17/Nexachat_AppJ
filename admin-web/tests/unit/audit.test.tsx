@@ -411,6 +411,13 @@ describe('AuditPage', () => {
     expect(presetValues).toContain('SAFETY_REPORT_ASSIGN');
     expect(presetValues).toContain('USER_SESSION_REVOKE');
     expect(presetValues).toContain('AUDIT_EXPORT');
+    expect(presetValues).toContain('USER_DEVICES_VIEW');
+    expect(presetValues).toContain('USER_DEVICE_REVOKE');
+    expect(presetValues).toContain('CONTENT_SAFETY_RESCAN');
+    expect(presetValues).toContain('ADMIN_OPS_ALERT_PIPELINE_RESET');
+    expect(presetValues).toContain('ADMIN_OPS_RELEASE_EXPECTATION_RESET');
+    expect(presetValues).toContain('RETENTION_PREVIEW');
+    expect(presetValues).toContain('RETENTION_STATUS_VIEW');
 
     const targetValues = Array.from(
       (screen.getByLabelText('Target type') as HTMLSelectElement).options,
@@ -419,6 +426,8 @@ describe('AuditPage', () => {
     expect(targetValues).toContain('SOCIAL_SETTINGS');
     expect(targetValues).toContain('ALERT_RULE');
     expect(targetValues).toContain('AUDIT');
+    expect(targetValues).toContain('ADMIN_RUNTIME_SETTINGS');
+    expect(targetValues).toContain('RETENTION');
   });
 
   it('exports CSV with current filters (no page/size) and triggers an authenticated download', async () => {
