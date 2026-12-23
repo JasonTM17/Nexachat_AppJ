@@ -177,7 +177,11 @@ public class SecurityConfig {
                             .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/admin/step-up",
+                                "/api/v1/admin/step-up/**",
                                 "/api/v1/admin/mfa/**")
+                            .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
+                        // Staff self-service passkey revocation (password re-checked in the service).
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/admin/mfa/passkeys/*")
                             .hasAnyRole("ADMIN", "MODERATOR", "AUDITOR", "SUPPORT")
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/admin/alerts/*/notes",

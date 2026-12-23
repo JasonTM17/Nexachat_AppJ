@@ -27,7 +27,7 @@ class AdminOverviewCacheTest {
             return 1L;
         });
         AdminOverviewService service = new AdminOverviewService(
-                jdbc, null, null, null, new AdminProperties(null, null, null),
+                jdbc, null, null, null, new AdminProperties(null, null, null, null),
                 "non-existent-overview-cache-dir");
 
         AdminOverviewService.Overview seven = service.overview(7);
@@ -67,7 +67,7 @@ class AdminOverviewCacheTest {
                 new AdminProperties.Alerts(true, true, 1000, 32, 500, 120, 3, 10,
                         new AdminProperties.Alerts.Retention(false, true, 90, 200, 3_600_000),
                         true),
-                new AdminProperties.Reveal(10));
+                new AdminProperties.Reveal(10), null);
         AdminOverviewService service = new AdminOverviewService(
                 jdbc, null, null, null, properties,
                 "non-existent-overview-cache-dir", "local", provider);

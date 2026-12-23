@@ -233,7 +233,7 @@ class AdminOpsStatusServiceTest {
     private AdminOpsStatusService newService(AdminOpsProperties props, OpsReleaseMetadata metadata) {
         AppUpdateProperties appUpdate = new AppUpdateProperties(true, 1020102, "1.2.102", 0,
                 "", 15, "", "", "");
-        AdminProperties adminProperties = new AdminProperties(null, null, null);
+        AdminProperties adminProperties = new AdminProperties(null, null, null, null);
         return new AdminOpsStatusService(jdbc, settings, metadata, probe, backupInspector,
                 props, queue, adminProperties, appUpdate, new ObjectMapper(), clock);
     }

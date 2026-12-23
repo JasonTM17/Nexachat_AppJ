@@ -31,13 +31,28 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Password (+ TOTP/recovery code when MFA is confirmed) re-authentication for
- * dangerous admin console actions.
+ * Step-up re-authentication for dangerous admin console actions.
  *
- * <p>{@code POST /api/v1/admin/step-up} returns an opaque, single-use token
- * valid for five minutes. Only its SHA-256 hash is persisted, bound to the
- * actor, the requested purpose, the live {@code users.access_token_version}
- * and the presenting access-token id ({@code jti}) or issue instant. Dangerous
+ * <p>Two equivalent fresh-authentication paths issue the same opaque,
+ * single-use token valid for five minutes:
+ * <ul>
+ *   <li>{@code POST /api/v1/admin/step-up} verifies the caller's current
+ *       password and — when TOTP is confirmed — a current TOTP or recovery
+ *       code.</li>
+ *   <li>{@code POST /api/v1/admin/step-up/passkey/verify} verifies a WebAuthn
+ *       assertion from an enrolled staff passkey ({@link AdminPasskeyService}).
+ *       A passkey is an alternative second factor / fresh-auth proof: it needs
+ *       no password because it combines the already-authenticated short-lived
+ *       staff JWT session with possession of the authenticator and user
+ *       verification (biometric/PIN). The password path is unchanged: if TOTP
+ *       is confirmed it still requires a TOTP or recovery code, while a
+ *       passkey-only staff member can use either the passkey or the
+ *       password-only path.</li>
+ * </ul>
+ *
+ * <p>Only the token's SHA-256 hash is persisted, bound to the actor, the
+ * requested purpose, the live {@code users.access_token_version} and the
+ * presenting access-token id ({@code jti}) or issue instant. Dangerous
  * endpoints require the token in {@code X-Admin-Step-Up} via
  * {@link #require(HttpServletRequest, JwtPrincipal, String)}. Account changes
  * (role change, suspension, deletion, logout, password change) invalidate
@@ -53,6 +68,8 @@ public class AdminStepUpService {
     public static final String PURPOSE_SOCIAL_SETTINGS = "SOCIAL_SETTINGS";
     public static final String PURPOSE_CONTENT_REVEAL = "CONTENT_REVEAL";
 
+    static final String METHOD_PASSWORD = "password";
+    static final String METHOD_PASSKEY = "passkey";
     static final Duration TOKEN_TTL = Duration.ofMinutes(5);
     private static final long ISSUE_BUDGET_CAPACITY = 60;
     private static final Duration ISSUE_BUDGET_PERIOD = Duration.ofMinutes(5);
@@ -101,7 +118,13 @@ public class AdminStepUpService {
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
-    public record StepUpResponse(String token, Instant expiresAt, String purpose, boolean mfaRequired) {
+    public record StepUpResponse(String token, Instant expiresAt, String purpose, boolean mfaRequired,
+                                 String method) {
+    }
+
+    /** Live actor snapshot after the shared pre-checks of both step-up paths. */
+    record PreparedStepUp(UUID actorId, User.Role role, String purpose, long accessTokenVersion,
+                          String passwordHash, Instant now) {
     }
 
     private record LiveUser(String passwordHash, long accessTokenVersion, Instant tokensValidAfter) {
@@ -121,6 +144,50 @@ public class AdminStepUpService {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
         String cleanPurpose = normalizePurpose(purpose);
+        PreparedStepUp actor = prepareStepUp(principal, cleanPurpose, ip);
+        consumeIssueBudget(actor.actorId(), actor.role(), cleanPurpose, ip);
+        if (actor.passwordHash() == null || actor.passwordHash().isBlank()) {
+            auditFailure(actor.actorId(), actor.role(), cleanPurpose, "password-missing", ip);
+            throw ApiException.of(ApiErrorCode.PASSWORD_REQUIRED,
+                    "This account does not have a password for step-up verification");
+        }
+        if (password == null || password.isBlank()
+                || !passwordEncoder.matches(password, actor.passwordHash())) {
+            auditFailure(actor.actorId(), actor.role(), cleanPurpose, "invalid-password", ip);
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        boolean mfaRequired = mfaService.isConfirmed(actor.actorId());
+        if (mfaRequired) {
+            boolean hasTotp = totpCode != null && !totpCode.isBlank();
+            boolean hasRecovery = recoveryCode != null && !recoveryCode.isBlank();
+            if (!hasTotp && !hasRecovery) {
+                auditFailure(actor.actorId(), actor.role(), cleanPurpose, "mfa-required", ip);
+                throw ApiException.of(ApiErrorCode.MFA_CODE_INVALID,
+                        "A TOTP or recovery code is required for step-up");
+            }
+            AdminMfaService.SecondFactorResult result =
+                    mfaService.consumeSecondFactor(actor.actorId(), totpCode, recoveryCode);
+            if (result == AdminMfaService.SecondFactorResult.INVALID) {
+                auditFailure(actor.actorId(), actor.role(), cleanPurpose, "invalid-mfa", ip);
+                throw ApiException.of(ApiErrorCode.MFA_CODE_INVALID, "Invalid authentication code");
+            }
+            if (result == AdminMfaService.SecondFactorResult.NOT_ENROLLED) {
+                mfaRequired = false;
+            }
+        }
+        return issueTokenLocked(actor, principal, mfaRequired, METHOD_PASSWORD, ip, request);
+    }
+
+    /**
+     * Shared live actor/principal checks for password and passkey step-up.
+     * Must run inside a transaction so the {@code FOR SHARE} actor lock holds
+     * until the step-up token is issued. Failures are audited before throwing,
+     * matching the password path.
+     */
+    PreparedStepUp prepareStepUp(JwtPrincipal principal, String cleanPurpose, String ip) {
+        if (principal == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
         UUID actorId = principal.userId();
         User.Role liveRole;
         try {
@@ -160,43 +227,32 @@ public class AdminStepUpService {
             auditFailure(actorId, liveRole, cleanPurpose, "token-revoked", ip);
             throw stepUpRequired();
         }
+        return new PreparedStepUp(actorId, liveRole, cleanPurpose, user.accessTokenVersion(),
+                user.passwordHash(), now);
+    }
+
+    /** Durable per-actor step-up attempt budget shared by both verification paths. */
+    void consumeIssueBudget(UUID actorId, User.Role role, String cleanPurpose, String ip) {
         RateLimitService.Consumption consumption = quotaStore.tryConsume(
                 "admin:step-up:" + actorId, ISSUE_BUDGET_CAPACITY, ISSUE_BUDGET_PERIOD);
         if (!consumption.allowed()) {
-            auditFailure(actorId, liveRole, cleanPurpose, "rate-limited", ip);
+            auditFailure(actorId, role, cleanPurpose, "rate-limited", ip);
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many step-up attempts — try again later",
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
-        if (user.passwordHash() == null || user.passwordHash().isBlank()) {
-            auditFailure(actorId, liveRole, cleanPurpose, "password-missing", ip);
-            throw ApiException.of(ApiErrorCode.PASSWORD_REQUIRED,
-                    "This account does not have a password for step-up verification");
-        }
-        if (password == null || password.isBlank()
-                || !passwordEncoder.matches(password, user.passwordHash())) {
-            auditFailure(actorId, liveRole, cleanPurpose, "invalid-password", ip);
-            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
-        }
-        boolean mfaRequired = mfaService.isConfirmed(actorId);
-        if (mfaRequired) {
-            boolean hasTotp = totpCode != null && !totpCode.isBlank();
-            boolean hasRecovery = recoveryCode != null && !recoveryCode.isBlank();
-            if (!hasTotp && !hasRecovery) {
-                auditFailure(actorId, liveRole, cleanPurpose, "mfa-required", ip);
-                throw ApiException.of(ApiErrorCode.MFA_CODE_INVALID,
-                        "A TOTP or recovery code is required for step-up");
-            }
-            AdminMfaService.SecondFactorResult result =
-                    mfaService.consumeSecondFactor(actorId, totpCode, recoveryCode);
-            if (result == AdminMfaService.SecondFactorResult.INVALID) {
-                auditFailure(actorId, liveRole, cleanPurpose, "invalid-mfa", ip);
-                throw ApiException.of(ApiErrorCode.MFA_CODE_INVALID, "Invalid authentication code");
-            }
-            if (result == AdminMfaService.SecondFactorResult.NOT_ENROLLED) {
-                mfaRequired = false;
-            }
-        }
+    }
+
+    /**
+     * Mints and persists the single-use step-up token for an already verified
+     * actor/purpose. Callers must have run {@link #prepareStepUp} and the
+     * attempt budget inside the same transaction.
+     */
+    StepUpResponse issueTokenLocked(PreparedStepUp actor, JwtPrincipal principal, boolean mfaRequired,
+                                    String method, String ip, HttpServletRequest request) {
+        UUID actorId = actor.actorId();
+        String cleanPurpose = actor.purpose();
+        Instant now = actor.now();
         byte[] raw = new byte[32];
         RANDOM.nextBytes(raw);
         String token = ENCODER.encodeToString(raw);
@@ -212,12 +268,12 @@ public class AdminStepUpService {
                     (token_hash, actor_id, purpose, access_token_version, session_binding,
                      issued_at, expires_at, ip)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """, hash, actorId, cleanPurpose, user.accessTokenVersion(), binding,
+                """, hash, actorId, cleanPurpose, actor.accessTokenVersion(), binding,
                 utc(now), utc(expiresAt), ip);
-        auditService.record(actorId, liveRole, "STEP_UP_ISSUED", "staff", actorId.toString(),
+        auditService.record(actorId, actor.role(), "STEP_UP_ISSUED", "staff", actorId.toString(),
                 null, Map.of("purpose", cleanPurpose, "mfa", mfaRequired,
-                        "expiresAt", expiresAt.toString()), ip);
-        return new StepUpResponse(token, expiresAt, cleanPurpose, mfaRequired);
+                        "method", method, "expiresAt", expiresAt.toString()), ip);
+        return new StepUpResponse(token, expiresAt, cleanPurpose, mfaRequired, method);
     }
 
     /**
@@ -321,7 +377,7 @@ public class AdminStepUpService {
         }
     }
 
-    private static String normalizePurpose(String purpose) {
+    static String normalizePurpose(String purpose) {
         String clean = purpose == null ? "" : purpose.trim().toUpperCase(java.util.Locale.ROOT);
         if (!PURPOSES.contains(clean)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown step-up purpose");
@@ -334,7 +390,7 @@ public class AdminStepUpService {
                 "Step-up authentication required or expired");
     }
 
-    private static String sessionBinding(HttpServletRequest request, JwtPrincipal principal) {
+    static String sessionBinding(HttpServletRequest request, JwtPrincipal principal) {
         Object tokenId = request == null ? null : request.getAttribute(JwtAuthFilter.ACCESS_TOKEN_ID_ATTRIBUTE);
         if (tokenId instanceof String value && !value.isBlank()) {
             return "jti:" + value;
@@ -350,7 +406,7 @@ public class AdminStepUpService {
                 purpose, null, Map.of("reason", reason), null);
     }
 
-    private void auditFailure(UUID actorId, User.Role role, String purpose, String reason, String ip) {
+    void auditFailure(UUID actorId, User.Role role, String purpose, String reason, String ip) {
         auditService.recordAttempt(actorId, role, "STEP_UP_FAILED", "step_up", purpose,
                 null, Map.of("reason", reason), ip);
     }

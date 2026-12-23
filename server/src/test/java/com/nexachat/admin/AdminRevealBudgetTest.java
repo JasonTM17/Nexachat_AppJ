@@ -51,7 +51,7 @@ class AdminRevealBudgetTest {
     private static AdminProperties props(int revealPerMinute) {
         var alerts = new AdminProperties.Alerts(true, false, 1_000, 32, 500, 120, 3, 10,
                 null, false);
-        return new AdminProperties(null, alerts, new AdminProperties.Reveal(revealPerMinute));
+        return new AdminProperties(null, alerts, new AdminProperties.Reveal(revealPerMinute), null);
     }
 
     @Test

@@ -209,7 +209,7 @@ class AdminSystemControllerTest {
                 new AdminProperties.Alerts(enabled, dryRun, 1000, 32, 500, 120, 3, 10,
                         new AdminProperties.Alerts.Retention(false, true, 90, 200, 3_600_000),
                         true),
-                new AdminProperties.Reveal(10));
+                new AdminProperties.Reveal(10), null);
     }
 
     private static AdminSystemController.AppInfo app() {

@@ -24,7 +24,7 @@ class SecurityConfigCorsTest {
     private CorsConfigurationSource newSource() {
         SecurityProperties securityProperties = new SecurityProperties(
                 List.of(PUBLIC_ORIGIN), List.of(), List.of(), "X-Forwarded-For");
-        AdminProperties adminProperties = new AdminProperties(List.of(ADMIN_ORIGIN), null, null);
+        AdminProperties adminProperties = new AdminProperties(List.of(ADMIN_ORIGIN), null, null, null);
         SecurityConfig config = new SecurityConfig(
                 null, null, null, null, securityProperties, adminProperties, null);
         return config.corsConfigurationSource();

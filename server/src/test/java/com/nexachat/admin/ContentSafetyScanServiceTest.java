@@ -30,7 +30,7 @@ class ContentSafetyScanServiceTest {
     private static AdminProperties props(boolean enabled, boolean dryRun) {
         return new AdminProperties(null,
                 new AdminProperties.Alerts(enabled, dryRun, 100, 4, 500, 120, 3, 10, null, true),
-                null);
+                null, null);
     }
 
     private static AlertRuleRow rule(boolean builtIn, String category, String severity,

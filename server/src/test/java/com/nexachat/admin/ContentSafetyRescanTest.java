@@ -86,7 +86,7 @@ class ContentSafetyRescanTest {
         jdbc = new JdbcTemplate(dataSource);
         contentQueue = mock(ContentSafetyScanQueue.class);
         alertQueue = mock(AlertScanQueue.class);
-        AdminProperties enabled = new AdminProperties(null, null, null);
+        AdminProperties enabled = new AdminProperties(null, null, null, null);
         AdminAuditService audit = new AdminAuditService(jdbc, new ObjectMapper());
         service = new ContentSafetyRescanService(jdbc, contentQueue, alertQueue, audit, enabled);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
@@ -321,7 +321,7 @@ class ContentSafetyRescanTest {
         assertThat(auditCount()).isZero();
 
         AdminProperties disabled = new AdminProperties(null,
-                new AdminProperties.Alerts(false, false, 100, 4, 500, 120, 3, 10, null, true), null);
+                new AdminProperties.Alerts(false, false, 100, 4, 500, 120, 3, 10, null, true), null, null);
         ContentSafetyRescanService muted = new ContentSafetyRescanService(jdbc, contentQueue,
                 alertQueue, new AdminAuditService(jdbc, new ObjectMapper()), disabled);
         reset(contentQueue, alertQueue);

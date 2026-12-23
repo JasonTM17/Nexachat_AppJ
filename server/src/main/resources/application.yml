@@ -181,6 +181,13 @@ nexachat:
     # cross-origin admin caller; the native app and same-origin proxies need
     # none. Distinct from nexachat.security.cors-allowed-origins.
     allowed-origins: ${NEXACHAT_ADMIN_ALLOWED_ORIGINS:}
+    passkey:
+      # WebAuthn relying party for staff passkeys. A blank rp-id derives the
+      # host of the first allowed admin origin (fallback nexachat.io.vn); the
+      # ceremony origin check still uses allowed-origins above.
+      rp-id: ${NEXACHAT_ADMIN_PASSKEY_RP_ID:}
+      rp-name: ${NEXACHAT_ADMIN_PASSKEY_RP_NAME:NexaChat Admin}
+      timeout-ms: ${NEXACHAT_ADMIN_PASSKEY_TIMEOUT_MS:300000}
     alerts:
       # Kill switch for the whole sensitive-message pipeline: when off,
       # enqueue and drain both become no-ops while stored rows stay readable.

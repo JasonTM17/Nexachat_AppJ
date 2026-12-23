@@ -70,7 +70,7 @@ class AlertTriageWorkflowTest {
                 .load()
                 .migrate();
         jdbc = new JdbcTemplate(dataSource);
-        properties = new AdminProperties(null, null, null);
+        properties = new AdminProperties(null, null, null, null);
         adminId = createUser("Triage Admin", "ADMIN");
         moderatorId = createUser("Triage Mod", "MODERATOR");
         regularId = createUser("Regular User", "USER");

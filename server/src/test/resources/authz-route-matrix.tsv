@@ -376,3 +376,9 @@ GET	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-374
 PUT	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-375
 GET	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-376
 PUT	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-377
+POST	/api/v1/admin/mfa/passkeys/registration/options	ADMIN_STAFF	admin_staff	rest-378
+POST	/api/v1/admin/mfa/passkeys/registration/verify	ADMIN_STAFF	admin_staff	rest-379
+GET	/api/v1/admin/mfa/passkeys	ADMIN_STAFF	admin_staff	rest-380
+DELETE	/api/v1/admin/mfa/passkeys/{id}	ADMIN_STAFF	admin_staff	rest-381
+POST	/api/v1/admin/step-up/passkey/options	ADMIN_STAFF	admin_staff	rest-382
+POST	/api/v1/admin/step-up/passkey/verify	ADMIN_STAFF	admin_staff	rest-383

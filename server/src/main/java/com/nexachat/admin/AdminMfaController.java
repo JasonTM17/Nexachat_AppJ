@@ -23,9 +23,10 @@ import java.util.List;
  * Secrets and recovery codes are returned once with {@code no-store}; nothing
  * secret is logged or written to the audit log.
  *
- * <p>WebAuthn/passkeys are deliberately not implemented here yet: adding a
- * secure passkey ceremony needs a reviewed WebAuthn dependency and browser
- * attestation testing, so this surface does not pretend to offer it.
+ * <p>Staff passkey (WebAuthn) enrollment and passkey step-up live in
+ * {@link AdminPasskeyController} under the same {@code /api/v1/admin/mfa}
+ * and {@code /api/v1/admin/step-up} staff self-service surface; TOTP and
+ * recovery-code behavior is unchanged.
  */
 @RestController
 @RequestMapping("/api/v1/admin/mfa")

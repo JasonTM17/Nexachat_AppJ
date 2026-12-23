@@ -87,7 +87,8 @@ public class AdminMfaService {
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
-    public record MfaStatus(boolean enrolled, boolean confirmed, int recoveryCodesRemaining) {
+    public record MfaStatus(boolean enrolled, boolean confirmed, int recoveryCodesRemaining,
+                            int passkeyCount) {
     }
 
     public record TotpSetup(String secret, String otpauthUri) {
@@ -114,7 +115,12 @@ public class AdminMfaService {
                 SELECT count(*) FROM admin_mfa_recovery_codes
                 WHERE user_id = ? AND used_at IS NULL
                 """, Long.class, actorId);
-        return new MfaStatus(enrolled, confirmed, remaining == null ? 0 : remaining.intValue());
+        Long passkeys = jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM admin_webauthn_credentials
+                WHERE user_id = ? AND revoked_at IS NULL
+                """, Long.class, actorId);
+        return new MfaStatus(enrolled, confirmed, remaining == null ? 0 : remaining.intValue(),
+                passkeys == null ? 0 : passkeys.intValue());
     }
 
     @Transactional

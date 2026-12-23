@@ -177,7 +177,9 @@ Android client can consume the API but no dedicated screen is merged into
 | V85 | `V85__admin_investigation_indexes.sql` | Adds additive admin investigation indexes on messages, reports, users and conversation_members for audit/report triage and search. |
 | V86 | `V86__rag_backfill_checkpoint.sql` | Adds `rag_backfill_state` and a partial edited-at index so RAG embedding backfill resumes from a stored checkpoint instead of rescanning newest-first. |
 | V87 | `V87__scope_rag_edited_index.sql` | Recreates `idx_messages_edited_at_id` with the RAG-eligible predicate (not deleted, text/media types) so per-conversation edited-delta queries keep the V19 planner path. |
+| V90 | `V90__admin_roles_mfa.sql` | Widens `users.role` to `USER`/`MODERATOR`/`ADMIN`/`AUDITOR`/`SUPPORT`; adds `admin_mfa_credentials` (encrypted TOTP secret), single-use `admin_mfa_recovery_codes`, and short-lived hashed `admin_step_up_tokens` bound to actor, purpose, access-token version and session. |
 | V93 | `V93__e2ee_fleet_operations.sql` | Adds device revocation provenance (`e2ee_devices.revoked_by`, `revoke_reason`), `e2ee_settings.updated_reason`, the global roster index, and append-only `e2ee_policy_history` (revision, actor, before/after JSONB, reason, timestamp) for E2EE fleet operations. |
+| V94 | `V94__admin_passkeys.sql` | Staff passkeys (WebAuthn): `admin_webauthn_credentials` (base64url credential id unique, raw COSE public key, sign counter, transports, optional AAGUID/label, soft revocation) and single-use `admin_webauthn_challenges` (`REGISTER`/`STEP_UP`, bound to actor, session and step-up purpose, 5-minute TTL). |
 
 ## Operational notes
 
@@ -2084,16 +2086,19 @@ is empty or unset, the endpoint is denied to all users.
 ## Admin console — `/api/v1/admin`
 
 The staff console surface (`admin-web/`). Every route requires a Bearer access
-token whose principal holds the `ADMIN` or `MODERATOR` role; role-mutating
-routes (`/users/{}/role`, `/rules` writes), plaintext alert reveal, message
-monitoring, login history, per-account activity, session inspection/revocation,
-and all `/e2ee/**` and `/social/settings*` routes additionally require `ADMIN`.
-Suspended accounts are rejected by the JWT filter before routing. Sensitive
-mutations take a `reason` (min length enforced) and are written to
-`admin_audit_log`. Alert-based content reveal is disabled by default, requires
-an active `ADMIN`, and is rate-limited per account in legacy mode. The server
-skips E2EE messages and messages from senders who opted out of AI in that
-conversation.
+token whose principal holds a staff role (`ADMIN`, `MODERATOR`, `AUDITOR` or
+`SUPPORT`); `ADMIN`/`MODERATOR` write gates, `ADMIN`-only investigations,
+role-mutating routes (`/users/{}/role`, `/rules` writes), plaintext alert
+reveal, message monitoring, login history, per-account activity, session
+inspection/revocation, and all `/e2ee/**` and `/social/settings*` routes are
+enforced in the filter chain and services as described in
+[admin-console.md](admin-console.md). Self-service MFA, passkey and step-up
+routes are available to all four staff roles. Suspended accounts are rejected
+by the JWT filter before routing. Sensitive mutations take a `reason` (min
+length enforced) and are written to `admin_audit_log`. Alert-based content
+reveal is disabled by default, requires an active `ADMIN`, and is rate-limited
+per account in legacy mode. The server skips E2EE messages and messages from
+senders who opted out of AI in that conversation.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
@@ -2210,6 +2215,42 @@ conversation.
 | `POST /api/v1/admin/audit/archive` | ADMIN | `{reason, maxRows?}` | `200` attested JSONL archive batch `{batchId, rowCount, fromId, toId, manifestHash, createdAt, note}`; source audit rows remain immutable/never deleted by app; audited | 400  401/403  409 archive disabled |
 | `GET /api/v1/admin/audit/archive/batches` | staff | `?limit=` | `200` archive batch metadata list | 401/403 |
 | `GET /api/v1/admin/audit/chain/verify` | ADMIN | `?fromId=&toId=&purpose` | `200` `{valid, checked, fromId, toId, breakId, reason}` hash-chain verification | 400  401/403 |
+
+### Staff MFA, step-up and passkeys (V90/V94)
+
+Self-service staff MFA, passkey (WebAuthn) management and step-up token
+issuance are available to every active staff role (`ADMIN`, `MODERATOR`,
+`AUDITOR`, `SUPPORT`) and return `Cache-Control: no-store`. Passwords, TOTP
+secrets, recovery codes, challenges, public keys and step-up tokens are never
+written to audit rows or logs. Binary WebAuthn fields in requests/responses use
+canonical **base64url without padding** (input decoder also tolerates optional
+trailing `=`).
+
+| Method & path | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `GET /api/v1/admin/mfa/status` | staff | — | `200` `{enrolled, confirmed, recoveryCodesRemaining, passkeyCount}` (`enrolled`/`confirmed` describe TOTP; `passkeyCount` counts active passkeys) | 401/403 |
+| `POST /api/v1/admin/mfa/status` | staff | — | same as `GET` (clients avoiding cached GETs) | 401/403 |
+| `POST /api/v1/admin/mfa/totp/setup` | staff | `{}` | `200` `{secret, otpauthUri}`; refused with `409 MFA_ALREADY_ENABLED` once confirmed | 401/403 · `MFA_ALREADY_ENABLED` 409 |
+| `POST /api/v1/admin/mfa/totp/confirm` | staff | `{code}` | `200` `{recoveryCodes[10]}`; audited `MFA_TOTP_CONFIRM` | 400 `MFA_CODE_INVALID` · 401/403 · `MFA_ALREADY_ENABLED` 409 · `MFA_NOT_ENROLLED` 409 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/mfa/totp/disable` | staff | `{password, totpCode?, recoveryCode?}` | `204`; deletes TOTP/recovery rows and outstanding step-up tokens; audited `MFA_TOTP_DISABLE` | 400 `MFA_CODE_INVALID` · 401 `WRONG_PASSWORD` · 401/403 · `MFA_NOT_ENROLLED` 409 · `PASSWORD_REQUIRED` 409 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/mfa/passkeys/registration/options` | staff | no body required (body ignored) | `200` WebAuthn `PublicKeyCredentialCreationOptions`: `{challenge, rp:{id,name}, user:{id,name,displayName}, pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}], timeout, attestation:"none", authenticatorSelection:{residentKey:"preferred",userVerification:"required"}, excludeCredentials:[{type:"public-key",id,transports?}]}`; `user.id` is base64url of the 16-byte user UUID, `rp.id` is `nexachat.admin.passkey.rp-id` (or the first allowed admin origin host / `nexachat.io.vn`), `challenge` is 43-char base64url bound to actor + session (`REGISTER`, 5-minute TTL) | 401/403 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/mfa/passkeys/registration/verify` | staff | `{label?, credential:{id, rawId, type:"public-key", response:{clientDataJSON, attestationObject, transports?}}}` — `label` stripped, ≤100 chars, NUL rejected; `transports` subset of `usb,nfc,ble,hybrid,internal`; `id`/`rawId` must decode to the same credential id | `200` `{id, credentialId, label, transports, createdAt, lastUsedAt, signCount, aaguid}`; verifies `webauthn.create`, challenge (atomically consumed), allowed admin origin, `fmt="none"` with empty `attStmt`, RP ID hash, UP+UV+AT flags, credential id and ES256/RS256 COSE key; audits `MFA_PASSKEY_REGISTERED` (row id, transports, algorithm, `reactivated`; no key/challenge bytes) | 400 `VALIDATION_FAILED` (any verification failure; audited as `MFA_PASSKEY_REGISTER` with `detail.outcome`) · 401/403 · `CONFLICT` 409 (credential already active) · `RATE_LIMITED` 429 |
+| `GET /api/v1/admin/mfa/passkeys` | staff | — | `200` `{items:[{id, credentialId, label, transports, createdAt, lastUsedAt, signCount, aaguid}]}` active passkeys of the caller, safe metadata only | 401/403 |
+| `DELETE /api/v1/admin/mfa/passkeys/{id}` | staff | `{password}` | `204`; soft-revokes the caller's active passkey (`revoked_at`, `revoked_by`), audited `MFA_PASSKEY_REVOKED` with `{passkeyId}`; a later fresh registration ceremony for the same credential id owned by the same actor re-activates the row | 400 `VALIDATION_FAILED` · 401 `WRONG_PASSWORD` · 401/403 · `NOT_FOUND` 404 (unknown id or another actor's passkey) · `PASSWORD_REQUIRED` 409 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/step-up` | staff | `{purpose, password, totpCode?, recoveryCode?}` — `purpose` one of `ROLE_CHANGE`, `USER_SUSPEND`, `E2EE_ADMIN`, `SOCIAL_SETTINGS`, `CONTENT_REVEAL` | `200` `{token, expiresAt, purpose, mfaRequired, method:"password"}`; when TOTP is confirmed a TOTP or recovery code is required; 5-minute single-use token stored as SHA-256 hash bound to actor + purpose + access-token version + session (`jti`/`iat`); audited `STEP_UP_ISSUED` | 400 `MFA_CODE_INVALID` · 400 `VALIDATION_FAILED` · 401 `WRONG_PASSWORD` · 401/403 · `PASSWORD_REQUIRED` 409 · `STEP_UP_REQUIRED` 428 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/step-up/passkey/options` | staff | `{purpose}` | `200` WebAuthn `PublicKeyCredentialRequestOptions`: `{challenge, rpId, timeout, userVerification:"required", allowCredentials:[{type:"public-key",id,transports?}]}`; challenge bound to actor + purpose + session (`STEP_UP`, 5-minute TTL) | 400 `VALIDATION_FAILED` · 401/403 · `MFA_NOT_ENROLLED` 409 (no active passkey; audited `STEP_UP_FAILED` reason `passkey-not-enrolled`) · `STEP_UP_REQUIRED` 428 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/step-up/passkey/verify` | staff | `{purpose, credential:{id, rawId, type:"public-key", response:{clientDataJSON, authenticatorData, signature, userHandle?}}}` | `200` same `StepUpResponse` as the password path with `method:"passkey"`, `mfaRequired:true`; verifies `webauthn.get`, atomically consumed actor+purpose+session challenge, allowed origin, RP ID hash, UP+UV flags, ES256 (DER or raw 64-byte `r\|\|s`) / RS256 signature, optional `userHandle` = base64url user UUID, and signature-counter advancement; updates `sign_count`/`last_used_at`; audits `STEP_UP_ISSUED` and failures `STEP_UP_FAILED` | 400 `MFA_CODE_INVALID` (assertion/challenge/origin/flags/signature/counter/unknown credential) · 400 `VALIDATION_FAILED` · 401/403 · `STEP_UP_REQUIRED` 428 · `RATE_LIMITED` 429 |
+
+Passkey step-up is an alternative fresh-authentication path: the caller already
+holds an authenticated short-lived staff JWT and proves possession of an
+enrolled authenticator with user verification (biometric/PIN), so no password
+is required on that path. The password path is unchanged: TOTP-confirmed staff
+still need a TOTP or recovery code there, while staff with only a passkey (no
+confirmed TOTP) may use either the passkey path or the password-only path. The
+`X-Admin-Step-Up` token from either path is interchangeable and single-use.
+Registration/revocation operations use the durable `admin:passkey:<actor>`
+budget (30 per 5 minutes); step-up options/verify share the existing
+`admin:step-up:<actor>` budget (60 per 5 minutes).
 
 Message monitoring is a separate ADMIN investigation tool. The list and reveal require
 `FRAUD`, `IMPERSONATION`, `HARASSMENT` or `SECURITY`. Both use `Cache-Control: no-store`.

@@ -42,7 +42,7 @@ class AdminOverviewS3BytesTest {
                 mock(CallRegistry.class),
                 new SimpleMeterRegistry(),
                 null,
-                new AdminProperties(null, null, null),
+                new AdminProperties(null, null, null, null),
                 "non-existent-local-uploads-dir",
                 provider);
 

@@ -56,7 +56,7 @@ class AlertPipelineRuntimeSettingsTest {
         AdminProperties props = new AdminProperties(null,
                 new AdminProperties.Alerts(true, false, 1000, 32, 500, 120, 3, 10,
                         new AdminProperties.Alerts.Retention(false, true, 90, 200, 3_600_000), true),
-                new AdminProperties.Reveal(10));
+                new AdminProperties.Reveal(10), null);
         MockEnvironment env = new MockEnvironment();
         env.setProperty("NEXACHAT_BUILD_SHA", "3d1273be4");
         settings = new AdminOpsSettingsService(db.jdbc, mapper, props,
@@ -117,7 +117,7 @@ class AlertPipelineRuntimeSettingsTest {
     void queueEnqueueAndDrainHonorRuntimeKillSwitchWithoutRestart() {
         AlertScanService mockScan = mock(AlertScanService.class);
         when(mockScan.process(any())).thenReturn(1);
-        AdminProperties props = new AdminProperties(null, null, null);
+        AdminProperties props = new AdminProperties(null, null, null, null);
         AlertScanQueue queue = new AlertScanQueue(props, settings, mockScan, mock(MeterRegistry.class));
 
         assertThat(queue.capacity()).isGreaterThanOrEqualTo(64);

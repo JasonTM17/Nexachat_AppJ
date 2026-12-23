@@ -34,7 +34,8 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
             "/api/v1/admin/users",
             "/api/v1/admin/users/deleted",
             "/api/v1/admin/alerts",
-            "/api/v1/admin/rules");
+            "/api/v1/admin/rules",
+            "/api/v1/admin/mfa/passkeys");
 
     @Test
     void adminReadEndpointsAllowStaffAndDenyUsers() throws Exception {

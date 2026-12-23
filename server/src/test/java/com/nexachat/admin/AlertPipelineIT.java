@@ -1100,7 +1100,7 @@ class AlertPipelineIT {
     @Test
     void privateSignalIsHighOnlyIdempotentUnlinkedAndRetracted() throws Exception {
         var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
-                new AdminProperties(null, null, null), guidance, safetySignals);
+                new AdminProperties(null, null, null, null), guidance, safetySignals);
         String content = "Chuyển khoản gấp để nhận thưởng";
         UUID id = insertTextMessageWithSeq(sender, 700L, content);
         var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 700L,
@@ -1157,11 +1157,11 @@ class AlertPipelineIT {
         for (boolean enabled : List.of(false, true)) {
             var flags = new AdminProperties.Alerts(enabled, enabled, 1000, 32, 500, 120, 3, 10, null, true);
             var muted = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
-                    new AdminProperties(null, flags, null), guidance, safetySignals);
+                    new AdminProperties(null, flags, null, null), guidance, safetySignals);
             assertThat(muted.process(task)).isZero();
         }
         var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
-                new AdminProperties(null, null, null), guidance, safetySignals);
+                new AdminProperties(null, null, null, null), guidance, safetySignals);
         jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", id);
         assertThat(privateScan.process(task)).isZero();
         jdbcTemplate.update("UPDATE messages SET peer_suppressed = FALSE WHERE id = ?", id);
