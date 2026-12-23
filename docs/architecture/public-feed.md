@@ -231,7 +231,9 @@ signals), and recent reads exclude deleted/hidden sources. Staff unhide that
 actually restores a live nonblank post or comment publishes a
 `ContentSafetyEvent` inside the transaction so the after-commit listener
 re-enqueues that source for a best-effort rescan (the signal removed at hide
-time can be recreated; a no-op or blank/image-only unhide enqueues nothing).
+time can be recreated; a restored live post also re-enqueues up to its newest
+200 live nonblank comments, skipping hidden, deleted, and blank comments; a
+no-op or blank/image-only unhide enqueues nothing).
 `ADMIN`/`MODERATOR` can also queue a manual rescan with `POST
 /api/v1/admin/content-safety/rescan` for an eligible `POST`, `COMMENT` or
 `MESSAGE` under a durable 30/min per-actor quota (audited

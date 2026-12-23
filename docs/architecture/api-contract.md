@@ -2158,7 +2158,7 @@ senders who opted out of AI in that conversation.
 | `POST /api/v1/admin/feed/reports/bulk/assign` | staff | `{reportIds[1..50], assigneeId?, release?, expectedRevision?}` | `200` per-target `ReportBulkResult`; audited `FEED_REPORT_ASSIGN` per success | 400 · 401/403 |
 | `POST /api/v1/admin/feed/reports/bulk/resolve` | staff | `{reportIds[1..50], status, reason?, expectedRevision?, expectedStatus?}` - reason still required per NOTE target (missing reason is that target's validation failure) | `200` per-target `ReportBulkResult`; audited `FEED_REPORT_RESOLVE` + timeline event per success | 400 · 401/403 |
 | `POST /api/v1/admin/feed/posts/{id}/hide` | staff | `{reason}` ≤500 | `204` empty | 401/403 · 404 |
-| `POST /api/v1/admin/feed/posts/{id}/unhide` | staff | optional `{reason}` (≤500 chars, no NUL) | `204` empty; on actual change (hidden → visible) writes audit `FEED_POST_UNHIDE` and, for a live nonblank body, publishes a `ContentSafetyEvent` in the transaction so the after-commit listener re-enqueues that post for a best-effort content-safety rescan; unhiding an already-visible post is a no-op (no audit, no rescan); a blank/image-only post is audited and enqueues nothing | 400 `VALIDATION_FAILED` · 401/403 · `POST_NOT_FOUND` 404 |
+| `POST /api/v1/admin/feed/posts/{id}/unhide` | staff | optional `{reason}` (≤500 chars, no NUL) | `204` empty; on actual change (hidden → visible) writes audit `FEED_POST_UNHIDE` and, for a live nonblank body, publishes a `ContentSafetyEvent` in the transaction so the after-commit listener re-enqueues that post and up to the newest 200 live nonblank comments of the restored post for a best-effort content-safety rescan; unhiding an already-visible post is a no-op (no audit, no rescan); a blank/image-only post is audited and enqueues nothing | 400 `VALIDATION_FAILED` · 401/403 · `POST_NOT_FOUND` 404 |
 | `POST /api/v1/admin/feed/comments/{id}/hide` | staff | `{reason}` ≤500 | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/feed/comments/{id}/unhide` | staff | optional `{reason}` (≤500 chars, no NUL) | `204` empty; restores the comment, increments the parent post's `comment_count`, and on actual change writes audit `FEED_COMMENT_UNHIDE` plus a `ContentSafetyEvent` for a live nonblank body so the after-commit listener re-enqueues that comment for a best-effort content-safety rescan; an already-visible or author-deleted comment is a no-op (no audit, no rescan); unknown id is 404 | 400 `VALIDATION_FAILED` · 401/403 · `COMMENT_NOT_FOUND` 404 |
 | `POST /api/v1/admin/feed/reports/{reportId}/note/hide` | staff | `{reason}` ≤500; persists `hidden_at/hidden_by/hidden_reason` on `account_notes` | `204` empty | 400 · 401/403 · 404 · `NOTE_CONFLICT` 409 |
@@ -2309,7 +2309,9 @@ the signal (hidden/deleted sources are also excluded by the read predicate).
 Staff unhide that actually restores a live nonblank post or comment publishes
 a `ContentSafetyEvent` inside the transaction, so the after-commit listener
 re-enqueues that source for a best-effort rescan (the signal removed at hide
-time can be recreated; a no-op or blank/image-only unhide emits nothing).
+time can be recreated; a no-op or blank/image-only unhide emits nothing; a
+restored live post also re-enqueues up to its newest 200 live nonblank
+comments, skipping hidden, deleted, and blank comments).
 `POST /api/v1/admin/content-safety/rescan` lets `ADMIN`/`MODERATOR` manually
 queue a rescan for an eligible `POST`, `COMMENT` or `MESSAGE` (durable 30/min
 per-actor quota, audited `CONTENT_SAFETY_RESCAN`).
