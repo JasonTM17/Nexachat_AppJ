@@ -437,7 +437,7 @@ export default function OpsPage() {
         {peers.length === 0 ? (
           <p className="muted meta-copy">{t('ops.peers.empty')}</p>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards">
             <table>
               <thead>
                 <tr>
@@ -452,25 +452,25 @@ export default function OpsPage() {
               <tbody>
                 {peers.map((peer) => (
                   <tr className="plain" key={peer.name}>
-                    <td>
+                    <td data-label={t('ops.peers.name')}>
                       <div>{peer.name}</div>
                       {peer.detail && <div className="muted micro-copy">{peer.detail}</div>}
                     </td>
-                    <td className="col-lo">{peer.role || '—'}</td>
-                    <td>
+                    <td data-label={t('ops.peers.role')} className="col-lo">{peer.role || '-'}</td>
+                    <td data-label={t('ops.peers.status')}>
                       <Chip tone={opsStatusTone(peer.status)}>{peer.status || 'UNKNOWN'}</Chip>
                     </td>
-                    <td className="meta-copy">
-                      {peer.runtime?.releaseSha || '—'}
+                    <td data-label={t('ops.peers.release')} className="meta-copy">
+                      {peer.runtime?.releaseSha || '-'}
                       {peer.runtime?.version ? ` · ${peer.runtime.version}` : ''}
                       {peer.webReleaseVersion ? ` · web ${peer.webReleaseVersion}` : ''}
                     </td>
-                    <td className="meta-copy">
+                    <td data-label={t('ops.peers.tls')} className="meta-copy">
                       {peer.tls
                         ? `${peer.tls.status}${peer.tls.daysRemaining !== null && peer.tls.daysRemaining !== undefined ? ` · ${peer.tls.daysRemaining}d` : ''}${peer.tls.expiringSoon ? ` · ${t('ops.peers.tlsSoon')}` : ''}`
                         : '—'}
                     </td>
-                    <td>
+                    <td data-label={t('ops.peers.expected')}>
                       {peer.matchesExpected === null || peer.matchesExpected === undefined ? (
                         <Chip tone="medium">{t('ops.peers.unknown')}</Chip>
                       ) : (

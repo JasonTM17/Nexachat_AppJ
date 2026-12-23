@@ -202,6 +202,21 @@ describe('OpsPage', () => {
     await waitFor(() => expect(calls).toBe(2));
   });
 
+  it('marks peer rows as responsive cards with per-cell labels', async () => {
+    stub({});
+    renderPage();
+    const peerCell = await screen.findByText('api-render');
+    const table = peerCell.closest('table');
+    expect(table?.closest('.table-wrap')).toHaveClass('responsive-cards');
+    expect(peerCell.closest('td')).toHaveAttribute('data-label', 'Name');
+    const rowEl = peerCell.closest('tr');
+    expect(rowEl?.querySelector('[data-label="Role"]')).toHaveTextContent('api');
+    expect(rowEl?.querySelector('[data-label="Status"]')).toHaveTextContent('UP');
+    expect(rowEl?.querySelector('[data-label="Release"]')).toHaveTextContent('abcdef1');
+    expect(rowEl?.querySelector('[data-label="TLS"]')).toHaveTextContent('OK');
+    expect(rowEl?.querySelector('[data-label="Matches expected"]')).toHaveTextContent('Yes');
+  });
+
   it('handles unknown and missing status fields gracefully and retries after failure', async () => {
     const user = userEvent.setup();
     let fail = true;

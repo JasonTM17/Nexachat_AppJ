@@ -177,39 +177,41 @@ export function UserDataTools({ userId }: { userId: string }) {
               <dd>{fmtTime(deletion.checkedAt)}</dd>
             </div>
           </dl>
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">{t('userTools.deletion.check')}</th>
-                <th scope="col">{t('userTools.deletion.result')}</th>
-                <th scope="col">{t('userTools.deletion.expected')}</th>
-                <th scope="col">{t('userTools.deletion.actual')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {deletion.checks.map((check) => (
-                <tr className="plain" key={check.name}>
-                  <td>
-                    <div>{check.name}</div>
-                    {check.note && <div className="muted micro-copy">{check.note}</div>}
-                  </td>
-                  <td>
-                    <Chip tone={check.passed ? 'success' : 'high'}>
-                      {t(check.passed ? 'userTools.deletion.passed' : 'userTools.deletion.failed')}
-                    </Chip>
-                  </td>
-                  <td className="mono micro-copy">{check.expected}</td>
-                  <td className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>
-                    {check.actual === null || check.actual === undefined
-                      ? '—'
-                      : typeof check.actual === 'string'
-                        ? check.actual
-                        : JSON.stringify(check.actual)}
-                  </td>
+          <div className="table-wrap responsive-cards">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">{t('userTools.deletion.check')}</th>
+                  <th scope="col">{t('userTools.deletion.result')}</th>
+                  <th scope="col">{t('userTools.deletion.expected')}</th>
+                  <th scope="col">{t('userTools.deletion.actual')}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {deletion.checks.map((check) => (
+                  <tr className="plain" key={check.name}>
+                    <td data-label={t('userTools.deletion.check')}>
+                      <div>{check.name}</div>
+                      {check.note && <div className="muted micro-copy">{check.note}</div>}
+                    </td>
+                    <td data-label={t('userTools.deletion.result')}>
+                      <Chip tone={check.passed ? 'success' : 'high'}>
+                        {t(check.passed ? 'userTools.deletion.passed' : 'userTools.deletion.failed')}
+                      </Chip>
+                    </td>
+                    <td data-label={t('userTools.deletion.expected')} className="mono micro-copy">{check.expected}</td>
+                    <td data-label={t('userTools.deletion.actual')} className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>
+                      {check.actual === null || check.actual === undefined
+                        ? '-'
+                        : typeof check.actual === 'string'
+                          ? check.actual
+                          : JSON.stringify(check.actual)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

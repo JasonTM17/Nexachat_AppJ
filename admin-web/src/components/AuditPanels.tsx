@@ -184,7 +184,7 @@ export function AuditExportsPanel({
       ) : jobs.length === 0 ? (
         <p className="muted meta-copy">{t('audit.exports.empty')}</p>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap responsive-cards">
           <table>
             <thead>
               <tr>
@@ -198,20 +198,20 @@ export function AuditExportsPanel({
             <tbody>
               {jobs.map((job) => (
                 <tr className="plain" key={job.id}>
-                  <td className="col-time">{fmtTime(job.createdAt)}</td>
-                  <td>
+                  <td data-label={t('audit.exports.col.created')} className="col-time">{fmtTime(job.createdAt)}</td>
+                  <td data-label={t('audit.exports.col.status')}>
                     <Chip tone={exportTone(job.status)}>{job.status}</Chip>
                     {job.error && <div className="form-error">{job.error}</div>}
                   </td>
-                  <td className="meta-copy">
+                  <td data-label={t('audit.exports.col.progress')} className="meta-copy">
                     {t('audit.exports.progress', {
                       done: fmtNum(job.processedRows),
                       total: fmtNum(job.totalRows || job.rowCount),
                       max: fmtNum(job.maxRows),
                     })}
                   </td>
-                  <td className="col-time">{fmtTime(job.expiresAt)}</td>
-                  <td>
+                  <td data-label={t('audit.exports.col.expires')} className="col-time">{fmtTime(job.expiresAt)}</td>
+                  <td data-label={t('common.actions')} className="col-actions">
                     {job.status === 'READY' && (
                       <button
                         type="button"
@@ -844,7 +844,7 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
           <div className="form-error" role="alert">{formatError(batchesError)}</div>
         )}
         {batches && batches.length > 0 && (
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards">
             <table>
               <thead>
                 <tr>
@@ -857,10 +857,10 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
               <tbody>
                 {batches.map((batch) => (
                   <tr className="plain" key={batch.id}>
-                    <td className="col-time">{fmtTime(batch.createdAt)}</td>
-                    <td className="mono micro-copy">{batch.fromId}–{batch.toId}</td>
-                    <td>{fmtNum(batch.rowCount)}</td>
-                    <td className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>
+                    <td data-label={t('audit.archive.col.created')} className="col-time">{fmtTime(batch.createdAt)}</td>
+                    <td data-label={t('audit.archive.col.range')} className="mono micro-copy">{batch.fromId}-{batch.toId}</td>
+                    <td data-label={t('audit.archive.col.rows')}>{fmtNum(batch.rowCount)}</td>
+                    <td data-label={t('audit.archive.col.manifest')} className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>
                       {batch.manifestHash.slice(0, 16)}…
                     </td>
                   </tr>
