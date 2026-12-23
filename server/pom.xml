@@ -27,6 +27,13 @@
         <jackson-bom.version>2.21.7</jackson-bom.version>
         <postgresql.version>42.7.12</postgresql.version>
         <aws-sdk-v2.version>2.57.13</aws-sdk-v2.version>
+        <!-- Coordinated HttpComponents patch set for webhook delivery (BF-06):
+             client5 5.6.6 (fixes CVE-2026-64607 / CVE-2026-71290) with the
+             exact httpcore5 / httpcore5-h2 5.4.4 declared by its parent POM
+             (core 5.4.3 fixes CVE-2026-54399). Spring Boot's managed 5.5.2 /
+             5.3.6 values are deliberately overridden above the BOM versions. -->
+        <httpclient5.version>5.6.6</httpclient5.version>
+        <httpcore5.version>5.4.4</httpcore5.version>
         <!-- First stable Flyway with PostgreSQL 18 support (11.13.3). -->
         <flyway.version>11.13.3</flyway.version>
         <nexachat.test.build-directory>target</nexachat.test.build-directory>
@@ -172,6 +179,14 @@
             <groupId>com.bucket4j</groupId>
             <artifactId>bucket4j-core</artifactId>
             <version>${bucket4j.version}</version>
+        </dependency>
+
+        <!-- Secure outbound webhook transport (custom DNS pin + verified TLS).
+             Exact client/core versions are pinned above; see
+             docs/quality/bot-webhook-dependency.md for the advisory disposition. -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
         </dependency>
 
         <!-- Minimal synchronous AWS SDK v2 client for S3-compatible storage. -->
