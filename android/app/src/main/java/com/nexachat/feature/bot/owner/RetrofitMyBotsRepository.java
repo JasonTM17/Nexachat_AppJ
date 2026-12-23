@@ -265,72 +265,107 @@ public final class RetrofitMyBotsRepository implements MyBotsRepository {
         void failure(Failure failure);
     }
 
-    private static final class Gate {
+    private static final class Gate<T> {
         boolean cancelled;
+        boolean terminated;
+        Result<T> result;
+        Runnable cleanup;
+        Call<T> call;
     }
 
+    /**
+     * Cancellable single-call gate. Terminal/cancel paths null the callback,
+     * cleanup and Retrofit call references so cancelled or late responses cannot
+     * publish or retain secret-bearing request/callback closures.
+     */
     private static <T> Cancellable enqueue(Supplier<Call<T>> factory, Result<T> result,
                                            Runnable cleanup, boolean mutation,
                                            boolean allowEmptyBody) {
-        AtomicBoolean cleaned = new AtomicBoolean();
-        Runnable cleanupOnce = () -> {
-            if (cleaned.compareAndSet(false, true)) cleanup.run();
-        };
         final Call<T> call;
         try {
             call = Objects.requireNonNull(factory.get());
         } catch (RuntimeException failure) {
-            cleanupOnce.run();
+            cleanup.run();
             result.failure(Failure.unknown(mutation));
             return () -> { };
         }
-        Gate gate = new Gate();
+        Gate<T> gate = new Gate<>();
+        gate.result = result;
+        gate.cleanup = cleanup;
+        gate.call = call;
         try {
             call.enqueue(new retrofit2.Callback<T>() {
                 @Override public void onResponse(Call<T> ignored, Response<T> response) {
                     synchronized (gate) {
-                        if (gate.cancelled) return;
+                        if (gate.cancelled || gate.terminated) return;
+                        Result<T> publish = gate.result;
+                        Runnable clean = gate.cleanup;
                         if (!response.isSuccessful()) {
                             Failure failure = mapFailure(response.code(),
                                     response.errorBody(), response.headers().get("Retry-After"),
                                     mutation);
-                            cleanupOnce.run();
-                            result.failure(failure);
+                            terminate(gate);
+                            if (clean != null) clean.run();
+                            if (publish != null) publish.failure(failure);
                             return;
                         }
                         T body = response.body();
                         if (body == null && !allowEmptyBody) {
-                            cleanupOnce.run();
-                            result.failure(Failure.unknown(mutation));
+                            terminate(gate);
+                            if (clean != null) clean.run();
+                            if (publish != null) publish.failure(Failure.unknown(mutation));
                             return;
                         }
-                        cleanupOnce.run();
-                        result.success(body);
+                        terminate(gate);
+                        if (clean != null) clean.run();
+                        if (publish != null) publish.success(body);
                     }
                 }
 
                 @Override public void onFailure(Call<T> ignored, Throwable failure) {
                     synchronized (gate) {
-                        if (gate.cancelled) return;
-                        cleanupOnce.run();
-                        result.failure(failure instanceof IOException
+                        if (gate.cancelled || gate.terminated) return;
+                        Result<T> publish = gate.result;
+                        Runnable clean = gate.cleanup;
+                        terminate(gate);
+                        if (clean != null) clean.run();
+                        if (publish != null) publish.failure(failure instanceof IOException
                                 ? Failure.offline(mutation)
                                 : Failure.unknown(mutation));
                     }
                 }
             });
         } catch (RuntimeException failure) {
-            cleanupOnce.run();
-            result.failure(Failure.unknown(mutation));
+            synchronized (gate) {
+                if (!gate.terminated) {
+                    Result<T> publish = gate.result;
+                    Runnable clean = gate.cleanup;
+                    terminate(gate);
+                    if (clean != null) clean.run();
+                    if (publish != null) publish.failure(Failure.unknown(mutation));
+                }
+            }
         }
         return () -> {
+            Call<T> toCancel;
+            Runnable clean;
             synchronized (gate) {
-                if (gate.cancelled) return;
+                if (gate.cancelled || gate.terminated) return;
                 gate.cancelled = true;
+                toCancel = gate.call;
+                clean = gate.cleanup;
+                terminate(gate);
             }
-            cleanupOnce.run();
-            call.cancel();
+            if (clean != null) clean.run();
+            if (toCancel != null) toCancel.cancel();
         };
+    }
+
+    private static <T> void terminate(Gate<T> gate) {
+        gate.terminated = true;
+        gate.result = null;
+        gate.cleanup = null;
+        gate.call = null;
     }
 
     // -------------------------------------------------------------- failure
