@@ -70,6 +70,7 @@ public class AppUpdateEmailAnnouncer {
     }
 
     private final AppUpdateProperties appUpdateProperties;
+    private final @Nullable AppUpdateStateService appUpdateState;
     private final MailSender mailSender;
     private final UserRepository userRepository;
     private final JdbcTemplate jdbcTemplate;
@@ -83,13 +84,14 @@ public class AppUpdateEmailAnnouncer {
     @Autowired
     public AppUpdateEmailAnnouncer(
             AppUpdateProperties appUpdateProperties,
+            @Nullable AppUpdateStateService appUpdateState,
             MailSender mailSender,
             UserRepository userRepository,
             JdbcTemplate jdbcTemplate,
             AdminAuditService auditService,
             MailBroadcastLog mailBroadcastLog,
             @Value("${nexachat.social.app-update.email-notifications-enabled:true}") boolean autoReleaseEmailEnabled) {
-        this(appUpdateProperties, mailSender, userRepository, jdbcTemplate, auditService,
+        this(appUpdateProperties, appUpdateState, mailSender, userRepository, jdbcTemplate, auditService,
                 mailBroadcastLog, autoReleaseEmailEnabled, DEFAULT_PACE_DELAY, null);
     }
 
@@ -103,7 +105,23 @@ public class AppUpdateEmailAnnouncer {
             boolean autoReleaseEmailEnabled,
             Duration paceDelay,
             @Nullable Executor customExecutor) {
+        this(appUpdateProperties, null, mailSender, userRepository, jdbcTemplate, auditService,
+                mailBroadcastLog, autoReleaseEmailEnabled, paceDelay, customExecutor);
+    }
+
+    AppUpdateEmailAnnouncer(
+            AppUpdateProperties appUpdateProperties,
+            @Nullable AppUpdateStateService appUpdateState,
+            MailSender mailSender,
+            UserRepository userRepository,
+            JdbcTemplate jdbcTemplate,
+            AdminAuditService auditService,
+            MailBroadcastLog mailBroadcastLog,
+            boolean autoReleaseEmailEnabled,
+            Duration paceDelay,
+            @Nullable Executor customExecutor) {
         this.appUpdateProperties = appUpdateProperties;
+        this.appUpdateState = appUpdateState;
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.jdbcTemplate = jdbcTemplate;
@@ -127,6 +145,11 @@ public class AppUpdateEmailAnnouncer {
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
+        triggerAsync();
+    }
+
+    /** Triggers an asynchronous email broadcast check (safe to call from webhook handlers). */
+    public void triggerAsync() {
         executor.execute(() -> {
             try {
                 announceIfNew();
@@ -145,7 +168,7 @@ public class AppUpdateEmailAnnouncer {
 
     /** Attempts to claim and broadcast emails for a strictly newer configured release. */
     boolean announceIfNew() {
-        SocialSettingsService.AppUpdateInfo info = appUpdateProperties.toPublicInfo();
+        SocialSettingsService.AppUpdateInfo info = resolveAppUpdate();
         if (info == null || !autoReleaseEmailEnabled) {
             return false;
         }
@@ -190,7 +213,7 @@ public class AppUpdateEmailAnnouncer {
                 eligible,
                 marker.versionCode(),
                 marker.announcedAt(),
-                appUpdateProperties.toPublicInfo(),
+                resolveAppUpdate(),
                 mailBroadcastLog.recent(limit));
     }
 
@@ -211,7 +234,7 @@ public class AppUpdateEmailAnnouncer {
                     "Admin account must have a verified email to receive test emails");
         }
 
-        SocialSettingsService.AppUpdateInfo appUpdate = appUpdateProperties.toPublicInfo();
+        SocialSettingsService.AppUpdateInfo appUpdate = resolveAppUpdate();
         AnnouncementEmailCategory category;
         String titleVi;
         String bodyVi;
@@ -286,7 +309,7 @@ public class AppUpdateEmailAnnouncer {
                                                           User.Role actorRole,
                                                           String ip,
                                                           boolean force) {
-        SocialSettingsService.AppUpdateInfo info = appUpdateProperties.toPublicInfo();
+        SocialSettingsService.AppUpdateInfo info = resolveAppUpdate();
         if (info == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No active app update is configured");
         }
@@ -418,6 +441,13 @@ public class AppUpdateEmailAnnouncer {
             log.warn("Release email broadcast lease renewal failed ({})",
                     exception.getClass().getSimpleName());
         }
+    }
+
+    private @Nullable SocialSettingsService.AppUpdateInfo resolveAppUpdate() {
+        if (appUpdateState != null) {
+            return appUpdateState.currentAppUpdate();
+        }
+        return appUpdateProperties == null ? null : appUpdateProperties.toPublicInfo();
     }
 
     private void advanceMarker(int versionCode) {

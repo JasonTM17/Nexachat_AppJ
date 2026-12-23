@@ -6,9 +6,11 @@ import com.nexachat.notification.PushResult;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -38,6 +40,7 @@ public class AppUpdateReleaseAnnouncer {
     private static final int MAX_VERSION_NAME_LENGTH = 32;
 
     private final AppUpdateProperties appUpdateProperties;
+    private final @Nullable AppUpdateStateService appUpdateState;
     private final FcmProperties fcmProperties;
     private final FcmGateway fcmGateway;
     private final JdbcTemplate jdbcTemplate;
@@ -52,7 +55,18 @@ public class AppUpdateReleaseAnnouncer {
             FcmProperties fcmProperties,
             FcmGateway fcmGateway,
             JdbcTemplate jdbcTemplate) {
+        this(appUpdateProperties, null, fcmProperties, fcmGateway, jdbcTemplate);
+    }
+
+    @Autowired
+    public AppUpdateReleaseAnnouncer(
+            AppUpdateProperties appUpdateProperties,
+            @Nullable AppUpdateStateService appUpdateState,
+            FcmProperties fcmProperties,
+            FcmGateway fcmGateway,
+            JdbcTemplate jdbcTemplate) {
         this.appUpdateProperties = appUpdateProperties;
+        this.appUpdateState = appUpdateState;
         this.fcmProperties = fcmProperties;
         this.fcmGateway = fcmGateway;
         this.jdbcTemplate = jdbcTemplate;
@@ -60,6 +74,11 @@ public class AppUpdateReleaseAnnouncer {
 
     @EventListener(ApplicationReadyEvent.class)
     public void onApplicationReady() {
+        triggerAsync();
+    }
+
+    /** Triggers an asynchronous announcement check (safe to call from webhook handlers). */
+    public void triggerAsync() {
         executor.execute(() -> {
             try {
                 announceIfNew();
@@ -75,14 +94,15 @@ public class AppUpdateReleaseAnnouncer {
     }
 
     boolean announceIfNew() {
-        if (!appUpdateProperties.enabled() || appUpdateProperties.latestVersionCode() <= 0) {
+        SocialSettingsService.AppUpdateInfo info = resolveAppUpdate();
+        if (info == null || info.latestVersionCode() <= 0) {
             return false;
         }
         if (!fcmProperties.isEnabled()) {
             log.debug("App update announcement skipped: FCM is disabled");
             return false;
         }
-        int latestCode = appUpdateProperties.latestVersionCode();
+        int latestCode = info.latestVersionCode();
         Integer announced = jdbcTemplate.queryForObject(
                 "SELECT announced_version_code FROM app_update_announcements WHERE id = 1",
                 Integer.class);
@@ -90,7 +110,7 @@ public class AppUpdateReleaseAnnouncer {
             return false;
         }
 
-        Map<String, String> data = buildPayload(appUpdateProperties);
+        Map<String, String> data = buildPayload(info);
         CompletableFuture<PushResult> future = fcmGateway.sendTopicDataPush(
                 APP_UPDATES_TOPIC, data, "HIGH", PUSH_TTL_SECONDS);
         PushResult result;
@@ -120,18 +140,37 @@ public class AppUpdateReleaseAnnouncer {
         return true;
     }
 
+    private @Nullable SocialSettingsService.AppUpdateInfo resolveAppUpdate() {
+        if (appUpdateState != null) {
+            return appUpdateState.currentAppUpdate();
+        }
+        return appUpdateProperties == null ? null : appUpdateProperties.toPublicInfo();
+    }
+
     static Map<String, String> buildPayload(AppUpdateProperties props) {
+        return buildPayload(new SocialSettingsService.AppUpdateInfo(
+                props.latestVersionCode(),
+                props.latestVersionName(),
+                props.minSupportedVersionCode(),
+                props.releasedAt(),
+                props.gracePeriodDays(),
+                props.apkUrl(),
+                props.sha256(),
+                props.releaseNotes()));
+    }
+
+    static Map<String, String> buildPayload(SocialSettingsService.AppUpdateInfo info) {
         Map<String, String> data = new LinkedHashMap<>();
         data.put("type", TYPE_APP_UPDATE_AVAILABLE);
-        data.put("latestVersionCode", String.valueOf(props.latestVersionCode()));
-        String versionName = props.latestVersionName();
+        data.put("latestVersionCode", String.valueOf(info.latestVersionCode()));
+        String versionName = info.latestVersionName() == null ? "" : info.latestVersionName();
         if (versionName.length() > MAX_VERSION_NAME_LENGTH) {
             versionName = versionName.substring(0, MAX_VERSION_NAME_LENGTH);
         }
         if (!versionName.isEmpty()) {
             data.put("latestVersionName", versionName);
         }
-        data.put("minSupportedVersionCode", String.valueOf(props.minSupportedVersionCode()));
+        data.put("minSupportedVersionCode", String.valueOf(info.minSupportedVersionCode()));
         return data;
     }
 }

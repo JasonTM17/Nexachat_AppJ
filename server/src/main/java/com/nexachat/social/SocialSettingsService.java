@@ -88,18 +88,29 @@ public class SocialSettingsService {
     private final AdminAuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
     private final @Nullable AppUpdateProperties appUpdateProperties;
+    private final @Nullable AppUpdateStateService appUpdateState;
     private final AdminAuthorityService authority;
+
+    public SocialSettingsService(JdbcTemplate jdbcTemplate,
+                                 AdminAuditService auditService,
+                                 ApplicationEventPublisher eventPublisher,
+                                 @Nullable AppUpdateProperties appUpdateProperties,
+                                 AdminAuthorityService authority) {
+        this(jdbcTemplate, auditService, eventPublisher, appUpdateProperties, null, authority);
+    }
 
     @Autowired
     public SocialSettingsService(JdbcTemplate jdbcTemplate,
                                  AdminAuditService auditService,
                                  ApplicationEventPublisher eventPublisher,
                                  @Nullable AppUpdateProperties appUpdateProperties,
+                                 @Nullable AppUpdateStateService appUpdateState,
                                  AdminAuthorityService authority) {
         this.jdbcTemplate = jdbcTemplate;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
         this.appUpdateProperties = appUpdateProperties;
+        this.appUpdateState = appUpdateState;
         this.authority = authority;
     }
 
@@ -211,7 +222,9 @@ public class SocialSettingsService {
                 null, Map.of("revision", newRevision), ip);
         AdminState state = requireRow().toAdminState();
         if (sendEmail && state.published() != null) {
-            boolean hasAppUpdate = appUpdateProperties != null && appUpdateProperties.toPublicInfo() != null;
+            boolean hasAppUpdate = (appUpdateState != null
+                    ? appUpdateState.currentAppUpdate()
+                    : (appUpdateProperties == null ? null : appUpdateProperties.toPublicInfo())) != null;
             AnnouncementEmailCategory category = AnnouncementEmailCategory.resolve(
                     emailCategory,
                     state.published().titleVi(),

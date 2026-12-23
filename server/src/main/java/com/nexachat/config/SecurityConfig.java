@@ -157,6 +157,9 @@ public class SecurityConfig {
                         // offers login. It projects flags and published copy
                         // only, never credentials or drafts.
                         .requestMatchers(HttpMethod.GET, "/api/social/v1/config").permitAll()
+                        // Release webhook authenticated in-controller with fail-closed
+                        // HMAC-SHA256 + timestamp replay verification (503 when unconfigured).
+                        .requestMatchers(HttpMethod.POST, "/api/v1/internal/app-update/publish").permitAll()
                         // WS handshake stays unauthenticated at HTTP level: the
                         // JWT travels in the STOMP CONNECT header and is checked
                         // by StompAuthChannelInterceptor, never by this filter

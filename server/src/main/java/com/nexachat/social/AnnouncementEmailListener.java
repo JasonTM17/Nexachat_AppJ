@@ -34,16 +34,26 @@ public class AnnouncementEmailListener {
     private final UserRepository userRepository;
     private final TaskExecutor taskExecutor;
     private final @Nullable AppUpdateProperties appUpdateProperties;
+    private final @Nullable AppUpdateStateService appUpdateState;
     private final @Nullable MailBroadcastLog mailBroadcastLog;
     private final Duration paceDelay;
+
+    public AnnouncementEmailListener(MailSender mailSender,
+                                     UserRepository userRepository,
+                                     @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
+                                     @Nullable AppUpdateProperties appUpdateProperties,
+                                     @Nullable MailBroadcastLog mailBroadcastLog) {
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, mailBroadcastLog, DEFAULT_PACE_DELAY);
+    }
 
     @Autowired
     public AnnouncementEmailListener(MailSender mailSender,
                                      UserRepository userRepository,
                                      @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
                                      @Nullable AppUpdateProperties appUpdateProperties,
+                                     @Nullable AppUpdateStateService appUpdateState,
                                      @Nullable MailBroadcastLog mailBroadcastLog) {
-        this(mailSender, userRepository, taskExecutor, appUpdateProperties, mailBroadcastLog, DEFAULT_PACE_DELAY);
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, appUpdateState, mailBroadcastLog, DEFAULT_PACE_DELAY);
     }
 
     AnnouncementEmailListener(MailSender mailSender,
@@ -51,7 +61,7 @@ public class AnnouncementEmailListener {
                               TaskExecutor taskExecutor,
                               @Nullable AppUpdateProperties appUpdateProperties,
                               Duration paceDelay) {
-        this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, paceDelay);
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, null, paceDelay);
     }
 
     AnnouncementEmailListener(MailSender mailSender,
@@ -60,10 +70,21 @@ public class AnnouncementEmailListener {
                               @Nullable AppUpdateProperties appUpdateProperties,
                               @Nullable MailBroadcastLog mailBroadcastLog,
                               Duration paceDelay) {
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, mailBroadcastLog, paceDelay);
+    }
+
+    AnnouncementEmailListener(MailSender mailSender,
+                              UserRepository userRepository,
+                              TaskExecutor taskExecutor,
+                              @Nullable AppUpdateProperties appUpdateProperties,
+                              @Nullable AppUpdateStateService appUpdateState,
+                              @Nullable MailBroadcastLog mailBroadcastLog,
+                              Duration paceDelay) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.taskExecutor = taskExecutor;
         this.appUpdateProperties = appUpdateProperties;
+        this.appUpdateState = appUpdateState;
         this.mailBroadcastLog = mailBroadcastLog;
         this.paceDelay = paceDelay == null ? Duration.ZERO : paceDelay;
     }
@@ -93,9 +114,9 @@ public class AnnouncementEmailListener {
             log.warn("Failed to load recipients for announcement email revision={}", event.revision());
             return;
         }
-        SocialSettingsService.AppUpdateInfo appUpdate = appUpdateProperties == null
-                ? null
-                : appUpdateProperties.toPublicInfo();
+        SocialSettingsService.AppUpdateInfo appUpdate = appUpdateState != null
+                ? appUpdateState.currentAppUpdate()
+                : (appUpdateProperties == null ? null : appUpdateProperties.toPublicInfo());
         Integer versionCode = appUpdate == null ? null : appUpdate.latestVersionCode();
         String versionName = appUpdate == null ? null : appUpdate.latestVersionName();
         String releaseNotes = appUpdate == null ? null : appUpdate.releaseNotes();

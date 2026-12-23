@@ -110,6 +110,10 @@ nexachat:
       apk-url: ${NEXACHAT_APP_UPDATE_APK_URL:}
       sha256: ${NEXACHAT_APP_UPDATE_SHA256:}
       release-notes: ${NEXACHAT_APP_UPDATE_RELEASE_NOTES:}
+      webhook:
+        secret: ${NEXACHAT_APP_UPDATE_WEBHOOK_SECRET:}
+        allowed-apk-url-prefix: ${NEXACHAT_APP_UPDATE_WEBHOOK_ALLOWED_APK_PREFIX:https://github.com/JasonTM17/Nexachat_AppJ/releases/download/}
+        max-clock-skew-seconds: ${NEXACHAT_APP_UPDATE_WEBHOOK_MAX_CLOCK_SKEW_SECONDS:300}
   observability:
     slow-query-threshold-ms: ${NEXACHAT_SLOW_QUERY_THRESHOLD_MS:500}
   jwt:

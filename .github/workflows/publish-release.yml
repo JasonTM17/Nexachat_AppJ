@@ -192,3 +192,23 @@ jobs:
               --notes-file "$notes_file"
             gh release edit "$RELEASE_TAG" --draft=false --latest
           fi
+
+      - name: Notify backend server of published release
+        shell: bash
+        env:
+          APP_UPDATE_WEBHOOK_URL: ${{ secrets.APP_UPDATE_WEBHOOK_URL }}
+          APP_UPDATE_WEBHOOK_SECRET: ${{ secrets.APP_UPDATE_WEBHOOK_SECRET }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${APP_UPDATE_WEBHOOK_URL:-}" || -z "${APP_UPDATE_WEBHOOK_SECRET:-}" ]]; then
+            echo "::notice::Skipping backend app-update webhook notification (APP_UPDATE_WEBHOOK_URL or APP_UPDATE_WEBHOOK_SECRET not configured)."
+            exit 0
+          fi
+          python3 tools/release/notify_app_update_webhook.py \
+            --url "$APP_UPDATE_WEBHOOK_URL" \
+            --tag "$RELEASE_TAG" \
+            --repo "$GH_REPO" \
+            --sha256-file "$RUNNER_TEMP/all/nexachat-${RELEASE_TAG}.apk.sha256" \
+            --notes-file "$GITHUB_WORKSPACE/tagged-release/docs/release-notes/${RELEASE_TAG}.md"

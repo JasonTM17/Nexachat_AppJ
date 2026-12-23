@@ -3,8 +3,8 @@ package com.nexachat.social;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-/** Registers {@link AppUpdateProperties} for Spring Boot binding. */
+/** Registers {@link AppUpdateProperties} and {@link AppUpdateWebhookProperties} for Spring Boot binding. */
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(AppUpdateProperties.class)
+@EnableConfigurationProperties({AppUpdateProperties.class, AppUpdateWebhookProperties.class})
 public class SocialAppUpdateConfiguration {
 }

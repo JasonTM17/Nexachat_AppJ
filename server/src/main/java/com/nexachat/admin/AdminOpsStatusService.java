@@ -4,6 +4,8 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.social.AppUpdateProperties;
+import com.nexachat.social.AppUpdateStateService;
+import com.nexachat.social.SocialSettingsService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -111,6 +113,7 @@ public class AdminOpsStatusService {
     private final ContentSafetyScanQueue contentSafetyQueue;
     private final AdminProperties adminProperties;
     private final AppUpdateProperties appUpdateProperties;
+    private final AppUpdateStateService appUpdateStateService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -127,10 +130,11 @@ public class AdminOpsStatusService {
                                  ContentSafetyScanQueue contentSafetyQueue,
                                  AdminProperties adminProperties,
                                  AppUpdateProperties appUpdateProperties,
+                                 AppUpdateStateService appUpdateStateService,
                                  ObjectMapper objectMapper) {
         this(jdbcTemplate, settingsService, releaseMetadata, probeClient, backupInspector,
                 properties, alertScanQueue, contentSafetyQueue, adminProperties,
-                appUpdateProperties, objectMapper, Clock.systemUTC());
+                appUpdateProperties, appUpdateStateService, objectMapper, Clock.systemUTC());
     }
 
     AdminOpsStatusService(JdbcTemplate jdbcTemplate,
@@ -146,7 +150,7 @@ public class AdminOpsStatusService {
                           Clock clock) {
         this(jdbcTemplate, settingsService, releaseMetadata, probeClient, backupInspector,
                 properties, alertScanQueue, null, adminProperties, appUpdateProperties,
-                objectMapper, clock);
+                null, objectMapper, clock);
     }
 
     AdminOpsStatusService(JdbcTemplate jdbcTemplate,
@@ -161,6 +165,24 @@ public class AdminOpsStatusService {
                           AppUpdateProperties appUpdateProperties,
                           ObjectMapper objectMapper,
                           Clock clock) {
+        this(jdbcTemplate, settingsService, releaseMetadata, probeClient, backupInspector,
+                properties, alertScanQueue, contentSafetyQueue, adminProperties,
+                appUpdateProperties, null, objectMapper, clock);
+    }
+
+    AdminOpsStatusService(JdbcTemplate jdbcTemplate,
+                          AdminOpsSettingsService settingsService,
+                          OpsReleaseMetadata releaseMetadata,
+                          OpsProbeClient probeClient,
+                          OpsBackupInspector backupInspector,
+                          AdminOpsProperties properties,
+                          AlertScanQueue alertScanQueue,
+                          ContentSafetyScanQueue contentSafetyQueue,
+                          AdminProperties adminProperties,
+                          AppUpdateProperties appUpdateProperties,
+                          AppUpdateStateService appUpdateStateService,
+                          ObjectMapper objectMapper,
+                          Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.settingsService = settingsService;
         this.releaseMetadata = releaseMetadata;
@@ -171,6 +193,7 @@ public class AdminOpsStatusService {
         this.contentSafetyQueue = contentSafetyQueue;
         this.adminProperties = adminProperties;
         this.appUpdateProperties = appUpdateProperties;
+        this.appUpdateStateService = appUpdateStateService;
         this.objectMapper = objectMapper;
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
@@ -255,6 +278,17 @@ public class AdminOpsStatusService {
     }
 
     private AppUpdateStatus appUpdateStatus() {
+        SocialSettingsService.AppUpdateInfo live =
+                appUpdateStateService != null ? appUpdateStateService.currentAppUpdate() : null;
+        if (live != null) {
+            String name = live.latestVersionName();
+            return new AppUpdateStatus(
+                    true,
+                    name == null || name.isBlank() ? null : name,
+                    live.latestVersionCode(),
+                    live.minSupportedVersionCode(),
+                    live.gracePeriodDays());
+        }
         if (appUpdateProperties == null) {
             return new AppUpdateStatus(false, null, null, null, null);
         }

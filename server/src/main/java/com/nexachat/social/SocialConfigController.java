@@ -27,27 +27,36 @@ public class SocialConfigController {
     private final GoogleSignInProperties googleSignIn;
     private final com.nexachat.maps.MapProxyProperties maps;
     private final AppUpdateProperties appUpdate;
+    private final @Nullable AppUpdateStateService appUpdateState;
     private final Clock clock;
 
     public SocialConfigController(SocialSettingsService settings) {
-        this(settings, null, null, null, Clock.systemUTC());
+        this(settings, null, null, null, null, Clock.systemUTC());
     }
 
     public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn) {
-        this(settings, googleSignIn, null, null, Clock.systemUTC());
+        this(settings, googleSignIn, null, null, null, Clock.systemUTC());
     }
 
     public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn,
                                   com.nexachat.maps.MapProxyProperties maps) {
-        this(settings, googleSignIn, maps, null, Clock.systemUTC());
+        this(settings, googleSignIn, maps, null, null, Clock.systemUTC());
+    }
+
+    public SocialConfigController(SocialSettingsService settings,
+                                  @Nullable GoogleSignInProperties googleSignIn,
+                                  @Nullable com.nexachat.maps.MapProxyProperties maps,
+                                  @Nullable AppUpdateProperties appUpdate) {
+        this(settings, googleSignIn, maps, appUpdate, null, Clock.systemUTC());
     }
 
     @Autowired
     public SocialConfigController(SocialSettingsService settings,
                                   @Nullable GoogleSignInProperties googleSignIn,
                                   @Nullable com.nexachat.maps.MapProxyProperties maps,
-                                  @Nullable AppUpdateProperties appUpdate) {
-        this(settings, googleSignIn, maps, appUpdate, Clock.systemUTC());
+                                  @Nullable AppUpdateProperties appUpdate,
+                                  @Nullable AppUpdateStateService appUpdateState) {
+        this(settings, googleSignIn, maps, appUpdate, appUpdateState, Clock.systemUTC());
     }
 
     SocialConfigController(SocialSettingsService settings,
@@ -55,10 +64,20 @@ public class SocialConfigController {
                            @Nullable com.nexachat.maps.MapProxyProperties maps,
                            @Nullable AppUpdateProperties appUpdate,
                            Clock clock) {
+        this(settings, googleSignIn, maps, appUpdate, null, clock);
+    }
+
+    SocialConfigController(SocialSettingsService settings,
+                           @Nullable GoogleSignInProperties googleSignIn,
+                           @Nullable com.nexachat.maps.MapProxyProperties maps,
+                           @Nullable AppUpdateProperties appUpdate,
+                           @Nullable AppUpdateStateService appUpdateState,
+                           Clock clock) {
         this.settings = settings;
         this.googleSignIn = googleSignIn;
         this.maps = maps;
         this.appUpdate = appUpdate;
+        this.appUpdateState = appUpdateState;
         this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
@@ -74,7 +93,9 @@ public class SocialConfigController {
                 ? googleSignIn.webClientId().trim()
                 : null;
         boolean mapsEnabled = base.webEnabled() && maps != null && maps.enabled();
-        SocialSettingsService.AppUpdateInfo updateInfo = appUpdate == null ? null : appUpdate.toPublicInfo();
+        SocialSettingsService.AppUpdateInfo updateInfo = appUpdateState != null
+                ? appUpdateState.currentAppUpdate()
+                : (appUpdate == null ? null : appUpdate.toPublicInfo());
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .headers(headers -> headers.setDate(clock.millis()))

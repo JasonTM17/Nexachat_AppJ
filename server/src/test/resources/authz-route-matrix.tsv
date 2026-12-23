@@ -391,3 +391,4 @@ GET	/api/v1/admin/safety-signals	ADMIN_STAFF	admin_staff	rest-389
 DELETE	/api/v1/admin/ops/alert-pipeline	ADMIN_STAFF	admin_staff	rest-390
 DELETE	/api/v1/admin/ops/release-expectation	ADMIN_STAFF	admin_staff	rest-391
 GET	/api/v1/admin/retention/status	ADMIN_STAFF	admin_staff	rest-392
+POST	/api/v1/internal/app-update/publish	PUBLIC_AUTH	public_auth	rest-393
