@@ -6,6 +6,31 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.104] - 2026-12-23
+
+- Ask AI (RAG) polish:
+  - Server resolves colloquial Vietnamese named-speaker questions, speaker
+    topic questions, media lookups, leading day-part clock phrases in grounding
+    and underscore-preserving answer text.
+  - Web Ask follow-ups send up to three verified prior turns, clear stale
+    answers on abstain/error, disable suggestion chips while pending, show
+    cached-answer provenance and enlarge inline citation hit targets.
+  - Android retry after failed regenerate replaces the answer in place, ignores
+    blank IME submit, avoids announcing a cancelled request's old answer,
+    deduplicates abstain guidance and clarifies the close label.
+- UI/UX fixes:
+  - Android camera permission recovery action, QR rotation recovery, stable
+    invite approval switch while saving, tappable People rows during actions,
+    softened mention/label colors and card hierarchy, Activity Center read
+    states, repeat-tap navigation guards and RTL contact header padding.
+  - Web full-screen group calls with in-call audio settings; feed/comment
+    relative time refresh; Activity Center read distinction and note threads.
+  - Admin Web release-email status sequencing/retry, explicit force-resend
+    confirmation for already-emailed versions, localized evidence purpose and
+    console-format expiry timestamps, plus aligned e2e/unit tests.
+
+See [the release notes](docs/release-notes/v1.2.104.md).
+
 ## [1.2.103] - 2026-12-23
 
 - Background call and message notifications when the Android app is closed or

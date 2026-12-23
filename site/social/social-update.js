@@ -1,7 +1,7 @@
 // Shared release metadata and version helpers for the Desktop update notice.
 // Keep WEB_RELEASE_VERSION equal to the newest released heading in CHANGELOG.md;
 // tools/site-tests/social-update.test.mjs enforces that release-prep invariant.
-export const WEB_RELEASE_VERSION = '1.2.103';
+export const WEB_RELEASE_VERSION = '1.2.104';
 export const OFFICIAL_DOWNLOAD_URL = 'https://nexachat.io.vn/download.html';
 
 const SNOOZE_KEY = 'social.update.snooze';
