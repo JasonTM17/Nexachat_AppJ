@@ -13,8 +13,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -29,6 +32,7 @@ public class BotRegistryRepository {
 
     public static final int MAX_PAGE_LIMIT = 50;
     public static final int MAX_QUERY_LENGTH = 32;
+    public static final int MAX_CURSOR_LENGTH = 512;
 
     private static final String PROFILE_COLUMNS = """
             b.id, b.owner_id, b.kind, b.username, u.display_name, b.description,
@@ -125,16 +129,54 @@ public class BotRegistryRepository {
                 profileMapper, username.toLowerCase(Locale.ROOT)).stream().findFirst();
     }
 
-    /** Bounded legacy/problem catalog: built-ins first, then username/id order. */
+    /**
+     * Bounded legacy catalog: available built-ins guaranteed first (stable
+     * built-in id order, helper_bot then dice_bot) followed by available
+     * external profiles in (username, id) order.
+     */
     public List<BotProfile> listAvailable(int limit) {
         if (limit < 1 || limit > MAX_PAGE_LIMIT) {
             throw new IllegalArgumentException("limit must be between 1 and " + MAX_PAGE_LIMIT);
         }
         return jdbc.query("SELECT " + PROFILE_COLUMNS
                         + " FROM bots b JOIN users u ON u.id = b.id WHERE " + AVAILABLE_PREDICATE
-                        + " ORDER BY CASE WHEN b.kind = 'BUILTIN' THEN 0 ELSE 1 END, b.username, b.id"
+                        + " ORDER BY CASE WHEN b.kind = 'BUILTIN' THEN 0 ELSE 1 END,"
+                        + " CASE WHEN b.kind = 'BUILTIN' THEN b.id END, b.username, b.id"
                         + " LIMIT ?",
                 profileMapper, limit);
+    }
+
+    /** Available built-in profiles in stable id order (helper_bot then dice_bot). */
+    public List<BotProfile> availableBuiltins() {
+        return jdbc.query("SELECT " + PROFILE_COLUMNS
+                        + " FROM bots b JOIN users u ON u.id = b.id WHERE " + AVAILABLE_PREDICATE
+                        + " AND b.kind = 'BUILTIN' ORDER BY b.id",
+                profileMapper);
+    }
+
+    /** Current available profile by id: enabled, not tombstoned and owner active. */
+    public Optional<BotProfile> findAvailableById(UUID botId) {
+        return jdbc.query("SELECT " + PROFILE_COLUMNS
+                        + " FROM bots b JOIN users u ON u.id = b.id WHERE " + AVAILABLE_PREDICATE
+                        + " AND b.id = ?",
+                profileMapper, botId).stream().findFirst();
+    }
+
+    /**
+     * Sorted row lock on the referenced bot registry rows. Install/remove use
+     * this before locking the conversation so owner lifecycle writers (which
+     * lock users then the bot row) cannot interleave and the canonical
+     * users -> bots -> conversation order is preserved.
+     */
+    public void lockForShareSorted(Collection<UUID> botIds) {
+        List<UUID> sorted = botIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        if (sorted.isEmpty()) {
+            return;
+        }
+        String placeholders = String.join(",", Collections.nCopies(sorted.size(), "?"));
+        jdbc.query("SELECT id FROM bots WHERE id IN (" + placeholders + ") ORDER BY id FOR SHARE",
+                (java.sql.ResultSet rs) -> {
+                }, sorted.toArray());
     }
 
     /**
@@ -362,6 +404,9 @@ public class BotRegistryRepository {
     private static CursorValue decodeCursor(String cursor, String expectedQuery) {
         if (cursor == null || cursor.isBlank()) {
             return null;
+        }
+        if (cursor.length() > MAX_CURSOR_LENGTH) {
+            throw new IllegalArgumentException("Invalid discovery cursor");
         }
         String raw;
         try {

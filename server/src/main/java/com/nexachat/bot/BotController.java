@@ -17,6 +17,14 @@ public class BotController {
     public List<BotCatalog.BotDto> catalog(@AuthenticationPrincipal JwtPrincipal principal) {
         user(principal); return bots.catalog();
     }
+    @GetMapping("/bots/discover")
+    public BotService.BotPage discover(@AuthenticationPrincipal JwtPrincipal principal,
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer limit,
+            @RequestParam(required = false) String cursor) {
+        user(principal);
+        return bots.discover(q, limit, cursor);
+    }
     @GetMapping("/conversations/{conversationId}/bots")
     public BotCatalog.ConversationBotsDto list(@AuthenticationPrincipal JwtPrincipal principal, @PathVariable UUID conversationId) {
         return bots.list(user(principal), conversationId);

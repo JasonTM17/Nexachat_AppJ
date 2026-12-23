@@ -14,69 +14,208 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
 @Service
 public class BotService {
+    public static final int MAX_INSTALLED_BOTS = 32;
+    public static final int DEFAULT_DISCOVER_LIMIT = 20;
+    public static final int MAX_DISCOVER_LIMIT = BotRegistryRepository.MAX_PAGE_LIMIT;
+
+    /** Wire page returned by the additive bounded discovery route. */
+    public record BotPage(List<BotCatalog.BotDto> items, String nextCursor) {
+        public BotPage {
+            items = List.copyOf(items);
+        }
+    }
+
+    private static final Comparator<BotCatalog.BotDto> DISPLAY_ORDER = (left, right) -> {
+        boolean leftBuiltin = BotCatalog.KIND_BUILTIN.equals(left.kind());
+        boolean rightBuiltin = BotCatalog.KIND_BUILTIN.equals(right.kind());
+        if (leftBuiltin != rightBuiltin) {
+            return leftBuiltin ? -1 : 1;
+        }
+        if (leftBuiltin) {
+            return left.id().compareTo(right.id());
+        }
+        int byUsername = left.username().compareTo(right.username());
+        return byUsername != 0 ? byUsername : left.id().compareTo(right.id());
+    };
+
     private final JdbcTemplate jdbc;
     private final ConversationRepository conversations;
     private final ConversationMemberRepository members;
     private final UserRepository users;
     private final UserBlockRepository blocks;
+    private final BotRegistryRepository registry;
     private final BotCommands commands = new BotCommands();
+
     public BotService(JdbcTemplate jdbc, ConversationRepository conversations,
-                      ConversationMemberRepository members, UserRepository users, UserBlockRepository blocks) {
-        this.jdbc = jdbc; this.conversations = conversations; this.members = members; this.users = users; this.blocks = blocks;
+                      ConversationMemberRepository members, UserRepository users,
+                      UserBlockRepository blocks, BotRegistryRepository registry) {
+        this.jdbc = jdbc;
+        this.conversations = conversations;
+        this.members = members;
+        this.users = users;
+        this.blocks = blocks;
+        this.registry = registry;
     }
-    public List<BotCatalog.BotDto> catalog() { return BotCatalog.dtos(Set.of()); }
+
+    @Transactional(readOnly = true)
+    public List<BotCatalog.BotDto> catalog() {
+        return registry.listAvailable(BotRegistryRepository.MAX_PAGE_LIMIT).stream()
+                .map(profile -> dto(profile, false))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public BotPage discover(String q, Integer limit, String cursor) {
+        int pageSize = limit == null ? DEFAULT_DISCOVER_LIMIT : limit;
+        if (pageSize < 1 || pageSize > MAX_DISCOVER_LIMIT) {
+            throw validation("limit must be between 1 and " + MAX_DISCOVER_LIMIT, "limit");
+        }
+        BotRegistryRepository.DiscoveryPage page;
+        try {
+            page = registry.discover(q, pageSize, cursor);
+        } catch (IllegalArgumentException invalid) {
+            throw validation(invalid.getMessage() == null ? "Invalid discovery request" : invalid.getMessage(),
+                    discoveryField(invalid.getMessage()));
+        } catch (org.springframework.dao.InvalidDataAccessApiUsageException invalid) {
+            // @Repository proxies translate the repository's IllegalArgumentException
+            // (cursor/query validation) into Spring's DataAccess usage exception.
+            if (invalid.getCause() instanceof IllegalArgumentException argument) {
+                throw validation(argument.getMessage() == null ? "Invalid discovery request" : argument.getMessage(),
+                        discoveryField(argument.getMessage()));
+            }
+            throw invalid;
+        }
+        List<BotCatalog.BotDto> items = page.items().stream()
+                .map(profile -> dto(profile, false))
+                .toList();
+        return new BotPage(items, page.nextCursor());
+    }
 
     @Transactional(readOnly = true)
     public BotCatalog.ConversationBotsDto list(UUID caller, UUID conversationId) {
         Conversation conversation = conversations.findById(conversationId)
-            .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
         return state(conversation, requireRole(caller, conversationId), caller);
     }
+
     @Transactional
     public BotCatalog.ConversationBotsDto setInstalled(UUID caller, UUID conversationId, String username, boolean install) {
-        // Same user-before-conversation order as message and group relationship writers.
-        users.lockForKeyShareSorted(List.of(caller));
+        Conversation preRead = conversations.findById(conversationId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
+        String normalized = username == null ? null : username.trim().toLowerCase(Locale.ROOT);
+        BotRegistryRepository.BotProfile target = registry.findByUsername(normalized)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown bot username"));
+
+        // Canonical parent order: sorted users -> sorted bot rows -> conversation.
+        List<UUID> userParents = new ArrayList<>();
+        userParents.add(caller);
+        if (preRead.getType() == Conversation.Type.DIRECT && preRead.getDirectKey() != null) {
+            for (String peer : preRead.getDirectKey().split(":", -1)) {
+                try {
+                    userParents.add(UUID.fromString(peer));
+                } catch (IllegalArgumentException ignored) {
+                    // Charset is DDL-tied to the DIRECT type; ignore only malformed legacy data.
+                }
+            }
+        }
+        userParents.addAll(registry.installedParentUserIds(conversationId));
+        userParents.add(target.id());
+        if (target.ownerId() != null) {
+            userParents.add(target.ownerId());
+        }
+        users.lockForShareSorted(userParents.stream().filter(Objects::nonNull).distinct().toList());
+
+        List<UUID> botIds = new ArrayList<>(registry.installed(conversationId).stream()
+                .map(installed -> installed.profile().id())
+                .toList());
+        botIds.add(target.id());
+        registry.lockForShareSorted(botIds);
+
         Conversation conversation = conversations.findByIdForUpdate(conversationId)
-            .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
-        var role = requireRole(caller, conversationId);
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND));
+        ConversationMember.Role role = requireRole(caller, conversationId);
         if (conversation.getType() == Conversation.Type.GROUP && role != ConversationMember.Role.ADMIN) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Group admin role required");
         }
         String unavailable = unavailableToCaller(conversation, caller);
         if (unavailable != null) {
             throw ApiException.of("E2EE".equals(unavailable) ? ApiErrorCode.E2EE_AI_UNAVAILABLE : ApiErrorCode.BLOCKED,
-                "Bots are unavailable in this conversation");
+                    "Bots are unavailable in this conversation");
         }
-        var bot = BotCatalog.find(username).orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown bot username"));
+        // Fresh locked bot state. Removal of an installed unavailable bot stays allowed.
+        if (install && registry.findAvailableById(target.id()).isEmpty()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Bot is unavailable");
+        }
+        List<UUID> installedIds = jdbc.queryForList(
+                "SELECT bot_id FROM conversation_bots WHERE conversation_id=? ORDER BY bot_id",
+                UUID.class, conversationId);
         if (install) {
-            jdbc.update("INSERT INTO conversation_bots (conversation_id,bot_id,installed_by) VALUES (?,?,?) ON CONFLICT DO NOTHING",
-                conversationId, bot.id(), caller);
+            if (!installedIds.contains(target.id())) {
+                if (installedIds.size() >= MAX_INSTALLED_BOTS) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Installed bot quota exceeded",
+                            Map.of("field", "bots", "reason", "quota", "limit", MAX_INSTALLED_BOTS));
+                }
+                jdbc.update("INSERT INTO conversation_bots (conversation_id,bot_id,installed_by) VALUES (?,?,?) ON CONFLICT DO NOTHING",
+                        conversationId, target.id(), caller);
+            }
         } else {
-            jdbc.update("DELETE FROM conversation_bots WHERE conversation_id=? AND bot_id=?", conversationId, bot.id());
+            jdbc.update("DELETE FROM conversation_bots WHERE conversation_id=? AND bot_id=?", conversationId, target.id());
         }
         return state(conversation, role, caller);
     }
+
     private ConversationMember.Role requireRole(UUID caller, UUID conversationId) {
         return members.findCurrentRole(conversationId, caller)
-            .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
     }
+
     private BotCatalog.ConversationBotsDto state(Conversation conversation, ConversationMember.Role role, UUID caller) {
         String unavailable = unavailableToCaller(conversation, caller);
-        return new BotCatalog.ConversationBotsDto(BotCatalog.dtos(installed(conversation.getId())),
-            unavailable == null && (conversation.getType() == Conversation.Type.DIRECT || role == ConversationMember.Role.ADMIN),
-            unavailable == null, unavailable);
+        return new BotCatalog.ConversationBotsDto(completeBots(conversation.getId()),
+                unavailable == null && (conversation.getType() == Conversation.Type.DIRECT || role == ConversationMember.Role.ADMIN),
+                unavailable == null, unavailable);
     }
+
+    /** Complete installed set (including unavailable rows) plus available uninstalled built-ins. */
+    private List<BotCatalog.BotDto> completeBots(UUID conversationId) {
+        Map<UUID, BotCatalog.BotDto> byId = new LinkedHashMap<>();
+        for (BotRegistryRepository.InstalledBot installed : registry.installed(conversationId)) {
+            BotRegistryRepository.BotProfile profile = installed.profile();
+            byId.put(profile.id(), dto(profile, true));
+        }
+        for (BotRegistryRepository.BotProfile builtin : registry.availableBuiltins()) {
+            byId.putIfAbsent(builtin.id(), dto(builtin, false));
+        }
+        List<BotCatalog.BotDto> bots = new ArrayList<>(byId.values());
+        bots.sort(DISPLAY_ORDER);
+        return List.copyOf(bots);
+    }
+
+    private BotCatalog.BotDto dto(BotRegistryRepository.BotProfile profile, boolean installed) {
+        List<BotCatalog.BotCommandDto> botCommands = registry.commandDtos(
+                profile.username(), registry.commands(profile.id()));
+        return BotRegistryRepository.toDto(profile, installed, botCommands);
+    }
+
     private Set<UUID> installed(UUID conversationId) {
         return new HashSet<>(jdbc.queryForList("SELECT bot_id FROM conversation_bots WHERE conversation_id=?", UUID.class, conversationId));
     }
+
     /** Outward state reveals only a block created by this caller, matching ordinary chat privacy. */
     private String unavailableToCaller(Conversation conversation, UUID caller) {
         if (conversation.isE2eeEnabled()) return "E2EE";
@@ -88,6 +227,7 @@ public class BotService {
         }
         return null;
     }
+
     /** Internal processing must remain disabled for either block direction without exposing that edge. */
     private String unavailableForDispatch(Conversation conversation) {
         if (conversation.isE2eeEnabled()) return "E2EE";
@@ -97,6 +237,7 @@ public class BotService {
         }
         return null;
     }
+
     /** Internal call only: the sender and conversation locks are already held by MessageService.send. */
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<BotCommands.Reply> replyFor(Conversation conversation, MessageRow source) {
@@ -108,5 +249,14 @@ public class BotService {
         Set<UUID> enabled = installed(conversation.getId());
         return commands.respond(source.id(), source.createdAt(), source.content(),
             BotCatalog.all().stream().filter(bot -> enabled.contains(bot.id())).toList());
+    }
+
+    private static ApiException validation(String message, String field) {
+        return ApiException.of(ApiErrorCode.VALIDATION_FAILED, message, Map.of("field", field));
+    }
+
+    private static String discoveryField(String message) {
+        String lower = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return lower.contains("cursor") ? "cursor" : "q";
     }
 }
