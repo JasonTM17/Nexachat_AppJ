@@ -61,12 +61,39 @@ public final class RepeatTapNavigationContractTest {
         assertTrue("detach must reset an abandoned in-flight request",
                 detach.contains("contactChatInFlight = false;"));
 
+        String contactStateSaved = bracedBlockAfter(contact, "if (fragment.isStateSaved()) {");
+        assertTrue("state-saved contact navigation must hand off to the full app, not drop",
+                contactStateSaved.contains("openInFullApp.accept(resolvedConversationId, null);"));
+
         String media = methodBody(source, "void onOpenMedia(");
         assertTrue("media open must use the guarded push from the chat destination",
                 media.contains("SafeNavigation.navigateIfAt(")
                         && media.contains("R.id.chatFragment, R.id.mediaViewerFragment, args, null"));
         assertFalse("media open must not keep a raw navigate call",
                 media.contains("NavHostFragment.findNavController(fragment).navigate("));
+        String mediaStateSaved = bracedBlockAfter(media, "if (fragment.isStateSaved()) {");
+        assertTrue("state-saved media open must hand off to the full-app chat, not drop",
+                mediaStateSaved.contains("openInFullApp.accept(conversationId, null);"));
+    }
+
+    private static String bracedBlockAfter(String source, String marker) {
+        int start = source.indexOf(marker);
+        assertTrue("missing " + marker, start >= 0);
+        int brace = source.indexOf('{', start);
+        assertTrue("missing block opening for " + marker, brace >= 0);
+        int depth = 0;
+        for (int index = brace; index < source.length(); index++) {
+            char c = source.charAt(index);
+            if (c == '{') {
+                depth++;
+            } else if (c == '}') {
+                depth--;
+                if (depth == 0) {
+                    return source.substring(brace, index + 1);
+                }
+            }
+        }
+        throw new AssertionError("Unbalanced block for " + marker);
     }
 
     private static String slice(String source, String marker, int length) {

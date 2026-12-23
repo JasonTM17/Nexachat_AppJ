@@ -146,11 +146,14 @@ final class ChatAttachmentActions {
                             openInFullApp.accept(resolvedConversationId, null);
                             return;
                         }
-                        Bundle args = new Bundle();
-                        args.putString("conversationId", resolvedConversationId);
                         if (fragment.isStateSaved()) {
+                            // A state-saved fragment cannot commit another destination; hand
+                            // the resolved chat to the full app instead of dropping the tap.
+                            openInFullApp.accept(resolvedConversationId, null);
                             return;
                         }
+                        Bundle args = new Bundle();
+                        args.putString("conversationId", resolvedConversationId);
                         NavController nav;
                         try {
                             nav = NavHostFragment.findNavController(fragment);
@@ -225,6 +228,9 @@ final class ChatAttachmentActions {
             args.putInt("initialIndex", initialIndex);
         }
         if (fragment.isStateSaved()) {
+            // Navigation is frozen after state save; open the full-app chat rather than
+            // silently swallowing the media tap.
+            openInFullApp.accept(conversationId, null);
             return;
         }
         NavController nav;
