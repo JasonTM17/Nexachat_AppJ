@@ -30,7 +30,9 @@ public final class RagOutputValidator {
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
     private static final Pattern URL = LlmOutputValidator.URL;
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
-    private static final Pattern MARKUP = Pattern.compile("[`*_~>#]+");
+    private static final Pattern MARKUP = Pattern.compile("[`*~>#]+");
+    private static final Pattern UNDERSCORE_EMPHASIS = Pattern.compile(
+            "(?<![\\p{L}\\p{N}])_([^_\\r\\n]+?)_(?![\\p{L}\\p{N}])");
     private static final Pattern LINE_BULLET = Pattern.compile("^\\s*[-*•+]\\s+");
     private static final Pattern CONTROL = Pattern.compile("\\p{Cntrl}");
     private static final Pattern REDACTION_PLACEHOLDER = Pattern.compile(
@@ -263,7 +265,7 @@ public final class RagOutputValidator {
         StringBuilder formatted = new StringBuilder(cleaned.length());
         boolean previousBlank = true;
         for (String rawLine : rawLines) {
-            String line = rawLine;
+            String line = UNDERSCORE_EMPHASIS.matcher(rawLine).replaceAll("$1");
             if (LINE_BULLET.matcher(line).find()) {
                 line = LINE_BULLET.matcher(line).replaceFirst("• ");
             }

@@ -58,6 +58,10 @@ class AskSpeakerLookupTest {
             Thằng cu Huy này nó có nói gì không | Huy
             Huy gửi ảnh gì? | Huy
             Huy gửi ảnh nào? | Huy
+            Huy gửi ảnh chưa? | Huy
+            Huy gửi ảnh cho mình chưa? | Huy
+            Huy gửi cho mình ảnh chưa? | Huy
+            Huy có gửi ảnh không? | Huy
             Huy gửi file nào? | Huy
             Huy nhắn gì gần nhất? | Huy
             Huy nói gì mới nhất | Huy
