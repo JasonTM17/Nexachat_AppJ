@@ -45,7 +45,7 @@ public class AdminUserController {
         this.clientIpResolver = clientIpResolver;
     }
 
-    public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {
+    public record ReasonRequest(@Size(max = 500) String reason) {
     }
 
     public record RoleRequest(@NotBlank String role, @NotBlank @Size(max = 500) String reason) {

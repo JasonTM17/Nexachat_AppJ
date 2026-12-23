@@ -508,4 +508,26 @@ describe('AuditPage', () => {
     expect(createObjectURLMock).not.toHaveBeenCalled();
     expect(anchorClicks).toBe(0);
   });
+
+  it('hides the ADMIN-only user history tab from moderators', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'mod-1', role: 'MODERATOR', displayName: 'Mod' });
+      }
+      return Promise.resolve(page([entry()]));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <AuditPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'User history' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: 'User history' })).toBeNull();
+  });
 });

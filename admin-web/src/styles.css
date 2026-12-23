@@ -956,21 +956,40 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 .note { border-left: 3px solid var(--container); padding: 6px 12px; margin-bottom: 8px; }
 .note .meta { font-size: 0.6875rem; color: var(--text-2); }
 
-.toast {
+.toast-region {
   position: fixed;
   left: 50%;
   bottom: 24px;
   transform: translateX(-50%);
   z-index: 80;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
   max-width: min(92vw, 520px);
+}
+.toast {
   padding: 10px 16px;
   border-radius: var(--radius-control);
   background: var(--plum-900);
   color: #ffffff;
   box-shadow: var(--shadow);
   font-weight: 600;
+  pointer-events: auto;
 }
 [data-theme='dark'] .toast { background: var(--primary); color: var(--on-primary); }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 .rag-panel { margin-bottom: 22px; }
 .rag-panel-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }

@@ -319,6 +319,7 @@ public final class CallNotifications {
                         video ? R.string.call_notification_ongoing_video
                                 : R.string.call_notification_ongoing));
         Intent openIntent = new Intent(appContext, CallActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(CallLauncher.EXTRA_CONVERSATION_ID,
                         session == null ? null : session.getConversationId())
                 .putExtra(CallLauncher.EXTRA_PEER_USER_ID,

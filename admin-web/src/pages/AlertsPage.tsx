@@ -209,7 +209,7 @@ export default function AlertsPage() {
   const [detailFailed, setDetailFailed] = useState<string | null>(null);
   const formatError = useApiErrorMessage();
   const toast = useToast();
-  const hasData = useRef(false);
+  const dataKeyRef = useRef('');
   const openIdRef = useRef<string | null>(null);
   const revealTimer = useRef<number | null>(null);
   const revealedRef = useRef<HTMLElement>(null);
@@ -261,11 +261,12 @@ export default function AlertsPage() {
   const load = useCallback(() => {
     setFailed(false);
     setRefreshing(true);
+    const requestKey = params;
     latest(api<unknown>(`/api/v1/admin/alerts?${params}`).then(normalizeAlertPage), (res, err) => {
       setRefreshing(false);
       if (res) {
-        hasData.current = true;
         setData(res);
+        dataKeyRef.current = requestKey;
         // Polling must not silently throw away a moderator's in-progress bulk
         // selection; prune only rows that really left the current result set.
         setChecked((previous) => {
@@ -286,7 +287,9 @@ export default function AlertsPage() {
         if (page > totalPages - 1) setPage(totalPages - 1);
       } else {
         setLoadError(err);
-        if (hasData.current) setStale(true);
+        // Keep rows only for the same query; a failed refetch after a filter
+        // change must not present the previous filter's rows as current.
+        if (dataKeyRef.current === requestKey) setStale(true);
         else setFailed(true);
       }
     });

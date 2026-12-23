@@ -13,6 +13,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -211,6 +212,7 @@ public class AdminUserActivityService {
         this.limits = limits;
     }
 
+    @Transactional
     public ActivityPage read(UUID userId, String rawPurpose, String rawKind, int page, int size,
                              HttpServletRequest request) {
         UUID actor = requireLiveAdmin();

@@ -497,6 +497,7 @@ function kindLabel(kind: string, t: Translate): string {
 
 function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
   const { t } = useI18n();
+  const focusAnchor = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<KindFilter>('ALL');
   const [page, setPage] = useState(0);
   const [reload, setReload] = useState(0);
@@ -504,6 +505,12 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [updated, setUpdated] = useState('');
+
+  function keepFocusOnReload() {
+    // The pager unmounts while Loading replaces the list; move focus to a
+    // stable anchor first so keyboard users are not dropped onto document.body.
+    focusAnchor.current?.focus({ preventScroll: true });
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -545,6 +552,7 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
 
   function pickKind(next: KindFilter) {
     if (next === kind) return;
+    keepFocusOnReload();
     setData(null);
     setBusy(true);
     setError(null);
@@ -554,6 +562,7 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
 
   function goPage(next: number) {
     if (next < 0 || next === page) return;
+    keepFocusOnReload();
     setData(null);
     setBusy(true);
     setError(null);
@@ -562,6 +571,7 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
 
   function refresh() {
     if (busy) return;
+    keepFocusOnReload();
     setData(null);
     setBusy(true);
     setError(null);
@@ -572,6 +582,12 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
 
   return (
     <div className="activity-timeline" aria-busy={busy || undefined}>
+      <div
+        ref={focusAnchor}
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={t('activity.title')}
+      />
       <div className="monitor-toolbar activity-toolbar">
         <button type="button" className="btn ghost sm" onClick={refresh} disabled={busy}>
           {t('common.refresh')}

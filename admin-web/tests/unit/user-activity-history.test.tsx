@@ -569,4 +569,24 @@ describe('UserActivityHistory', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Lịch sử người dùng' })).toBeInTheDocument();
   });
+
+  it('keeps keyboard focus on a stable anchor while paging replaces the list', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string) => {
+      const p = new URLSearchParams(path.split('?')[1]);
+      const pageNum = Number(p.get('page') || 0);
+      return Promise.resolve(activityPage(
+        [activity({ id: `p-${pageNum}`, text: `page ${pageNum} post` })],
+        { page: pageNum, total: 60 },
+      ));
+    });
+    renderHistory({ userId: 'u-1' });
+    await user.selectOptions(screen.getByLabelText('Activity review purpose'), 'FRAUD');
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await screen.findByText('page 0 post');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toHaveAttribute('aria-label', 'User history');
+    expect(await screen.findByText('page 1 post')).toBeInTheDocument();
+  });
 });

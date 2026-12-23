@@ -454,7 +454,7 @@ export default function SocialPage() {
           <div className="social-cms-actions">
             <button
               className="btn ghost"
-              disabled={!draftValid || settingsBusy}
+              disabled={!draftValid || !draftDirty || settingsBusy}
               onClick={() => void saveDraft()}
             >
               {t('social.cms.saveDraft')}

@@ -432,4 +432,60 @@ describe('E2eePage', () => {
     expect(screen.getByLabelText('Trạng thái')).toBeInTheDocument();
     expect(screen.getByLabelText('Hỗ trợ giao thức')).toBeInTheDocument();
   });
+
+  it('keeps unsaved policy edits across Refresh and recovers a failed page turn', async () => {
+    const user = userEvent.setup();
+    let failNextPage = false;
+    let e2eeGets = 0;
+    let convPages: string[] = [];
+    const conv: E2eeConversationSummary = {
+      conversationId: 'conv-1',
+      members: [{ id: 'u1', displayName: 'An' }],
+      e2eeEnabled: true,
+      e2eeVersion: 2,
+      encryptedMessageCount: 5,
+      createdAt: '2026-12-20T00:00:00Z',
+      lastMessageAt: '2026-12-22T07:00:00Z',
+    };
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') {
+        e2eeGets += 1;
+        return Promise.resolve(snapshot({ revision: 3 + e2eeGets - 1 }));
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
+        convPages.push(path);
+        if (failNextPage && path.includes('page=1')) {
+          return Promise.reject(new ApiException(500, 'X', 'boom'));
+        }
+        return Promise.resolve(convPage([conv], { total: 60, hasMore: true }));
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) {
+        return Promise.resolve(devicePage());
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+
+    renderPage();
+    await screen.findByText('An');
+    const activation = screen.getByLabelText('Allow new E2EE activations') as HTMLSelectElement;
+    await user.selectOptions(activation, 'on');
+    expect(activation.value).toBe('on');
+
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(e2eeGets).toBe(2));
+    expect(activation.value).toBe('on');
+    expect(screen.getByText('Revision #4')).toBeInTheDocument();
+
+    failNextPage = true;
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(convPages.filter((p) => p.includes('page=1')).length).toBe(1));
+    // The pager snaps back to page 1 (loaded rows), so a second Next click issues a new request.
+    await waitFor(() => expect(convPages[convPages.length - 1]).toContain('page=0'));
+    failNextPage = false;
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(convPages.filter((p) => p.includes('page=1')).length).toBe(2));
+  });
 });

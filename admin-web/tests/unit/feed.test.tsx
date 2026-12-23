@@ -622,12 +622,25 @@ describe('FeedPage', () => {
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getByText('Mai')).toBeInTheDocument();
 
-    // a list failure preserves the loaded queue and exposes one stale-data
-    // alert instead of blanking the moderation view.
+    // A failed refetch for a NEW filter must not leave the previous filter's
+    // rows actionable under the new dropdown; it shows the full error block.
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
-    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
-    expect(screen.getByText('Mai')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Mai')).toBeNull());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+  });
+
+  it('keeps loaded rows with a stale marker when a same-view poll fails', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce(page([report()]));
+    renderPage();
+    await screen.findByText('Mai');
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Mai')).toBeInTheDocument();
+    expect(screen.getByText('Refresh failed \u2014 showing older data')).toBeInTheDocument();
   });
 
   it('renders ReportVideoPreview only when targetHasVideo is true and targetDeleted is false', async () => {
@@ -666,5 +679,12 @@ describe('FeedPage', () => {
     expect(within(row).getAllByText('Mai')).toHaveLength(1);
     expect(within(row).getAllByText('SPAM')).toHaveLength(1);
     expect(within(row).getAllByText('Visible')).toHaveLength(1);
+  });
+
+  it('renders the server SEXUAL report reason with localized labels', async () => {
+    apiMock.mockResolvedValue(page([report({ reason: 'SEXUAL' })]));
+    renderPage();
+    expect(await screen.findByText('Sexual content')).toBeInTheDocument();
+    expect(screen.queryByText('SEXUAL')).toBeNull();
   });
 });

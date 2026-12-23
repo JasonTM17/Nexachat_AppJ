@@ -210,7 +210,7 @@ def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host
 
 
 def build_pg_dump_command(db: dict[str, str], image: str | None = None) -> list[str]:
-    image = image or os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5")
+    image = image or os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d")
     host = docker_db_host(db)
     return build_docker_pg_tool_command(image, "pg_dump", db, host) + [
         "--no-owner",
@@ -307,7 +307,7 @@ class StderrCollector:
 
 
 def run_pg_dump(db: dict[str, str], dest: Path) -> dict[str, int]:
-    image = os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5")
+    image = os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d")
     host = docker_db_host(db)
     env = docker_pg_env(db)
     client_major = pg_dump_client_major(image, env)
@@ -393,7 +393,7 @@ COPY (
         env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5"),
+                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
                 "psql",
                 db,
                 docker_db_host(db),
@@ -428,7 +428,7 @@ WHERE datname = current_database()
         env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5"),
+                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
                 "psql",
                 db,
                 docker_db_host(db),

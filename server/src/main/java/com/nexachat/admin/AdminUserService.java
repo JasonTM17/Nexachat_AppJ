@@ -299,6 +299,7 @@ public class AdminUserService {
 
     @Transactional
     public void unsuspend(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
+        AdminText.rejectNul(reason, "reason");
         ActionContext ctx = requireActionableTarget(targetId, actorId);
         User target = ctx.target();
         if (target.isSuspended()) {
@@ -314,6 +315,7 @@ public class AdminUserService {
     /** Force-logout: every refresh token revoked plus the access-token cutoff. */
     @Transactional
     public void revokeSessions(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
+        AdminText.rejectNul(reason, "reason");
         requireNonSelfIds(targetId, actorId);
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
         ActionContext ctx = requireActionableTarget(targetId, actorId);

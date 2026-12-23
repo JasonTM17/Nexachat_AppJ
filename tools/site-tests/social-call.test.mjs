@@ -310,6 +310,7 @@ function makeEnv({
     constructor(config) {
       this.config = config;
       this.addedTracks = [];
+      this.transceivers = [];
       this.remoteDesc = null;
       this.localDesc = null;
       this.addedIce = [];
@@ -318,12 +319,33 @@ function makeEnv({
       this.iceConnectionState = 'new';
       peerConnections.push(this);
     }
-    addTrack(track) { this.addedTracks.push(track); }
+    addTrack(track) {
+      this.addedTracks.push(track);
+      this.transceivers.push({
+        sender: { track },
+        receiver: { track: { kind: track.kind } },
+        direction: 'sendrecv',
+      });
+    }
+    getTransceivers() { return this.transceivers; }
     getSenders() { return this.addedTracks.map((t) => ({ track: t, async replaceTrack() {} })); }
     async createOffer() { return { type: 'offer', sdp: 'v=0\r\nfake-offer\r\n' }; }
     async createAnswer() { return { type: 'answer', sdp: 'v=0\r\nfake-answer\r\n' }; }
     async setLocalDescription(d) { this.localDesc = d; }
-    async setRemoteDescription(d) { this.remoteDesc = d; }
+    async setRemoteDescription(d) {
+      this.remoteDesc = d;
+      const sdp = d?.sdp || '';
+      for (const match of sdp.matchAll(/^m=(audio|video) /gm)) {
+        const kind = match[1];
+        if (!this.transceivers.some((t) => (t.sender?.track?.kind || t.receiver?.track?.kind) === kind)) {
+          this.transceivers.push({
+            sender: { track: null },
+            receiver: { track: { kind } },
+            direction: 'recvonly',
+          });
+        }
+      }
+    }
     async addIceCandidate(c) { this.addedIce.push(c); }
     close() { this.closed = true; }
   }
@@ -477,11 +499,23 @@ test('incoming video call answers audio-only when chosen and handles glare & ter
   env.controller.handleCallEvent({
     eventType: 'CALL_SDP',
     callId: 'call-in-1',
-    payload: { type: 'SDP', sdp: { type: 'offer', description: 'v=0\r\nincoming-offer\r\n' } },
+    payload: {
+      type: 'SDP',
+      sdp: {
+        type: 'offer',
+        description: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n',
+      },
+    },
   });
   await flush();
   assert.equal(env.sentSignals[1].sig.type, 'SDP');
   assert.equal(env.sentSignals[1].sig.sdp.type, 'answer');
+  const videoTransceivers = env.peerConnections[0].getTransceivers()
+    .filter((transceiver) => (transceiver.receiver?.track?.kind
+      || transceiver.sender?.track?.kind) === 'video');
+  assert.equal(videoTransceivers.length, 1);
+  assert.equal(videoTransceivers[0].direction, 'inactive',
+    'audio-only answer must stop the caller video via an inactive video m-line');
   assert.equal(
     env.timers.pendingTimeouts().some((timer) => timer.delay >= 20000 && timer.delay <= 30000),
     false,
@@ -750,6 +784,30 @@ test('outgoing call fails closed when the ICE config has no usable servers', asy
   await flush();
 
   assert.equal(env.peerConnections.length, 0);
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+});
+
+test('incoming accept arms the setup timeout before a stalled ICE config request', async () => {
+  const env = makeEnv({
+    clientOverrides: {
+      getCallIceConfig: () => new Promise(() => {}),
+    },
+  });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-ice-stall-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-ice-stall-1', mediaType: 'VIDEO' },
+  });
+  env.doc.getElementById('chat-call-accept-video').click();
+  await flush();
+  assert.equal(env.controller.getCallSnapshot().state, 'CONNECTING');
+  const setupTimer = env.timers.pendingTimeouts()
+    .find((timer) => timer.delay >= 20000 && timer.delay <= 30000);
+  assert.ok(setupTimer, 'setup timeout must be armed while ICE config is pending');
+  assert.equal(env.timers.fireTimeout(setupTimer.id), true);
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
 });

@@ -2127,6 +2127,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onPause() {
+        if (voice != null && !requireActivity().isChangingConfigurations()) {
+            // Backgrounding or answering a call must not leave tap-to-record running.
+            voice.cancelForBackground();
+        }
         avatarRefreshHandler.removeCallbacks(periodicInboxRefresh);
         stopGroupCallPolling();
         if (e2eePolicySub != null) {

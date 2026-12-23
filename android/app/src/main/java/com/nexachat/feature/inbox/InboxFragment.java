@@ -170,10 +170,14 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         boolean inFlight = labelFiltering
                 ? lastLabelState.isFilterLoading()
                 : (lastState != null && lastState.isLoading());
-        if (!inFlight) {
-            pullRefreshing = false;
-            binding.swipeRefresh.setRefreshing(false);
+        if (inFlight) {
+            // retrySelectedFilter() no-ops when a label page is already in
+            // flight; latch sawLoading so the completing render clears the spinner.
+            pullRefreshSawLoading = true;
+            return;
         }
+        pullRefreshing = false;
+        binding.swipeRefresh.setRefreshing(false);
     };
     private final Runnable overlayViewportSyncRunnable = () -> {
         overlayViewportSyncPosted = false;

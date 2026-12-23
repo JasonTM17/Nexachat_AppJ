@@ -601,10 +601,15 @@ public final class FeedVideoController {
         }
     }
 
+    /** Lifecycle pause (screen/app/background tab); autoplay may resume this call on return. */
     public void pause() {
         if (player != null) {
             player.pause();
         }
+        // pause() is only called by the feed fragment lifecycle. Mark the pause
+        // as lifecycle-owned so autoplayIfNeeded can resume the prepared clip;
+        // user-initiated pause goes through onPlayPauseClicked and leaves this false.
+        restartOnActivate = true;
         syncActiveUi();
     }
 
