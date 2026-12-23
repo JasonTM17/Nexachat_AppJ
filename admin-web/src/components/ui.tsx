@@ -540,15 +540,18 @@ export function SelectAllCheckbox({
     if (ref.current) ref.current.indeterminate = indeterminate;
   }, [indeterminate]);
   return (
-    <input
-      ref={ref}
-      type="checkbox"
-      className="checkbox"
-      aria-label={label}
-      checked={checked}
-      disabled={disabled}
-      onChange={onChange}
-    />
+    <label className="check-hit">
+      <input
+        ref={ref}
+        type="checkbox"
+        className="checkbox"
+        aria-label={label}
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      <span>{label}</span>
+    </label>
   );
 }
 

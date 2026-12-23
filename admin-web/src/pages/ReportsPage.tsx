@@ -599,7 +599,7 @@ export default function ReportsPage() {
               }}
             />
           )}
-          <div className="table-wrap feed-table responsive-cards">
+          <div className={`table-wrap feed-table responsive-cards${canOperateUi ? ' select-cards' : ''}`}>
             <table>
               <thead>
                 <tr>
@@ -646,14 +646,17 @@ export default function ReportsPage() {
                       >
                         {canOperateUi && (
                           <td className="col-select">
-                            <input
-                              type="checkbox"
-                              className="checkbox"
-                              aria-label={`${t('common.select')} ${report.id}`}
-                              disabled={report.status !== 'OPEN'}
-                              checked={selected.has(report.id)}
-                              onChange={() => toggleSelected(report.id)}
-                            />
+                            <label className="check-hit">
+                              <input
+                                type="checkbox"
+                                className="checkbox"
+                                aria-label={`${t('common.select')} ${report.id}`}
+                                disabled={report.status !== 'OPEN'}
+                                checked={selected.has(report.id)}
+                                onChange={() => toggleSelected(report.id)}
+                              />
+                              <span>{t('common.select')}</span>
+                            </label>
                           </td>
                         )}
                         <td data-label={t('reports.col.type')} className="col-lo">
