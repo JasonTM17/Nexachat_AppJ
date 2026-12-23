@@ -8098,3 +8098,90 @@ test('active thread with zero messages renders a centered empty state and keeps 
   assert.equal(list.querySelectorAll('.chat-msg-row').length, 1);
   chat.clear();
 });
+
+test('thread re-render keeps keyboard focus on the activated message control', async (t) => {
+  const items = [
+    {
+      id: 'm-react', conversationId: 'alice', seq: 1, senderId: 'u-alice', senderDisplayName: 'alice',
+      type: 'TEXT', content: 'Original', createdAt: '2026-12-01T12:00:00Z',
+      reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }],
+    },
+    {
+      id: 'm-own', conversationId: 'alice', seq: 2, senderId: 'u-me', senderDisplayName: 'Me',
+      type: 'TEXT', content: 'Mine', createdAt: '2026-12-01T12:01:00Z',
+    },
+  ];
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  const list = env.get('chat-messages-list');
+  const rowOf = (id) => list.querySelector(`[data-message-id="${id}"]`);
+
+  // Reaction pill: a peer reaction update replaces the list; focus stays on the
+  // same emoji pill instead of jumping to the bubble or body.
+  const pill = rowOf('m-react').querySelector('.chat-reaction-pill');
+  pill.focus();
+  assert.equal(env.doc.activeElement, pill);
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-own', reactions: [{ emoji: '❤️', count: 1, userIds: ['u-alice'] }] },
+  });
+  const restoredPill = rowOf('m-react').querySelector('.chat-reaction-pill');
+  assert.notEqual(restoredPill, pill, 'the row was rebuilt');
+  assert.equal(env.doc.activeElement, restoredPill, 'focus follows the same reaction pill');
+  assert.equal(restoredPill.dataset.emoji, '👍');
+
+  // Open the message menu, focus an action, and rebuild: the menu action keeps focus.
+  const options = rowOf('m-own').querySelector('.chat-msg-options');
+  options.open = true;
+  options.dispatchEvent({ type: 'toggle' });
+  const reply = options.querySelector('[data-chat-action="reply"]');
+  reply.focus();
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-react', reactions: [{ emoji: '👍', count: 2, userIds: ['u-alice', 'u-me'] }] },
+  });
+  const restoredReply = rowOf('m-own').querySelector('[data-chat-action="reply"]');
+  assert.notEqual(restoredReply, reply);
+  assert.equal(env.doc.activeElement, restoredReply, 'focus stays on the same menu action');
+  assert.equal(rowOf('m-own').querySelector('.chat-msg-options').open, true, 'the menu stays open');
+
+  // If the focused pill disappears with the reaction, focus falls to the
+  // focusable message bubble instead of <body>.
+  const pillAgain = rowOf('m-react').querySelector('.chat-reaction-pill');
+  pillAgain.focus();
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED', conversationId: 'alice',
+    payload: { messageId: 'm-react', reactions: [] },
+  });
+  const bubble = rowOf('m-react').querySelector('.chat-msg-bubble');
+  assert.equal(rowOf('m-react').querySelector('.chat-reaction-pill'), null);
+  assert.equal(env.doc.activeElement, bubble, 'focus falls back to the message bubble');
+});
+
+test('attachment-only send renders a visible upload placeholder until the upload finishes', async (t) => {
+  const upload = deferred();
+  const { chat, get, doc } = await openMessengerFixture({ uploadChatAttachment: () => upload.promise });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const picker = get('chat-file-input');
+  picker.files = [{ name: 'pending.pdf', type: 'application/pdf', size: 25 }];
+  picker.dispatchEvent({ type: 'change' });
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+
+  const list = get('chat-messages-list');
+  const placeholder = list.querySelector('.chat-msg-uploading');
+  assert.ok(placeholder, 'attachment-only optimistic message is not a blank bubble');
+  assert.match(placeholder.textContent, /Uploading pending\.pdf/);
+  assert.equal(placeholder.getAttribute('role'), 'status');
+  assert.equal(placeholder.closest('.chat-msg-bubble').getAttribute('aria-busy'), 'true');
+  assert.equal(placeholder.closest('.chat-msg-row').querySelectorAll('.chat-msg-text').length, 0,
+    'no blank caption paragraph is rendered');
+
+  upload.resolve({ id: 'att-pending', mimeType: 'application/pdf', originalName: 'pending.pdf', sizeBytes: 25 });
+  await flush();
+  await flush();
+  assert.equal(list.querySelector('.chat-msg-uploading'), null, 'placeholder disappears once the real message arrives');
+  assert.equal(doc.activeElement?.id, 'chat-message-input', 'composer focus is preserved');
+});

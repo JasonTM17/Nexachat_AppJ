@@ -154,6 +154,67 @@ export function createThreadView({
     receiptEl.setAttribute('title', text);
   }
 
+  // Remember which message control had keyboard focus before a full
+  // re-render replaces the list, then restore that exact control afterwards.
+  function captureThreadFocus() {
+    const active = doc?.activeElement;
+    if (!active || typeof active.closest !== 'function' || !els.messagesList) return null;
+    const row = active.closest('.chat-msg-row');
+    const messageId = row?.dataset?.messageId;
+    const rows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-row') || []);
+    if (!row || !messageId || !rows.includes(row)) return null;
+    const rowIndex = rows.indexOf(row);
+    const reactionPill = active.closest('.chat-reaction-pill');
+    if (reactionPill) {
+      return { messageId, rowIndex, type: 'reaction', emoji: reactionPill.dataset?.emoji || '' };
+    }
+    if (active.closest('.chat-msg-options summary')) return { messageId, rowIndex, type: 'menu-trigger' };
+    const action = active.closest('.chat-msg-actions button');
+    if (action) {
+      return { messageId, rowIndex, type: 'menu-action', action: action.dataset?.chatAction || '' };
+    }
+    if (active.closest('.chat-image-trigger')) return { messageId, rowIndex, type: 'image-trigger' };
+    if (active.closest('.chat-msg-bubble')) return { messageId, rowIndex, type: 'bubble' };
+    if (active.closest('.reaction-picker-tray')) return { messageId, rowIndex, type: 'bubble' };
+    return null;
+  }
+
+  function restoreThreadFocus(token) {
+    if (!token || !els.messagesList) return;
+    const rows = Array.from(els.messagesList.querySelectorAll?.('.chat-msg-row') || []);
+    const row = rows.find((node) => node.dataset?.messageId === token.messageId);
+    let target = null;
+    if (row) {
+      if (token.type === 'reaction') {
+        target = Array.from(row.querySelectorAll?.('.chat-reaction-pill') || [])
+          .find((pill) => (pill.dataset?.emoji || '') === token.emoji) || null;
+      } else if (token.type === 'menu-trigger') {
+        target = row.querySelector?.('.chat-msg-more') || null;
+      } else if (token.type === 'menu-action' && token.action) {
+        target = Array.from(row.querySelectorAll?.('.chat-msg-action') || [])
+          .find((button) => button.dataset?.chatAction === token.action) || null;
+      } else if (token.type === 'image-trigger') {
+        target = row.querySelector?.('.chat-image-trigger') || null;
+      }
+    }
+    if (!target) {
+      const fallbackRow = row || rows[Math.max(0, Math.min(rows.length - 1, Number.isInteger(token.rowIndex) ? token.rowIndex : 0))];
+      if (fallbackRow) {
+        const bubble = fallbackRow.querySelector?.('.chat-msg-bubble');
+        const focusableBubble = bubble && (bubble.tabIndex >= 0 || bubble.getAttribute?.('tabindex') === '0')
+          ? bubble : null;
+        target = focusableBubble || fallbackRow.querySelector?.('.chat-msg-more') || null;
+      }
+    }
+    if (!target) return;
+    const options = target.closest?.('.chat-msg-options');
+    if (options?.open) {
+      activeOptions = options;
+      placeOptions(options);
+    }
+    if (typeof target.focus === 'function') target.focus({ preventScroll: true });
+  }
+
   function renderMessages({ preserveScroll = false, incoming = false } = {}) {
     pins.renderPinnedBanner();
     const { activeConversationId, account, lang, conv } = getState();
@@ -180,8 +241,7 @@ export function createThreadView({
     const firstPaint = !renderedThreads.has(activeConversationId);
     renderedThreads.add(activeConversationId);
 
-    const focused = !appendOnly && doc.activeElement?.closest?.('.chat-msg-bubble, .chat-reaction-pill, .reaction-picker-tray');
-    const focusId = focused && focused.closest('.chat-msg-row')?.dataset.messageId;
+    const focusToken = !appendOnly ? captureThreadFocus() : null;
     if (!appendOnly) {
       dismissReactions(doc, els.messagesList);
       disclosure.close();
@@ -204,6 +264,7 @@ export function createThreadView({
       if (!failedHistory.has(activeConversationId)) {
         els.messagesList.append(emptyThreadState());
       }
+      if (focusToken) els.messageInput?.focus?.();
       return;
     }
 
@@ -327,6 +388,18 @@ export function createThreadView({
             }
           }
         }
+        if (msg.optimistic && msg.uploadingAttachment) {
+          const pending = el('div', 'chat-msg-uploading');
+          pending.setAttribute('role', 'status');
+          const spinner = el('span', 'chat-msg-uploading-spinner');
+          spinner.setAttribute('aria-hidden', 'true');
+          const fileName = typeof msg.uploadingAttachment.name === 'string'
+            ? msg.uploadingAttachment.name.trim() : '';
+          pending.append(spinner, el('span', 'chat-msg-uploading-name',
+            fileName ? tr('uploadingFile', { name: fileName }) : tr('uploadingAttachment')));
+          bubble.setAttribute('aria-busy', 'true');
+          bubble.append(pending);
+        }
       }
 
       const meta = el('div', 'chat-msg-meta');
@@ -355,6 +428,7 @@ export function createThreadView({
           label.append(el('span', '', r.emoji), el('span', '', String(r.count)));
           pill.append(label);
           pill.type = 'button';
+          pill.dataset.emoji = r.emoji;
           pill.setAttribute('aria-pressed', String(Boolean(r.byMe)));
           pill.setAttribute('aria-label', `${tr('reactWithEmoji', { emoji: r.emoji })} (${r.count})`);
           pill.addEventListener('click', () => void toggleReaction(msg, r.emoji, r.byMe));
@@ -405,6 +479,7 @@ export function createThreadView({
         });
         const replyBtn = el('button', 'chat-msg-action', tr('replyAction'));
         replyBtn.type = 'button';
+        replyBtn.dataset.chatAction = 'reply';
         replyBtn.setAttribute('data-compose-action', '');
         replyBtn.disabled = composingLocked;
         replyBtn.addEventListener('click', () => {
@@ -417,6 +492,7 @@ export function createThreadView({
         if (conv?.type === 'GROUP' && starMessage && !isEncryptedMessage(msg) && !msg.viewOnce) {
           const starBtn = el('button', 'chat-msg-action', tr('starAction'));
           starBtn.type = 'button';
+          starBtn.dataset.chatAction = 'star';
           starBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
             options.open = false;
@@ -430,6 +506,7 @@ export function createThreadView({
           const pinBtn = el('button', 'chat-msg-action', tr(pinned ? 'unpinAction' : 'pinAction'));
           pinBtn.type = 'button';
           pinBtn.dataset.pinActionFor = msg.id;
+          pinBtn.dataset.chatAction = 'pin';
           pinBtn.disabled = pinningMessageIds.has(msg.id);
           pinBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
@@ -442,6 +519,7 @@ export function createThreadView({
         if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg) && !isStructuredWireToken(msg.content)) {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));
           editBtn.type = 'button';
+          editBtn.dataset.chatAction = 'edit';
           editBtn.setAttribute('data-compose-action', '');
           editBtn.disabled = composingLocked;
           editBtn.addEventListener('click', () => {
@@ -454,6 +532,7 @@ export function createThreadView({
         if (own) {
           const recallBtn = el('button', 'chat-msg-action is-danger', tr('recallAction'));
           recallBtn.type = 'button';
+          recallBtn.dataset.chatAction = 'recall';
           recallBtn.addEventListener('click', () => {
             openOptionsMessageId = null;
             options.open = false;
@@ -468,10 +547,9 @@ export function createThreadView({
     }
 
     if (appendOnly) els.messagesList.append(...nodes);
-    else els.messagesList.replaceChildren(...nodes);
-    if (focusId) {
-      nodes.find(node => node.dataset?.messageId === focusId)
-        ?.querySelector('.chat-msg-bubble')?.focus({ preventScroll: true });
+    else {
+      els.messagesList.replaceChildren(...nodes);
+      restoreThreadFocus(focusToken);
     }
     media.evictOldestAttachmentUrls();
     if (preserveScroll) {

@@ -130,6 +130,9 @@ export function createMessageActions({
         clientMessageId,
         replyToId,
         attachments: [],
+        uploadingAttachment: file
+          ? { name: file.name || '', mimeType: file.type || '', sizeBytes: Number(file.size) || 0 }
+          : null,
         reactions: [],
         createdAt: new Date().toISOString(),
         optimistic: true,

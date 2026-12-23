@@ -328,7 +328,7 @@
 
                   <label class="field-label" for="reg-email-password" data-auth-i18n="password">Mật khẩu</label>
                   <div class="password-field-wrap">
-                    <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reg-email-password-rule" required>
                     <button class="password-toggle" type="button" data-target="reg-email-password" aria-pressed="false" aria-label="Hiện mật khẩu">
                       <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                       <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
@@ -337,13 +337,13 @@
 
                   <label class="field-label" for="reg-email-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
                   <div class="password-field-wrap">
-                    <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reg-email-password-rule" required>
                     <button class="password-toggle" type="button" data-target="reg-email-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
                       <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                       <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                     </button>
                   </div>
-                  <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
+                  <p class="muted field-hint" id="reg-email-password-rule" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
 
                   <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
                   <p class="status-message" id="reg-email-status" role="alert"></p>
@@ -351,9 +351,9 @@
                 </div>
 
                 <div id="reg-email-step2" hidden>
-                  <p class="otp-banner" id="reg-email-target"></p>
+                  <p class="otp-banner" id="reg-email-target" role="status" aria-live="polite"></p>
                   <label class="field-label" for="reg-email-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
-                  <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+                  <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" aria-describedby="reg-email-target" required>
                   <button class="button button-primary" id="reg-email-submit" type="submit" data-auth-i18n="verifyAndRegister">Xác nhận và tạo tài khoản</button>
                   <div class="auth-secondary-row">
                     <button class="button button-secondary" id="reg-email-resend" type="button" data-auth-i18n="resendCode">Gửi lại mã</button>
@@ -370,12 +370,12 @@
                 <input class="text-input" id="reg-phone-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
 
                 <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
-                <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" required>
-                <p class="muted field-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
+                <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" aria-describedby="reg-phone-number-hint" required>
+                <p class="muted field-hint" id="reg-phone-number-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
 
                 <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reg-phone-password-rule" required>
                   <button class="password-toggle" type="button" data-target="reg-phone-password" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
@@ -384,13 +384,13 @@
 
                 <label class="field-label" for="reg-phone-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reg-phone-password-rule" required>
                   <button class="password-toggle" type="button" data-target="reg-phone-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                   </button>
                 </div>
-                <p class="muted field-hint" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
+                <p class="muted field-hint" id="reg-phone-password-rule" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
 
                 <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
                 <p class="status-message" id="reg-phone-status" role="alert"></p>
@@ -424,7 +424,7 @@
 
                 <label class="field-label" for="reset-password" data-auth-i18n="newPassword">Mật khẩu mới</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reset-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <input class="text-input" id="reset-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reset-password-rule" required>
                   <button class="password-toggle" type="button" data-target="reset-password" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
@@ -433,12 +433,13 @@
 
                 <label class="field-label" for="reset-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reset-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <input class="text-input" id="reset-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" aria-describedby="reset-password-rule" required>
                   <button class="password-toggle" type="button" data-target="reset-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                   </button>
                 </div>
+                <p class="muted field-hint" id="reset-password-rule" data-auth-i18n="passwordRule">Tối thiểu 8 ký tự; tối đa 72 byte (dấu tiếng Việt dùng 2-3 byte mỗi ký tự).</p>
 
                 <button class="button button-primary" id="reset-submit" type="submit" data-auth-i18n="resetConfirmBtn">Đặt lại mật khẩu</button>
                 <div class="auth-secondary-row">

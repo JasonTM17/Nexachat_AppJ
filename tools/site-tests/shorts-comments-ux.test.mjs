@@ -929,3 +929,61 @@ test('report action failures stay inside the drawer and keep comments usable', a
   assert.equal(missing.byId('shorts-comments-status').textContent, 'Không mở được báo cáo.');
   assert.equal(missing.byId('shorts-comments-list').children.length, 1);
 });
+
+test('report success confirms inside the Shorts comments drawer', async () => {
+  let onSent = null;
+  const h = harness({
+    language: 'en',
+    page: { items: [commentFixtures()[0]], nextCursor: null },
+    openReport: (commentId, trigger, callback) => {
+      assert.equal(commentId, 'c-1');
+      assert.ok(trigger);
+      onSent = callback;
+    },
+  });
+  await h.open();
+  findByClass(h.byId('shorts-comments-list'), 'shorts-comment-report')[0].dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(typeof onSent, 'function', 'the report flow receives an onSent callback');
+  onSent();
+  await flush();
+  const status = h.byId('shorts-comments-status');
+  assert.equal(status.hidden, false);
+  assert.equal(status.textContent, 'Report sent.');
+  assert.equal(status.getAttribute('data-tone'), 'info');
+  assert.equal(h.byId('shorts-comments-feedback').hidden, false);
+});
+
+test('Shorts comments Load more keeps focus while loading and moves to the composer when exhausted', async () => {
+  let release;
+  const [first, second] = commentFixtures();
+  const h = harness({
+    language: 'en',
+    page: (path) => {
+      if (path.includes('cursor=cursor-2')) {
+        return new Promise((resolve) => {
+          release = () => resolve({ items: [first, second], nextCursor: null });
+        });
+      }
+      return { items: [first], nextCursor: 'cursor-2' };
+    },
+  });
+  await h.open();
+  const more = h.byId('shorts-comments-more');
+  assert.equal(more.hidden, false);
+  more.focus();
+  assert.equal(h.doc.activeElement, more);
+  h.click('shorts-comments-more');
+  await flush();
+  assert.equal(typeof release, 'function');
+  assert.equal(more.hidden, false, 'Load more stays mounted while the page is loading');
+  assert.equal(more.disabled, false, 'a focused Load more button is not disabled and blurred');
+  assert.equal(more.getAttribute('aria-busy'), 'true');
+  assert.equal(h.doc.activeElement, more, 'focus stays on Load more while loading');
+  release();
+  await flush();
+  await flush();
+  assert.equal(more.hidden, true);
+  assert.equal(h.doc.activeElement, h.byId('shorts-comment-input'),
+    'focus moves to the comment input after the final page');
+});

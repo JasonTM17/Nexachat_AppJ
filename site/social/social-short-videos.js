@@ -202,9 +202,9 @@ export function initShortVideos({
       return openAuthorProfile(...args);
     }),
     openReport: typeof openReport === 'function'
-      ? (commentId, trigger) => {
+      ? (commentId, trigger, onSent) => {
           if (!active || !visibleClip || !commentId) return undefined;
-          return openReport(commentId, trigger);
+          return openReport(commentId, trigger, onSent);
         }
       : undefined,
   });

@@ -480,6 +480,33 @@
   margin-top: 6px;
 }
 
+.chat-msg-uploading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surface-nested);
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.chat-msg-uploading-spinner {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: chat-upload-spin 0.8s linear infinite;
+}
+
+@keyframes chat-upload-spin {
+  to { transform: rotate(360deg); }
+}
+
 .chat-msg-bubble.is-media-only > .chat-msg-attachment:first-child,
 .chat-msg-media-grid > .chat-msg-attachment {
   margin-top: 0;

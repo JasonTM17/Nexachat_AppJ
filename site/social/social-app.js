@@ -246,6 +246,7 @@ const TEXT = {
     lightboxLabel: 'Xem ảnh đầy đủ',
     closeModal: 'Đóng',
     activityTitle: 'Thông báo',
+    activityUnreadLabel: 'Thông báo, {n} mục chưa đọc',
     activityMarkAllRead: 'Đánh dấu đã đọc',
     activityEmpty: 'Chưa có thông báo mới.',
     activityError: 'Chưa tải được thông báo.',
@@ -522,6 +523,7 @@ const TEXT = {
     lightboxLabel: 'Full-size photo view',
     closeModal: 'Close',
     activityTitle: 'Notifications',
+    activityUnreadLabel: 'Notifications, {n} unread',
     activityMarkAllRead: 'Mark all read',
     activityEmpty: 'No notifications yet.',
     activityError: 'Could not load notifications.',
@@ -1827,6 +1829,8 @@ async function loadFeed(reset) {
   }
   const epoch = uiEpoch;
   const seq = ++feedRequestSeq;
+  const loadMoreWasFocused = !reset && env.document?.activeElement === els.loadMoreButton;
+  let firstNewPostId = null;
   reactions.clearRefresh();
   const countSequence = comments.nextSequence();
   feedLoading = true;
@@ -1839,7 +1843,12 @@ async function loadFeed(reset) {
   // the stream once posts render.
   if (els.workspace && !posts.length) els.workspace.setAttribute('data-feed-loading', 'true');
   els.refreshButton.disabled = true;
-  els.loadMoreButton.disabled = true;
+  // Keep the pagination button focusable while loading so keyboard users do
+  // not lose their place; loadFeed(false) already guards duplicate clicks.
+  if (!reset) {
+    els.loadMoreButton.setAttribute('aria-busy', 'true');
+    els.loadMoreButton.setAttribute('aria-disabled', 'true');
+  }
   setStatus(els.feedStatus, 'loading', true);
   let settledOk = false;
   try {
@@ -1862,7 +1871,9 @@ async function loadFeed(reset) {
       comments.acceptCommentCount(post, countSequence);
       reactions.restoreDuringRefresh(post);
     }
-    posts = reset ? items : posts.concat(items);
+    const postItems = reset ? items : posts.concat(items);
+    if (!reset && items.length) firstNewPostId = items[0].id;
+    posts = postItems;
     nextCursor = page.nextCursor || null;
     pruneMedia();
     reconcileFeed();
@@ -1885,7 +1896,15 @@ async function loadFeed(reset) {
       reactions.clearRefresh();
       els.refreshButton.disabled = false;
       els.loadMoreButton.disabled = false;
+      els.loadMoreButton.removeAttribute('aria-busy');
+      els.loadMoreButton.removeAttribute('aria-disabled');
       els.loadMoreButton.hidden = !nextCursor;
+      if (loadMoreWasFocused && !nextCursor && settledOk) {
+        const firstNewCard = firstNewPostId ? findCardForPost(firstNewPostId) : null;
+        const target = firstNewCard?.querySelector('.author-trigger')
+          || firstNewCard?.querySelector('button') || els.feedTitle;
+        target?.focus?.();
+      }
       if (els.workspace) els.workspace.removeAttribute('data-feed-loading');
       if (reset && settledOk) scheduleIdlePrefetch();
     }
@@ -3280,7 +3299,7 @@ function ensureShorts() {
       reactionWrites: reactions.writes,
       onReactionsChanged: reactions.sync,
       onCommentsChanged: comments.onCommentsChanged,
-      openReport: (commentId, trigger) => openReportDialog('COMMENT', commentId, undefined, undefined, trigger),
+      openReport: (commentId, trigger, onSent) => openReportDialog('COMMENT', commentId, undefined, onSent, trigger),
       onError: (error) => {
         if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
           void handleError(error, 'feedError', els.feedStatus);

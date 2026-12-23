@@ -62,14 +62,31 @@ export function createActivity({
 
   function renderActivityChrome() {
     const visible = Boolean(session.signedIn() && session.enabled() && activityAvailable === true);
+    const active = els.activityList?.ownerDocument?.activeElement
+      || els.activityMarkRead?.ownerDocument?.activeElement
+      || els.activityTrigger?.ownerDocument?.activeElement
+      || null;
+    const panelOpen = Boolean(els.activityDisclosure?.open);
+    const activeRow = panelOpen && active && els.activityList && typeof active.closest === 'function'
+      ? active.closest('.activity-item') : null;
+    const focusRowId = activeRow?.dataset?.activityId || null;
+    const focusRowIndex = activeRow && els.activityList?.children
+      ? Array.from(els.activityList.children).indexOf(activeRow) : -1;
+    const markReadFocused = Boolean(panelOpen && els.activityMarkRead
+      && (active === els.activityMarkRead || els.activityMarkRead.contains?.(active)));
     if (els.activityDisclosure) {
       els.activityDisclosure.hidden = !visible;
       if (!visible) els.activityDisclosure.open = false;
     }
+    const count = Math.max(0, Number(activityUnreadCount || 0));
     if (els.activityUnreadBadge) {
-      const count = Math.max(0, Number(activityUnreadCount || 0));
       els.activityUnreadBadge.textContent = count > 99 ? '99+' : String(count);
       els.activityUnreadBadge.hidden = count === 0;
+      els.activityUnreadBadge.setAttribute?.('aria-hidden', 'true');
+    }
+    if (els.activityTrigger) {
+      els.activityTrigger.setAttribute('aria-label',
+        count > 0 ? t('activityUnreadLabel', { n: count }) : t('activityTitle'));
     }
     if (els.activityMarkRead) {
       els.activityMarkRead.hidden = !activityItems.some((item) => item && !item.read);
@@ -80,6 +97,7 @@ export function createActivity({
     for (const item of activityItems) {
       const row = el('button', `activity-item${item.read ? '' : ' is-unread'}`);
       row.type = 'button';
+      if (item.id) row.dataset.activityId = item.id;
       row.append(createAvatarNode({ displayName: item.actorName, avatarUrl: item.actorAvatarUrl }, 'avatar-sm'));
       const body = el('div', 'activity-item-body');
       const name = item.actorName || 'NexaChat';
@@ -120,6 +138,19 @@ export function createActivity({
       });
       els.activityList.append(row);
     }
+    if (!visible || !panelOpen || !active) return;
+    let target = null;
+    if (focusRowId || focusRowIndex >= 0) {
+      const rows = Array.from(els.activityList.children || []);
+      target = focusRowId ? rows.find((row) => row.dataset?.activityId === focusRowId) || null : null;
+      if (!target && focusRowIndex >= 0) {
+        target = rows[Math.max(0, Math.min(rows.length - 1, focusRowIndex))] || null;
+      }
+    } else if (markReadFocused) {
+      if (!els.activityMarkRead?.hidden) return;
+      target = els.activityList.children?.[0] || els.activityTrigger || null;
+    }
+    if (target && typeof target.focus === 'function') target.focus({ preventScroll: true });
   }
 
   function applyItemReadLocal(id) {

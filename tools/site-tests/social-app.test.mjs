@@ -5900,3 +5900,173 @@ test('constrained or reduced-motion feed sessions skip auto-load/auto-play while
     assert.equal(video._playCalls, undefined, label + ': video does not auto-play');
   }
 });
+
+test('notification panel exposes unread count and keeps keyboard focus across rebuilds and mark-all-read', async () => {
+  const authorId = '11111111-1111-4111-8111-111111111111';
+  const activityItems = [
+    { id: 'act-1', kind: 'POST_COMMENT', actorId: authorId, actorName: 'An', targetId: 'p-1', read: false, createdAt: '2026-12-23T05:00:00Z' },
+    { id: 'act-2', kind: 'POST_REACTION', actorId: authorId, actorName: 'An', targetId: 'p-1', read: false, createdAt: '2026-12-23T04:00:00Z' },
+  ];
+  let marked = 0;
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: { id: authorId, displayName: 'An' }, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/activity/unread-count') return jsonRes(200, { count: 2 });
+      if (url.startsWith('/api/social/v1/activity?')) {
+        return jsonRes(200, { items: activityItems.map((item) => ({ ...item })), nextCursor: null, unreadCount: 2 });
+      }
+      if (url === '/api/social/v1/activity/read' && init.method === 'POST') {
+        marked += 1;
+        return jsonRes(200, { count: 0 });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  await flush();
+  const trigger = h.doc.getElementById('activity-trigger');
+  assert.equal(trigger.getAttribute('aria-label'), 'Notifications, 2 unread');
+  assert.equal(h.doc.getElementById('activity-unread-badge').getAttribute('aria-hidden'), 'true');
+
+  const disclosure = h.doc.getElementById('activity-disclosure');
+  disclosure.open = true;
+  disclosure.dispatchEvent({ type: 'toggle' });
+  await flush();
+  const list = h.doc.getElementById('activity-list');
+  assert.equal(list.children.length, 2);
+  assert.equal(list.children[0].dataset.activityId, 'act-1');
+
+  // A list refresh rebuilds rows; focus follows the same item id.
+  const firstRow = list.children[0];
+  firstRow.focus();
+  assert.equal(h.doc.activeElement, firstRow);
+  disclosure.dispatchEvent({ type: 'toggle' });
+  await flush();
+  const rebuiltFirst = h.doc.getElementById('activity-list').children[0];
+  assert.notEqual(rebuiltFirst, firstRow, 'rows were rebuilt');
+  assert.equal(h.doc.activeElement, rebuiltFirst, 'focus stays on the same notification');
+
+  // Activating "Mark all read" hides the focused button; focus moves into the
+  // remaining list instead of dropping to <body>.
+  const markRead = h.doc.getElementById('activity-mark-read');
+  markRead.focus();
+  markRead.click();
+  await flush();
+  assert.equal(marked, 1);
+  assert.equal(markRead.hidden, true);
+  assert.equal(h.doc.activeElement, h.doc.getElementById('activity-list').children[0]);
+  assert.equal(trigger.getAttribute('aria-label'), 'Notifications');
+});
+
+test('feed Load more keeps focus while loading, then moves to the first new post on the last page', async () => {
+  const me = { id: '11111111-1111-4111-8111-111111111111', displayName: 'An' };
+  const post = (id, body) => ({ id, author: me, body, image: null, video: null, createdAt: '2026-12-10T10:00:00Z', commentCount: 0, reactions: [], mine: true });
+  const p1 = post('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'First page');
+  const p2 = post('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', 'Second page');
+  const p3 = post('cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Third page');
+  const page2 = Promise.withResolvers();
+  const page3 = Promise.withResolvers();
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        if (url.includes('cursor=cursor-2')) return page2.promise;
+        if (url.includes('cursor=cursor-3')) return page3.promise;
+        return jsonRes(200, { items: [p1], nextCursor: 'cursor-2' });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  await flush();
+  const more = h.doc.getElementById('load-more-button');
+  assert.equal(more.hidden, false);
+  more.focus();
+  more.click();
+  await flush();
+  assert.equal(more.disabled, false, 'focused Load more must not become disabled');
+  assert.equal(more.getAttribute('aria-busy'), 'true');
+  assert.equal(h.doc.activeElement, more, 'focus stays on Load more while fetching');
+
+  page2.resolve(jsonRes(200, { items: [p2], nextCursor: 'cursor-3' }));
+  await flush();
+  assert.equal(more.hidden, false);
+  assert.equal(more.getAttribute('aria-busy'), null);
+  assert.equal(more.getAttribute('aria-disabled'), null);
+  assert.equal(h.doc.activeElement, more, 'focus remains on Load more when another page exists');
+
+  more.click();
+  await flush();
+  page3.resolve(jsonRes(200, { items: [p3], nextCursor: null }));
+  await flush();
+  assert.equal(more.hidden, true);
+  const newPost = h.doc.getElementById(`post-${p3.id}`);
+  assert.ok(newPost);
+  assert.equal(h.doc.activeElement, newPost.querySelector('.author-trigger'),
+    'focus moves to the first newly appended post instead of <body>');
+});
+
+test('feed comment Load more and comment reporting keep focus and confirm in the card', async () => {
+  const reportedCommentId = '55555555-5555-4555-8555-555555555555';
+  let releaseOlder;
+  const reportedBodies = [];
+  const { card } = await openPaginatedCommentFixture((url, init, { commentsPath, post }) => {
+    if (url === `${commentsPath}?limit=20&cursor=remaining`) {
+      return new Promise((resolve) => {
+        releaseOlder = () => resolve(jsonRes(200, {
+          items: [{ id: reportedCommentId, postId: post.id, author: { id: 'other', displayName: 'Binh' }, body: 'Older comment', createdAt: '2026-12-01T08:00:00Z', mine: false }],
+          nextCursor: null,
+        }));
+      });
+    }
+    if (url === `/api/social/v1/posts/${post.id}/comments?limit=20`) {
+      return jsonRes(200, {
+        items: [{ id: '66666666-6666-4666-8666-666666666666', postId: post.id, author: { id: 'other', displayName: 'Binh' }, body: 'Report me', createdAt: '2026-12-01T10:00:00Z', mine: false }],
+        nextCursor: 'remaining',
+      });
+    }
+    if (url === '/api/social/v1/reports' && init.method === 'POST') {
+      reportedBodies.push(JSON.parse(init.body));
+      return jsonRes(201, { id: 'report-1' });
+    }
+    return null;
+  });
+  const doc = card.ownerDocument;
+  const more = card.querySelector('.comments-load-more');
+  assert.equal(more.hidden, false);
+  more.focus();
+  more.click();
+  await flush();
+  assert.equal(more.disabled, false, 'focused comments Load more must not become disabled');
+  assert.equal(more.getAttribute('aria-busy'), 'true');
+  assert.equal(doc.activeElement, more, 'focus remains on Load more while loading');
+  releaseOlder();
+  await flush();
+  assert.equal(more.hidden, true);
+  const olderCard = Array.from(card.querySelectorAll('.comment-card'))
+    .find((node) => node.dataset.commentId === reportedCommentId);
+  assert.ok(olderCard);
+  assert.equal(doc.activeElement, olderCard.querySelector('.author-trigger'),
+    'focus moves to the first newly loaded comment');
+
+  // Reporting that comment confirms in the post card, not the distant feed status.
+  const reportButton = olderCard.querySelector('[data-action="report-comment"]');
+  reportButton.click();
+  await flush();
+  assert.equal(doc.getElementById('report-dialog').open, true);
+  doc.getElementById('report-submit').click();
+  await flush();
+  await flush();
+  assert.equal(doc.getElementById('report-dialog').open, false);
+  assert.deepEqual(reportedBodies.map((body) => body.targetType), ['COMMENT']);
+  assert.equal(card.querySelector('.post-card-status').textContent, 'Report sent.');
+  assert.equal(doc.getElementById('feed-status').textContent, '');
+  assert.equal(doc.activeElement, reportButton, 'focus returns to the report trigger');
+});

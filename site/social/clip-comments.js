@@ -38,6 +38,7 @@ const drawerCopy = {
     report: 'Báo cáo',
     reportComment: 'Báo cáo bình luận của {name}',
     reportFailed: 'Không mở được báo cáo.',
+    reportSent: 'Đã gửi báo cáo.',
     quotePrefix: '↳ ',
   },
   en: {
@@ -50,6 +51,7 @@ const drawerCopy = {
     report: 'Report',
     reportComment: 'Report comment by {name}',
     reportFailed: 'Could not open the report.',
+    reportSent: 'Report sent.',
     quotePrefix: '↳ ',
   },
 };
@@ -81,8 +83,10 @@ export function createClipComments({
   let commentsItems = [];
   let commentsNextCursor = null;
   let commentsLoading = false;
+  let loadingMore = false;
   let commentsLoaded = false;
   let commentsError = '';
+  let commentsNotice = '';
   let commentsRequestSeq = 0;
   let commentSending = false;
   let replyTarget = null;
@@ -152,7 +156,8 @@ export function createClipComments({
           : commentsError === 'reaction' ? extra.reactionFailed
             : commentsError === 'report' ? extra.reportFailed
               : commentsError ? words.commentsFailed
-                : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
+                : commentsNotice ? commentsNotice
+                  : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
     const showRetry = Boolean(commentsError && !commentsLoading);
     if (commentsRetry) {
       commentsRetry.textContent = words.retry;
@@ -162,8 +167,19 @@ export function createClipComments({
       commentsFeedback.hidden = !msgText && !showRetry;
     }
     if (commentsMore) {
+      const moreWasFocused = document.activeElement === commentsMore;
+      const shouldHideMore = commentsLoading ? !loadingMore : !commentsNextCursor;
       commentsMore.textContent = words.commentsLoadMore;
-      commentsMore.hidden = !commentsNextCursor || commentsLoading;
+      commentsMore.hidden = shouldHideMore;
+      // Keep the control focusable during a page fetch; loadComments ignores
+      // duplicate clicks while loading.
+      commentsMore.disabled = false;
+      commentsMore.setAttribute('aria-disabled', String(commentsLoading));
+      commentsMore.setAttribute('aria-busy', String(commentsLoading));
+      if (shouldHideMore && moreWasFocused) {
+        const target = commentInput && !commentInput.disabled ? commentInput : (commentsClose || commentsButton);
+        target?.focus?.();
+      }
     }
     if (commentsStatus) {
       commentsStatus.textContent = msgText;
@@ -213,6 +229,7 @@ export function createClipComments({
     const currentReactions = reactionSummary(comment).reactions;
     likeSaves.add(commentId);
     commentsError = '';
+    commentsNotice = '';
     renderCommentsList();
     render();
     const sameCall = () => isActive() && requestGen === generation() && currentClip()?.id === clip.id;
@@ -287,12 +304,19 @@ export function createClipComments({
       fail();
       return;
     }
-    if (commentsError) {
+    if (commentsError || commentsNotice) {
       commentsError = '';
+      commentsNotice = '';
       render();
     }
+    const onSent = () => {
+      if (!sameCall()) return;
+      commentsError = '';
+      commentsNotice = extraWords().reportSent;
+      render();
+    };
     try {
-      const result = openReport(comment.id, trigger);
+      const result = openReport(comment.id, trigger, onSent);
       if (result && typeof result.then === 'function') result.catch(fail);
     } catch (error) {
       fail(error);
@@ -306,6 +330,7 @@ export function createClipComments({
     const wasFocused = Boolean(trigger && document.activeElement === trigger);
     if (trigger) trigger.disabled = true;
     commentsError = '';
+    commentsNotice = '';
     const sameCall = () => isActive() && requestGen === generation() && currentClip()?.id === clip.id;
     try {
       await client.request(`/comments/${encodeURIComponent(commentId)}`, { method: 'DELETE' });
@@ -451,7 +476,9 @@ export function createClipComments({
     const deletedDuringRequest = new Set();
     deletedDuringLoad = deletedDuringRequest;
     commentsLoading = true;
+    loadingMore = !reset;
     commentsError = '';
+    commentsNotice = '';
     if (reset) {
       commentsItems = [];
       commentsNextCursor = null;
@@ -487,6 +514,7 @@ export function createClipComments({
       if (seq === commentsRequestSeq) {
         deletedDuringLoad = null;
         commentsLoading = false;
+        loadingMore = false;
         renderCommentsList();
         render();
       }
@@ -499,8 +527,10 @@ export function createClipComments({
     commentsItems = [];
     commentsNextCursor = null;
     commentsLoading = false;
+    loadingMore = false;
     commentsLoaded = false;
     commentsError = '';
+    commentsNotice = '';
     commentSending = false;
     replyTarget = null;
     pendingSend = null;
@@ -524,6 +554,7 @@ export function createClipComments({
   function closeCommentsDrawer() {
     commentsOpen = false;
     replyTarget = null;
+    commentsNotice = '';
     renderCommentsList();
     render();
     commentsButton?.focus?.();
@@ -547,6 +578,7 @@ export function createClipComments({
     pendingSend = { body, parentId, clientCommentId };
     commentSending = true;
     commentsError = '';
+    commentsNotice = '';
     render();
     try {
       const created = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments`, {

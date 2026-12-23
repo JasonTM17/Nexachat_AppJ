@@ -63,8 +63,8 @@ export function createComments({
   function commentState(postId) {
     if (!commentsState.has(postId)) {
       commentsState.set(postId, {
-        open: false, loaded: false, loading: false, items: [], confirmed: new Map(), nextCursor: null, error: '',
-        deletedDuringLoad: null, count: null,
+        open: false, loaded: false, loading: false, loadingMore: false, items: [], confirmed: new Map(), nextCursor: null, error: '',
+        deletedDuringLoad: null, count: null, appendedIds: [],
       });
     }
     return commentsState.get(postId);
@@ -137,6 +137,8 @@ export function createComments({
     const epoch = session.epoch();
     const deletedDuringLoad = new Set();
     state.loading = true;
+    state.loadingMore = !reset;
+    state.appendedIds = [];
     state.deletedDuringLoad = deletedDuringLoad;
     state.error = '';
     const cardBefore = findCardForPost(post.id);
@@ -151,7 +153,9 @@ export function createComments({
         return;
       }
       const items = Array.isArray(page.items) ? page.items.filter((item) => !deletedDuringLoad.has(item.id)) : [];
+      const previousIds = new Set(state.items.map((comment) => comment.id));
       state.items = reset ? items : state.items.concat(items.filter((item) => !state.items.some((comment) => comment.id === item.id)));
+      state.appendedIds = reset ? [] : items.filter((item) => !previousIds.has(item.id)).map((item) => item.id);
       items.forEach((item) => state.confirmed.delete(item.id));
       state.nextCursor = page.nextCursor || null;
       state.loaded = true;
@@ -170,6 +174,7 @@ export function createComments({
       state.error = 'commentsError';
     } finally {
       state.loading = false;
+      state.loadingMore = false;
       state.deletedDuringLoad = null;
       if (epoch === session.epoch() && session.signedIn()) {
         const cardAfter = findCardForPost(post.id);
@@ -311,9 +316,25 @@ export function createComments({
     }
 
     const moreBtn = region.querySelector('.comments-load-more');
-    moreBtn.hidden = !state.nextCursor;
-    moreBtn.disabled = state.loading;
+    const moreWasFocused = Boolean(moreBtn && document?.activeElement === moreBtn);
+    const shouldHideMore = !state.nextCursor && !state.loadingMore;
+    moreBtn.hidden = shouldHideMore;
+    // Do not disable a focused button (browsers blur it); loadComments already
+    // ignores clicks while a page is in flight.
+    moreBtn.disabled = false;
+    moreBtn.setAttribute('aria-disabled', String(state.loading));
+    moreBtn.setAttribute('aria-busy', String(state.loading));
     moreBtn.textContent = t('loadMore');
+    if (shouldHideMore && moreWasFocused) {
+      let target = null;
+      for (const id of state.appendedIds || []) {
+        const row = Array.from(list.children || []).find((node) => node.dataset?.commentId === id);
+        target = row?.querySelector?.('.author-trigger') || row?.querySelector?.('button');
+        if (target) break;
+      }
+      target = target || region.querySelector('.comment-input') || region.querySelector('.comments-retry-button');
+      target?.focus?.();
+    }
 
     const draft = commentDraft(post.id);
     const reply = region.querySelector('.comment-reply-draft');
@@ -593,7 +614,13 @@ export function createComments({
       } else {
         const reportButton = actionButton(t('report'));
         reportButton.dataset.action = 'report-comment';
-        reportButton.addEventListener('click', () => openReport('COMMENT', card._comment.id));
+        reportButton.addEventListener('click', () => {
+          const curPost = card._post;
+          const curComment = card._comment;
+          openReport('COMMENT', curComment.id, undefined, () => {
+            setCardStatus(curPost.id, 'reportSent', true);
+          }, reportButton);
+        });
         actions.append(reportButton);
       }
     } else {
