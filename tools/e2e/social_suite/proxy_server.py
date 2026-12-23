@@ -105,7 +105,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         rest = path[len(chat_prefix):]
         if re.fullmatch(r"users/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}/block", rest):
             return "/api/v1/" + rest + query
-        if rest.startswith(("conversations/", "messages/", "attachments/", "maps/", "calls/", "friends/")):
+        if rest.startswith(("conversations/", "messages/", "attachments/", "maps/", "calls/", "friends/",
+                "contacts/")):
             return "/api/v1/" + rest + query
 
     social_subtrees = (
