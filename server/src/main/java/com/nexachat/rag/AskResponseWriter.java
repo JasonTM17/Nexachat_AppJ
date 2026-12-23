@@ -2,7 +2,6 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -15,7 +14,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-/** Serializes under consent and source locks, then writes after releasing the database transaction. */
+/** Serializes the ask response under the consent lock, then writes it after releasing the database transaction. */
 @Component
 @Profile("!test")
 public class AskResponseWriter {
@@ -23,22 +22,16 @@ public class AskResponseWriter {
     private final ObjectMapper objectMapper;
     private final SummaryConsentRepository consentRepository;
     private final RagStats stats;
-    private final RagQuestionCache questionCache;
-    private final ConversationAiOptOuts aiOptOuts;
     private final TransactionTemplate transactionTemplate;
 
     public AskResponseWriter(
             ObjectMapper objectMapper,
             SummaryConsentRepository consentRepository,
             RagStats stats,
-            PlatformTransactionManager transactionManager,
-            RagQuestionCache questionCache,
-            ConversationAiOptOuts aiOptOuts) {
+            PlatformTransactionManager transactionManager) {
         this.objectMapper = objectMapper;
         this.consentRepository = consentRepository;
         this.stats = stats;
-        this.questionCache = questionCache;
-        this.aiOptOuts = aiOptOuts;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
 
@@ -48,25 +41,14 @@ public class AskResponseWriter {
             body = transactionTemplate.execute(status -> {
                 SummaryConsentRepository.ConsentSnapshot current = consentRepository.lockForResponse(userId);
                 boolean consentUnchanged = execution.consentSnapshot().equals(current);
-                boolean contextUnchanged = execution.conversationId() == null
-                        || questionCache.lockContextForResponse(execution.conversationId(), execution.contextSnapshot());
-                boolean allowed = consentUnchanged && contextUnchanged;
-                if (!allowed) {
+                if (!consentUnchanged) {
                     stats.recordNotFound();
                 }
-                AskResponse responseBody = allowed
+                AskResponse responseBody = consentUnchanged
                         ? execution.response()
-                        : suppressed(execution);
+                        : AskResponse.notFound(execution.response().contextOmitted());
                 try {
-                    byte[] bytes = objectMapper.writeValueAsBytes(responseBody);
-                    // Row locks order mutations, but passage of time cannot be locked.
-                    // Discard candidate bytes if an uncited source expires during serialization.
-                    if (allowed && execution.conversationId() != null
-                            && !questionCache.contextUnchanged(execution.conversationId(), execution.contextSnapshot())) {
-                        stats.recordNotFound();
-                        return objectMapper.writeValueAsBytes(suppressed(execution));
-                    }
-                    return bytes;
+                    return objectMapper.writeValueAsBytes(responseBody);
                 } catch (IOException exception) {
                     throw new UncheckedIOException(exception);
                 }
@@ -81,11 +63,5 @@ public class AskResponseWriter {
         response.setContentLength(body.length);
         response.getOutputStream().write(body);
         response.flushBuffer();
-    }
-
-    private AskResponse suppressed(AskExecution execution) {
-        boolean omitted = execution.conversationId() == null ? execution.response().contextOmitted()
-                : aiOptOuts.hasOptedOutMessages(execution.conversationId());
-        return AskResponse.notFound(omitted);
     }
 }

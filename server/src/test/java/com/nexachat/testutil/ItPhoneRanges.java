@@ -64,22 +64,6 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.rag.AskEditUncitedCacheIT", "+84863"),
             Map.entry("com.nexachat.rag.AskRecallUncitedCacheIT", "+84864"),
             Map.entry("com.nexachat.rag.RagCitationHashIT", "+84891"),
-            Map.entry("com.nexachat.rag.RagContextRaceIT", "+84711"),
-            Map.entry("com.nexachat.summary.SummaryResponseBoundaryApiIT", "+84712"),
-            Map.entry("com.nexachat.bot.BotFlowIT", "+84713"),
-            Map.entry("com.nexachat.bot.BotConcurrencyIT", "+84714"),
-            Map.entry("com.nexachat.bot.BotIdentityIT", "+84720"),
-            Map.entry("com.nexachat.bot.BotHumanAuthIT", "+84721"),
-            Map.entry("com.nexachat.bot.BotHumanRelationshipsIT", "+84722"),
-            Map.entry("com.nexachat.bot.BotOwnerFlowIT", "+84723"),
-            Map.entry("com.nexachat.bot.BotDiscoveryIT", "+84724"),
-            Map.entry("com.nexachat.bot.ExternalBotConcurrencyIT", "+84725"),
-            Map.entry("com.nexachat.bot.ExternalBotFlowIT", "+84726"),
-            Map.entry("com.nexachat.bot.BotWebhookControlIT", "+84727"),
-            Map.entry("com.nexachat.bot.BotWebhookDeliveryIT", "+84728"),
-            Map.entry("com.nexachat.bot.BotWebhookConcurrencyIT", "+84729"),
-            Map.entry("com.nexachat.bot.ExternalBotAdmissionIT", "+84730"),
-            Map.entry("com.nexachat.bot.ExternalBotLifecycleIT", "+84731"),
             Map.entry("com.nexachat.attachment.AvatarOrphanSweepIT", "+84865"),
             Map.entry("com.nexachat.retention.RetentionJobsIT", "+84866"),
             Map.entry("com.nexachat.user.UserSettingsFlowIT", "+84867"),
@@ -140,6 +124,20 @@ public final class ItPhoneRanges {
             // SearchTrigramIndexIT keeps "+8493". Neither file is edited here, so every
             // other suite uses a +848xx range that overlaps neither stem.
             Map.entry("com.nexachat.message.SearchTrigramIndexIT", "+8493"));
+            Map.entry("com.nexachat.bot.BotFlowIT", "+84713"),
+            Map.entry("com.nexachat.bot.BotConcurrencyIT", "+84714"),
+            Map.entry("com.nexachat.bot.BotIdentityIT", "+84720"),
+            Map.entry("com.nexachat.bot.BotHumanAuthIT", "+84721"),
+            Map.entry("com.nexachat.bot.BotHumanRelationshipsIT", "+84722"),
+            Map.entry("com.nexachat.bot.BotOwnerFlowIT", "+84723"),
+            Map.entry("com.nexachat.bot.BotDiscoveryIT", "+84724"),
+            Map.entry("com.nexachat.bot.ExternalBotConcurrencyIT", "+84725"),
+            Map.entry("com.nexachat.bot.ExternalBotFlowIT", "+84726"),
+            Map.entry("com.nexachat.bot.BotWebhookControlIT", "+84727"),
+            Map.entry("com.nexachat.bot.BotWebhookDeliveryIT", "+84728"),
+            Map.entry("com.nexachat.bot.BotWebhookConcurrencyIT", "+84729"),
+            Map.entry("com.nexachat.bot.ExternalBotAdmissionIT", "+84730"),
+            Map.entry("com.nexachat.bot.ExternalBotLifecycleIT", "+84731"),
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();
