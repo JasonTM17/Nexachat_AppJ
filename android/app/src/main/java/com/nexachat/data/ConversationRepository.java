@@ -477,6 +477,28 @@ public final class ConversationRepository implements AutoCloseable {
     }
 
     /**
+     * Fetches the newest inbox page for notification hydration without touching
+     * the user's current paging cursor/filter. Returns true when the requested
+     * conversation row was present on that page and has been persisted.
+     */
+    @NonNull
+    public Single<Result<Boolean>> hydrateConversationFromInbox(
+            @NonNull String conversationId, boolean archived) {
+        return operationTracker.track(currentUserIdOptional()
+                .flatMap(myId -> fetchInboxItems(INBOX_PAGE_SIZE, null, archived).flatMap(result -> {
+                    if (result instanceof Result.Failure<?>) {
+                        return Single.<Result<Boolean>>just(Result.cast(result));
+                    }
+                    InboxFetch fetch = successValue(result);
+                    List<ConversationEntity> rows = mapInboxRows(fetch.items, myId.orElse(null));
+                    boolean present = rows.stream().anyMatch(row -> conversationId.equals(row.getId()));
+                    return upsertPreservingClientColumns(rows)
+                            .andThen(Single.fromCallable(() -> new Result.Success<>(present)));
+                }))
+                .subscribeOn(Schedulers.io()));
+    }
+
+    /**
      * Loads the next keyset page of the current filter mode. Concurrent callers
      * share one network request; a failed page leaves its cursor intact so a
      * later call retries it.

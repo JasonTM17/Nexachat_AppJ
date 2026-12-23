@@ -100,6 +100,21 @@ public final class SettingsRepositoryTest {
     }
 
     @Test
+    public void fullScreenIntentPromptIsCooldownTracked() {
+        Map<String, Long> longs = new HashMap<>();
+        build(new HashMap<>(), new HashMap<>(), longs);
+
+        assertEquals(true, repository.shouldPromptFullScreenIntent());
+        repository.recordFullScreenIntentPrompt();
+        assertEquals(false, repository.shouldPromptFullScreenIntent());
+        assertTrue(longs.get("full_screen_intent_prompted_at") > 0L);
+
+        longs.put("full_screen_intent_prompted_at",
+                System.currentTimeMillis() - 8L * 24L * 60L * 60L * 1000L);
+        assertEquals(true, repository.shouldPromptFullScreenIntent());
+    }
+
+    @Test
     public void amoledBlackDefaultsToOffAndPersistsSelection() {        Map<String, Boolean> bools = new HashMap<>();
         build(new HashMap<>(), bools);
         assertEquals(false, repository.getAmoledBlack().blockingFirst());

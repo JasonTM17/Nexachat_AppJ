@@ -93,6 +93,13 @@ public class NotificationEventListener {
         if (event.replay()) {
             return;
         }
+        // Call lifecycle alerts are owned by CALL_INVITE / CALL_ENDED pushes;
+        // suppress the ordinary NEW_MESSAGE alert for call summary SYSTEM rows.
+        if ("SYSTEM".equals(event.message().type())
+                && event.message().content() != null
+                && event.message().content().startsWith("CALL|")) {
+            return;
+        }
         boolean fanOutPrecomputed = event.admittedUserIds() != null;
         // V38: a peer-suppressed send is never delivered — the only member it
         // could notify is its own sender, whom the loop below always skips.
@@ -193,6 +200,9 @@ public class NotificationEventListener {
         // it (a socket can look online while half-open), so the invite is
         // sent unconditionally; the client self-drops a duplicate.
         callRegistry.find(event.callId()).ifPresent(session -> {
+            if (session.state() != CallState.RINGING) {
+                return;
+            }
             UUID calleeId = session.calleeId();
             String callerName = userRepository.findById(session.callerId())
                     .map(User::getDisplayName)

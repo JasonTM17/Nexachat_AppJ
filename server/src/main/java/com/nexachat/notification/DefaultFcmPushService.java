@@ -12,12 +12,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 @Service
 public class DefaultFcmPushService implements FcmPushService {
     // Leaves enough headroom for the fixed CALL_INVITE pointer fields so the
     // serialized data payload stays below the client's 512-byte drop ceiling.
     private static final int MAX_CALLER_NAME_UTF8_BYTES = 96;
+    private static final int MAX_SENDER_NAME_UTF8_BYTES = 96;
     private static final int MAX_GROUP_CALL_TEXT_UTF8_BYTES = 64;
     private static final long GROUP_CALL_ALERT_TTL_MS = 90_000L;
     private static final long CALL_TERMINAL_TTL_MS = 120_000L;
@@ -115,7 +117,7 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("conversationId", conversationId.toString());
         data.put("messageId", messageId.toString());
         data.put("seq", String.valueOf(seq));
-        data.put("senderName", senderName != null ? senderName : "");
+        data.put("senderName", truncateUtf8(senderName, MAX_SENDER_NAME_UTF8_BYTES));
         if (mentioned) {
             data.put("mentioned", "true");
         }
@@ -312,32 +314,55 @@ public class DefaultFcmPushService implements FcmPushService {
             if (!dispatched.add(tokenValue)) {
                 continue;
             }
-            fcmGateway.sendDataPush(tokenValue, data, priority, ttlSeconds)
-                    .thenAccept(result -> {
-                        if (result.success()) {
-                            // Never log the registration token, message body, or
-                            // user-supplied device label (may contain PII).
-                            log.info("FCM push accepted (platform {})", token.getPlatform());
+            CompletableFuture<PushResult> future;
+            try {
+                future = fcmGateway.sendDataPush(tokenValue, data, priority, ttlSeconds);
+            } catch (RuntimeException ex) {
+                // Keep the dispatch loop alive for the recipient's other devices.
+                log.warn("FCM push could not be dispatched (platform {}, error {})",
+                        token.getPlatform(), ex.getClass().getSimpleName());
+                continue;
+            }
+            if (future == null) {
+                log.warn("FCM push returned no result (platform {})", token.getPlatform());
+                continue;
+            }
+            future.whenComplete((result, error) -> {
+                if (error != null) {
+                    log.warn("FCM push transport failed (platform {}, error {})",
+                            token.getPlatform(), error.getClass().getSimpleName());
+                    return;
+                }
+                if (result == null) {
+                    log.warn("FCM push returned no result (platform {})", token.getPlatform());
+                    return;
+                }
+                if (result.success()) {
+                    // Never log the registration token, message body, or
+                    // user-supplied device label (may contain PII).
+                    log.info("FCM push accepted (platform {})", token.getPlatform());
+                } else if (result.unregistered()) {
+                    // The registration token is a credential: identify the
+                    // row by platform only, never by token or device label.
+                    log.warn("FCM token expired/unregistered, removing device token (platform {})",
+                            token.getPlatform());
+                    try {
+                        if (deviceTokenService != null) {
+                            deviceTokenService.unregisterToken(tokenValue);
+                        } else {
+                            tokenRepository.deleteByToken(tokenValue);
                         }
-                        if (result.unregistered()) {
-                            // The registration token is a credential: identify the
-                            // row by platform only, never by token or device label.
-                            log.warn("FCM token expired/unregistered, removing device token (platform {})",
-                                    token.getPlatform());
-                            try {
-                                if (deviceTokenService != null) {
-                                    deviceTokenService.unregisterToken(tokenValue);
-                                } else {
-                                    tokenRepository.deleteByToken(tokenValue);
-                                }
-                            } catch (Exception ex) {
-                                // The exception message can echo SQL that carries the
-                                // registration token, so log the type only.
-                                log.error("Failed to unregister an expired device token: {}",
-                                        ex.getClass().getSimpleName());
-                            }
-                        }
-                    });
+                    } catch (Exception ex) {
+                        // The exception message can echo SQL that carries the
+                        // registration token, so log the type only.
+                        log.error("Failed to unregister an expired device token: {}",
+                                ex.getClass().getSimpleName());
+                    }
+                } else {
+                    log.warn("FCM push rejected (platform {}, code {})",
+                            token.getPlatform(), result.errorCode());
+                }
+            });
         }
     }
 }

@@ -1093,6 +1093,18 @@
     <string name="notification_snippet_voice">Sent a voice message</string>
     <string name="notification_snippet_file">Sent an attachment</string>
     <string name="notification_snippet_encrypted">Encrypted message</string>
+    <string name="notification_health_title">Notifications &amp; call reliability</string>
+    <string name="notification_health_ok">Ready</string>
+    <string name="notification_health_fix">Needs setup</string>
+    <string name="notification_health_app_alerts">App notifications: %1$s</string>
+    <string name="notification_health_fullscreen_calls">Full-screen incoming calls: %1$s</string>
+    <string name="notification_health_battery">Background battery optimization: %1$s</string>
+    <string name="notification_health_channels">Message &amp; call channels: %1$s</string>
+    <string name="notification_health_open_settings">System settings</string>
+    <string name="notification_fullscreen_prompt_title">Allow full-screen call alerts</string>
+    <string name="notification_fullscreen_prompt_message">To show incoming calls on the lock screen while NexaChat is closed, allow full-screen notifications in system settings.</string>
+    <string name="notification_fullscreen_prompt_open">Open settings</string>
+    <string name="notification_fullscreen_prompt_later">Not now</string>
     <!-- Unified social/chat bottom nav, CameraX GLSL, Short videos & Feed interactions (1746 P8) -->
     <string name="nav_tab_chats">Chats</string>
     <string name="nav_tab_feed">Feed</string>

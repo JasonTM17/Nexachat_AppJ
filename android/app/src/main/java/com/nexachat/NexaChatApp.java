@@ -19,6 +19,7 @@ import com.nexachat.data.SettingsRepository;
 import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import com.nexachat.notification.AppUpdateNotifications;
+import com.nexachat.notification.DeviceTokenWorkScheduler;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
@@ -71,6 +72,9 @@ public final class NexaChatApp extends Application implements Configuration.Prov
     @Inject
     NotificationAppVisibility notificationVisibility;
 
+    @Inject
+    DeviceTokenWorkScheduler deviceTokenSyncScheduler;
+
     private CallNotificationObserver notificationObserver;
 
     @Override
@@ -115,6 +119,10 @@ public final class NexaChatApp extends Application implements Configuration.Prov
                     ephemeralStateRouter.onAppForeground();
                     streakCheckIn.get().onAppForeground();
                     AppUpdateNotifications.ensureSubscribedToTopicAsync(NexaChatApp.this);
+                    // Re-register the FCM token when possible: a login-time
+                    // registration that exhausted its retries must not leave
+                    // closed-app pushes silent.
+                    deviceTokenSyncScheduler.enqueueSync();
                 });
             }
 

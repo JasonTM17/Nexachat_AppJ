@@ -33,6 +33,7 @@ import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.Map.Entry;
 import java.util.Map;
@@ -56,7 +57,9 @@ public final class FcmMessageProcessor {
     private static final int MAX_REMINDER_PAYLOAD_BYTES = 2048;
     public static final String TYPE_CALL_INVITE = "CALL_INVITE";
     public static final String TYPE_CALL_ENDED = "CALL_ENDED";
+    public static final String TYPE_CALL_CANCELLED = "CALL_CANCELLED";
     public static final String TYPE_NEW_MESSAGE = "NEW_MESSAGE";
+    private static final long INLINE_MESSAGE_TIMEOUT_SECONDS = 6L;
     public static final String TYPE_REMINDER = "REMINDER";
     public static final String TYPE_STREAK_REMINDER = "STREAK_REMINDER";
     public static final String TYPE_SOCIAL_ACTIVITY = "SOCIAL_ACTIVITY";
@@ -96,6 +99,7 @@ public final class FcmMessageProcessor {
     @Nullable private final GroupCallAlertLedger groupCallAlertLedger;
     @Nullable private final AppUpdateCoordinator appUpdateCoordinator;
     @Nullable private final AppUpdateNotifications appUpdateNotifications;
+    @Nullable private final NotificationWorkExecutor notificationWorkExecutor;
     private final int currentVersionCode;
     private final Scheduler ioScheduler;
     private final LongSupplier clock;
@@ -118,13 +122,15 @@ public final class FcmMessageProcessor {
             @NonNull GroupCallEvents groupCallEvents,
             @NonNull GroupCallAlertLedger groupCallAlertLedger,
             @NonNull AppUpdateCoordinator appUpdateCoordinator,
-            @NonNull AppUpdateNotifications appUpdateNotifications) {
+            @NonNull AppUpdateNotifications appUpdateNotifications,
+            @NonNull NotificationWorkExecutor notificationWorkExecutor) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
                 notificationWorkScheduler, foregroundConversationTracker, appVisibility,
                 streakNotifications, socialActivityNotifications, groupCallEvents,
                 groupCallAlertLedger, appUpdateCoordinator, appUpdateNotifications,
-                BuildConfig.VERSION_CODE, Schedulers.io(), System::currentTimeMillis);
+                notificationWorkExecutor, BuildConfig.VERSION_CODE, Schedulers.io(),
+                System::currentTimeMillis);
     }
 
     @VisibleForTesting
@@ -191,7 +197,7 @@ public final class FcmMessageProcessor {
         this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
                 moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
                 appVisibility, streakNotifications, socialActivityNotifications, groupCallEvents,
-                groupCallAlertLedger, null, null, BuildConfig.VERSION_CODE, ioScheduler, clock);
+                groupCallAlertLedger, null, null, null, BuildConfig.VERSION_CODE, ioScheduler, clock);
     }
 
     FcmMessageProcessor(
@@ -215,6 +221,35 @@ public final class FcmMessageProcessor {
             int currentVersionCode,
             @NonNull Scheduler ioScheduler,
             @NonNull LongSupplier clock) {
+        this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
+                appVisibility, streakNotifications, socialActivityNotifications, groupCallEvents,
+                groupCallAlertLedger, appUpdateCoordinator, appUpdateNotifications, null,
+                currentVersionCode, ioScheduler, clock);
+    }
+
+    FcmMessageProcessor(
+            @NonNull CallManager callManager,
+            @NonNull Context context,
+            @NonNull IncomingCallLauncher callLauncher,
+            @NonNull ReminderPushEvents reminderPushEvents,
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @NonNull NotificationAdmission notificationAdmission,
+            @NonNull NotificationWorkScheduler notificationWorkScheduler,
+            @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
+            @NonNull StreakNotifications streakNotifications,
+            @Nullable SocialActivityNotifications socialActivityNotifications,
+            @Nullable GroupCallEvents groupCallEvents,
+            @Nullable GroupCallAlertLedger groupCallAlertLedger,
+            @Nullable AppUpdateCoordinator appUpdateCoordinator,
+            @Nullable AppUpdateNotifications appUpdateNotifications,
+            @Nullable NotificationWorkExecutor notificationWorkExecutor,
+            int currentVersionCode,
+            @NonNull Scheduler ioScheduler,
+            @NonNull LongSupplier clock) {
         this.callManager = callManager;
         this.context = context.getApplicationContext();
         this.callLauncher = callLauncher;
@@ -232,6 +267,7 @@ public final class FcmMessageProcessor {
         this.groupCallAlertLedger = groupCallAlertLedger;
         this.appUpdateCoordinator = appUpdateCoordinator;
         this.appUpdateNotifications = appUpdateNotifications;
+        this.notificationWorkExecutor = notificationWorkExecutor;
         this.currentVersionCode = currentVersionCode;
         this.ioScheduler = ioScheduler;
         this.clock = clock;
@@ -289,6 +325,11 @@ public final class FcmMessageProcessor {
         String type = data.get("type");
         int maxPayloadBytes = TYPE_REMINDER.equalsIgnoreCase(type)
                         || TYPE_STREAK_REMINDER.equalsIgnoreCase(type)
+                        || TYPE_CALL_INVITE.equalsIgnoreCase(type)
+                        || TYPE_CALL_ENDED.equalsIgnoreCase(type)
+                        || TYPE_CALL_CANCELLED.equalsIgnoreCase(type)
+                        || TYPE_GROUP_CALL_STARTED.equalsIgnoreCase(type)
+                        || TYPE_GROUP_CALL_ENDED.equalsIgnoreCase(type)
                 ? MAX_REMINDER_PAYLOAD_BYTES
                 : MAX_PAYLOAD_BYTES;
         if (exceedsPayloadLimit(data, maxPayloadBytes)) {
@@ -296,7 +337,8 @@ public final class FcmMessageProcessor {
         }
         if (TYPE_CALL_INVITE.equalsIgnoreCase(type)) {
             return handleCallInvite(data).onErrorComplete();
-        } else if (TYPE_CALL_ENDED.equalsIgnoreCase(type)) {
+        } else if (TYPE_CALL_ENDED.equalsIgnoreCase(type)
+                || TYPE_CALL_CANCELLED.equalsIgnoreCase(type)) {
             return handleCallEnded(data).onErrorComplete();
         } else if (TYPE_NEW_MESSAGE.equalsIgnoreCase(type)) {
             return handleNewMessage(data).onErrorComplete();
@@ -879,10 +921,26 @@ public final class FcmMessageProcessor {
                             || foregroundConversationTracker.isForegroundConversation(conversationId)) {
                         return Completable.complete();
                     }
+                    NotificationWorkRequest request = NotificationWorkRequest.message(
+                            recipientId, session.sessionEpoch(), conversationId,
+                            messageId, sequence);
+                    if (notificationWorkExecutor != null) {
+                        // Attempt instant inline delivery inside FCM's high-priority
+                        // wake window (Zalo-speed when killed/Doze). Fall back to
+                        // WorkManager only on transient retry/error/timeout.
+                        return notificationWorkExecutor.execute(request)
+                                .timeout(INLINE_MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS, ioScheduler)
+                                .onErrorReturnItem(NotificationWorkExecutor.Outcome.RETRY)
+                                .doOnSuccess(outcome -> {
+                                    if (outcome == NotificationWorkExecutor.Outcome.RETRY) {
+                                        tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
+                                                notificationWorkScheduler.enqueue(request));
+                                    }
+                                })
+                                .ignoreElement();
+                    }
                     tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
-                            notificationWorkScheduler.enqueue(NotificationWorkRequest.message(
-                                    recipientId, session.sessionEpoch(), conversationId,
-                                    messageId, sequence)));
+                            notificationWorkScheduler.enqueue(request));
                     return Completable.complete();
                 });
     }

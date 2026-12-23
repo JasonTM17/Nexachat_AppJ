@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
@@ -513,6 +514,41 @@ public final class FcmMessageProcessorTest {
         processor.processDataPayload(data);
 
         verify(callManager, never()).onPushCallEnded(anyString(), anyString());
+    }
+
+    @Test
+    public void inlineMessageDeliveryPublishesWithoutEnqueuingWork() {
+        NotificationWorkExecutor inlineExecutor = mock(NotificationWorkExecutor.class);
+        when(inlineExecutor.execute(any())).thenReturn(
+                Single.just(NotificationWorkExecutor.Outcome.SUCCESS));
+        FcmMessageProcessor inline = withInlineExecutor(inlineExecutor);
+
+        inline.processDataPayloadCompletable(message()).blockingAwait(5, TimeUnit.SECONDS);
+
+        verify(inlineExecutor).execute(any(NotificationWorkRequest.class));
+        verify(notificationWorkScheduler, never()).enqueue(any());
+    }
+
+    @Test
+    public void inlineMessageRetryFallsBackToDurableWorkManagerWork() {
+        NotificationWorkExecutor inlineExecutor = mock(NotificationWorkExecutor.class);
+        when(inlineExecutor.execute(any())).thenReturn(
+                Single.just(NotificationWorkExecutor.Outcome.RETRY));
+        FcmMessageProcessor inline = withInlineExecutor(inlineExecutor);
+
+        inline.processDataPayloadCompletable(message()).blockingAwait(5, TimeUnit.SECONDS);
+
+        verify(inlineExecutor).execute(any(NotificationWorkRequest.class));
+        verify(notificationWorkScheduler).enqueue(any(NotificationWorkRequest.class));
+    }
+
+    private FcmMessageProcessor withInlineExecutor(NotificationWorkExecutor executor) {
+        return new FcmMessageProcessor(
+                callManager, context, launcher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler,
+                foregroundConversationTracker, appVisibility, streakNotifications, social,
+                null, null, null, null, executor, com.nexachat.BuildConfig.VERSION_CODE,
+                Schedulers.io(), clock::get);
     }
 
     @Test

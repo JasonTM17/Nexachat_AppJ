@@ -65,6 +65,7 @@ public final class SettingsRepository implements AutoCloseable {
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";
     private static final String KEY_NOTIFICATION_PROMPT_AT = "notification_permission_prompted_at";
+    private static final String KEY_FULLSCREEN_PROMPT_AT = "full_screen_intent_prompted_at";
     private static final String KEY_LOCAL_WALLPAPER_DIM_PREFIX = "wallpaper_photo_dim_";
     private static final String LOCAL_WALLPAPER_DIR = "chat_wallpapers";
     private static final int LOCAL_WALLPAPER_MAX_EDGE = 1600;
@@ -75,6 +76,8 @@ public final class SettingsRepository implements AutoCloseable {
      * that a user who missed the dialog sees it again within days.
      */
     private static final long NOTIFICATION_PROMPT_COOLDOWN_MS = 3L * 24L * 60L * 60L * 1000L;
+    /** Cooldown before asking again for Android 14+ full-screen call notification access. */
+    private static final long FULLSCREEN_PROMPT_COOLDOWN_MS = 7L * 24L * 60L * 60L * 1000L;
     /** Single daemon thread for the disk half of the logout image-cache wipe. */
     private static final Executor IMAGE_CACHE_EXECUTOR = Executors.newSingleThreadExecutor(
             runnable -> {
@@ -281,6 +284,16 @@ public final class SettingsRepository implements AutoCloseable {
                 <= System.currentTimeMillis();
     }
 
+    /**
+     * Whether the inbox may offer the Android 14+ full-screen call notification
+     * special access after the user granted notification permission. The cooldown
+     * also survives logout and account switches.
+     */
+    public boolean shouldPromptFullScreenIntent() {
+        return prefs.getLong(KEY_FULLSCREEN_PROMPT_AT, 0L) + FULLSCREEN_PROMPT_COOLDOWN_MS
+                <= System.currentTimeMillis();
+    }
+
     /** Device-local custom chat wallpaper file plus its 0..100 contrast dim. */
     public record LocalConversationWallpaper(@NonNull File file, int dim) { }
 
@@ -476,6 +489,13 @@ public final class SettingsRepository implements AutoCloseable {
     public void recordNotificationPermissionPrompt() {
         prefs.edit()
                 .putLong(KEY_NOTIFICATION_PROMPT_AT, System.currentTimeMillis())
+                .apply();
+    }
+
+    /** Records the Android 14+ full-screen call access offer so it is not shown on every resume. */
+    public void recordFullScreenIntentPrompt() {
+        prefs.edit()
+                .putLong(KEY_FULLSCREEN_PROMPT_AT, System.currentTimeMillis())
                 .apply();
     }
 

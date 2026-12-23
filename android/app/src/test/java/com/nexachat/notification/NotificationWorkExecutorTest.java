@@ -367,6 +367,29 @@ public final class NotificationWorkExecutorTest {
     }
 
     @Test
+    public void newConversationHydratedFromInboxFetchesMissingMessageAndNotifies() {
+        when(messageDao.byId(MESSAGE)).thenReturn(Maybe.empty(), Maybe.just(messageEntity));
+        when(syncEngine.hydrateMessageForNotification(CONVERSATION, 9L))
+                .thenReturn(Single.just(true));
+
+        expectMessageAlert();
+
+        verify(syncEngine).hydrateMessageForNotification(CONVERSATION, 9L);
+    }
+
+    @Test
+    public void messageHydrationNetworkFailureRetriesInsteadOfDroppingTheAlert() {
+        when(messageDao.byId(MESSAGE)).thenReturn(Maybe.empty());
+        when(syncEngine.hydrateMessageForNotification(CONVERSATION, 9L))
+                .thenReturn(Single.error(new IOException("offline")));
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(messageRequest()).blockingGet());
+
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
     public void rescheduledReminderOccurrenceNotifiesAgain() {
         NotificationWorkRequest first = reminderRequest("0123456789abcdef0123456789abcdef");
         NotificationWorkRequest rescheduled = reminderRequest("fedcba9876543210fedcba9876543210");

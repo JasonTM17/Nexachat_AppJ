@@ -19,6 +19,7 @@ import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
+import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.SyncRequest;
@@ -292,6 +293,45 @@ public final class SyncEngine {
     @VisibleForTesting void setSyncFaultPoints(Runnable beforeCommit, Runnable afterCommit) {
         pageStore.beforeCommit = beforeCommit;
         pageStore.afterCommit = afterCommit;
+    }
+
+    /**
+     * Fetches the message behind a push pointer when the local delta drain could not
+     * produce it, for example a brand-new conversation hydrated from the inbox whose
+     * watermark already points at the new sequence. Applies the returned page through
+     * the same lifecycle fence; retryable transport/server failures propagate so the
+     * durable notification worker retries instead of dropping the alert.
+     */
+    public Single<Boolean> hydrateMessageForNotification(
+            @NonNull String conversationId, long sequence) {
+        if (conversationId == null || conversationId.isBlank() || sequence <= 0L) {
+            return Single.just(false);
+        }
+        long expectedEpoch = tokenRefresher.sessionEpoch();
+        return ApiResult.safeApiCall(messageApi.getMessages(
+                        conversationId, null, Math.max(0L, sequence - 1L), 5))
+                .flatMap(result -> {
+                    if (result instanceof ApiResult.Success<?> success) {
+                        MessagePageDto page = (MessagePageDto) success.getBody();
+                        List<MessageDto> items = page == null ? List.of() : page.getItems();
+                        if (items == null || items.isEmpty()) return Single.just(false);
+                        Completable apply = Completable.complete();
+                        for (MessageDto dto : items) {
+                            if (dto == null) continue;
+                            apply = apply.andThen(applyServerHistoryOrEvent(
+                                    dto, conversationId, true, false, expectedEpoch));
+                        }
+                        return apply.andThen(Single.just(true));
+                    }
+                    if (result instanceof ApiResult.HttpError<?> http) {
+                        int status = http.getStatus();
+                        if (status == 408 || status == 425 || status == 429 || status >= 500) {
+                            return Single.error(new IOException("message hydration failed"));
+                        }
+                        return Single.just(false);
+                    }
+                    return Single.error(new IOException("message hydration network failure"));
+                });
     }
 
     /** Lifecycle events share the same revision comparison, Room transaction and P01 write fence. */

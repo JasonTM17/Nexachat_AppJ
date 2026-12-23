@@ -121,6 +121,61 @@ class FcmPushServiceTest {
     }
 
     @Test
+    void longSenderNameIsTruncatedToKeepThePointerUnderTheClientCeiling() throws Exception {
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(user, "fcm-token-long-name",
+                UserDeviceToken.Platform.ANDROID, "Pixel 8");
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+
+        String veryLongName = "Nguy\u1ec5n ".repeat(40) + "\ud83d\ude00".repeat(20);
+        pushService.sendNewMessageNotification(
+                userId, conversationId, UUID.randomUUID(), 106L, veryLongName);
+
+        MockFcmGateway.SentPush push = mockGateway.getSentPushes().get(0);
+        String senderName = push.data().get("senderName");
+        assertThat(senderName.getBytes(StandardCharsets.UTF_8).length).isLessThanOrEqualTo(96);
+        int pointerBytes = push.data().entrySet().stream()
+                .mapToInt(entry -> entry.getKey().getBytes(StandardCharsets.UTF_8).length
+                        + entry.getValue().getBytes(StandardCharsets.UTF_8).length)
+                .sum();
+        assertThat(pointerBytes).as("key + value UTF-8 bytes must stay within the 512-byte client guard")
+                .isLessThanOrEqualTo(512);
+    }
+
+    @Test
+    void rejectedPushLogsErrorCodeWithoutTheRegistrationToken() {
+        FcmGateway failingGateway = (targetToken, data, priority, ttlSeconds) ->
+                java.util.concurrent.CompletableFuture.completedFuture(
+                        PushResult.failure("HTTP_503", false));
+        DefaultFcmPushService failingService =
+                new DefaultFcmPushService(tokenRepository, failingGateway);
+        User user = mock(User.class);
+        UserDeviceToken token = UserDeviceToken.create(user, "SECRET-REJECTED-TOKEN",
+                UserDeviceToken.Platform.ANDROID, "Pixel");
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+
+        ch.qos.logback.classic.Logger logger =
+                (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                        DefaultFcmPushService.class);
+        ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            failingService.sendNewMessageNotification(
+                    userId, conversationId, UUID.randomUUID(), 1L, "Alice");
+        } finally {
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list)
+                .anyMatch(event -> event.getFormattedMessage().contains("FCM push rejected")
+                        && event.getFormattedMessage().contains("HTTP_503"));
+        assertThat(appender.list)
+                .noneMatch(event -> event.getFormattedMessage().contains("SECRET-REJECTED-TOKEN"));
+    }
+
+    @Test
     void newMessageNotificationNeverCarriesMessageContent() {
         User user = mock(User.class);
         UserDeviceToken token = UserDeviceToken.create(user, "fcm-token-content", UserDeviceToken.Platform.ANDROID, "Pixel 8");

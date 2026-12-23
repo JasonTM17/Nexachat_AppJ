@@ -92,7 +92,22 @@ public final class NotificationWorkExecutor {
         }
         return messageDao.byId(request.getMessageId())
                 .map(message -> matchesPointer(request, message))
-                .defaultIfEmpty(false);
+                .defaultIfEmpty(false)
+                .flatMap(found -> found ? Single.just(true) : hydrateMissingMessage(request));
+    }
+
+    /**
+     * A brand-new conversation hydrated from the inbox can have a watermark
+     * ahead of the local message table. Fetch the pointed message through the
+     * authoritative history endpoint so the alert still renders content.
+     */
+    private Single<Boolean> hydrateMissingMessage(NotificationWorkRequest request) {
+        Single<Boolean> hydration = syncEngine.hydrateMessageForNotification(
+                request.getConversationId(), request.getSequence());
+        if (hydration == null) return Single.just(false);
+        return hydration.flatMap(ignored -> messageDao.byId(request.getMessageId())
+                .map(message -> matchesPointer(request, message))
+                .defaultIfEmpty(false));
     }
 
     private Single<Outcome> publish(NotificationWorkRequest request) {
