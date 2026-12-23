@@ -2,6 +2,7 @@ package com.nexachat.ws;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.MessageSendDispatcher;
 import com.nexachat.message.MessageService;
 import com.nexachat.message.dto.ChatAckRequest;
 import com.nexachat.message.dto.DeliveryRequest;
@@ -12,6 +13,7 @@ import com.nexachat.ws.dto.WsErrorResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.convert.ConversionException;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
@@ -58,10 +60,18 @@ public class WsMessageController {
 
     private final MessageService messageService;
     private final SimpMessagingTemplate messaging;
+    private final MessageSendDispatcher sendDispatcher;
 
     public WsMessageController(MessageService messageService, SimpMessagingTemplate messaging) {
+        this(messageService, messaging, new MessageSendDispatcher(messageService));
+    }
+
+    @Autowired
+    public WsMessageController(MessageService messageService, SimpMessagingTemplate messaging,
+                               MessageSendDispatcher sendDispatcher) {
         this.messageService = messageService;
         this.messaging = messaging;
+        this.sendDispatcher = sendDispatcher;
     }
 
     @MessageMapping("/conversations/{id}/messages")
@@ -69,7 +79,7 @@ public class WsMessageController {
                      @Payload SendMessageRequest request,
                      Principal principal) {
         try {
-            messageService.send(requireUserId(principal), conversationId, request);
+            sendDispatcher.send(requireUserId(principal), conversationId, request);
         } catch (ApiException e) {
             throw new SendRejectedException(e, request == null ? null : request.clientMessageId());
         }
