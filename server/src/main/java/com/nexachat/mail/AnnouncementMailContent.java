@@ -3,6 +3,8 @@ package com.nexachat.mail;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -19,6 +21,9 @@ public record AnnouncementMailContent(String subject, String text, String html) 
     private static final String SECURITY_ACCENT = "#8C1D40";
     private static final String SECURITY_BG = "#FDF2F5";
     private static final String SECURITY_BORDER = "#F1CED8";
+    private static final String WARN_BG = "#FFF8EB";
+    private static final String WARN_BORDER = "#F2D7A8";
+    private static final String WARN_INK = "#7A4B00";
     private static final String PAGE = "#FFF7FC";
     private static final String SOFT_BOX = "#F8EAF5";
     private static final String BADGE_BG = "#F3E5F0";
@@ -27,6 +32,7 @@ public record AnnouncementMailContent(String subject, String text, String html) 
     private static final String MUTED = "#6B646A";
     private static final String FONT =
             "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
+    private static final String MONO = "ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace";
 
     private static final DateTimeFormatter UTC_TIME =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm 'UTC'", Locale.ENGLISH).withZone(ZoneOffset.UTC);
@@ -42,28 +48,39 @@ public record AnnouncementMailContent(String subject, String text, String html) 
         String displayName = sanitizeSingleLine(email.displayName());
         String versionName = sanitizeSingleLine(email.appVersionName());
         String releaseNotes = normalizeMultiline(email.releaseNotes());
+        String shaFingerprint = formatShaFingerprint(email.sha256());
+        int minSupported = email.minSupportedVersionCode();
+        int graceDays = email.gracePeriodDays();
         String ctaUrl = safeHttpsUrl(email.downloadUrl());
+        boolean hasExternalDownload = !ctaUrl.equals(DEFAULT_APP_URL);
         Instant publishedAt = email.publishedAt() == null ? Instant.now() : email.publishedAt();
         String formattedTime = UTC_TIME.format(publishedAt);
 
         String subject = buildSubject(category, titleVi, titleEn, versionName);
         boolean isUpdate = category == AnnouncementEmailCategory.APP_UPDATE;
-        boolean hasUpdateCard = isUpdate && (!versionName.isEmpty() || !releaseNotes.isEmpty());
+        boolean hasUpdateCard = isUpdate
+                && (!versionName.isEmpty() || !releaseNotes.isEmpty() || !shaFingerprint.isEmpty());
+        boolean hasGraceNotice = isUpdate && minSupported > 0 && graceDays > 0;
         boolean isSecurity = category == AnnouncementEmailCategory.SECURITY;
+        List<String> changelogBullets = hasUpdateCard ? parseChangelogBullets(releaseNotes) : List.of();
 
         String greeting = displayName.isEmpty()
                 ? "Xin chào bạn / Hello,"
                 : "Xin chào " + displayName + " / Hello " + displayName + ",";
-        String ctaLabel = isUpdate && !ctaUrl.equals(DEFAULT_APP_URL)
+        String ctaLabel = isUpdate && hasExternalDownload
                 ? "Tải bản cập nhật / Download Update"
                 : "Mở NexaChat / Open NexaChat";
 
         return new AnnouncementMailContent(
                 subject,
                 buildText(category, greeting, formattedTime, titleVi, bodyVi, titleEn, bodyEn,
-                        versionName, releaseNotes, hasUpdateCard, isSecurity, ctaLabel, ctaUrl),
+                        versionName, releaseNotes, changelogBullets, shaFingerprint,
+                        hasUpdateCard, hasGraceNotice, graceDays, isSecurity,
+                        ctaLabel, ctaUrl, isUpdate && hasExternalDownload),
                 buildHtml(category, subject, greeting, formattedTime, titleVi, bodyVi, titleEn, bodyEn,
-                        versionName, releaseNotes, hasUpdateCard, isSecurity, ctaLabel, ctaUrl)
+                        versionName, releaseNotes, changelogBullets, shaFingerprint,
+                        hasUpdateCard, hasGraceNotice, graceDays, isSecurity,
+                        ctaLabel, ctaUrl, isUpdate && hasExternalDownload)
         );
     }
 
@@ -92,10 +109,15 @@ public record AnnouncementMailContent(String subject, String text, String html) 
                                     String bodyEn,
                                     String versionName,
                                     String releaseNotes,
+                                    List<String> changelogBullets,
+                                    String shaFingerprint,
                                     boolean hasUpdateCard,
+                                    boolean hasGraceNotice,
+                                    int graceDays,
                                     boolean isSecurity,
                                     String ctaLabel,
-                                    String ctaUrl) {
+                                    String ctaUrl,
+                                    boolean includeSecondaryWebLink) {
         StringBuilder sb = new StringBuilder();
         sb.append("NexaChat · ").append(badgeLabel(category)).append('\n')
                 .append(formattedTime).append("\n\n")
@@ -109,12 +131,26 @@ public record AnnouncementMailContent(String subject, String text, String html) 
         if (hasUpdateCard) {
             sb.append("Chi tiết phiên bản / Release details:\n");
             if (!versionName.isEmpty()) {
-                sb.append("Phiên bản / Version: ").append(versionName).append('\n');
+                sb.append("Phiên bản / Version: v").append(versionName).append('\n');
             }
-            if (!releaseNotes.isEmpty()) {
+            if (!changelogBullets.isEmpty()) {
+                for (String item : changelogBullets) {
+                    sb.append("- ").append(item).append('\n');
+                }
+            } else if (!releaseNotes.isEmpty()) {
                 sb.append(releaseNotes).append('\n');
             }
+            if (!shaFingerprint.isEmpty()) {
+                sb.append("SHA-256: ").append(shaFingerprint).append('\n');
+            }
             sb.append('\n');
+        }
+        if (hasGraceNotice) {
+            sb.append("Lưu ý nâng cấp / Upgrade window: ")
+                    .append("Vui lòng cập nhật trong vòng ").append(graceDays)
+                    .append(" ngày để tránh gián đoạn. ")
+                    .append("Please update within ").append(graceDays)
+                    .append(" days to avoid interruption.\n\n");
         }
         if (isSecurity) {
             sb.append("Lưu ý bảo mật / Security reminder: ")
@@ -131,8 +167,11 @@ public record AnnouncementMailContent(String subject, String text, String html) 
             }
             sb.append('\n');
         }
-        sb.append(ctaLabel).append(": ").append(ctaUrl).append("\n\n")
-                .append("--\n")
+        sb.append(ctaLabel).append(": ").append(ctaUrl).append('\n');
+        if (includeSecondaryWebLink) {
+            sb.append("Hoặc mở NexaChat Web / Or open NexaChat Web: ").append(DEFAULT_APP_URL).append('\n');
+        }
+        sb.append("\n--\n")
                 .append("NexaChat · Nhắn tin nhanh và an toàn / Fast, private messaging\n")
                 .append("Email thông báo tự động, vui lòng không trả lời. / Automated notification, please do not reply.");
         return sb.toString();
@@ -148,10 +187,15 @@ public record AnnouncementMailContent(String subject, String text, String html) 
                                     String bodyEn,
                                     String versionName,
                                     String releaseNotes,
+                                    List<String> changelogBullets,
+                                    String shaFingerprint,
                                     boolean hasUpdateCard,
+                                    boolean hasGraceNotice,
+                                    int graceDays,
                                     boolean isSecurity,
                                     String ctaLabel,
-                                    String ctaUrl) {
+                                    String ctaUrl,
+                                    boolean includeSecondaryWebLink) {
         String accent = isSecurity ? SECURITY_ACCENT : PLUM;
         String badgeBg = isSecurity ? SECURITY_BG : BADGE_BG;
         String badgeBorder = isSecurity ? SECURITY_BORDER : BORDER;
@@ -163,19 +207,56 @@ public record AnnouncementMailContent(String subject, String text, String html) 
         if (hasUpdateCard) {
             optionalCards.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"")
                     .append(" style=\"background:").append(SOFT_BOX).append(";border:1px solid ").append(BORDER)
-                    .append(";border-radius:16px;margin:0 0 22px;\"><tr><td style=\"padding:16px 18px;font-family:")
+                    .append(";border-radius:16px;margin:0 0 18px;\"><tr><td style=\"padding:16px 18px;font-family:")
                     .append(FONT).append(";\">")
-                    .append("<div style=\"font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:")
-                    .append(PLUM).append(";margin-bottom:6px;\">Chi tiết phiên bản · Release Details</div>");
+                    .append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin-bottom:")
+                    .append(!releaseNotes.isEmpty() || !shaFingerprint.isEmpty() ? "10px" : "0").append(";\"><tr>")
+                    .append("<td align=\"left\" style=\"font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.6px;color:")
+                    .append(PLUM).append(";\">Chi tiết phiên bản · Release Details</td>");
             if (!versionName.isEmpty()) {
-                optionalCards.append("<div style=\"font-size:14px;font-weight:700;color:").append(PLUM_DARK)
-                        .append(";margin-bottom:6px;\">Phiên bản / Version: ").append(escape(versionName)).append("</div>");
+                optionalCards.append("<td align=\"right\">")
+                        .append("<span style=\"display:inline-block;padding:3px 9px;border-radius:999px;background:#FFFFFF;border:1px solid ")
+                        .append(BORDER).append(";font-size:12px;font-weight:700;color:").append(PLUM_DARK).append(";\">v")
+                        .append(escape(versionName)).append("</span></td>");
             }
-            if (!releaseNotes.isEmpty()) {
+            optionalCards.append("</tr></table>");
+            if (!changelogBullets.isEmpty()) {
+                optionalCards.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">");
+                for (int i = 0; i < changelogBullets.size(); i++) {
+                    String padBottom = i < changelogBullets.size() - 1 ? "padding:0 0 6px;" : "padding:0;";
+                    optionalCards.append("<tr>")
+                            .append("<td valign=\"top\" width=\"18\" style=\"").append(padBottom).append("padding-top:6px;\">")
+                            .append("<div style=\"width:6px;height:6px;border-radius:3px;background:").append(PLUM)
+                            .append(";font-size:0;line-height:0;\">&nbsp;</div></td>")
+                            .append("<td valign=\"top\" style=\"").append(padBottom).append("font-family:").append(FONT)
+                            .append(";font-size:13px;line-height:20px;color:").append(INK).append(";\">")
+                            .append(escape(changelogBullets.get(i))).append("</td></tr>");
+                }
+                optionalCards.append("</table>");
+            } else if (!releaseNotes.isEmpty()) {
                 optionalCards.append("<div style=\"font-size:13px;line-height:20px;color:").append(INK).append(";\">")
                         .append(escapeMultiline(releaseNotes)).append("</div>");
             }
+            if (!shaFingerprint.isEmpty()) {
+                optionalCards.append("<div style=\"margin-top:12px;padding-top:10px;border-top:1px solid ").append(BORDER)
+                        .append(";font-size:11px;line-height:16px;color:").append(MUTED).append(";\">")
+                        .append("SHA-256: <span style=\"font-family:").append(MONO)
+                        .append(";color:").append(PLUM_DARK).append(";word-break:break-all;\">")
+                        .append(escape(shaFingerprint)).append("</span></div>");
+            }
             optionalCards.append("</td></tr></table>");
+        }
+        if (hasGraceNotice) {
+            optionalCards.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"")
+                    .append(" style=\"background:").append(WARN_BG).append(";border:1px solid ").append(WARN_BORDER)
+                    .append(";border-radius:14px;margin:0 0 18px;\"><tr><td style=\"padding:12px 16px;font-family:")
+                    .append(FONT).append(";font-size:13px;line-height:19px;color:").append(WARN_INK).append(";\">")
+                    .append("<strong>Lưu ý nâng cấp / Upgrade window:</strong> ")
+                    .append("Vui lòng cập nhật trong vòng ").append(graceDays)
+                    .append(" ngày để tránh gián đoạn. ")
+                    .append("Please update within ").append(graceDays)
+                    .append(" days to avoid interruption.")
+                    .append("</td></tr></table>");
         }
         if (isSecurity) {
             optionalCards.append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"")
@@ -205,6 +286,13 @@ public record AnnouncementMailContent(String subject, String text, String html) 
             }
             englishBlock.append("</td></tr></table>");
         }
+
+        String secondaryLink = includeSecondaryWebLink
+                ? "<tr><td align=\"center\" style=\"padding-top:12px;font-family:" + FONT + ";font-size:12px;line-height:18px;color:" + MUTED + ";\">"
+                + "<a href=\"" + DEFAULT_APP_URL + "\" target=\"_blank\" rel=\"noopener noreferrer\""
+                + " style=\"color:" + PLUM + ";text-decoration:underline;\">"
+                + "Hoặc mở NexaChat Web (nexachat.io.vn)</a></td></tr>"
+                : "";
 
         return "<!doctype html>"
                 + "<html lang=\"vi\"><head>"
@@ -251,7 +339,9 @@ public record AnnouncementMailContent(String subject, String text, String html) 
                 + " style=\"display:inline-block;padding:13px 32px;background:" + accent + ";border-radius:12px;"
                 + "font-family:" + FONT + ";font-size:15px;font-weight:600;line-height:20px;color:#FFFFFF;text-decoration:none;\">"
                 + escape(ctaLabel) + "</a>"
-                + "</td></tr></table>"
+                + "</td></tr>"
+                + secondaryLink
+                + "</table>"
                 + "</td></tr></table>"
                 + "</td></tr>"
                 // Footer
@@ -260,6 +350,64 @@ public record AnnouncementMailContent(String subject, String text, String html) 
                 + "<div>Email thông báo tự động, vui lòng không trả lời. / Automated notification, please do not reply.</div>"
                 + "</td></tr>"
                 + "</table></td></tr></table></body></html>";
+    }
+
+    static List<String> parseChangelogBullets(String releaseNotes) {
+        if (releaseNotes == null || releaseNotes.isBlank()) {
+            return List.of();
+        }
+        String[] lines = releaseNotes.split("\\n");
+        boolean allBulletLines = true;
+        List<String> items = new ArrayList<>();
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
+            if (trimmed.startsWith("- ") || trimmed.startsWith("* ") || trimmed.startsWith("• ")) {
+                String body = trimmed.substring(2).trim();
+                if (!body.isEmpty()) {
+                    items.add(body);
+                }
+            } else {
+                allBulletLines = false;
+                break;
+            }
+        }
+        if (allBulletLines && !items.isEmpty()) {
+            return List.copyOf(items);
+        }
+        if (lines.length == 1 && releaseNotes.contains("; ")) {
+            List<String> semi = new ArrayList<>();
+            for (String part : releaseNotes.split(";\\s+")) {
+                String cleaned = part.trim();
+                if (!cleaned.isEmpty()) {
+                    semi.add(cleaned);
+                }
+            }
+            if (semi.size() >= 2) {
+                return List.copyOf(semi);
+            }
+        }
+        return List.of();
+    }
+
+    static String formatShaFingerprint(String rawSha) {
+        if (rawSha == null) {
+            return "";
+        }
+        String normalized = rawSha.trim().toLowerCase(Locale.ROOT);
+        if (normalized.length() < 32) {
+            return "";
+        }
+        for (int i = 0; i < normalized.length(); i++) {
+            char c = normalized.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            if (!hex) {
+                return "";
+            }
+        }
+        return normalized.substring(0, 16) + "…" + normalized.substring(normalized.length() - 8);
     }
 
     private static String badgeLabel(AnnouncementEmailCategory category) {

@@ -654,4 +654,104 @@ describe('SocialPage', () => {
     resolvePut(socialState({ revision: 2, draft: announcement({ titleVi: 'Updated VI' }) }));
     await waitFor(() => expect(refreshBtn).toBeEnabled());
   });
+
+  it('renders release email broadcast card, sends test email, and triggers release broadcast', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, opts?: { method?: string; body?: unknown }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'staff-1', role: 'ADMIN', displayName: 'Admin QA' });
+      }
+      if (path === '/api/v1/admin/social/settings' && (!opts?.method || opts.method === 'GET')) {
+        return Promise.resolve(socialState({ revision: 3, draft: announcement() }));
+      }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return Promise.resolve({
+          mailAvailable: true,
+          autoReleaseEmailEnabled: true,
+          eligibleRecipientCount: 42,
+          emailAnnouncedVersionCode: 1002102,
+          emailAnnouncedAt: '2026-12-23T10:00:00Z',
+          currentAppUpdate: {
+            latestVersionCode: 1002103,
+            latestVersionName: '1.2.103',
+            minSupportedVersionCode: 1002050,
+            releasedAt: '2026-12-23T11:00:00Z',
+            gracePeriodDays: 15,
+            apkUrl: 'https://github.com/JasonTM17/Nexachat_AppJ/releases/download/v1.2.103/app.apk',
+            sha256: 'a'.repeat(64),
+            releaseNotes: '- Faster sync',
+          },
+          history: [
+            {
+              id: 'b-1',
+              sourceType: 'APP_RELEASE_AUTO',
+              releaseKey: 'release-v1002102',
+              category: 'APP_UPDATE',
+              versionCode: 1002102,
+              versionName: '1.2.102',
+              status: 'COMPLETED',
+              totalCount: 40,
+              sentCount: 40,
+              failedCount: 0,
+              skippedCount: 0,
+              startedAt: '2026-12-23T10:00:00Z',
+              completedAt: '2026-12-23T10:01:00Z',
+            },
+          ],
+        });
+      }
+      if (path === '/api/v1/admin/social/settings/email-broadcasts/test' && opts?.method === 'POST') {
+        return Promise.resolve({ sent: true, category: 'APP_UPDATE' });
+      }
+      if (path === '/api/v1/admin/social/settings/email-broadcasts/release' && opts?.method === 'POST') {
+        return Promise.resolve({ accepted: true, versionCode: 1002103, versionName: '1.2.103', alreadyAnnounced: false });
+      }
+      if (path === '/api/v1/admin/social/settings/announcement/publish' && opts?.method === 'POST') {
+        return Promise.resolve(socialState({ revision: 4, draft: announcement(), published: announcement() }));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+
+    renderPage();
+
+    expect(await screen.findByRole('heading', { name: 'Release email notifications' })).toBeInTheDocument();
+    expect(screen.getByText('release-v1002102')).toBeInTheDocument();
+    expect(screen.getByText('40 / 40')).toBeInTheDocument();
+
+    // Send release test email
+    await user.click(screen.getByRole('button', { name: 'Send release test email' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/api/v1/admin/social/settings/email-broadcasts/test',
+        expect.objectContaining({ method: 'POST', body: { useDraft: false } }),
+      ),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Test email sent to your verified address.');
+
+    // Trigger release broadcast
+    await user.click(screen.getByRole('button', { name: 'Broadcast current release' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Email all verified users about this release?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/api/v1/admin/social/settings/email-broadcasts/release',
+        expect.objectContaining({ method: 'POST', body: { force: false } }),
+      ),
+    );
+    expect(await screen.findByRole('status')).toHaveTextContent('Release email broadcast queued for v1.2.103.');
+
+    // CMS publish carries sendEmail + emailCategory
+    await user.selectOptions(screen.getByLabelText('Email category'), 'SECURITY');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    await user.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Confirm' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/api/v1/admin/social/settings/announcement/publish',
+        expect.objectContaining({
+          method: 'POST',
+          body: { expectedRevision: 3, sendEmail: true, emailCategory: 'SECURITY' },
+        }),
+      ),
+    );
+  });
 });

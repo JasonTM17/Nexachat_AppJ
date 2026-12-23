@@ -382,3 +382,6 @@ GET	/api/v1/admin/mfa/passkeys	ADMIN_STAFF	admin_staff	rest-380
 DELETE	/api/v1/admin/mfa/passkeys/{id}	ADMIN_STAFF	admin_staff	rest-381
 POST	/api/v1/admin/step-up/passkey/options	ADMIN_STAFF	admin_staff	rest-382
 POST	/api/v1/admin/step-up/passkey/verify	ADMIN_STAFF	admin_staff	rest-383
+GET	/api/v1/admin/social/settings/email-broadcasts	ADMIN_STAFF	admin_staff	rest-384
+POST	/api/v1/admin/social/settings/email-broadcasts/test	ADMIN_STAFF	admin_staff	rest-385
+POST	/api/v1/admin/social/settings/email-broadcasts/release	ADMIN_STAFF	admin_staff	rest-386

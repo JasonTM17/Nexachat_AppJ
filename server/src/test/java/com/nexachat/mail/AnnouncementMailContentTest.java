@@ -13,9 +13,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class AnnouncementMailContentTest {
 
     private static final Instant PUBLISHED_AT = Instant.parse("2026-12-23T10:30:00Z");
+    private static final String FULL_SHA = "6b4092f32af8f3d3c90dcce823b740ac60583e14d9d7b07e9248b753438676af";
 
     @Test
-    void buildsAppUpdateTemplateWithVersionCardAndSafeHttpsCta() {
+    void buildsAppUpdateTemplateWithVersionBadgeBulletsFingerprintGraceAndDualCta() {
         AnnouncementEmail email = new AnnouncementEmail(
                 "user@example.com",
                 "Minh Anh",
@@ -28,7 +29,10 @@ class AnnouncementMailContentTest {
                 "- Sửa lỗi gọi video\n- Tăng tốc đồng bộ",
                 "https://nexachat.io.vn/downloads/nexachat-1.3.0.apk",
                 PUBLISHED_AT,
-                "announce-rev-2-u1");
+                "announce-rev-2-u1",
+                FULL_SHA,
+                1002050,
+                15);
 
         AnnouncementMailContent content = AnnouncementMailContent.forAnnouncement(email);
 
@@ -41,17 +45,59 @@ class AnnouncementMailContentTest {
                 .contains("Xin chào Minh Anh / Hello Minh Anh,")
                 .contains("23/12/2026 10:30 UTC")
                 .contains("Dòng 1<br>Dòng 2")
-                .contains("Phiên bản / Version: 1.3.0")
-                .contains("- Sửa lỗi gọi video<br>- Tăng tốc đồng bộ")
+                .contains(">v1.3.0</span>")
+                .contains("Sửa lỗi gọi video")
+                .contains("Tăng tốc đồng bộ")
+                .contains("6b4092f32af8f3d3…438676af")
+                .contains("15 ngày")
+                .contains("15 days")
                 .contains("New release available")
                 .contains("Line 1<br>Line 2")
                 .contains("href=\"https://nexachat.io.vn/downloads/nexachat-1.3.0.apk\"")
                 .contains("Tải bản cập nhật / Download Update")
+                .contains("Hoặc mở NexaChat Web (nexachat.io.vn)")
                 .doesNotContain("<img");
         assertThat(content.text())
-                .contains("Phiên bản / Version: 1.3.0")
+                .contains("Phiên bản / Version: v1.3.0")
+                .contains("- Sửa lỗi gọi video")
+                .contains("- Tăng tốc đồng bộ")
+                .contains("SHA-256: 6b4092f32af8f3d3…438676af")
+                .contains("15 ngày")
                 .contains("https://nexachat.io.vn/downloads/nexachat-1.3.0.apk")
+                .contains("https://nexachat.io.vn")
                 .contains("New release available");
+    }
+
+    @Test
+    void splitsSemicolonReleaseNotesIntoCleanBulletsAndOmitsSecondaryLinkWhenUsingDefaultUrl() {
+        AnnouncementEmail email = new AnnouncementEmail(
+                "user@example.com",
+                "Son",
+                AnnouncementEmailCategory.APP_UPDATE,
+                "Cập nhật v1.2.103",
+                "Đã có phiên bản mới.",
+                "Update v1.2.103",
+                "A new release is ready.",
+                "1.2.103",
+                "Cải thiện giao diện chat; Tăng cường bảo mật; Sửa lỗi thông báo",
+                "https://nexachat.io.vn",
+                PUBLISHED_AT,
+                "release-v1002103-u1",
+                "not-a-hex-sha",
+                0,
+                0);
+
+        AnnouncementMailContent content = AnnouncementMailContent.forAnnouncement(email);
+
+        assertThat(AnnouncementMailContent.parseChangelogBullets(email.releaseNotes()))
+                .containsExactly("Cải thiện giao diện chat", "Tăng cường bảo mật", "Sửa lỗi thông báo");
+        assertThat(content.html())
+                .contains("Cải thiện giao diện chat")
+                .contains("Tăng cường bảo mật")
+                .contains("Sửa lỗi thông báo")
+                .doesNotContain("SHA-256:")
+                .doesNotContain("Lưu ý nâng cấp")
+                .doesNotContain("Hoặc mở NexaChat Web");
     }
 
     @Test

@@ -119,6 +119,7 @@ public final class ResendMailSender implements MailSender {
 
     private void deliver(Map<String, Object> body, String idempotencyKey, String label) {
         for (int attempt = 1; ; attempt++) {
+            Duration pauseDuration = retryDelay;
             try {
                 post(body, idempotencyKey);
                 return;
@@ -130,13 +131,33 @@ public final class ResendMailSender implements MailSender {
                 if (!transientFailure || attempt >= 2) {
                     throw new IllegalStateException("Resend delivery failed with status " + status.value());
                 }
+                if (status.value() == 429) {
+                    pauseDuration = retryAfterDelay(exception, retryDelay);
+                }
             } catch (ResourceAccessException exception) {
                 log.warn("Resend could not be reached for {}: attempt={}", label, attempt);
                 if (attempt >= 2) {
                     throw new IllegalStateException("Resend delivery failed: provider unreachable");
                 }
             }
-            pause();
+            pause(pauseDuration);
+        }
+    }
+
+    private static Duration retryAfterDelay(RestClientResponseException exception, Duration fallback) {
+        if (fallback == null || fallback.isZero() || fallback.isNegative()) {
+            return fallback == null ? Duration.ZERO : fallback;
+        }
+        HttpHeaders headers = exception.getResponseHeaders();
+        String raw = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
+        if (raw == null || raw.isBlank()) {
+            return fallback;
+        }
+        try {
+            long seconds = Long.parseLong(raw.trim());
+            return Duration.ofSeconds(Math.clamp(seconds, 1L, 10L));
+        } catch (NumberFormatException ignored) {
+            return fallback;
         }
     }
 
@@ -151,9 +172,12 @@ public final class ResendMailSender implements MailSender {
         request.body(body).retrieve().toBodilessEntity();
     }
 
-    private void pause() {
+    private void pause(Duration delay) {
+        if (delay == null || delay.isZero() || delay.isNegative()) {
+            return;
+        }
         try {
-            Thread.sleep(retryDelay.toMillis());
+            Thread.sleep(delay.toMillis());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Resend delivery interrupted");

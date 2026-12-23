@@ -310,6 +310,9 @@ export function stepUpPurposeFor(method: string, path: string): StepUpPurpose | 
   ) {
     return 'SOCIAL_SETTINGS';
   }
+  if (m === 'POST' && p === '/admin/social/settings/email-broadcasts/release') {
+    return 'SOCIAL_SETTINGS';
+  }
   if (
     m === 'POST'
     && (
@@ -1235,6 +1238,57 @@ export interface SocialAdminState {
   draft: SocialAnnouncement | null;
   published: SocialAnnouncement | null;
   publishedAt: string | null;
+}
+
+export type EmailCategory = 'IMPORTANT' | 'APP_UPDATE' | 'SECURITY';
+
+export interface AppUpdateInfo {
+  latestVersionCode: number;
+  latestVersionName: string;
+  minSupportedVersionCode: number;
+  releasedAt: string;
+  gracePeriodDays: number;
+  apkUrl: string;
+  sha256: string;
+  releaseNotes: string;
+}
+
+export interface MailBroadcastEntry {
+  id: string;
+  sourceType: 'APP_RELEASE_AUTO' | 'APP_RELEASE_ADMIN' | 'ANNOUNCEMENT' | 'TEST_SEND' | string;
+  releaseKey: string;
+  category: EmailCategory | string;
+  versionCode: number | null;
+  versionName: string | null;
+  status: 'IN_PROGRESS' | 'COMPLETED' | 'PARTIAL' | 'FAILED' | 'SKIPPED' | string;
+  totalCount: number;
+  sentCount: number;
+  failedCount: number;
+  skippedCount: number;
+  startedAt: string;
+  completedAt: string | null;
+}
+
+export interface EmailBroadcastStatus {
+  mailAvailable: boolean;
+  autoReleaseEmailEnabled: boolean;
+  eligibleRecipientCount: number;
+  emailAnnouncedVersionCode: number;
+  emailAnnouncedAt: string | null;
+  currentAppUpdate: AppUpdateInfo | null;
+  history: MailBroadcastEntry[];
+}
+
+export interface TestEmailResult {
+  sent: boolean;
+  category: string;
+}
+
+export interface ReleaseBroadcastResult {
+  accepted: boolean;
+  versionCode: number;
+  versionName: string;
+  alreadyAnnounced: boolean;
 }
 
 export interface E2eePolicy {

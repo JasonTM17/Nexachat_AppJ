@@ -18,17 +18,23 @@ import java.util.concurrent.RejectedExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AnnouncementEmailListenerTest {
 
     private static final Instant PUBLISHED_AT = Instant.parse("2026-12-23T10:00:00Z");
+    private static final String SHA = "6b4092f32af8f3d3c90dcce823b740ac60583e14d9d7b07e9248b753438676af";
 
     @Test
-    void broadcastsToAllVerifiedRecipientsWithRevisionScopedIdempotencyKeysAndContinuesOnFailure() {
+    void broadcastsToAllVerifiedRecipientsWithTelemetryAndExtendedReleaseFields() {
         UserRepository userRepository = mock(UserRepository.class);
+        MailBroadcastLog broadcastLog = mock(MailBroadcastLog.class);
+        UUID logId = UUID.randomUUID();
         UUID u1 = UUID.randomUUID();
         UUID u2 = UUID.randomUUID();
         UUID u3 = UUID.randomUUID();
@@ -36,13 +42,16 @@ class AnnouncementEmailListenerTest {
                 new EmailRecipient(u1, "one@example.com", "One"),
                 new EmailRecipient(u2, "bad@example.com", "Two"),
                 new EmailRecipient(u3, "three@example.com", "Three")));
+        when(broadcastLog.start(
+                eq("ANNOUNCEMENT"), eq("cms-rev-7"), eq(AnnouncementEmailCategory.APP_UPDATE),
+                eq(130), eq("1.3.0"), eq(3), isNull())).thenReturn(logId);
 
         AppUpdateProperties appUpdate = new AppUpdateProperties(
                 true, 130, "1.3.0", 120, "2026-12-23", 15,
-                "https://nexachat.io.vn/app.apk", "abc", "Bug fixes");
+                "https://nexachat.io.vn/app.apk", SHA, "Bug fixes");
         RecordingMailSender sender = new RecordingMailSender(true, "bad@example.com");
         AnnouncementEmailListener listener = new AnnouncementEmailListener(
-                sender, userRepository, Runnable::run, appUpdate, Duration.ZERO);
+                sender, userRepository, Runnable::run, appUpdate, broadcastLog, Duration.ZERO);
 
         AnnouncementPublishedEvent event = new AnnouncementPublishedEvent(
                 7L,
@@ -56,8 +65,12 @@ class AnnouncementEmailListenerTest {
         assertThat(sender.sent.get(0).idempotencyKey()).isEqualTo("announce-rev-7-" + u1);
         assertThat(sender.sent.get(0).appVersionName()).isEqualTo("1.3.0");
         assertThat(sender.sent.get(0).downloadUrl()).isEqualTo("https://nexachat.io.vn/app.apk");
+        assertThat(sender.sent.get(0).sha256()).isEqualTo(SHA);
+        assertThat(sender.sent.get(0).minSupportedVersionCode()).isEqualTo(120);
+        assertThat(sender.sent.get(0).gracePeriodDays()).isEqualTo(15);
         assertThat(sender.sent.get(0).category()).isEqualTo(AnnouncementEmailCategory.APP_UPDATE);
         assertThat(sender.sent.get(1).idempotencyKey()).isEqualTo("announce-rev-7-" + u3);
+        verify(broadcastLog).finish(logId, "PARTIAL", 2, 1, 0);
     }
 
     @Test

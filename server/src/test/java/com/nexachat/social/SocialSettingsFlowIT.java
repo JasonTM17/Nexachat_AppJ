@@ -283,6 +283,56 @@ class SocialSettingsFlowIT extends FeatureItSupport {
                 "titleEn", "title", "bodyEn", "body"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        // Unsupported emailCategory is rejected without advancing revision.
+        putAs(admin, "/api/v1/admin/social/settings/announcement/draft", Map.of(
+                "expectedRevision", currentRevision(admin),
+                "titleVi", "Thông báo", "bodyVi", "Nội dung",
+                "titleEn", "Notice", "bodyEn", "Body"))
+                .andExpect(status().isOk());
+        long revBeforeBadCat = currentRevision(admin);
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/announcement/publish", Map.of(
+                "expectedRevision", revBeforeBadCat, "sendEmail", true, "emailCategory", "promo"),
+                "SOCIAL_SETTINGS")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        assertThat(currentRevision(admin)).isEqualTo(revBeforeBadCat);
+
+        // Explicit sendEmail=false and valid emailCategory publish cleanly.
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/announcement/publish", Map.of(
+                "expectedRevision", revBeforeBadCat, "sendEmail", false, "emailCategory", "SECURITY"),
+                "SOCIAL_SETTINGS")
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void emailBroadcastEndpointsRequireAdminAndValidateConfiguration() throws Exception {
+        Actor user = newUser("Email Broadcast User");
+        Actor admin = admin("Email Broadcast Admin");
+
+        getAs(user, "/api/v1/admin/social/settings/email-broadcasts")
+                .andExpect(status().isForbidden());
+        postAs(user, "/api/v1/admin/social/settings/email-broadcasts/test", Map.of("useDraft", false))
+                .andExpect(status().isForbidden());
+        postAs(user, "/api/v1/admin/social/settings/email-broadcasts/release", Map.of("force", false))
+                .andExpect(status().isForbidden());
+
+        getAs(admin, "/api/v1/admin/social/settings/email-broadcasts?limit=5")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mailAvailable").exists())
+                .andExpect(jsonPath("$.autoReleaseEmailEnabled").exists())
+                .andExpect(jsonPath("$.eligibleRecipientCount").isNumber())
+                .andExpect(jsonPath("$.emailAnnouncedVersionCode").isNumber())
+                .andExpect(jsonPath("$.history").isArray());
+
+        // Under the IT profile, mail delivery / app update are disabled by default.
+        postAs(admin, "/api/v1/admin/social/settings/email-broadcasts/test", Map.of("useDraft", false))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        postAsWithStepUp(admin, "/api/v1/admin/social/settings/email-broadcasts/release",
+                Map.of("force", false), "SOCIAL_SETTINGS")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
     // --------------------------------------------------------------- helper

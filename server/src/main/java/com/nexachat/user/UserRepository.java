@@ -42,6 +42,17 @@ public interface UserRepository extends JpaRepository<User, UUID> {
             """)
     List<com.nexachat.mail.EmailRecipient> findActiveVerifiedEmailRecipients();
 
+    /** Count of active, non-suspended accounts eligible for broadcast emails. */
+    @Query("""
+            SELECT COUNT(u)
+            FROM User u
+            WHERE u.deletedAt IS NULL
+              AND u.suspendedAt IS NULL
+              AND u.email IS NOT NULL
+              AND u.emailVerifiedAt IS NOT NULL
+            """)
+    long countActiveVerifiedEmailRecipients();
+
     boolean existsByPhoneAndDeletedAtIsNull(String phone);
 
     boolean existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(String email);

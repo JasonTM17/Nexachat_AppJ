@@ -16,6 +16,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.RejectedExecutionException;
 
 /**
@@ -27,20 +28,22 @@ import java.util.concurrent.RejectedExecutionException;
 public class AnnouncementEmailListener {
 
     private static final Logger log = LoggerFactory.getLogger(AnnouncementEmailListener.class);
-    static final Duration DEFAULT_PACE_DELAY = Duration.ofMillis(150);
+    static final Duration DEFAULT_PACE_DELAY = Duration.ofMillis(550);
 
     private final MailSender mailSender;
     private final UserRepository userRepository;
     private final TaskExecutor taskExecutor;
     private final @Nullable AppUpdateProperties appUpdateProperties;
+    private final @Nullable MailBroadcastLog mailBroadcastLog;
     private final Duration paceDelay;
 
     @Autowired
     public AnnouncementEmailListener(MailSender mailSender,
                                      UserRepository userRepository,
                                      @Qualifier("otpMailTaskExecutor") TaskExecutor taskExecutor,
-                                     @Nullable AppUpdateProperties appUpdateProperties) {
-        this(mailSender, userRepository, taskExecutor, appUpdateProperties, DEFAULT_PACE_DELAY);
+                                     @Nullable AppUpdateProperties appUpdateProperties,
+                                     @Nullable MailBroadcastLog mailBroadcastLog) {
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, mailBroadcastLog, DEFAULT_PACE_DELAY);
     }
 
     AnnouncementEmailListener(MailSender mailSender,
@@ -48,10 +51,20 @@ public class AnnouncementEmailListener {
                               TaskExecutor taskExecutor,
                               @Nullable AppUpdateProperties appUpdateProperties,
                               Duration paceDelay) {
+        this(mailSender, userRepository, taskExecutor, appUpdateProperties, null, paceDelay);
+    }
+
+    AnnouncementEmailListener(MailSender mailSender,
+                              UserRepository userRepository,
+                              TaskExecutor taskExecutor,
+                              @Nullable AppUpdateProperties appUpdateProperties,
+                              @Nullable MailBroadcastLog mailBroadcastLog,
+                              Duration paceDelay) {
         this.mailSender = mailSender;
         this.userRepository = userRepository;
         this.taskExecutor = taskExecutor;
         this.appUpdateProperties = appUpdateProperties;
+        this.mailBroadcastLog = mailBroadcastLog;
         this.paceDelay = paceDelay == null ? Duration.ZERO : paceDelay;
     }
 
@@ -80,20 +93,32 @@ public class AnnouncementEmailListener {
             log.warn("Failed to load recipients for announcement email revision={}", event.revision());
             return;
         }
+        SocialSettingsService.AppUpdateInfo appUpdate = appUpdateProperties == null
+                ? null
+                : appUpdateProperties.toPublicInfo();
+        Integer versionCode = appUpdate == null ? null : appUpdate.latestVersionCode();
+        String versionName = appUpdate == null ? null : appUpdate.latestVersionName();
+        String releaseNotes = appUpdate == null ? null : appUpdate.releaseNotes();
+        String downloadUrl = appUpdate == null ? null : appUpdate.apkUrl();
+        String sha256 = appUpdate == null ? null : appUpdate.sha256();
+        int minSupported = appUpdate == null ? 0 : appUpdate.minSupportedVersionCode();
+        int graceDays = appUpdate == null ? 0 : appUpdate.gracePeriodDays();
+        UUID logId = safeLogStart(
+                "ANNOUNCEMENT",
+                "cms-rev-" + event.revision(),
+                event.category(),
+                versionCode,
+                versionName,
+                recipients.size());
+
         if (recipients.isEmpty()) {
+            safeLogFinish(logId, "SKIPPED", 0, 0, 0);
             log.info("Announcement email broadcast skipped: revision={} category={} recipients=0",
                     event.revision(), event.category());
             return;
         }
 
-        SocialSettingsService.AppUpdateInfo appUpdate = appUpdateProperties == null
-                ? null
-                : appUpdateProperties.toPublicInfo();
-        String versionName = appUpdate == null ? null : appUpdate.latestVersionName();
-        String releaseNotes = appUpdate == null ? null : appUpdate.releaseNotes();
-        String downloadUrl = appUpdate == null ? null : appUpdate.apkUrl();
         SocialSettingsService.Announcement copy = event.announcement();
-
         int sent = 0;
         int failed = 0;
         int skipped = 0;
@@ -115,7 +140,10 @@ public class AnnouncementEmailListener {
                     releaseNotes,
                     downloadUrl,
                     event.publishedAt(),
-                    "announce-rev-" + event.revision() + "-" + recipient.userId());
+                    "announce-rev-" + event.revision() + "-" + recipient.userId(),
+                    sha256,
+                    minSupported,
+                    graceDays);
             try {
                 mailSender.sendAnnouncement(message);
                 sent++;
@@ -127,13 +155,45 @@ public class AnnouncementEmailListener {
                     Thread.sleep(paceDelay.toMillis());
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
+                    safeLogFinish(logId, AppUpdateEmailAnnouncer.computeStatus(sent, failed, skipped, recipients.size()),
+                            sent, failed, skipped);
                     log.warn("Announcement email broadcast interrupted: revision={} sent={} failed={} skipped={}",
                             event.revision(), sent, failed, skipped);
                     return;
                 }
             }
         }
-        log.info("Announcement email broadcast finished: revision={} category={} sent={} failed={} skipped={}",
-                event.revision(), event.category(), sent, failed, skipped);
+        String status = AppUpdateEmailAnnouncer.computeStatus(sent, failed, skipped, recipients.size());
+        safeLogFinish(logId, status, sent, failed, skipped);
+        log.info("Announcement email broadcast finished: revision={} category={} status={} sent={} failed={} skipped={}",
+                event.revision(), event.category(), status, sent, failed, skipped);
+    }
+
+    private @Nullable UUID safeLogStart(String sourceType,
+                                        String releaseKey,
+                                        com.nexachat.mail.AnnouncementEmailCategory category,
+                                        @Nullable Integer versionCode,
+                                        @Nullable String versionName,
+                                        int totalCount) {
+        if (mailBroadcastLog == null) {
+            return null;
+        }
+        try {
+            return mailBroadcastLog.start(sourceType, releaseKey, category, versionCode, versionName, totalCount, null);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to record announcement email broadcast start");
+            return null;
+        }
+    }
+
+    private void safeLogFinish(@Nullable UUID logId, String status, int sent, int failed, int skipped) {
+        if (mailBroadcastLog == null || logId == null) {
+            return;
+        }
+        try {
+            mailBroadcastLog.finish(logId, status, sent, failed, skipped);
+        } catch (RuntimeException exception) {
+            log.warn("Failed to record announcement email broadcast completion");
+        }
     }
 }

@@ -101,6 +101,7 @@ nexachat:
     protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:true}
     app-update:
       enabled: ${NEXACHAT_APP_UPDATE_ENABLED:false}
+      email-notifications-enabled: ${NEXACHAT_APP_UPDATE_EMAIL_NOTIFICATIONS_ENABLED:true}
       latest-version-code: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE:0}
       latest-version-name: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_NAME:}
       min-supported-version-code: ${NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE:0}

@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { api, ApiException, type SocialAdminState, type SocialAnnouncement } from '../api';
+import {
+  api,
+  ApiException,
+  type EmailBroadcastStatus,
+  type EmailCategory,
+  type ReleaseBroadcastResult,
+  type SocialAdminState,
+  type SocialAnnouncement,
+  type TestEmailResult,
+} from '../api';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
 import { enumParam, useUrlState } from '../lib/url-state';
@@ -24,7 +33,10 @@ const SOCIAL_URL_PARAMS = {
 type PendingAction =
   | { kind: 'flags'; webEnabled: boolean; videoUploadsEnabled: boolean; shortVideosVisible?: boolean }
   | { kind: 'publish' }
-  | { kind: 'unpublish' };
+  | { kind: 'unpublish' }
+  | { kind: 'releaseBroadcast' };
+
+type CategoryChoice = 'AUTO' | EmailCategory;
 
 /**
  * ADMIN-only runtime controls for the web Social surface plus the live
@@ -52,6 +64,11 @@ export default function SocialPage() {
 
   const [draftForm, setDraftForm] = useState(EMPTY_DRAFT);
   const [draftBusy, setDraftBusy] = useState(false);
+  const [sendEmailOnPublish, setSendEmailOnPublish] = useState(true);
+  const [emailCategory, setEmailCategory] = useState<CategoryChoice>('AUTO');
+  const [emailStatus, setEmailStatus] = useState<EmailBroadcastStatus | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [forceResend, setForceResend] = useState(false);
   // The preview language is shareable; the draft itself never goes in the URL.
   const [url, updateUrl] = useUrlState(SOCIAL_URL_PARAMS);
   const previewLang = (url.preview || lang) as 'vi' | 'en';
@@ -85,6 +102,18 @@ export default function SocialPage() {
   // editing. Per field: whenever the local value differs from the pre-
   // mutation baseline it carries admin intent and is kept; untouched fields
   // adopt the authoritative server value so the console never drifts stale.
+  const loadEmailStatus = useCallback(() => {
+    api<EmailBroadcastStatus>('/api/v1/admin/social/settings/email-broadcasts?limit=10')
+      .then((next) => {
+        if (next && typeof next === 'object' && 'mailAvailable' in next) {
+          setEmailStatus(next);
+        }
+      })
+      .catch(() => {
+        // Keep the primary Social settings console usable even if telemetry fails.
+      });
+  }, []);
+
   const load = useCallback(() => {
     const request = ++refreshRequest.current;
     // Merge against the last rendered server state too, so a manual Refresh
@@ -92,6 +121,7 @@ export default function SocialPage() {
     const before = conflictBaseline.current || stateRef.current;
     setLoadError(null);
     setRefreshing(true);
+    loadEmailStatus();
     api<SocialAdminState>('/api/v1/admin/social/settings')
       .then((next) => {
         if (request !== refreshRequest.current) return;
@@ -122,7 +152,7 @@ export default function SocialPage() {
       .finally(() => {
         if (request === refreshRequest.current) setRefreshing(false);
       });
-  }, [adopt]);
+  }, [adopt, loadEmailStatus]);
 
   useEffect(() => {
     conflictBaseline.current = null;
@@ -195,22 +225,65 @@ export default function SocialPage() {
     }
   };
 
+  const sendTestEmail = async (useDraft: boolean) => {
+    if (emailBusy || settingsBusy) return;
+    setEmailBusy(true);
+    setActionError(null);
+    try {
+      await api<TestEmailResult>('/api/v1/admin/social/settings/email-broadcasts/test', {
+        method: 'POST',
+        body: {
+          useDraft,
+          ...(emailCategory !== 'AUTO' ? { category: emailCategory } : {}),
+        },
+      });
+      toast.show(t('social.email.testSent'));
+      loadEmailStatus();
+    } catch (err) {
+      setActionError(err);
+    } finally {
+      setEmailBusy(false);
+    }
+  };
+
   const runPending = async () => {
     if (!state || !pending) return;
     setPendingBusy(true);
     setActionError(null);
-    const body = { expectedRevision: state.revision };
     try {
       if (pending.kind === 'flags') {
         await saveFlags(pending);
         return;
       }
+      if (pending.kind === 'releaseBroadcast') {
+        const result = await api<ReleaseBroadcastResult>(
+          '/api/v1/admin/social/settings/email-broadcasts/release',
+          { method: 'POST', body: { force: forceResend } },
+        );
+        const version = result.versionName || String(result.versionCode);
+        toast.show(
+          result.accepted
+            ? t('social.email.broadcastAccepted', { version })
+            : t('social.email.broadcastAlready', { version }),
+        );
+        setForceResend(false);
+        loadEmailStatus();
+        return;
+      }
+      const body = pending.kind === 'publish'
+        ? {
+          expectedRevision: state.revision,
+          sendEmail: sendEmailOnPublish,
+          ...(emailCategory !== 'AUTO' ? { emailCategory } : {}),
+        }
+        : { expectedRevision: state.revision };
       setState(await api<SocialAdminState>(
         `/api/v1/admin/social/settings/announcement/${pending.kind}`,
         { method: 'POST', body },
       ));
       setConflict(false);
       toast.show(t(pending.kind === 'publish' ? 'social.cms.published' : 'social.cms.unpublished'));
+      if (pending.kind === 'publish') loadEmailStatus();
     } catch (err) {
       handleMutationError(err, state);
     } finally {
@@ -232,7 +305,7 @@ export default function SocialPage() {
   if (loadError !== null && !state) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!state) return <Loading />;
 
-  const settingsBusy = refreshing || flagsBusy || draftBusy || pendingBusy;
+  const settingsBusy = refreshing || flagsBusy || draftBusy || pendingBusy || emailBusy;
   const supportsClipVisibility = state.shortVideosVisible !== undefined;
   const flagsDirty = webEnabled !== state.webEnabled || videoEnabled !== state.videoUploadsEnabled
     || (supportsClipVisibility && shortVideosVisible !== state.shortVideosVisible);
@@ -244,6 +317,25 @@ export default function SocialPage() {
   );
   const previewTitle = previewLang === 'vi' ? draftForm.titleVi : draftForm.titleEn;
   const previewBody = previewLang === 'vi' ? draftForm.bodyVi : draftForm.bodyEn;
+  const sourceLabel = (sourceType: string): string => {
+    switch (sourceType) {
+      case 'APP_RELEASE_AUTO': return t('social.email.source.APP_RELEASE_AUTO');
+      case 'APP_RELEASE_ADMIN': return t('social.email.source.APP_RELEASE_ADMIN');
+      case 'ANNOUNCEMENT': return t('social.email.source.ANNOUNCEMENT');
+      case 'TEST_SEND': return t('social.email.source.TEST_SEND');
+      default: return sourceType;
+    }
+  };
+  const statusLabel = (status: string): string => {
+    switch (status) {
+      case 'IN_PROGRESS': return t('social.email.status.IN_PROGRESS');
+      case 'COMPLETED': return t('social.email.status.COMPLETED');
+      case 'PARTIAL': return t('social.email.status.PARTIAL');
+      case 'FAILED': return t('social.email.status.FAILED');
+      case 'SKIPPED': return t('social.email.status.SKIPPED');
+      default: return status;
+    }
+  };
   const savedDraft = state.draft ?? EMPTY_DRAFT;
   const draftDirty = (
     draftForm.titleVi.trim() !== savedDraft.titleVi.trim()
@@ -457,7 +549,40 @@ export default function SocialPage() {
           {draftDirty && (
             <p className="state-hint">{t('social.cms.unsavedHint')}</p>
           )}
+          <div className="social-email-options">
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={sendEmailOnPublish}
+                disabled={settingsBusy}
+                onChange={(e) => setSendEmailOnPublish(e.target.checked)}
+              />
+              <span>{t('social.cms.sendEmail')}</span>
+            </label>
+            <label className="social-email-category">
+              <span>{t('social.cms.emailCategory')}</span>
+              <select
+                className="select"
+                aria-label={t('social.cms.emailCategory')}
+                value={emailCategory}
+                disabled={settingsBusy || !sendEmailOnPublish}
+                onChange={(e) => setEmailCategory(e.target.value as CategoryChoice)}
+              >
+                <option value="AUTO">{t('social.cms.category.AUTO')}</option>
+                <option value="IMPORTANT">{t('social.cms.category.IMPORTANT')}</option>
+                <option value="APP_UPDATE">{t('social.cms.category.APP_UPDATE')}</option>
+                <option value="SECURITY">{t('social.cms.category.SECURITY')}</option>
+              </select>
+            </label>
+          </div>
           <div className="social-cms-actions">
+            <button
+              className="btn ghost"
+              disabled={!state.draft || settingsBusy || !emailStatus?.mailAvailable}
+              onClick={() => void sendTestEmail(true)}
+            >
+              {t('social.cms.testDraft')}
+            </button>
             <button
               className="btn ghost"
               disabled={!draftValid || !draftDirty || settingsBusy}
@@ -474,6 +599,130 @@ export default function SocialPage() {
             </button>
           </div>
         </section>
+
+        {emailStatus && (
+          <section className="card" aria-labelledby="social-email-title">
+            <h2 id="social-email-title">{t('social.email.title')}</h2>
+            <p className="page-blurb">{t('social.email.blurb')}</p>
+
+            <div className="social-email-stats">
+              <div className="social-email-stat">
+                <span className="muted meta-copy">{t('social.email.provider')}</span>
+                <Chip tone={emailStatus.mailAvailable ? 'success' : 'high'}>
+                  {emailStatus.mailAvailable ? t('common.on') : t('common.off')}
+                </Chip>
+              </div>
+              <div className="social-email-stat">
+                <span className="muted meta-copy">{t('social.email.autoEnabled')}</span>
+                <Chip tone={emailStatus.autoReleaseEmailEnabled ? 'success' : undefined}>
+                  {emailStatus.autoReleaseEmailEnabled ? t('common.on') : t('common.off')}
+                </Chip>
+              </div>
+              <div className="social-email-stat">
+                <span className="muted meta-copy">{t('social.email.recipients')}</span>
+                <strong>{emailStatus.eligibleRecipientCount}</strong>
+              </div>
+              <div className="social-email-stat">
+                <span className="muted meta-copy">{t('social.email.lastVersion')}</span>
+                <strong>
+                  {emailStatus.emailAnnouncedVersionCode > 0
+                    ? `#${emailStatus.emailAnnouncedVersionCode}`
+                    : t('social.email.noneYet')}
+                </strong>
+                {emailStatus.emailAnnouncedAt && (
+                  <span className="muted meta-copy">{fmtTime(emailStatus.emailAnnouncedAt)}</span>
+                )}
+              </div>
+            </div>
+
+            {emailStatus.currentAppUpdate ? (
+              <div className="social-live">
+                <h3>
+                  {t('social.email.currentRelease')}: v{emailStatus.currentAppUpdate.latestVersionName}
+                  {' '}({emailStatus.currentAppUpdate.latestVersionCode})
+                </h3>
+                {emailStatus.currentAppUpdate.releaseNotes && (
+                  <p className="state-hint">{emailStatus.currentAppUpdate.releaseNotes}</p>
+                )}
+                <div className="social-cms-actions" style={{ justifyContent: 'flex-start', marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={settingsBusy || !emailStatus.mailAvailable}
+                    onClick={() => void sendTestEmail(false)}
+                  >
+                    {t('social.email.sendTest')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={settingsBusy || !emailStatus.mailAvailable}
+                    onClick={() => {
+                      const already = emailStatus.emailAnnouncedVersionCode
+                        >= emailStatus.currentAppUpdate!.latestVersionCode;
+                      setForceResend(already);
+                      setPending({ kind: 'releaseBroadcast' });
+                    }}
+                  >
+                    {t('social.email.broadcast')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <p className="state-hint">{t('social.email.noRelease')}</p>
+            )}
+
+            <div className="social-preview">
+              <div className="social-preview-head">
+                <h3>{t('social.email.historyTitle')}</h3>
+              </div>
+              {emailStatus.history.length === 0 ? (
+                <p className="state-hint">{t('social.email.historyEmpty')}</p>
+              ) : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th>{t('social.email.colSource')}</th>
+                        <th>{t('social.email.colKey')}</th>
+                        <th>{t('social.email.colCategory')}</th>
+                        <th>{t('social.email.colStatus')}</th>
+                        <th>{t('social.email.colCounts')}</th>
+                        <th>{t('social.email.colFailed')}</th>
+                        <th>{t('social.email.colStarted')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {emailStatus.history.map((row) => (
+                        <tr key={row.id}>
+                          <td>{sourceLabel(row.sourceType)}</td>
+                          <td><code>{row.releaseKey}</code></td>
+                          <td>{row.category}</td>
+                          <td>
+                            <Chip
+                              tone={
+                                row.status === 'COMPLETED'
+                                  ? 'success'
+                                  : row.status === 'FAILED'
+                                    ? 'high'
+                                    : undefined
+                              }
+                            >
+                              {statusLabel(row.status)}
+                            </Chip>
+                          </td>
+                          <td>{row.sentCount} / {row.totalCount}</td>
+                          <td>{row.failedCount}</td>
+                          <td>{fmtTime(row.startedAt)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
 
       {pending && (
@@ -483,7 +732,9 @@ export default function SocialPage() {
               ? t('social.confirm.flags')
               : pending.kind === 'publish'
                 ? t('social.confirm.publish')
-                : t('social.confirm.unpublish')
+                : pending.kind === 'releaseBroadcast'
+                  ? t('social.email.confirmBroadcast')
+                  : t('social.confirm.unpublish')
           }
           confirmDanger={pending.kind === 'unpublish' || (pending.kind === 'flags'
             && state.shortVideosVisible === true && pending.shortVideosVisible === false)}
@@ -503,6 +754,26 @@ export default function SocialPage() {
           )}
           {pending.kind === 'publish' && draftDirty && (
             <p className="muted meta-copy">{t('social.cms.unsavedHint')}</p>
+          )}
+          {pending.kind === 'releaseBroadcast' && emailStatus?.currentAppUpdate && (
+            <div>
+              <p>
+                {t('social.email.confirmBroadcastHint', {
+                  count: emailStatus.eligibleRecipientCount,
+                })}
+              </p>
+              {emailStatus.emailAnnouncedVersionCode
+                >= emailStatus.currentAppUpdate.latestVersionCode && (
+                <label className="check-row" style={{ marginTop: 10 }}>
+                  <input
+                    type="checkbox"
+                    checked={forceResend}
+                    onChange={(e) => setForceResend(e.target.checked)}
+                  />
+                  <span>{t('social.email.forceResend')}</span>
+                </label>
+              )}
+            </div>
           )}
         </ConfirmDialog>
       )}
