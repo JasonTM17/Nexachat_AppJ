@@ -13,6 +13,7 @@ import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.databinding.FragmentInviteJoinBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -46,11 +47,7 @@ public final class InviteJoinFragment extends Fragment {
         binding.joinButton.setOnClickListener(ignored -> viewModel.join());
         binding.checkStatusButton.setOnClickListener(ignored -> viewModel.refreshStatus());
         binding.retryButton.setOnClickListener(ignored -> viewModel.refresh());
-        binding.signInButton.setOnClickListener(ignored -> {
-            Bundle args = new Bundle();
-            args.putString("returnInviteToken", viewModel.inviteTokenForSignIn());
-            NavHostFragment.findNavController(this).navigate(R.id.action_global_login, args);
-        });
+        binding.signInButton.setOnClickListener(ignored -> openLoginForInvite());
         binding.openChatButton.setOnClickListener(ignored -> openChat());
         viewModel.getState().observe(getViewLifecycleOwner(), this::render);
 
@@ -63,9 +60,19 @@ public final class InviteJoinFragment extends Fragment {
     }
 
     private void navigateBackOrInbox() {
-        NavController nav = NavHostFragment.findNavController(this);
+        if (!isAdded() || isStateSaved()) return;
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        if (nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.inviteJoinFragment) {
+            return;
+        }
         if (!nav.navigateUp()) {
-            nav.navigate(R.id.inboxFragment, null,
+            SafeNavigation.navigateIfAt(this, R.id.inviteJoinFragment, R.id.inboxFragment, null,
                     com.nexachat.feature.auth.AuthNav.signedInOptions());
         }
     }
@@ -104,6 +111,7 @@ public final class InviteJoinFragment extends Fragment {
                 || status == InviteJoinUiState.Status.JOINED
                 || status == InviteJoinUiState.Status.APPROVED;
         binding.openChatButton.setVisibility(canOpenChat ? View.VISIBLE : View.GONE);
+        binding.openChatButton.setEnabled(!state.isBusy());
 
         int statusResource = switch (status) {
             case ALREADY_MEMBER -> R.string.invite_status_already_member;
@@ -141,13 +149,34 @@ public final class InviteJoinFragment extends Fragment {
                 : com.google.android.material.R.attr.colorOnSurfaceVariant;
     }
 
+    private void openLoginForInvite() {
+        if (!isAdded() || isStateSaved()) return;
+        NavController nav;
+        try {
+            nav = NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return;
+        }
+        if (nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.inviteJoinFragment) {
+            return;
+        }
+        Bundle args = new Bundle();
+        args.putString("returnInviteToken", viewModel.inviteTokenForSignIn());
+        try {
+            nav.navigate(R.id.action_global_login, args);
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            return;
+        }
+    }
+
     private void openChat() {
         InviteJoinUiState state = viewModel.getState().getValue();
         String conversationId = state == null ? null : state.getConversationId();
         if (conversationId == null) return;
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+        SafeNavigation.navigateIfAt(this, R.id.inviteJoinFragment, R.id.chatFragment, args);
     }
 
     @Override
