@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-09-PLAN.md
-last_updated: "2026-12-23T09:38:32.528Z"
+stopped_at: Completed 03-10-PLAN.md
+last_updated: "2026-12-23T09:48:56.988Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 30
-  completed_plans: 19
+  completed_plans: 20
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
-Plan: 11 of 19
+Plan: 12 of 19
 Status: Ready to execute
 Last activity: 2026-12-22 -- Phase 03 execution started
 
@@ -63,6 +63,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - [Phase 03]: Webhook delivery pins all-answer public DNS resolution to the original host TLS identity with bounded per-attempt HTTP resources; httpclient5 5.6.6 / httpcore5 5.4.4 coordinated versions resolved.
 - [Phase 03]: Webhook secrets use AES-GCM with a stable env key and bot+key-version AAD; owner trim/UUID gating precedes DNS/key checks and every mode/generation change fences leases while preserving pending unless explicitly dropped.
 - [Phase 03]: Webhook workers claim one oldest update per bot under a generation-fenced lease, re-run current privacy admission after DNS before HTTP outside the transaction, and retry with bounded exponential backoff until TTL.
+- [Phase 03]: Android owner API uses exact camelCase Retrofit DTOs, transient one-time FreshBotCredentialDto receipt, typed cancellable Failure results, and explicit-only reconcile for uncertain create/rotate.
 
 ### Roadmap Evolution
 
@@ -73,7 +74,7 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 execution in progress: plans 03-01..03-10 complete with focused gates; plans 03-11..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 execution in progress: plans 03-01..03-11 complete with focused gates; plans 03-12..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
@@ -85,8 +86,8 @@ Phase 3 execution in progress: plans 03-01..03-10 complete with focused gates; p
 
 ## Session Continuity
 
-Last session: 2026-12-23T09:38:32.501Z
-Stopped at: Completed 03-10-PLAN.md
+Last session: 2026-12-23T09:48:56.975Z
+Stopped at: Completed 03-11-PLAN.md
 Resume file: None
 
 ## Performance Metrics
@@ -100,3 +101,4 @@ Resume file: None
 | Phase 03 P08 | 31m | 2 tasks | 9 files |
 | Phase 03 P09 | 35m | 2 tasks | 7 files |
 | Phase 03 P10 | 13m | 2 tasks | 8 files |
+| Phase 03 P11 | 9m | 2 tasks | 8 files |
