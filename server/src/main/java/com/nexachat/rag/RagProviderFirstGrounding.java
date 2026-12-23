@@ -38,10 +38,13 @@ final class RagProviderFirstGrounding {
     private static final String VIETNAMESE_PERIOD =
             "sáng|sang|trưa|trua|chiều|chieu|tối|toi|đêm|dem|am|pm";
     private static final String CLOCK_TIME =
-            "(?<![\\p{L}\\p{N}:])(\\d{1,2})"
-                    + "(?:(?:\\s*[:hH]\\s*(\\d{1,2})?)"
-                    + "|(?:\\s*(?:giờ|gio)\\s*(?:(\\d{1,2})(?!\\d))?))"
-                    + "(?:\\s*(" + VIETNAMESE_PERIOD + "))?"
+            "(?:(?<![\\p{L}\\p{N}])(?<leadingPeriod>" + VIETNAMESE_PERIOD + ")"
+                    + "\\s+(?:(?:nay|qua|mai|nữa|nua)\\s+)?(?:lúc\\s+|luc\\s+)?)?"
+                    + "(?<![\\p{L}\\p{N}:])(?<hour>\\d{1,2})"
+                    + "(?:\\s*[:hH]\\s*(?<minutesColon>\\d{1,2})?"
+                    + "|\\s*(?:giờ|gio)\\s*(?:(?<minutesWord>\\d{1,2})(?!\\d))?"
+                    + ")?"
+                    + "(?:\\s*(?<period>" + VIETNAMESE_PERIOD + "))?"
                     + "(?![\\p{L}\\p{N}])";
     private static final Pattern CLOCK = Pattern.compile("(?iu)" + CLOCK_TIME);
     private static final Pattern GROUPED_NUMBER = Pattern.compile(
@@ -403,11 +406,12 @@ final class RagProviderFirstGrounding {
         }
         int hour;
         try {
-            hour = Integer.parseInt(matcher.group(1));
+            hour = Integer.parseInt(matcher.group("hour"));
         } catch (RuntimeException exception) {
             return null;
         }
-        String minutesRaw = matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
+        String minutesRaw = matcher.group("minutesColon") != null
+                ? matcher.group("minutesColon") : matcher.group("minutesWord");
         int minutes = 0;
         if (minutesRaw != null) {
             try {
@@ -419,7 +423,8 @@ final class RagProviderFirstGrounding {
         if (hour > 23 || minutes > 59) {
             return null;
         }
-        String period = matcher.group(4);
+        String period = matcher.group("period") != null
+                ? matcher.group("period") : matcher.group("leadingPeriod");
         if (period != null) {
             String folded = fold(period);
             boolean afternoon = folded.equals("chieu") || folded.equals("toi") || folded.equals("dem")

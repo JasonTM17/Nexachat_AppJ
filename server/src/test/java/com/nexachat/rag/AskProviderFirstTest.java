@@ -670,12 +670,16 @@ class AskProviderFirstTest {
         index.add(chatter2);
         setConsent(false);
 
-        AskResponse response = service.ask(conversationId, userId,
-                new AskRequest("Huy gửi ảnh nào?", SummaryLanguage.VI));
+        for (String question : List.of("Huy gửi ảnh nào?", "Huy gửi ảnh chưa?", "Huy gửi ảnh cho mình chưa?",
+                "Huy gửi cho mình ảnh chưa?", "Huy có gửi ảnh không?")) {
+            AskResponse response = service.ask(conversationId, userId,
+                    new AskRequest(question, SummaryLanguage.VI));
 
-        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
-        assertThat(response.answer()).contains("ban-thiet-ke.png");
-        assertThat(response.citations()).extracting(RagCitation::messageId).contains(photo.id());
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).as(question).contains("ban-thiet-ke.png");
+            assertThat(response.citations()).as(question).extracting(RagCitation::messageId)
+                    .contains(photo.id());
+        }
     }
 
     @Test
@@ -894,6 +898,19 @@ class AskProviderFirstTest {
         assertThat(RagProviderFirstGrounding.grounded(
                 new RagLlmAnswer("Có 1 người trực.", List.of(onePersonId)),
                 Map.of(onePersonId, onePerson), "Bao nhiêu người?")).isTrue();
+
+        UUID eveningId = UUID.randomUUID();
+        RagMessage evening = new RagMessage(eveningId, conversationId, 35, peerId, "B",
+                "Tối nay 8 giờ cả nhóm họp ở phòng 402.", Instant.parse("2026-12-19T10:05:00Z"), null, null);
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Cuộc họp lúc 20:00 tối nay.", List.of(eveningId)),
+                Map.of(eveningId, evening), "Mấy giờ họp?")).isTrue();
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Cuộc họp lúc 8 giờ tối nay.", List.of(eveningId)),
+                Map.of(eveningId, evening), "Mấy giờ họp?")).isTrue();
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Cuộc họp lúc 8:00.", List.of(eveningId)),
+                Map.of(eveningId, evening), "Mấy giờ họp?")).isFalse();
     }
 
     @Test

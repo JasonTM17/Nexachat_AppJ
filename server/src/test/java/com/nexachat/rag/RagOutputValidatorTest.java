@@ -255,6 +255,14 @@ class RagOutputValidatorTest {
         assertThat(preserved.answer().answer())
                 .contains("Node.js", "Next.js", "config.yaml", "report.pdf", "Mr.An", "Dr.Smith");
 
+        RagOutputValidator.Validation identifiers = validator.validateDetailed(
+                "{\"answer\":\"Kaito_Huy sent bao_cao_final.pdf with _emphasis_ and the report for this team.\",\"citations\":[1]}",
+                prompt);
+        assertThat(identifiers.status()).isEqualTo(RagOutputValidator.Status.ANSWER);
+        assertThat(identifiers.answer().answer())
+                .contains("Kaito_Huy", "bao_cao_final.pdf", "emphasis")
+                .doesNotContain("_emphasis_");
+
         for (String badUrl : List.of("https://evil.com/x", "www.example.vn/a", "phish.io/login")) {
             RagOutputValidator.Validation stripped = validator.validateDetailed(
                     "{\"answer\":\"Check " + badUrl + " now.\",\"citations\":[1]}", prompt);
