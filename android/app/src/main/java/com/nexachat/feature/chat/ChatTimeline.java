@@ -14,6 +14,7 @@ import com.nexachat.R;
 import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
 import com.nexachat.feature.chat.adapter.MessageListAdapter;
@@ -37,6 +38,8 @@ final class ChatTimeline {
     private final Function<String, ChatMessage> resolveOriginal;
     private final BooleanSupplier searching;
     private final Runnable closeSearch;
+    private final Supplier<List<GroupMember>> currentGroupMembers;
+    private final Supplier<String> currentUserId;
     private FragmentChatBinding binding;
     private MessageListAdapter adapter;
     private final ChatRowRenderInputs rowRenderInputs = new ChatRowRenderInputs();
@@ -54,6 +57,7 @@ final class ChatTimeline {
     private int cachedScanFirstVisible;
     private int cachedScanLastVisible;
     private long cachedScanDayStart = Long.MIN_VALUE;
+    private String cachedScanReceiptSignature = "";
     @Nullable private Long unreadDividerLocalReadSeq;
     private boolean unreadDividerDismissed;
     private boolean unreadDividerWasVisible;
@@ -75,7 +79,8 @@ final class ChatTimeline {
     ChatTimeline(FragmentChatBinding binding, MessageListAdapter adapter, ChatViewModel viewModel,
             ChatFeedback feedback, Supplier<ChatViewModel.UiState> currentState,
             Supplier<ConversationSummary> currentConversation, Supplier<Set<String>> currentStars,
-            Function<String, ChatMessage> resolveOriginal, BooleanSupplier searching, Runnable closeSearch) {
+            Function<String, ChatMessage> resolveOriginal, BooleanSupplier searching, Runnable closeSearch,
+            Supplier<List<GroupMember>> currentGroupMembers, Supplier<String> currentUserId) {
         this.binding = binding;
         this.adapter = adapter;
         this.viewModel = viewModel;
@@ -86,6 +91,8 @@ final class ChatTimeline {
         this.resolveOriginal = resolveOriginal;
         this.searching = searching;
         this.closeSearch = closeSearch;
+        this.currentGroupMembers = currentGroupMembers;
+        this.currentUserId = currentUserId;
     }
 
     void detach() {
@@ -148,12 +155,19 @@ final class ChatTimeline {
         long nowEpochMs = System.currentTimeMillis();
         long dayStart = ChatRowRenderInputs.localDayStartEpochMs(nowEpochMs);
         boolean isGroup = state != null && state.isGroup();
+        boolean showSeen = state != null && state.isShowSeen();
         long peerDeliveredSeq = state == null ? 0L : state.getPeerDeliveredSeq();
+        String viewerUserId = currentUserId == null ? null : currentUserId.get();
+        List<GroupMember> groupMembers = currentGroupMembers == null ? null : currentGroupMembers.get();
+        if (groupMembers == null) groupMembers = List.of();
+        String receiptSignature = GroupReceiptRules.rosterSignature(
+                showSeen, viewerUserId, groupMembers);
         if (hasUnreadScanCache
                 && cachedScanMessages == messages
                 && cachedScanGroup == isGroup
                 && cachedScanPeerReadSeq == effectivePeerReadSeq
                 && cachedScanPeerDeliveredSeq == peerDeliveredSeq
+                && cachedScanReceiptSignature.equals(receiptSignature)
                 && java.util.Objects.equals(cachedScanPulsingMessageId, pulsingMessageId)
                 && cachedScanLocalReadSeq == localReadSeq
                 && cachedScanDividerDismissed == unreadDividerDismissed
@@ -170,6 +184,7 @@ final class ChatTimeline {
         cachedScanGroup = isGroup;
         cachedScanPeerReadSeq = effectivePeerReadSeq;
         cachedScanPeerDeliveredSeq = peerDeliveredSeq;
+        cachedScanReceiptSignature = receiptSignature;
         cachedScanPulsingMessageId = pulsingMessageId;
         cachedScanLocalReadSeq = localReadSeq;
         cachedScanDividerDismissed = unreadDividerDismissed;
@@ -200,7 +215,8 @@ final class ChatTimeline {
                 dividerIndex,
                 dividerCount,
                 starredIds,
-                nowEpochMs)) {
+                nowEpochMs,
+                receiptSignature)) {
             return;
         }
         var resources = binding.getRoot().getResources();
@@ -214,7 +230,10 @@ final class ChatTimeline {
                 nowEpochMs,
                 dividerIndex,
                 dividerCount,
-                starredIds);
+                starredIds,
+                showSeen,
+                viewerUserId,
+                groupMembers);
         cacheUnreadDividerAdapterPositions(rows, messages, localReadSeq);
         String stableAnchor = anchorId;
         int stableAnchorOffset = anchorOffset;

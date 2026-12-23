@@ -1137,6 +1137,10 @@
     <string name="share_chat_search_hint">Search conversations</string>
     <string name="share_chat_no_matches">No matching conversations</string>
     <string name="cd_bubble_seen_by">Seen</string>
+    <string name="receipt_seen_names">Seen: %1$s</string>
+    <string name="receipt_unseen_names">Not seen: %1$s</string>
+    <string name="receipt_seen_and_unseen">Seen: %1$s · Not seen: %2$s</string>
+    <string name="receipt_seen_by_name">Seen by %1$s</string>
     <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
     <string name="activity_title">Activity</string>
     <string name="activity_cd_bell">Activity notifications</string>

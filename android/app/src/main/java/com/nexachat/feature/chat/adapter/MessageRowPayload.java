@@ -79,7 +79,8 @@ enum MessageRowPayload {
         boolean metaChanged = oldItem.isSeenReceipt() != newItem.isSeenReceipt()
                 || oldItem.isDeliveredReceipt() != newItem.isDeliveredReceipt()
                 || oldItem.isStarred() != newItem.isStarred()
-                || oldItem.sharesNextTimestamp() != newItem.sharesNextTimestamp();
+                || oldItem.sharesNextTimestamp() != newItem.sharesNextTimestamp()
+                || !Objects.equals(oldItem.getReceiptSummary(), newItem.getReceiptSummary());
         boolean senderChanged = oldItem.getGroupPosition() != newItem.getGroupPosition()
                 || oldItem.shouldShowSenderName() != newItem.shouldShowSenderName()
                 || !Objects.equals(oldMessage.getSenderId(), newMessage.getSenderId())

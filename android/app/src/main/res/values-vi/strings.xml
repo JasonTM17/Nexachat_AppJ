@@ -1111,6 +1111,10 @@
     <string name="share_chat_search_hint">Tìm cuộc trò chuyện</string>
     <string name="share_chat_no_matches">Không tìm thấy cuộc trò chuyện phù hợp</string>
     <string name="cd_bubble_seen_by">Đã xem</string>
+    <string name="receipt_seen_names">Đã xem: %1$s</string>
+    <string name="receipt_unseen_names">Chưa xem: %1$s</string>
+    <string name="receipt_seen_and_unseen">Đã xem: %1$s · Chưa xem: %2$s</string>
+    <string name="receipt_seen_by_name">%1$s đã xem</string>
     <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
     <string name="activity_title">Hoạt động</string>
     <string name="activity_cd_bell">Thông báo hoạt động</string>

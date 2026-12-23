@@ -27,6 +27,7 @@ import com.nexachat.data.MessageRepository;
 import com.nexachat.data.GroupDetail;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.PeerPresence;
+import com.nexachat.data.ReadEvent;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.TranslationRepository;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
@@ -121,6 +122,7 @@ public final class ChatViewModel extends ViewModel {
     private final CompositeDisposable disposables = new CompositeDisposable();
     private boolean webSocketOpen;
     private boolean restReachable;
+    @Nullable private String myUserId;
 
     @Inject
     public ChatViewModel(
@@ -570,7 +572,32 @@ public final class ChatViewModel extends ViewModel {
                                 state.withSendValidationFailure(failure.clientMessageId())),
                         ui::surfaceStreamFailure));
         typing.observe();
+        observeGroupReadReceipts();
         refreshKeysetNotice();
+    }
+
+    /**
+     * Keeps the open group's per-member read receipts live: message Repository
+     * emits one ReadEvent per realtime MESSAGE_READ for this conversation.
+     * Hidden/unknown/self/other-conversation events are ignored by the pure
+     * state helper.
+     */
+    private void observeGroupReadReceipts() {
+        Maybe<String> currentUser = messageRepository.currentUserId();
+        if (currentUser != null) {
+            disposables.add(currentUser
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(id -> myUserId = id, ignored -> { }));
+        }
+        Flowable<ReadEvent> readEvents = messageRepository.getReadEvents();
+        if (readEvents != null) {
+            disposables.add(readEvents
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(event -> {
+                        if (event != null) typing.onReadEvent(event, myUserId);
+                    }, ui::surfaceStreamFailure));
+        }
     }
 
     private static boolean isKeysetPauseEvent(ApiError error) {

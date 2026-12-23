@@ -1090,6 +1090,32 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void groupDetailMapsPerMemberReadWatermarksAndKeepsHiddenNulls() throws Exception {
+        buildRepository();
+        String page = "[{\"id\":\"conv-target\",\"type\":\"GROUP\",\"title\":\"Receipts\","
+                + "\"members\":["
+                + "{\"userId\":\"u-1\",\"displayName\":\"An\",\"role\":\"MEMBER\","
+                + "\"lastReadSeq\":12,\"lastDeliveredSeq\":15},"
+                + "{\"userId\":\"u-2\",\"displayName\":\"Binh\",\"role\":\"MEMBER\","
+                + "\"lastReadSeq\":0,\"lastDeliveredSeq\":null},"
+                + "{\"userId\":\"u-3\",\"displayName\":\"Chi\",\"role\":\"MEMBER\"}]}]";
+        when(messageApi.getConversations(eq(100), isNull())).thenReturn(asCall(Response.success(
+                ResponseBody.create(okhttp3.MediaType.parse("application/json"), page))));
+
+        Result<GroupDetail> result = repository.groupDetail("conv-target").blockingGet();
+
+        assertTrue(result instanceof Result.Success<?>);
+        GroupDetail detail = ((Result.Success<GroupDetail>) result).getValue();
+        assertEquals(3, detail.getMembers().size());
+        assertEquals(Long.valueOf(12L), detail.getMembers().get(0).getLastReadSeq());
+        assertEquals(Long.valueOf(15L), detail.getMembers().get(0).getLastDeliveredSeq());
+        assertEquals(Long.valueOf(0L), detail.getMembers().get(1).getLastReadSeq());
+        assertNull(detail.getMembers().get(1).getLastDeliveredSeq());
+        assertNull(detail.getMembers().get(2).getLastReadSeq());
+        assertNull(detail.getMembers().get(2).getLastDeliveredSeq());
+    }
+
+    @Test
     public void groupDetailFallsBackToTheArchivedInboxWhenTheLocalRowIsMissing() throws Exception {
         buildRepository();
         when(messageApi.getConversations(eq(100), isNull())).thenReturn(asCall(Response.success(

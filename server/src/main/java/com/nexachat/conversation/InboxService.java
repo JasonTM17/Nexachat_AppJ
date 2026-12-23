@@ -273,7 +273,7 @@ public class InboxService {
                     List<InboxMemberHydration> convMemberViews =
                             memberViewsByConversation.getOrDefault(row.id(), List.of());
                     List<InboxEntry.Member> convMembers = convMemberViews.stream()
-                            .map(view -> toMember(view, hiddenAvatars))
+                            .map(view -> toMember(view, userId, showsSeen, hiddenAvatars))
                             .toList();
                     long peerDeliveredSeq = 0L;
                     long peerReadSeq = 0L;
@@ -366,11 +366,20 @@ public class InboxService {
         }
     }
 
-    private static InboxEntry.Member toMember(InboxMemberHydration view, Set<UUID> hiddenAvatars) {
+    private static InboxEntry.Member toMember(InboxMemberHydration view, UUID callerId,
+                                              boolean callerShowsSeen, Set<UUID> hiddenAvatars) {
+        boolean self = view.userId().equals(callerId);
+        boolean hidden = hiddenAvatars.contains(view.userId());
+        // Mirror the peerReadSeq/peerDeliveredSeq privacy loop: delivery hides
+        // only for self/blocks; read additionally requires reciprocal showSeen.
+        Long lastDeliveredSeq = self || hidden ? null : view.lastDeliveredSeq();
+        Long lastReadSeq = self || hidden || !callerShowsSeen || !view.showSeen()
+                ? null : view.lastReadSeq();
         return new InboxEntry.Member(
                 view.userId(), view.displayName(),
-                hiddenAvatars.contains(view.userId()) ? null : view.avatarUrl(),
-                view.role().name());
+                hidden ? null : view.avatarUrl(),
+                view.role().name(),
+                lastReadSeq, lastDeliveredSeq);
     }
 
     private static InboxEntry.LastMessage toLastMessage(InboxLastMessageRow row, boolean encrypted,

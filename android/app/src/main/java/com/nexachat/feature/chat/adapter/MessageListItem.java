@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatMessage;
+import com.nexachat.feature.chat.ReceiptSummary;
 import java.util.Objects;
 
 /**
@@ -34,6 +35,8 @@ public final class MessageListItem {
     private final boolean pulsing;
     private final boolean starred;
     private final boolean sharedTimestamp;
+    @Nullable
+    private final ReceiptSummary receiptSummary;
 
     private MessageListItem(
             @NonNull Kind kind,
@@ -47,7 +50,8 @@ public final class MessageListItem {
             boolean deliveredReceipt,
             boolean pulsing,
             boolean starred,
-            boolean sharedTimestamp
+            boolean sharedTimestamp,
+            @Nullable ReceiptSummary receiptSummary
     ) {
         this.kind = kind;
         this.stableId = stableId;
@@ -61,6 +65,7 @@ public final class MessageListItem {
         this.pulsing = pulsing;
         this.starred = starred;
         this.sharedTimestamp = sharedTimestamp;
+        this.receiptSummary = receiptSummary;
     }
 
     public static MessageListItem dateSeparator(@NonNull String label, long epochMs) {
@@ -77,7 +82,8 @@ public final class MessageListItem {
                 false,
                 false,
                 false,
-                false
+                false,
+                null
         );
     }
 
@@ -94,7 +100,8 @@ public final class MessageListItem {
                 false,
                 false,
                 false,
-                false
+                false,
+                null
         );
     }
 
@@ -132,6 +139,21 @@ public final class MessageListItem {
             boolean starred,
             boolean sharedTimestamp
     ) {
+        return message(message, groupPosition, showSenderName, seenReceipt, deliveredReceipt,
+                pulsing, starred, sharedTimestamp, null);
+    }
+
+    static MessageListItem message(
+            @NonNull ChatMessage message,
+            @NonNull MessageGroupPosition groupPosition,
+            boolean showSenderName,
+            boolean seenReceipt,
+            boolean deliveredReceipt,
+            boolean pulsing,
+            boolean starred,
+            boolean sharedTimestamp,
+            @Nullable ReceiptSummary receiptSummary
+    ) {
         return new MessageListItem(
                 Kind.MESSAGE,
                 message.getId(),
@@ -144,7 +166,8 @@ public final class MessageListItem {
                 deliveredReceipt,
                 pulsing,
                 starred,
-                sharedTimestamp
+                sharedTimestamp,
+                receiptSummary
         );
     }
 
@@ -211,6 +234,12 @@ public final class MessageListItem {
         return starred;
     }
 
+    /** Group read-receipt roster for the latest eligible own group message, else null. */
+    @Nullable
+    public ReceiptSummary getReceiptSummary() {
+        return receiptSummary;
+    }
+
     @Override
     public boolean equals(Object o) {
         if (!(o instanceof MessageListItem item)) {
@@ -227,7 +256,8 @@ public final class MessageListItem {
                 && deliveredReceipt == item.deliveredReceipt
                 && pulsing == item.pulsing
                 && starred == item.starred
-                && sharedTimestamp == item.sharedTimestamp;
+                && sharedTimestamp == item.sharedTimestamp
+                && Objects.equals(receiptSummary, item.receiptSummary);
     }
 
     @Override
@@ -244,7 +274,8 @@ public final class MessageListItem {
                 deliveredReceipt,
                 pulsing,
                 starred,
-                sharedTimestamp
+                sharedTimestamp,
+                receiptSummary
         );
     }
 }

@@ -6,10 +6,13 @@ import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.DeliveryStatus;
+import com.nexachat.feature.chat.ReceiptSummary;
 import java.util.List;
 import org.junit.Test;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public final class MessageListDiffCallbackTest {
@@ -70,6 +73,26 @@ public final class MessageListDiffCallbackTest {
                 msg, MessageGroupPosition.SINGLE, false, false, true, false);
         assertTrue(callback.areItemsTheSame(single, doubleTick));
         assertFalse(callback.areContentsTheSame(single, doubleTick));
+    }
+
+    @Test
+    public void groupReceiptSummaryChangeIsDetectedAndSelectsMetaPayload() {
+        ChatMessage msg = baseMessage("same");
+        MessageListItem before = MessageListItem.message(
+                msg, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                new ReceiptSummary(List.of("An"), List.of("Binh")));
+        MessageListItem after = MessageListItem.message(
+                msg, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                new ReceiptSummary(List.of("An", "Binh"), List.of()));
+        MessageListItem same = MessageListItem.message(
+                msg, MessageGroupPosition.SINGLE, false, false, false, false, false, false,
+                new ReceiptSummary(List.of("An"), List.of("Binh")));
+
+        assertTrue(callback.areItemsTheSame(before, after));
+        assertFalse(callback.areContentsTheSame(before, after));
+        assertEquals(MessageRowPayload.META, callback.getChangePayload(before, after));
+        assertTrue(callback.areContentsTheSame(before, same));
+        assertNull(callback.getChangePayload(before, same));
     }
 
     @Test

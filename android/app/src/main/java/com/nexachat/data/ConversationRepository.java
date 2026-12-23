@@ -1876,7 +1876,8 @@ public final class ConversationRepository implements AutoCloseable {
                     ? member.getDisplayName()
                     : member.getPhone() != null ? member.getPhone() : "";
             mapped.add(new GroupMember(
-                    userId, displayName, member.getPhone(), member.getAvatarUrl(), member.getRole()));
+                    userId, displayName, member.getPhone(), member.getAvatarUrl(), member.getRole(),
+                    member.getLastReadSeq(), member.getLastDeliveredSeq()));
         }
         return Collections.unmodifiableList(mapped);
     }

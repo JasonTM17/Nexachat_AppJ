@@ -116,13 +116,29 @@ public record InboxEntry(
                 lastMessageEncrypted, e2eeEnabled, 0, 0, false, null, 0);
     }
 
-    /** Member as the client needs it for headers/avatars plus admin gating; no phone. */
+    /**
+     * Member as the client needs it for headers/avatars plus admin gating; no phone.
+     *
+     * <p>{@code lastReadSeq}/{@code lastDeliveredSeq} are viewer-scoped read-model
+     * watermarks and are omitted (null) when not visible to the caller: self and
+     * blocked members hide both; {@code lastReadSeq} additionally requires the
+     * caller's and the member's {@code showSeen} to be true. A visible watermark
+     * of {@code 0} is emitted as {@code 0} ("has read nothing yet"), never null,
+     * so clients can exclude hidden members from both seen and not-seen lists.
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Member(
             UUID userId,
             String displayName,
             String avatarUrl,
-            String role
+            String role,
+            Long lastReadSeq,
+            Long lastDeliveredSeq
     ) {
+        /** Backward-compatible constructor for callers that predate per-member watermarks. */
+        public Member(UUID userId, String displayName, String avatarUrl, String role) {
+            this(userId, displayName, avatarUrl, role, null, null);
+        }
     }
 
     /** Preview of the newest message; {@code null} for a conversation with no messages. */

@@ -70,6 +70,8 @@ import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.ReactionChip;
 import com.nexachat.feature.chat.ChatBubbleColors;
 import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.feature.chat.GroupReceiptRules;
+import com.nexachat.feature.chat.ReceiptSummary;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.feed.ShortVideoLinks;
 import java.text.DateFormat;
@@ -447,7 +449,7 @@ public final class MessageBubbleBinder {
         applyShortVideoLinkBody(views, message);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
-                item.isStarred(), mediaOnly);
+                item.isStarred(), item.getReceiptSummary(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
         bindReactions(views, message);
         applyMediaOnlyFrame(bubble, mediaOnly);
@@ -511,7 +513,7 @@ public final class MessageBubbleBinder {
         boolean mentionedMe = shouldHighlightMentionBubble(message, currentUserId);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         bindMetaRow(views.root, message, item.isSeenReceipt(), item.isDeliveredReceipt(),
-                item.isPulsing(), item.isStarred(), mediaOnly);
+                item.isPulsing(), item.isStarred(), item.getReceiptSummary(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
         refreshRowDescription(views.root, message);
     }
@@ -544,7 +546,7 @@ public final class MessageBubbleBinder {
         wireGestures(views, message);
         bindSenderName(views, item, message);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
-                item.isStarred(), mediaOnly);
+                item.isStarred(), item.getReceiptSummary(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
         applyMessageTextColors(root, message, item.isPulsing());
         applyMentionHighlights(root, message, mentionedMe);
@@ -576,7 +578,7 @@ public final class MessageBubbleBinder {
         applyShortVideoLinkBody(views, message);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
-                item.isStarred(), mediaOnly);
+                item.isStarred(), item.getReceiptSummary(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
         refreshRowDescription(root, message);
     }
@@ -609,7 +611,7 @@ public final class MessageBubbleBinder {
         applyShortVideoLinkBody(views, message);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
-                item.isStarred(), mediaOnly);
+                item.isStarred(), item.getReceiptSummary(), mediaOnly);
         hideMetaIfSharedTimestamp(views, item);
         bindReactions(views, message);
         applyMediaOnlyFrame(bubble, mediaOnly);
@@ -635,7 +637,7 @@ public final class MessageBubbleBinder {
         bindSenderIdentity(views, item, message);
         boolean mediaOnly = isMediaOnlyFrame(views, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(),
-                item.isPulsing(), item.isStarred(), mediaOnly);
+                item.isPulsing(), item.isStarred(), item.getReceiptSummary(), mediaOnly);
         if (bubble != null && !systemMessage) {
             if (isBorderlessStickerRow(root, message)) {
                 clearBorderlessFrame(bubble);
@@ -817,6 +819,7 @@ public final class MessageBubbleBinder {
         addVisibleDescription(parts, metaChild(root, R.id.deliveryIcon));
         addVisibleDescription(parts, metaChild(root, R.id.seenAvatar1));
         addVisibleText(parts, metaChild(root, R.id.deliveryStatusText));
+        addVisibleText(parts, metaChild(root, R.id.groupReceiptText));
         addReactionDescriptions(parts, root);
         return String.join(", ", parts);
     }
@@ -833,6 +836,7 @@ public final class MessageBubbleBinder {
         if (id == R.id.deliveryIcon) return views.deliveryIcon;
         if (id == R.id.seenAvatar1) return views.seenAvatar;
         if (id == R.id.deliveryStatusText) return views.deliveryStatusText;
+        if (id == R.id.groupReceiptText) return views.groupReceiptText;
         View metaInclude = views.bubbleMeta;
         return metaInclude == null ? null : metaInclude.findViewById(id);
     }
@@ -2102,6 +2106,7 @@ public final class MessageBubbleBinder {
             boolean delivered,
             boolean pulsing,
             boolean starred,
+            @Nullable ReceiptSummary receiptSummary,
             boolean mediaOnly
     ) {
         MessageRowViews views = MessageRowViews.of(root);
@@ -2141,6 +2146,7 @@ public final class MessageBubbleBinder {
         ImageView deliveredIcon = views.deliveryIcon;
         AvatarView seenAvatar = views.seenAvatar;
         TextView deliveryText = views.deliveryStatusText;
+        TextView groupReceipt = views.groupReceiptText;
         ImageView timer = views.timerIcon;
         ImageView star = views.starIcon;
 
@@ -2232,6 +2238,11 @@ public final class MessageBubbleBinder {
             deliveryText.setVisibility(View.GONE);
             deliveryText.setAlpha(1.0f);
         }
+        if (groupReceipt != null) {
+            groupReceipt.setVisibility(View.GONE);
+            groupReceipt.setAlpha(1.0f);
+            groupReceipt.setContentDescription(null);
+        }
 
         if (!isMine || tombstone) {
             return;
@@ -2251,6 +2262,25 @@ public final class MessageBubbleBinder {
         } else if (message.getStatus() == DeliveryStatus.SENDING) {
             if (deliveryText != null) deliveryText.setVisibility(View.GONE);
             if (deliveredIcon != null) deliveredIcon.setVisibility(View.GONE);
+        } else if (receiptSummary != null) {
+            // Group read receipt for the latest eligible own row: names replace
+            // the generic tick/avatar and are announced through the row text.
+            if (deliveryText != null) deliveryText.setVisibility(View.GONE);
+            if (deliveredIcon != null) {
+                deliveredIcon.setVisibility(View.GONE);
+                deliveredIcon.setContentDescription(null);
+            }
+            if (seenAvatar != null) {
+                seenAvatar.setVisibility(View.GONE);
+                seenAvatar.setContentDescription(null);
+            }
+            int receiptTemplate = GroupReceiptRules.receiptTemplateRes(receiptSummary);
+            if (groupReceipt != null && receiptTemplate != 0) {
+                groupReceipt.setVisibility(View.VISIBLE);
+                groupReceipt.setText(formatGroupReceipt(root.getContext(), receiptSummary, receiptTemplate));
+                groupReceipt.setTextColor(metaColor);
+                groupReceipt.setAlpha(1.0f);
+            }
         } else if (message.getStatus() == DeliveryStatus.READ || seen) {
             if (deliveryText != null) deliveryText.setVisibility(View.GONE);
             boolean showMiniPeerAvatar = !groupChat
@@ -2265,7 +2295,10 @@ public final class MessageBubbleBinder {
                 seenAvatar.setName(peerSeenName);
                 seenAvatar.setAvatarUrl(peerSeenAvatarUrl);
                 seenAvatar.setOnlineStatus(null);
-                seenAvatar.setContentDescription(root.getContext().getString(R.string.cd_bubble_seen_by));
+                String peerName = peerSeenName.trim();
+                seenAvatar.setContentDescription(peerName.isEmpty()
+                        ? root.getContext().getString(R.string.cd_bubble_seen_by)
+                        : root.getContext().getString(R.string.receipt_seen_by_name, peerName));
             } else if (deliveredIcon != null) {
                 deliveredIcon.setVisibility(View.VISIBLE);
                 deliveredIcon.setImageResource(R.drawable.ic_visibility);
@@ -2300,6 +2333,19 @@ public final class MessageBubbleBinder {
                 );
             }
         }
+    }
+
+    @NonNull
+    private static String formatGroupReceipt(
+            @NonNull android.content.Context context,
+            @NonNull ReceiptSummary summary,
+            @StringRes int templateRes) {
+        String seen = GroupReceiptRules.joinNames(summary.getSeenNames());
+        String unseen = GroupReceiptRules.joinNames(summary.getUnseenNames());
+        if (templateRes == R.string.receipt_seen_and_unseen) {
+            return context.getString(templateRes, seen, unseen);
+        }
+        return context.getString(templateRes, seen.isEmpty() ? unseen : seen);
     }
 
     private void bindReactions(@NonNull MessageRowViews views, @NonNull ChatMessage message) {

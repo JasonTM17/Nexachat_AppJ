@@ -32,6 +32,7 @@ import com.nexachat.data.MessageJump;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.MessageSearchResult;
 import com.nexachat.data.PeerPresence;
+import com.nexachat.data.ReadEvent;
 import com.nexachat.data.TranslationRepository;
 import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.media.PendingAttachment;
@@ -110,6 +111,7 @@ public final class ChatViewModelTest {
     private BehaviorProcessor<Boolean> restReachabilityFlow;
     private BehaviorProcessor<List<ChatMessage>> pinsFlow;
     private PublishProcessor<ApiError> interactionFlow;
+    private PublishProcessor<ReadEvent> readEventsFlow;
     private PublishProcessor<MessageRepository.SendValidationFailure> sendValidationFailures;
     private ChatViewModel viewModel;
     private Uri uri;
@@ -132,6 +134,7 @@ public final class ChatViewModelTest {
         restReachabilityFlow = BehaviorProcessor.createDefault(false);
         pinsFlow = BehaviorProcessor.createDefault(List.of());
         interactionFlow = PublishProcessor.create();
+        readEventsFlow = PublishProcessor.create();
         sendValidationFailures = PublishProcessor.create();
         uri = Mockito.mock(Uri.class);
 
@@ -139,6 +142,7 @@ public final class ChatViewModelTest {
         when(messageRepository.getTypingEvents()).thenReturn(typingFlow);
         when(messageRepository.pinsFlow(anyString())).thenReturn(pinsFlow);
         when(messageRepository.getInteractionEvents()).thenReturn(interactionFlow);
+        when(messageRepository.getReadEvents()).thenReturn(readEventsFlow);
         when(messageRepository.getSendValidationFailures()).thenReturn(sendValidationFailures);
         when(messageRepository.getRestReachability()).thenReturn(restReachabilityFlow);
         doNothing().when(messageRepository).closeConversation(anyString());
@@ -1872,6 +1876,63 @@ public final class ChatViewModelTest {
         assertTrue(viewModel.typingNames().isEmpty());
         viewModel.loadGroupMembers();
         assertEquals(List.of("Lan"), viewModel.typingNames());
+    }
+
+    @Test
+    public void groupReadEventsAdvanceVisibleMembersMonotonicallyAndIgnoreHiddenOrForeign() {
+        when(messageRepository.currentUserId()).thenReturn(Maybe.just("me-1"));
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("me-1", "Me", null, null, GroupMember.ROLE_ADMIN, 99L, null),
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", 5L, 5L),
+                        new GroupMember("u-3", "Minh", null, null, "MEMBER", null, null))))));
+        ChatViewModel chat = newViewModel(new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)));
+        chat.loadGroupMembers();
+        assertEquals(Long.valueOf(5L), groupMember(chat, "u-2").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-2", 9L));
+        assertEquals(Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+        assertEquals(Long.valueOf(5L), groupMember(chat, "u-2").getLastDeliveredSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-2", 7L));
+        assertEquals("stale events never move a watermark backwards",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "u-3", 9L));
+        assertNull("hidden members stay hidden", groupMember(chat, "u-3").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "me-1", 100L));
+        assertEquals("self events are ignored",
+                Long.valueOf(99L), groupMember(chat, "me-1").getLastReadSeq());
+
+        readEventsFlow.onNext(new ReadEvent(CONVERSATION_ID, "ghost", 9L));
+        readEventsFlow.onNext(new ReadEvent("c-other", "u-2", 50L));
+        assertEquals("other-conversation events are ignored",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", 6L, 5L),
+                        new GroupMember("u-3", "Minh", null, null, "MEMBER", null, null))))));
+        chat.loadGroupMembers();
+        assertEquals("refetch merges visible watermarks monotonically",
+                Long.valueOf(9L), groupMember(chat, "u-2").getLastReadSeq());
+
+        when(conversationRepository.groupDetail(anyString())).thenReturn(Single.just(
+                new Result.Success<>(new GroupDetail("Group", List.of(
+                        new GroupMember("u-2", "Lan", null, null, "MEMBER", null, null))))));
+        chat.loadGroupMembers();
+        assertNull("a hidden refetch clears the visible watermark",
+                groupMember(chat, "u-2").getLastReadSeq());
+    }
+
+    private static GroupMember groupMember(ChatViewModel vm, String userId) {
+        List<GroupMember> members = vm.getGroupMembers().getValue();
+        assertTrue("expected loaded members", members != null);
+        for (GroupMember member : members) {
+            if (userId.equals(member.getUserId())) return member;
+        }
+        throw new AssertionError("missing member " + userId);
     }
 
     @Test

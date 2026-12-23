@@ -202,6 +202,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final String SAVED_UNREAD_DISMISSED_SEQ = "unreadBannerDismissedForSeq";
     @Nullable private Long dismissedUnreadForSeq;
     private List<GroupMember> groupMembers = List.of();
+    @Nullable private String currentUserId;
     private boolean groupMembersRequested;
     private int pinIndex;
     @Nullable private OnBackPressedCallback searchBackCallback;
@@ -436,7 +437,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 viewModel.getWallpaperState().getValue()));
         timeline = new ChatTimeline(binding, adapter, viewModel, feedback,
                 () -> state, this::currentConversation, () -> starredIds,
-                this::resolveOriginal, () -> searchOpen, () -> setSearchOpen(false));
+                this::resolveOriginal, () -> searchOpen, () -> setSearchOpen(false),
+                () -> groupMembers, () -> currentUserId);
         adapter.setTranslationRetry(id -> {
             ChatMessage m = resolveOriginal(id);
             if (m != null) {
@@ -752,6 +754,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             if (adapter != null) adapter.setGroupMembers(groupMembers);
             renderSubtitle();
             composer.refreshMentions();
+            if (adapter != null && !searchOpen) {
+                timeline.submitMessages(state.getMessages());
+            }
         });
         viewModel.getJumpTargets().observe(getViewLifecycleOwner(), raw -> {
             String id = raw == null ? null : raw.consume();
@@ -792,11 +797,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
         inboxViewModel.getUiState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
-                if (adapter != null) adapter.setCurrentUserId(next.getCurrentUserId());
+                String nextUserId = next.getCurrentUserId();
+                boolean viewerChanged = !Objects.equals(currentUserId, nextUserId);
+                currentUserId = nextUserId;
+                if (adapter != null) adapter.setCurrentUserId(nextUserId);
                 applyConversationColor();
                 renderUnread(next);
                 timeline.captureUnreadDividerBaseline(next, conversationId);
                 composer.refreshMentions();
+                if (viewerChanged && adapter != null && !searchOpen) {
+                    timeline.submitMessages(state.getMessages());
+                }
             }
         });
         summaryViewModel.state().observe(getViewLifecycleOwner(), this::renderSummaryState);

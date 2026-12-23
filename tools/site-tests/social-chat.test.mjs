@@ -3991,6 +3991,411 @@ test('receipts: canonical peerReadSeq/peerDeliveredSeq restore Seen/Delivered af
   env.chat.clear();
 });
 
+test('receipts: group chat names who has seen and not seen, excluding hidden and self members in vi and en', async () => {
+  const convId = 'c-grp-mixed';
+  const conv = {
+    id: convId,
+    type: 'GROUP',
+    title: 'Nhóm học',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me', lastReadSeq: 10 },
+      { userId: 'u-an', displayName: 'An', lastReadSeq: 5 },
+      { userId: 'u-binh', displayName: 'Bình', lastReadSeq: 3 },
+      { userId: 'u-chi', displayName: 'Chi', lastReadSeq: 5 },
+      { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null },
+      { userId: 'u-legacy', displayName: 'Cũ' },
+    ],
+    lastMessage: null,
+  };
+  const msg = {
+    id: 'm-grp-5',
+    conversationId: convId,
+    seq: 5,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Họp nhé',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  };
+  const env = makeMockChatEnv({ conversations: [conv], messagesByConv: { [convId]: [msg] } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const receiptOf = (id) => list.querySelector(`[data-message-id="${id}"] .chat-msg-receipt`);
+  assert.equal(receiptOf('m-grp-5').textContent, 'Đã xem: An, Chi · Chưa xem: Bình');
+  assert.equal(receiptOf('m-grp-5').getAttribute('title'), 'Đã xem: An, Chi · Chưa xem: Bình');
+  assert.equal(receiptOf('m-grp-5').textContent.includes('Ẩn'), false);
+  assert.equal(receiptOf('m-grp-5').textContent.includes('Cũ'), false);
+  assert.equal(receiptOf('m-grp-5').textContent.includes('Me'), false);
+
+  env.chat.setLanguage('en');
+  assert.equal(receiptOf('m-grp-5').textContent, 'Seen: An, Chi · Not seen: Bình');
+  assert.equal(receiptOf('m-grp-5').getAttribute('title'), 'Seen: An, Chi · Not seen: Bình');
+  env.chat.clear();
+});
+
+test('receipts: group all-seen shows only seen names and none-seen shows only unseen names while excluding hidden members', async () => {
+  const makeGroupFixture = (id, members) => ({
+    conv: {
+      id,
+      type: 'GROUP',
+      title: `Group ${id}`,
+      unreadCount: 0,
+      members,
+      lastMessage: null,
+    },
+    msg: {
+      id: `m-${id}`,
+      conversationId: id,
+      seq: 5,
+      senderId: 'u-me',
+      type: 'TEXT',
+      content: 'Hello',
+      reactions: [],
+      createdAt: '2026-12-15T10:00:00Z',
+    },
+  });
+  const seen = makeGroupFixture('c-grp-seen', [
+    { userId: 'u-me', displayName: 'Me', lastReadSeq: 5 },
+    { userId: 'u-an', displayName: 'An', lastReadSeq: 8 },
+    { userId: 'u-binh', displayName: 'Bình', lastReadSeq: 5 },
+    { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null },
+  ]);
+  const unseen = makeGroupFixture('c-grp-unseen', [
+    { userId: 'u-me', displayName: 'Me', lastReadSeq: 9 },
+    { userId: 'u-an', displayName: 'An', lastReadSeq: 1 },
+    { userId: 'u-binh', displayName: 'Bình', lastReadSeq: 4 },
+    { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null },
+    { userId: 'u-absent', displayName: 'Vắng' },
+  ]);
+  const env = makeMockChatEnv({
+    conversations: [seen.conv, unseen.conv],
+    messagesByConv: {
+      [seen.conv.id]: [seen.msg],
+      [unseen.conv.id]: [unseen.msg],
+    },
+  });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  await env.chat.openConversation(seen.conv.id);
+  await flush();
+  assert.equal(list.querySelector(`[data-message-id="${seen.msg.id}"] .chat-msg-receipt`).textContent, 'Đã xem: An, Bình');
+
+  await env.chat.openConversation(unseen.conv.id);
+  await flush();
+  const unseenText = list.querySelector(`[data-message-id="${unseen.msg.id}"] .chat-msg-receipt`).textContent;
+  assert.equal(unseenText, 'Chưa xem: An, Bình');
+  assert.equal(unseenText.includes('Ẩn'), false);
+  assert.equal(unseenText.includes('Vắng'), false);
+  assert.equal(unseenText.includes('Me'), false);
+  env.chat.clear();
+});
+
+test('receipts: realtime MESSAGE_READ moves a visible group member to seen in place while hidden members stay ignored and delivery never marks read', async () => {
+  const convId = 'c-grp-live';
+  const conv = {
+    id: convId,
+    type: 'GROUP',
+    title: 'Nhóm live',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-an', displayName: 'An', lastReadSeq: 2, lastDeliveredSeq: 2 },
+      { userId: 'u-binh', displayName: 'Bình', lastReadSeq: 3, lastDeliveredSeq: 0 },
+      { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null, lastDeliveredSeq: null },
+      { userId: 'u-absent', displayName: 'Vắng' },
+    ],
+    lastMessage: null,
+  };
+  const msg = {
+    id: 'm-live-5',
+    conversationId: convId,
+    seq: 5,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Ping',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  };
+  const env = makeMockChatEnv({ conversations: [conv], messagesByConv: { [convId]: [msg] } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const scrollBox = env.doc.getElementById('chat-messages-scroll');
+  scrollBox.scrollHeight = 1200;
+  scrollBox.clientHeight = 400;
+  scrollBox.scrollTop = 300;
+  const rowBefore = list.querySelector('[data-message-id="m-live-5"]');
+  const receiptBefore = rowBefore.querySelector('.chat-msg-receipt');
+  assert.equal(receiptBefore.textContent, 'Chưa xem: An, Bình');
+
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_READ',
+    conversationId: convId,
+    payload: { userId: 'u-an', upToSeq: 5 },
+  });
+  assert.equal(list.querySelector('[data-message-id="m-live-5"]'), rowBefore);
+  assert.equal(rowBefore.querySelector('.chat-msg-receipt'), receiptBefore);
+  assert.equal(receiptBefore.textContent, 'Đã xem: An · Chưa xem: Bình');
+  assert.equal(receiptBefore.getAttribute('title'), 'Đã xem: An · Chưa xem: Bình');
+  assert.equal(scrollBox.scrollTop, 300);
+
+  // Hidden, absent and self members never become visible through realtime events.
+  for (const userId of ['u-hidden', 'u-absent', 'u-me']) {
+    env.getStompHooks().onTopicEvent({
+      eventType: 'MESSAGE_READ',
+      conversationId: convId,
+      payload: { userId, upToSeq: 5 },
+    });
+  }
+  assert.equal(receiptBefore.textContent, 'Đã xem: An · Chưa xem: Bình');
+
+  // Delivery updates only delivery watermarks, never read state.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELIVERED',
+    conversationId: convId,
+    payload: { userId: 'u-binh', upToSeq: 5 },
+  });
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELIVERED',
+    conversationId: convId,
+    payload: { userId: 'u-hidden', upToSeq: 5 },
+  });
+  assert.equal(receiptBefore.textContent, 'Đã xem: An · Chưa xem: Bình');
+  assert.equal(list.querySelector('[data-message-id="m-live-5"]'), rowBefore);
+
+  // The aggregate watermark already reached 5 with An, yet Bình's own read still moves her to seen.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_READ',
+    conversationId: convId,
+    payload: { userId: 'u-binh', upToSeq: 5 },
+  });
+  assert.equal(list.querySelector('[data-message-id="m-live-5"]'), rowBefore);
+  assert.equal(receiptBefore.textContent, 'Đã xem: An, Bình');
+  assert.equal(receiptBefore.getAttribute('title'), 'Đã xem: An, Bình');
+  assert.equal(scrollBox.scrollTop, 300);
+  env.chat.clear();
+});
+
+test('receipts: group with no visible member watermarks falls back to aggregate read/delivered/sent labels', async () => {
+  const makeConv = (id, extra = {}) => ({
+    id,
+    type: 'GROUP',
+    title: `Group ${id}`,
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-an', displayName: 'An', lastReadSeq: null },
+      { userId: 'u-binh', displayName: 'Bình' },
+    ],
+    lastMessage: null,
+    ...extra,
+  });
+  const conversations = [
+    makeConv('c-grp-legacy-sent'),
+    makeConv('c-grp-legacy-delivered', { peerDeliveredSeq: 5 }),
+    makeConv('c-grp-legacy-read', { peerReadSeq: 5 }),
+    makeConv('c-grp-all-hidden', { peerReadSeq: 5, peerDeliveredSeq: 5 }),
+  ];
+  const ownMessage = (convId) => ({
+    id: `m-${convId}`,
+    conversationId: convId,
+    seq: 5,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Legacy',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  });
+  const messagesByConv = Object.fromEntries(conversations.map((conv) => [conv.id, [ownMessage(conv.id)]]));
+  const env = makeMockChatEnv({ conversations, messagesByConv });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const openReceipt = async (convId) => {
+    await env.chat.openConversation(convId);
+    await flush();
+    return list.querySelector(`[data-message-id="m-${convId}"] .chat-msg-receipt`);
+  };
+  assert.equal((await openReceipt('c-grp-legacy-sent')).textContent, 'Đã gửi');
+  assert.equal((await openReceipt('c-grp-legacy-delivered')).textContent, 'Đã nhận');
+  assert.equal((await openReceipt('c-grp-legacy-read')).textContent, 'Đã xem');
+  assert.equal((await openReceipt('c-grp-all-hidden')).textContent, 'Đã xem');
+
+  await env.chat.openConversation('c-grp-legacy-sent');
+  await flush();
+  const rowBefore = list.querySelector('[data-message-id="m-c-grp-legacy-sent"]');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_READ',
+    conversationId: 'c-grp-legacy-sent',
+    payload: { userId: 'u-an', upToSeq: 5 },
+  });
+  assert.equal(list.querySelector('[data-message-id="m-c-grp-legacy-sent"]'), rowBefore);
+  assert.equal(rowBefore.querySelector('.chat-msg-receipt').textContent, 'Đã xem');
+  assert.equal(rowBefore.querySelector('.chat-msg-receipt').textContent.includes('An'), false);
+  env.chat.clear();
+});
+
+test('receipts: direct member watermarks show the reader name while legacy direct rows keep aggregate labels', async () => {
+  const makeDirect = (id, peerExtra = {}, convExtra = {}) => ({
+    id,
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-peer', displayName: 'An', ...peerExtra },
+    ],
+    lastMessage: null,
+    ...convExtra,
+  });
+  const conversations = [
+    makeDirect('c-dm-member-seen', { lastReadSeq: 5, lastDeliveredSeq: 5 }),
+    makeDirect('c-dm-member-pending', { lastReadSeq: 3, lastDeliveredSeq: 5 }, { peerReadSeq: 3, peerDeliveredSeq: 5 }),
+    makeDirect('c-dm-legacy-seen', {}, { peerReadSeq: 5, peerDeliveredSeq: 5 }),
+  ];
+  const ownMessage = (convId) => ({
+    id: `m-${convId}`,
+    conversationId: convId,
+    seq: 5,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Direct',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  });
+  const messagesByConv = Object.fromEntries(conversations.map((conv) => [conv.id, [ownMessage(conv.id)]]));
+  const env = makeMockChatEnv({ conversations, messagesByConv });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const openReceipt = async (convId) => {
+    await env.chat.openConversation(convId);
+    await flush();
+    return list.querySelector(`[data-message-id="m-${convId}"] .chat-msg-receipt`);
+  };
+  assert.equal((await openReceipt('c-dm-member-seen')).textContent, 'An đã xem');
+  assert.equal((await openReceipt('c-dm-member-seen')).getAttribute('title'), 'An đã xem');
+  assert.equal((await openReceipt('c-dm-member-pending')).textContent, 'Đã nhận');
+  assert.equal((await openReceipt('c-dm-legacy-seen')).textContent, 'Đã xem');
+
+  env.chat.setLanguage('en');
+  assert.equal((await openReceipt('c-dm-member-seen')).textContent, 'Seen by An');
+  assert.equal((await openReceipt('c-dm-legacy-seen')).textContent, 'Seen');
+  env.chat.clear();
+});
+
+test('receipts: inbox refresh updates the active group receipt in place and stale watermarks never regress realtime reads', async () => {
+  const convId = 'c-grp-refresh';
+  const makeRow = (anSeq, binhSeq) => ({
+    id: convId,
+    type: 'GROUP',
+    title: 'Nhóm refresh',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-an', displayName: 'An', lastReadSeq: anSeq },
+      { userId: 'u-binh', displayName: 'Bình', lastReadSeq: binhSeq },
+      { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null },
+    ],
+    lastMessage: null,
+  });
+  const conversations = [makeRow(2, 3)];
+  const msg = {
+    id: 'm-refresh-5',
+    conversationId: convId,
+    seq: 5,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Refresh',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  };
+  const env = makeMockChatEnv({ conversations, messagesByConv: { [convId]: [msg] } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const scrollBox = env.doc.getElementById('chat-messages-scroll');
+  scrollBox.scrollHeight = 1200;
+  scrollBox.clientHeight = 400;
+  scrollBox.scrollTop = 300;
+  const rowBefore = list.querySelector('[data-message-id="m-refresh-5"]');
+  const receiptBefore = rowBefore.querySelector('.chat-msg-receipt');
+  assert.equal(receiptBefore.textContent, 'Chưa xem: An, Bình');
+
+  conversations.splice(0, 1, makeRow(5, 3));
+  await env.chat.refreshInbox();
+  await flush();
+  assert.equal(list.querySelector('[data-message-id="m-refresh-5"]'), rowBefore);
+  assert.equal(rowBefore.querySelector('.chat-msg-receipt'), receiptBefore);
+  assert.equal(receiptBefore.textContent, 'Đã xem: An · Chưa xem: Bình');
+  assert.equal(receiptBefore.getAttribute('title'), 'Đã xem: An · Chưa xem: Bình');
+  assert.equal(scrollBox.scrollTop, 300);
+
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_READ',
+    conversationId: convId,
+    payload: { userId: 'u-binh', upToSeq: 5 },
+  });
+  assert.equal(receiptBefore.textContent, 'Đã xem: An, Bình');
+
+  // A stale inbox response that has not caught up with the realtime event must not move Bình back to unseen.
+  conversations.splice(0, 1, makeRow(5, 3));
+  await env.chat.refreshInbox();
+  await flush();
+  assert.equal(list.querySelector('[data-message-id="m-refresh-5"]'), rowBefore);
+  assert.equal(receiptBefore.textContent, 'Đã xem: An, Bình');
+  assert.equal(scrollBox.scrollTop, 300);
+
+  // A member hidden by the server stays hidden after refresh.
+  conversations.splice(0, 1, {
+    ...makeRow(5, 3),
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-an', displayName: 'An', lastReadSeq: 5 },
+      { userId: 'u-binh', displayName: 'Bình', lastReadSeq: null },
+      { userId: 'u-hidden', displayName: 'Ẩn', lastReadSeq: null },
+    ],
+  });
+  await env.chat.refreshInbox();
+  await flush();
+  assert.equal(receiptBefore.textContent, 'Đã xem: An');
+  assert.equal(receiptBefore.textContent.includes('Bình'), false);
+  env.chat.clear();
+});
+
 test('chat attachments accept exactly 25 MiB (server cap) and reject one byte over in both languages', async () => {
   const { chat, get } = await openMessengerFixture();
   await chat.openConversation('alice');

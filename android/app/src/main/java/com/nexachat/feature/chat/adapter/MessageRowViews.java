@@ -45,6 +45,7 @@ final class MessageRowViews {
     @Nullable final TextView editedLabel;
     @Nullable final TextView timeLabel;
     @Nullable final TextView deliveryStatusText;
+    @Nullable final TextView groupReceiptText;
     @Nullable final CircularProgressIndicator sendingProgress;
     @Nullable final ImageView deliveryIcon;
     @Nullable final ImageView timerIcon;
@@ -124,6 +125,7 @@ final class MessageRowViews {
             editedLabel = text(bubbleMeta, R.id.editedLabel);
             timeLabel = text(bubbleMeta, R.id.timeLabel);
             deliveryStatusText = text(bubbleMeta, R.id.deliveryStatusText);
+            groupReceiptText = text(bubbleMeta, R.id.groupReceiptText);
             View sending = bubbleMeta.findViewById(R.id.sendingProgress);
             sendingProgress = sending instanceof CircularProgressIndicator value ? value : null;
             deliveryIcon = image(bubbleMeta, R.id.deliveryIcon);
@@ -135,6 +137,7 @@ final class MessageRowViews {
             editedLabel = null;
             timeLabel = null;
             deliveryStatusText = null;
+            groupReceiptText = null;
             sendingProgress = null;
             deliveryIcon = null;
             timerIcon = null;

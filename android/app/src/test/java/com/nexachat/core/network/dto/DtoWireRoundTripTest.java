@@ -203,6 +203,39 @@ public final class DtoWireRoundTripTest {
     }
 
     @Test
+    public void conversationMemberReadWatermarksRoundTripAndKeepLegacyNulls() throws Exception {
+        JsonAdapter<ConversationMemberDto> adapter = moshi.adapter(ConversationMemberDto.class);
+        ConversationMemberDto visible = adapter.fromJson(
+                "{\"userId\":\"u-2\",\"displayName\":\"Lan\",\"phone\":null,"
+                        + "\"avatarUrl\":\"https://cdn.example.test/lan.png\",\"role\":\"MEMBER\","
+                        + "\"lastReadSeq\":0,\"lastDeliveredSeq\":14,\"futureField\":true}");
+
+        assertTrue(visible != null);
+        assertEquals(Long.valueOf(0L), visible.getLastReadSeq());
+        assertEquals(Long.valueOf(14L), visible.getLastDeliveredSeq());
+        assertEquals(visible, adapter.fromJson(adapter.toJson(visible)));
+        assertEquals(visible, new ConversationMemberDto(
+                "u-2", "Lan", null, "https://cdn.example.test/lan.png", "MEMBER", 0L, 14L));
+        assertFalse(visible.equals(new ConversationMemberDto(
+                "u-2", "Lan", null, "https://cdn.example.test/lan.png", "MEMBER", 1L, 14L)));
+
+        ConversationMemberDto legacy = adapter.fromJson(
+                "{\"userId\":\"u-3\",\"displayName\":\"Old\"}");
+        assertTrue(legacy != null);
+        assertNull(legacy.getLastReadSeq());
+        assertNull(legacy.getLastDeliveredSeq());
+        assertEquals(new ConversationMemberDto("u-3", "Old", "MEMBER"),
+                new ConversationMemberDto("u-3", "Old", null, null, "MEMBER"));
+        assertEquals(legacy, adapter.fromJson(adapter.toJson(legacy)));
+
+        ConversationMemberDto explicitNull = adapter.fromJson(
+                "{\"userId\":\"u-4\",\"lastReadSeq\":null,\"lastDeliveredSeq\":null}");
+        assertTrue(explicitNull != null);
+        assertNull(explicitNull.getLastReadSeq());
+        assertNull(explicitNull.getLastDeliveredSeq());
+    }
+
+    @Test
     public void stompEnvelopeReencodesPayloadAndReadWatermark() throws Exception {
         WsEnvelope envelope = moshi.adapter(WsEnvelope.class).fromJson(
                 "{\"eventType\":\"MESSAGE_READ\",\"conversationId\":\"c-1\","

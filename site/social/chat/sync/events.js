@@ -1,3 +1,5 @@
+import { updateMemberWatermark } from '../domain/receipts.js';
+
 const TYPING_EXPIRE_MS = 4500;
 
 export function createChatEvents({
@@ -44,6 +46,20 @@ export function createChatEvents({
     if (convId === state.activeConversationId) renderThreadHeader();
   }
 
+  function applyMemberWatermark(convId, field, userId, upToSeq) {
+    const index = state.conversations.findIndex((c) => c && c.id === convId);
+    if (index === -1) return false;
+    const current = state.conversations[index];
+    const next = updateMemberWatermark(current, {
+      accountId: state.account?.id, userId, field, upToSeq,
+    });
+    if (next === current) return false;
+    const copy = [...state.conversations];
+    copy[index] = next;
+    state.conversations = copy;
+    return true;
+  }
+
   function handleEnvelope(envelope) {
     if (!state.enabled || !state.account || !envelope || !envelope.eventType) return;
     const convId = envelope.conversationId;
@@ -72,11 +88,14 @@ export function createChatEvents({
         break;
       case 'MESSAGE_READ':
         if (payload.userId && payload.userId !== state.account.id && Number.isFinite(payload.upToSeq)) {
+          let changed = false;
           const prev = readReceiptByConv.get(convId) || 0;
           if (payload.upToSeq > prev) {
             readReceiptByConv.set(convId, payload.upToSeq);
-            if (convId === state.activeConversationId) updateLastOwnReceiptInPlace(convId);
+            changed = true;
           }
+          if (applyMemberWatermark(convId, 'lastReadSeq', payload.userId, payload.upToSeq)) changed = true;
+          if (changed && convId === state.activeConversationId) updateLastOwnReceiptInPlace(convId);
         } else if (payload.userId === state.account.id && Number.isFinite(payload.upToSeq)) {
           const idx = state.conversations.findIndex((c) => c.id === convId);
           if (idx !== -1 && Number(state.conversations[idx].unreadCount || 0) > 0
@@ -95,11 +114,14 @@ export function createChatEvents({
         break;
       case 'MESSAGE_DELIVERED':
         if (payload.userId && payload.userId !== state.account.id && Number.isFinite(payload.upToSeq)) {
+          let changed = false;
           const prev = deliveredReceiptByConv.get(convId) || 0;
           if (payload.upToSeq > prev) {
             deliveredReceiptByConv.set(convId, payload.upToSeq);
-            if (convId === state.activeConversationId) updateLastOwnReceiptInPlace(convId);
+            changed = true;
           }
+          if (applyMemberWatermark(convId, 'lastDeliveredSeq', payload.userId, payload.upToSeq)) changed = true;
+          if (changed && convId === state.activeConversationId) updateLastOwnReceiptInPlace(convId);
         }
         break;
       case 'USER_TYPING':
