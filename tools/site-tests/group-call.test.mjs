@@ -4162,6 +4162,63 @@ test('mic gain changed during a pending microphone switch reaches the replacemen
   await flush();
 });
 
+test('mic gain raised again during graph teardown does not get lost on the raw track', async () => {
+  const Ctx = fakeAudioContext();
+  const micA = makeTrack('audio');
+  const peer = onePeer();
+  const gate = deferred();
+  const f = fixture({
+    audioContext: Ctx,
+    getMedia: async () => makeStream([micA]),
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return undefined;
+    },
+  });
+  await flush();
+  f.audioButton().onclick();
+  await flush();
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  await flush();
+  assert.equal(Ctx.instances.length, 1);
+  const first = Ctx.instances[0];
+  const sender = f.instances[0].senders[0];
+  assert.equal(sender.track, first.outputTrack);
+  const deliver = sender.replaceTrack.bind(sender);
+  sender.replaceTrack = async next => {
+    await gate.promise;
+    return deliver(next);
+  };
+
+  f.micGain().value = '100';
+  f.micGain().oninput();
+  await flush();
+  assert.equal(first.closed, false, 'teardown is waiting for the pending sender swap');
+  f.micGain().value = '150';
+  f.micGain().oninput();
+  await flush();
+  gate.resolve();
+  await flush();
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(Ctx.instances.length, 2, 'a new gain graph is built for the re-raised slider');
+  const second = Ctx.instances[1];
+  assert.equal(second.gain.gain.value, 1.5);
+  assert.equal(first.closed, true);
+  assert.equal(sender.track, second.outputTrack);
+  assert.equal(f.micGain().value, '150');
+  assert.equal(f.micGainOutput().textContent, '150%');
+  assert.equal(f.audioStatus().textContent, '');
+  assert.equal(f.dialog.open, true);
+  f.close();
+  await flush();
+});
+
 test('Web Audio resume that never settles times out and falls back to raw capture', async () => {
   const Ctx = fakeAudioContext({ startState: 'suspended', resumeHangs: true });
   const micA = makeTrack('audio');
@@ -4209,6 +4266,23 @@ test('microphone loss while the join request is pending fails safely and release
   assert.deepEqual(leave.body, { sessionId: 'late-seat' });
   assert.equal(f.opCount('poll'), 0);
   assert.equal(f.instances.length, 0);
+  f.close();
+  await flush();
+});
+
+test('an already-ended microphone at join fails locally without posting join or starting a lease timer', async () => {
+  const deadAudio = makeTrack('audio');
+  deadAudio.stop();
+  const f = fixture({ getMedia: async () => makeStream([deadAudio]) });
+  await flush();
+  assert.equal(f.opCount('join'), 0);
+  assert.equal(f.opCount('leave'), 0);
+  assert.equal(f.opCount('poll'), 0);
+  assert.equal(f.clock.pending, 0);
+  assert.equal(f.dialog.classList.contains('gc-failed'), true);
+  assert.equal(f.status(), 'Could not open the microphone or camera. Check your device and try again.');
+  assert.equal(f.leaveButton().lastElementChild.textContent, 'Close');
+  assert.equal(deadAudio.stopped, true);
   f.close();
   await flush();
 });

@@ -1898,15 +1898,17 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
   async function teardownMicGraphToRaw() {
     const graph = micGraph;
     if (!graph || !rawAudioTrack) return;
+    // Clear the active graph synchronously so a slider change during the swap
+    // await falls into the gainBusy/gainDirty path instead of updating a graph
+    // that is about to be disposed and leaving raw audio at the wrong gain.
+    micGraph = null;
     const oldOutgoing = outgoingAudioTrack;
     const raw = rawAudioTrack;
     await swapOutgoingTrack(oldOutgoing, raw);
     if (ended || closed) {
-      if (micGraph === graph) micGraph = null;
       try { graph.dispose(); } catch { /* ignore */ }
       return;
     }
-    micGraph = null;
     outgoingAudioTrack = raw;
     try { graph.dispose(); } catch { /* ignore */ }
     self.stream(local);
@@ -2332,6 +2334,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     rawAudioTrack = local.getAudioTracks()[0] || null;
     outgoingAudioTrack = rawAudioTrack;
     attachRawAudio(rawAudioTrack);
+    if (ended) return; // capture was already dead; fail() cleaned up without requesting a seat
     try {
       self.stream(local);
       self.showCamera(effectiveVideo);
