@@ -3,6 +3,7 @@ package com.nexachat.report.admin;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminMessageDisclosure;
 import com.nexachat.admin.AdminProperties;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -37,11 +38,11 @@ public class AdminReportEvidenceService {
 
     private final JdbcTemplate jdbc;
     private final AdminAuditService audit;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
     private final AdminProperties properties;
 
     public AdminReportEvidenceService(JdbcTemplate jdbc, AdminAuditService audit,
-                                      RateLimitService limits, AdminProperties properties) {
+                                      QuotaStore limits, AdminProperties properties) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.limits = limits;
@@ -81,9 +82,12 @@ public class AdminReportEvidenceService {
                     "A reason between 1 and 500 characters is required");
         }
         long perMinute = Math.max(1L, properties.reveal().perMinute());
-        if (!limits.tryConsume("report-evidence:" + actorId, perMinute, Duration.ofMinutes(1)).allowed()) {
+        RateLimitService.Consumption revealBudget = limits.tryConsume(
+                "admin:content-reveal:" + actorId, perMinute, Duration.ofMinutes(1));
+        if (!revealBudget.allowed()) {
             deny(actorId, claimedRole, reportId, purpose, ip, "rate-limited");
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many evidence requests");
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many evidence requests",
+                    Map.of("retryAfterSeconds", revealBudget.retryAfterSeconds()));
         }
         List<ReportTarget> targets = jdbc.query("""
                 SELECT target_type, target_id FROM reports WHERE id = ?

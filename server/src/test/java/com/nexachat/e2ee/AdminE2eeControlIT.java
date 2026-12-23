@@ -713,6 +713,7 @@ class AdminE2eeControlIT {
 
         MvcResult revokeAllRes = mockMvc.perform(post("/api/v1/admin/e2ee/users/" + dave.id() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Account compromise"))))
                 .andExpect(status().isOk())
@@ -750,6 +751,7 @@ class AdminE2eeControlIT {
         // Repeat is idempotent: zero active devices, no provenance overwrite.
         mockMvc.perform(post("/api/v1/admin/e2ee/users/" + dave.id() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Again"))))
                 .andExpect(status().isOk())
@@ -763,24 +765,28 @@ class AdminE2eeControlIT {
 
         mockMvc.perform(post("/api/v1/admin/e2ee/users/" + UUID.randomUUID() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "Unknown user"))))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("USER_NOT_FOUND"));
         mockMvc.perform(post("/api/v1/admin/e2ee/users/" + dave.id() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "   "))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         mockMvc.perform(post("/api/v1/admin/e2ee/users/" + dave.id() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "bad\u0000reason"))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         mockMvc.perform(post("/api/v1/admin/e2ee/users/" + dave.id() + "/revoke-all")
                         .header("Authorization", "Bearer " + admin.token())
+                        .header("X-Admin-Step-Up", stepUp(admin))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("reason", "x".repeat(501)))))
                 .andExpect(status().isBadRequest())

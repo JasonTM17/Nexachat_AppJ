@@ -2,6 +2,7 @@ package com.nexachat.report.admin;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nexachat.admin.AdminGuard;
+import com.nexachat.admin.AdminStepUpService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -42,13 +43,16 @@ public class AdminSafetyReportController {
 
     private final AdminSafetyReportService service;
     private final AdminReportEvidenceService evidenceService;
+    private final AdminStepUpService stepUpService;
     private final ClientIpResolver clientIpResolver;
 
     public AdminSafetyReportController(AdminSafetyReportService service,
                                        AdminReportEvidenceService evidenceService,
+                                       AdminStepUpService stepUpService,
                                        ClientIpResolver clientIpResolver) {
         this.service = service;
         this.evidenceService = evidenceService;
+        this.stepUpService = stepUpService;
         this.clientIpResolver = clientIpResolver;
     }
 
@@ -176,7 +180,8 @@ public class AdminSafetyReportController {
     public ResponseEntity<AdminReportEvidenceService.Evidence> evidence(
             @PathVariable UUID reportId, @Valid @RequestBody EvidenceRequest body,
             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireAdmin();
+        stepUpService.require(request, actor, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
         AdminReportEvidenceService.Evidence evidence = evidenceService.viewEvidence(actor,
                 AdminGuard.role(), reportId, body.purpose(), body.reason(),
                 clientIpResolver.rateLimitClientIp(request));

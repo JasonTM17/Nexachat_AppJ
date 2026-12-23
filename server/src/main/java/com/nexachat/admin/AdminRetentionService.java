@@ -1,5 +1,6 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -53,12 +54,12 @@ public class AdminRetentionService {
     private final JdbcTemplate jdbc;
     private final ObjectProvider<RetentionJobRunner> runnerProvider;
     private final AdminAuditService audit;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
 
     public AdminRetentionService(JdbcTemplate jdbc,
                                  ObjectProvider<RetentionJobRunner> runnerProvider,
                                  AdminAuditService audit,
-                                 RateLimitService limits) {
+                                 QuotaStore limits) {
         this.jdbc = jdbc;
         this.runnerProvider = runnerProvider;
         this.audit = audit;

@@ -3,6 +3,7 @@ package com.nexachat.admin;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -56,19 +57,19 @@ public class AdminNotificationService {
     private final JdbcTemplate jdbc;
     private final FcmGateway fcmGateway;
     private final AdminAuditService audit;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
     private final ObjectMapper objectMapper;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public AdminNotificationService(JdbcTemplate jdbc, FcmGateway fcmGateway,
-                                    AdminAuditService audit, RateLimitService limits,
+                                    AdminAuditService audit, QuotaStore limits,
                                     ObjectMapper objectMapper) {
         this(jdbc, fcmGateway, audit, limits, objectMapper, null);
     }
 
     @Autowired
     public AdminNotificationService(JdbcTemplate jdbc, FcmGateway fcmGateway,
-                                    AdminAuditService audit, RateLimitService limits,
+                                    AdminAuditService audit, QuotaStore limits,
                                     ObjectMapper objectMapper,
                                     ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.jdbc = jdbc;

@@ -655,12 +655,14 @@ class ReportWorkflowIT extends FeatureItSupport {
                   AND detail::text NOT LIKE ?
                 """, moderator.id(), reportId.toString(), "%" + plaintext + "%")).isOne();
 
-        postAs(admin, path, Map.of("purpose", "OTHER", "reason", "Review"))
+        postAsWithStepUp(admin, path, Map.of("purpose", "OTHER", "reason", "Review"),
+                "CONTENT_REVEAL")
                 .andExpect(status().isBadRequest());
-        postAs(admin, path, Map.of("purpose", "HARASSMENT", "reason", "  "))
+        postAsWithStepUp(admin, path, Map.of("purpose", "HARASSMENT", "reason", "  "),
+                "CONTENT_REVEAL")
                 .andExpect(status().isBadRequest());
 
-        JsonNode evidence = json(postAs(admin, path, payload)
+        JsonNode evidence = json(postAsWithStepUp(admin, path, payload, "CONTENT_REVEAL")
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store"))));
         assertThat(evidence.path("content").asText()).isEqualTo(plaintext);
@@ -682,7 +684,8 @@ class ReportWorkflowIT extends FeatureItSupport {
 
         // Non-MESSAGE targets and missing reports never disclose content.
         UUID userReport = insertSafetyReport(reporter.id(), "USER", sender.id(), "OPEN");
-        postAs(admin, "/api/v1/admin/reports/" + userReport + "/evidence", payload)
+        postAsWithStepUp(admin, "/api/v1/admin/reports/" + userReport + "/evidence", payload,
+                "CONTENT_REVEAL")
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
         assertThat(countRows("""
@@ -695,10 +698,12 @@ class ReportWorkflowIT extends FeatureItSupport {
                                      note_author_id, note_revision)
                 VALUES (?, 'NOTE', ?, 'SPAM', ?, 1) RETURNING id
                 """, UUID.class, reporter.id(), UUID.randomUUID(), sender.id());
-        postAs(admin, "/api/v1/admin/reports/" + feedReport + "/evidence", payload)
+        postAsWithStepUp(admin, "/api/v1/admin/reports/" + feedReport + "/evidence", payload,
+                "CONTENT_REVEAL")
                 .andExpect(status().isForbidden());
         UUID missing = UUID.randomUUID();
-        postAs(admin, "/api/v1/admin/reports/" + missing + "/evidence", payload)
+        postAsWithStepUp(admin, "/api/v1/admin/reports/" + missing + "/evidence", payload,
+                "CONTENT_REVEAL")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("NOT_FOUND"));
 
@@ -720,7 +725,7 @@ class ReportWorkflowIT extends FeatureItSupport {
                 default -> throw new IllegalStateException("unexpected probe " + i);
             }
             int expectedDenials = i + 1;
-            postAs(admin, path, payload)
+            postAsWithStepUp(admin, path, payload, "CONTENT_REVEAL")
                     .andExpect(status().isForbidden())
                     .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
             assertThat(countRows("""
@@ -757,9 +762,9 @@ class ReportWorkflowIT extends FeatureItSupport {
         String path = "/api/v1/admin/reports/" + reportId + "/evidence";
         Map<String, Object> payload = Map.of("purpose", "SECURITY", "reason", "Repeated review");
         for (int i = 0; i < 10; i++) {
-            postAs(admin, path, payload).andExpect(status().isOk());
+            postAsWithStepUp(admin, path, payload, "CONTENT_REVEAL").andExpect(status().isOk());
         }
-        postAs(admin, path, payload)
+        postAsWithStepUp(admin, path, payload, "CONTENT_REVEAL")
                 .andExpect(status().isTooManyRequests())
                 .andExpect(jsonPath("$.error.code").value("RATE_LIMITED"));
         assertThat(countRows("""

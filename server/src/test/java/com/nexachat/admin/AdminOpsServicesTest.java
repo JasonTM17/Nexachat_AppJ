@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -35,7 +36,7 @@ class AdminOpsServicesTest {
 
     private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
-    private final RateLimitService limits = mock(RateLimitService.class);
+    private final QuotaStore limits = mock(QuotaStore.class);
     private final ObjectMapper mapper = new ObjectMapper();
     private final UUID actor = UUID.randomUUID();
     private final UUID target = UUID.randomUUID();

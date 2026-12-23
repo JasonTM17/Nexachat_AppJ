@@ -1,6 +1,7 @@
 package com.nexachat.admin;
 
 import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.TokenService;
 import com.nexachat.common.error.ApiErrorCode;
@@ -38,7 +39,7 @@ class AdminBulkUserServiceTest {
     private final StompRevocationFence fence = mock(StompRevocationFence.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
     private final ApplicationEventPublisher events = mock(ApplicationEventPublisher.class);
-    private final RateLimitService limits = mock(RateLimitService.class);
+    private final QuotaStore limits = mock(QuotaStore.class);
     private final AdminBulkUserService service = new AdminBulkUserService(
             jdbc, users, tokens, revocation, fence, audit, events, limits);
     private final UUID actor = UUID.randomUUID();

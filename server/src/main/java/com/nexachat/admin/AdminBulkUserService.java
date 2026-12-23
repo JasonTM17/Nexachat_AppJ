@@ -2,6 +2,7 @@ package com.nexachat.admin;
 
 import com.nexachat.auth.AccessTokenRevocationService;
 import com.nexachat.auth.AccessTokenValidityChangedEvent;
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.auth.TokenService;
 import com.nexachat.common.TextTruncation;
@@ -63,7 +64,7 @@ public class AdminBulkUserService {
     private final StompRevocationFence revocationFence;
     private final AdminAuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
-    private final RateLimitService limits;
+    private final QuotaStore limits;
 
     public AdminBulkUserService(JdbcTemplate jdbcTemplate,
                                 UserRepository userRepository,
@@ -72,7 +73,7 @@ public class AdminBulkUserService {
                                 StompRevocationFence revocationFence,
                                 AdminAuditService auditService,
                                 ApplicationEventPublisher eventPublisher,
-                                RateLimitService limits) {
+                                QuotaStore limits) {
         this.jdbcTemplate = jdbcTemplate;
         this.userRepository = userRepository;
         this.tokenService = tokenService;
