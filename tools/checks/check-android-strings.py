@@ -40,6 +40,7 @@ IDENTICAL_LOCALE_ALLOWLIST = frozenset(
         "sign_in_method_google",
         "cd_contact_row",
         "cd_contact_row_name_only",
+        "bot_delivery_mode_webhook",
     }
 )
 
