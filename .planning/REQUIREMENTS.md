@@ -57,7 +57,7 @@ Phase 2 implementation and automated evidence are complete. Independent verifica
 - [x] **BF-01**: Human owners register uniquely named dynamic bots with persistent profiles and receive high-entropy one-time bot credentials; owner access is isolated.
 - [x] **BF-02**: Bot tokens are hashed, bot-API-only and non-cacheable; owners rotate/revoke tokens and remove bots with current-credential and lifecycle enforcement.
 - [x] **BF-03**: Owners configure validated persistent slash commands; dynamic catalog/help/suggestions/routing use the same current definitions and preserve built-ins.
-- [ ] **BF-04**: Eligible installed-bot commands atomically enqueue durable ordered updates with source messages; retries/recursion/visibility changes are enforced.
+- [x] **BF-04**: Eligible installed-bot commands atomically enqueue durable ordered updates with source messages; retries/recursion/visibility changes are enforced.
 - [ ] **BF-05**: External bots poll with bounded timeout/limits, monotonic IDs, offset acknowledgement and exclusive-consumer/mode semantics.
 - [ ] **BF-06**: Webhook configuration/status/removal and optional queue cleanup work; durable fenced leases, retries/backoff and bounded secure public HTTPS delivery handle failures/restarts.
 - [ ] **BF-07**: Bot sendMessage creates attributed durable normal chat replies with idempotency, valid references, current installation/privacy/E2EE guards and no human roster/read/streak privileges.

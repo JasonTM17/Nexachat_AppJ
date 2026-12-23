@@ -3,14 +3,14 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-stopped_at: Completed 03-04-PLAN.md
-last_updated: "2026-12-23T05:48:37.643Z"
+stopped_at: Completed 03-05-PLAN.md
+last_updated: "2026-12-23T06:18:17.033Z"
 last_activity: 2026-12-22 -- Phase 03 execution started
 progress:
   total_phases: 3
   completed_phases: 0
   total_plans: 30
-  completed_plans: 13
+  completed_plans: 14
   percent: 0
 ---
 
@@ -26,7 +26,7 @@ See: .planning/PROJECT.md (updated 2026-12-22)
 ## Current Position
 
 Phase: 03 (botfather-and-external-bot-delivery) — EXECUTING
-Plan: 5 of 19
+Plan: 6 of 19
 Status: Ready to execute
 Last activity: 2026-12-22 -- Phase 03 execution started
 
@@ -55,6 +55,8 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 - [Phase 03]: Isolate /api/v1/bot-api on an @Order(1) chain accepting only X-NexaChat-Bot-Token, re-checking current digest/generation/owner state per request.
 - [Phase 03]: Validate strict JSON constraints in a tree pass before DTO binding so depth/string/trailing violations report VALIDATION_FAILED ahead of unknown-field UNSUPPORTED_FIELD.
 - [Phase 03]: Bind owner keyset cursor timestamps as OffsetDateTime UTC timestamptz because PostgreSQL JDBC cannot infer a type for java.time.Instant.
+- [Phase 03]: Keep the legacy /api/v1/bots array shape while adding query-bound keyset /api/v1/bots/discover and complete installed metadata; cursor drift maps to 400 VALIDATION_FAILED.
+- [Phase 03]: Authoritative slash routing resolves builtin/external/SYSTEM notice/none from current commands; ambiguity is deterministic and never fans out or impersonates.
 
 ### Roadmap Evolution
 
@@ -65,20 +67,20 @@ Phase acceptance: 1/3 verified; Phase 2 UAT pending and Phase 3 planning approve
 
 Run the two device acceptance groups in `.planning/phases/02-bots-slash-commands/02-UAT.md` with `$gsd-verify-work 2` when a device/emulator is available.
 
-Phase 3 execution has not started, per the user's planning-only instruction. Its future real-DB/HTTPS/Android gates and device acceptance are defined in the approved plans. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
+Phase 3 execution in progress: plans 03-01..03-05 complete with focused gates; plans 03-06..03-19 pending. Entry point: `.planning/phases/03-botfather-and-external-bot-delivery/03-PLANNING-SUMMARY.md`.
 
 ### Blockers/Concerns
 
 - No connected Android device, emulator or AVD; no runtime layout/keyboard/font/TalkBack/DPAD/restoration certification.
 - Independent original evidence confirms 176 tests; an additional 64 relationship tests retain prior reported status only. Earlier combined Maven native-memory failure recovered with bounded targeted forks; no full-lifecycle success claim.
-- Owned Phase 2 PostgreSQL test container was removed after exact ID/name/task-label validation. Java 23, Gradle and Android SDK are verified; the Phase 2 debug APK is ready. No Phase 3 database/container, application tests, build or APK has been produced.
+- Owned Phase 2 PostgreSQL test container was removed after exact ID/name/task-label validation. Java 23, Gradle and Android SDK are verified; the Phase 2 debug APK is ready. Phase 3 uses the owned disposable PostgreSQL 16 container `nexachat-botfather-03-pg` at 127.0.0.1:55448 (`nexachat_test`); Phase 3 Android build/APK and runtime gates are still pending.
 - Review-fix source is integrated, but automatic approval review rejected recursive temporary-directory cleanup twice (`blocked by policy`) after a Windows long-path failure. The deregistered directory, recovery branch and uncommitted sentinel are retained; no rejected deletion was circumvented.
 - Eleven initial user file changes and both preexisting untracked E2EE files remain preserved and uncommitted.
 
 ## Session Continuity
 
-Last session: 2026-12-23T05:48:37.607Z
-Stopped at: Completed 03-04-PLAN.md
+Last session: 2026-12-23T06:18:17.020Z
+Stopped at: Completed 03-05-PLAN.md
 Resume file: None
 
 ## Performance Metrics
@@ -86,3 +88,4 @@ Resume file: None
 | Phase | Plan | Duration | Notes |
 |-------|------|----------|-------|
 | Phase 03 P04 | 5h43m | 2 tasks | 14 files |
+| Phase 03 P05 | 25m | 2 tasks | 7 files |
