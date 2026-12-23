@@ -259,13 +259,13 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void submitQuestion() {
-        if (viewModel == null || !viewModel.canStartQuestion()) return;
-        if (binding != null) {
-            InputMethodManager inputMethod = (InputMethodManager)
-                    requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-            if (inputMethod != null) {
-                inputMethod.hideSoftInputFromWindow(binding.askQuestion.getWindowToken(), 0);
-            }
+        if (viewModel == null || binding == null || !viewModel.canStartQuestion()) return;
+        CharSequence raw = binding.askQuestion.getText();
+        if (raw == null || raw.toString().trim().isEmpty()) return;
+        InputMethodManager inputMethod = (InputMethodManager)
+                requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (inputMethod != null) {
+            inputMethod.hideSoftInputFromWindow(binding.askQuestion.getWindowToken(), 0);
         }
         viewModel.submit();
     }
