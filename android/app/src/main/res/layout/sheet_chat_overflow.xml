@@ -31,7 +31,7 @@
             android:id="@+id/chatMenuClose"
             android:layout_width="@dimen/min_touch_target"
             android:layout_height="@dimen/min_touch_target"
-            android:background="?attr/selectableItemBackgroundBorderless"
+            android:background="?attr/selectableItemBackground"
             android:contentDescription="@string/cd_close"
             android:padding="@dimen/space_inset"
             android:src="@drawable/ic_close"
