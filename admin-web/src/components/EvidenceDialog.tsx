@@ -7,8 +7,8 @@ import {
   type EvidencePurpose,
   type ReportEvidence,
 } from '../api';
-import { useI18n } from '../i18n';
-import { useApiErrorMessage, useModalLayer } from './ui';
+import { useI18n, type StringKey } from '../i18n';
+import { fmtTime, useApiErrorMessage, useModalLayer } from './ui';
 
 const MAX_REASON = 500;
 
@@ -26,6 +26,11 @@ export function EvidenceDialog({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const purposeLabel = (value: string): string => {
+    const key = `evidence.purpose.${value}` as StringKey;
+    const label = t(key);
+    return label === key ? value : label;
+  };
   const formatError = useApiErrorMessage();
   const dialogRef = useRef<HTMLDivElement>(null);
   const purposeRef = useRef<HTMLSelectElement>(null);
@@ -125,11 +130,11 @@ export function EvidenceDialog({
             <dl className="evidence-meta">
               <div>
                 <dt>{t('evidence.purpose')}</dt>
-                <dd>{evidence.purpose}</dd>
+                <dd>{purposeLabel(evidence.purpose)}</dd>
               </div>
               <div>
                 <dt>{t('evidence.expiresAt')}</dt>
-                <dd>{fmtTimeSafe(evidence.expiresAt)}</dd>
+                <dd>{fmtTime(evidence.expiresAt)}</dd>
               </div>
             </dl>
             <pre className="snippet evidence-content" dir="auto">{evidence.content}</pre>
@@ -159,7 +164,7 @@ export function EvidenceDialog({
               >
                 <option value="">{t('evidence.purpose.placeholder')}</option>
                 {EVIDENCE_PURPOSES.map((value) => (
-                  <option key={value} value={value}>{value}</option>
+                  <option key={value} value={value}>{purposeLabel(value)}</option>
                 ))}
               </select>
               {purposeError && (
@@ -206,7 +211,3 @@ export function EvidenceDialog({
   );
 }
 
-function fmtTimeSafe(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString();
-}

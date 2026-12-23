@@ -478,7 +478,7 @@ describe('ReportsPage workflow', () => {
     await waitFor(() => expect(evidenceCalls()).toBe(1));
     expect(await within(dialog).findByText('secret evidence body')).toBeInTheDocument();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Sensitive content');
-    expect(within(dialog).getByText('FRAUD')).toBeInTheDocument();
+    expect(within(dialog).getByText('Fraud')).toBeInTheDocument();
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/reports/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa/evidence', {
       method: 'POST',
       body: { purpose: 'FRAUD', reason: 'fraud investigation' },

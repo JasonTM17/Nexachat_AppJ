@@ -24,6 +24,16 @@ const announcement = (over: Partial<SocialAnnouncement> = {}): SocialAnnouncemen
   ...over,
 });
 
+const EMPTY_EMAIL_STATUS = {
+  mailAvailable: false,
+  autoReleaseEmailEnabled: false,
+  eligibleRecipientCount: 0,
+  emailAnnouncedVersionCode: 0,
+  emailAnnouncedAt: null,
+  currentAppUpdate: null,
+  history: [],
+};
+
 const socialState = (over: Partial<SocialAdminState> = {}): SocialAdminState => ({
   revision: 1,
   webEnabled: false,
@@ -48,6 +58,9 @@ function stubRoutes(options: {
     if (path === '/api/v1/admin/social/settings' && (!opts || opts.method === undefined)) {
       if (options.getError) return Promise.reject(options.getError);
       return Promise.resolve(current);
+    }
+    if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+      return Promise.resolve(EMPTY_EMAIL_STATUS);
     }
     return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
   });
@@ -120,6 +133,9 @@ describe('SocialPage', () => {
         return fail
           ? Promise.reject(new ApiException(500, 'SERVER_ERROR', 'boom'))
           : Promise.resolve(socialState({ webEnabled: true }));
+      }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return Promise.resolve(EMPTY_EMAIL_STATUS);
       }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
     });
@@ -639,6 +655,9 @@ describe('SocialPage', () => {
           resolvePut = resolve;
         });
       }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return Promise.resolve(EMPTY_EMAIL_STATUS);
+      }
       return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
     });
     renderPage();
@@ -753,5 +772,88 @@ describe('SocialPage', () => {
         }),
       ),
     );
+  });
+
+  it('requires explicit force resend confirmation when the current version was already emailed', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'staff-1', role: 'ADMIN', displayName: 'Admin QA' });
+      }
+      if (path === '/api/v1/admin/social/settings' && (!opts?.method || opts.method === 'GET')) {
+        return Promise.resolve(socialState({ revision: 3, draft: announcement() }));
+      }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return Promise.resolve({
+          ...EMPTY_EMAIL_STATUS,
+          mailAvailable: true,
+          eligibleRecipientCount: 5,
+          emailAnnouncedVersionCode: 1002103,
+          emailAnnouncedAt: '2026-12-23T10:00:00Z',
+          currentAppUpdate: {
+            latestVersionCode: 1002103,
+            latestVersionName: '1.2.103',
+            minSupportedVersionCode: 1002050,
+            releasedAt: '2026-12-23T11:00:00Z',
+            gracePeriodDays: 15,
+            apkUrl: 'https://example.test/app.apk',
+            sha256: 'a'.repeat(64),
+            releaseNotes: '',
+          },
+        });
+      }
+      if (path === '/api/v1/admin/social/settings/email-broadcasts/release' && opts?.method === 'POST') {
+        return Promise.resolve({ accepted: true, versionCode: 1002103, versionName: '1.2.103', alreadyAnnounced: false });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+
+    renderPage();
+
+    await screen.findByRole('heading', { name: 'Release email notifications' });
+    await user.click(screen.getByRole('button', { name: 'Broadcast current release' }));
+    const dialog = screen.getByRole('alertdialog', { name: 'Email all verified users about this release?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+    expect(confirm).toBeDisabled();
+    const checkbox = within(dialog).getByRole('checkbox');
+    expect(checkbox).not.toBeChecked();
+
+    await user.click(checkbox);
+    expect(confirm).toBeEnabled();
+    await user.click(confirm);
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith(
+        '/api/v1/admin/social/settings/email-broadcasts/release',
+        expect.objectContaining({ method: 'POST', body: { force: true } }),
+      ),
+    );
+  });
+
+  it('surfaces a retryable error when the email broadcast status fails to load', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'staff-1', role: 'ADMIN', displayName: 'Admin QA' });
+      }
+      if (path === '/api/v1/admin/social/settings' && (!opts?.method || opts.method === 'GET')) {
+        return Promise.resolve(socialState());
+      }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return fail
+          ? Promise.reject(new ApiException(503, 'UNAVAILABLE', 'mail status down'))
+          : Promise.resolve(EMPTY_EMAIL_STATUS);
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
+    fail = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Release email notifications' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

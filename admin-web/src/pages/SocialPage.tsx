@@ -67,6 +67,7 @@ export default function SocialPage() {
   const [sendEmailOnPublish, setSendEmailOnPublish] = useState(true);
   const [emailCategory, setEmailCategory] = useState<CategoryChoice>('AUTO');
   const [emailStatus, setEmailStatus] = useState<EmailBroadcastStatus | null>(null);
+  const [emailError, setEmailError] = useState<unknown>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   const [forceResend, setForceResend] = useState(false);
   // The preview language is shareable; the draft itself never goes in the URL.
@@ -77,6 +78,7 @@ export default function SocialPage() {
   const [pendingBusy, setPendingBusy] = useState(false);
 
   const refreshRequest = useRef(0);
+  const emailRequest = useRef(0);
   const conflictBaseline = useRef<SocialAdminState | null>(null);
   const stateRef = useRef<SocialAdminState | null>(null);
 
@@ -103,14 +105,17 @@ export default function SocialPage() {
   // mutation baseline it carries admin intent and is kept; untouched fields
   // adopt the authoritative server value so the console never drifts stale.
   const loadEmailStatus = useCallback(() => {
+    const request = ++emailRequest.current;
+    setEmailError(null);
     api<EmailBroadcastStatus>('/api/v1/admin/social/settings/email-broadcasts?limit=10')
       .then((next) => {
+        if (request !== emailRequest.current) return;
         if (next && typeof next === 'object' && 'mailAvailable' in next) {
           setEmailStatus(next);
         }
       })
-      .catch(() => {
-        // Keep the primary Social settings console usable even if telemetry fails.
+      .catch((error) => {
+        if (request === emailRequest.current) setEmailError(error ?? true);
       });
   }, []);
 
@@ -159,6 +164,7 @@ export default function SocialPage() {
     if (!sessionLoading && isAdmin) load();
     return () => {
       refreshRequest.current += 1;
+      emailRequest.current += 1;
     };
   }, [sessionLoading, isAdmin, load]);
 
@@ -336,6 +342,10 @@ export default function SocialPage() {
       default: return status;
     }
   };
+  const broadcastAlready = Boolean(
+    emailStatus?.currentAppUpdate
+    && emailStatus.emailAnnouncedVersionCode >= emailStatus.currentAppUpdate.latestVersionCode,
+  );
   const savedDraft = state.draft ?? EMPTY_DRAFT;
   const draftDirty = (
     draftForm.titleVi.trim() !== savedDraft.titleVi.trim()
@@ -361,6 +371,14 @@ export default function SocialPage() {
           <div className="social-banner is-error" role="alert">
             <span>{formatError(loadError)}</span>{' '}
             <button type="button" className="btn ghost sm" onClick={load} disabled={settingsBusy}>
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
+        {emailError !== null && (
+          <div className="social-banner is-error" role="alert">
+            <span>{formatError(emailError)}</span>{' '}
+            <button type="button" className="btn ghost sm" onClick={loadEmailStatus} disabled={settingsBusy}>
               {t('common.retry')}
             </button>
           </div>
@@ -658,9 +676,7 @@ export default function SocialPage() {
                     className="btn primary"
                     disabled={settingsBusy || !emailStatus.mailAvailable}
                     onClick={() => {
-                      const already = emailStatus.emailAnnouncedVersionCode
-                        >= emailStatus.currentAppUpdate!.latestVersionCode;
-                      setForceResend(already);
+                      setForceResend(false);
                       setPending({ kind: 'releaseBroadcast' });
                     }}
                   >
@@ -739,6 +755,7 @@ export default function SocialPage() {
           confirmDanger={pending.kind === 'unpublish' || (pending.kind === 'flags'
             && state.shortVideosVisible === true && pending.shortVideosVisible === false)}
           busy={settingsBusy}
+          confirmDisabled={pending.kind === 'releaseBroadcast' && broadcastAlready && !forceResend}
           onConfirm={() => void runPending()}
           onCancel={() => setPending(null)}
         >
@@ -762,8 +779,7 @@ export default function SocialPage() {
                   count: emailStatus.eligibleRecipientCount,
                 })}
               </p>
-              {emailStatus.emailAnnouncedVersionCode
-                >= emailStatus.currentAppUpdate.latestVersionCode && (
+              {broadcastAlready && (
                 <label className="check-row" style={{ marginTop: 10 }}>
                   <input
                     type="checkbox"
