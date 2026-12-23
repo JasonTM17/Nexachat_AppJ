@@ -695,26 +695,26 @@ export default function SocialPage() {
               {emailStatus.history.length === 0 ? (
                 <p className="state-hint">{t('social.email.historyEmpty')}</p>
               ) : (
-                <div className="table-wrap">
+                <div className="table-wrap responsive-cards">
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>{t('social.email.colSource')}</th>
-                        <th>{t('social.email.colKey')}</th>
-                        <th>{t('social.email.colCategory')}</th>
-                        <th>{t('social.email.colStatus')}</th>
-                        <th>{t('social.email.colCounts')}</th>
-                        <th>{t('social.email.colFailed')}</th>
-                        <th>{t('social.email.colStarted')}</th>
+                        <th scope="col">{t('social.email.colSource')}</th>
+                        <th scope="col">{t('social.email.colKey')}</th>
+                        <th scope="col">{t('social.email.colCategory')}</th>
+                        <th scope="col">{t('social.email.colStatus')}</th>
+                        <th scope="col">{t('social.email.colCounts')}</th>
+                        <th scope="col">{t('social.email.colFailed')}</th>
+                        <th scope="col">{t('social.email.colStarted')}</th>
                       </tr>
                     </thead>
                     <tbody>
                       {emailStatus.history.map((row) => (
-                        <tr key={row.id}>
-                          <td>{sourceLabel(row.sourceType)}</td>
-                          <td><code>{row.releaseKey}</code></td>
-                          <td>{row.category}</td>
-                          <td>
+                        <tr key={row.id} className="plain">
+                          <td data-label={t('social.email.colSource')}>{sourceLabel(row.sourceType)}</td>
+                          <td data-label={t('social.email.colKey')}><code>{row.releaseKey}</code></td>
+                          <td data-label={t('social.email.colCategory')}>{row.category}</td>
+                          <td data-label={t('social.email.colStatus')}>
                             <Chip
                               tone={
                                 row.status === 'COMPLETED'
@@ -727,9 +727,9 @@ export default function SocialPage() {
                               {statusLabel(row.status)}
                             </Chip>
                           </td>
-                          <td>{row.sentCount} / {row.totalCount}</td>
-                          <td>{row.failedCount}</td>
-                          <td>{fmtTime(row.startedAt)}</td>
+                          <td data-label={t('social.email.colCounts')}>{row.sentCount} / {row.totalCount}</td>
+                          <td data-label={t('social.email.colFailed')}>{row.failedCount}</td>
+                          <td data-label={t('social.email.colStarted')}>{fmtTime(row.startedAt)}</td>
                         </tr>
                       ))}
                     </tbody>

@@ -216,7 +216,7 @@ export function AdminSystemTools() {
           history.length === 0 ? (
             <p className="muted meta-copy">{t('system.notify.historyEmpty')}</p>
           ) : (
-            <div className="table-wrap">
+            <div className="table-wrap responsive-cards">
               <table>
                 <thead>
                   <tr>
@@ -230,15 +230,15 @@ export function AdminSystemTools() {
                 <tbody>
                   {history.map((row) => (
                     <tr className="plain" key={row.id}>
-                      <td className="col-time">{fmtTime(row.createdAt)}</td>
-                      <td><Chip>{row.status}</Chip></td>
-                      <td className="mono micro-copy">{row.targetUserId ?? '—'}</td>
-                      <td>
+                      <td data-label={t('audit.col.time')} className="col-time">{fmtTime(row.createdAt)}</td>
+                      <td data-label={t('system.notify.status')}><Chip>{row.status}</Chip></td>
+                      <td data-label={t('system.notify.recipient')} className="mono micro-copy">{row.targetUserId ?? '-'}</td>
+                      <td data-label={t('system.notify.pushTitle')}>
                         <div>{row.title}</div>
                         <div className="muted micro-copy">{row.body}</div>
                         {row.reason && <div className="muted micro-copy">{row.reason}</div>}
                       </td>
-                      <td className="meta-copy">
+                      <td data-label={t('system.notify.delivery')} className="meta-copy">
                         {row.acceptedCount}/{row.deviceCount}
                       </td>
                     </tr>
@@ -275,7 +275,7 @@ export function AdminSystemTools() {
               {preview.readOnly ? ` · ${t('system.retention.readOnly')}` : ''}
             </p>
             <p className="muted meta-copy">{preview.note}</p>
-            <div className="table-wrap">
+            <div className="table-wrap responsive-cards">
               <table>
                 <thead>
                   <tr>
@@ -288,14 +288,14 @@ export function AdminSystemTools() {
                 <tbody>
                   {preview.jobs.map((job) => (
                     <tr className="plain" key={job.job}>
-                      <td>{job.job}</td>
-                      <td className="mono micro-copy">{job.table}</td>
-                      <td>
+                      <td data-label={t('system.retention.job')}>{job.job}</td>
+                      <td data-label={t('system.retention.table')} className="mono micro-copy">{job.table}</td>
+                      <td data-label={t('system.retention.enabled')}>
                         <Chip tone={job.enabled ? 'success' : 'low'}>
                           {t(job.enabled ? 'common.on' : 'common.off')}
                         </Chip>
                       </td>
-                      <td className="meta-copy">
+                      <td data-label={t('system.retention.eligible')} className="meta-copy">
                         {fmtNum(job.eligibleRows)}
                         {job.error && <div className="form-error">{job.error}</div>}
                       </td>

@@ -783,4 +783,26 @@ test.describe('feed moderation', () => {
     await dialog.getByRole('button', { name: 'Hủy' }).click();
     await expect(dialog).toHaveCount(0);
   });
+
+  test('mobile queue exposes labelled 44px bulk checkbox targets', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await mockAdmin(page);
+    await page.goto('/feed');
+    await expect(row(page, SPAM_TEXT)).toBeVisible();
+
+    const selectAll = page.locator('.select-cards thead label.check-hit');
+    await expect(selectAll).toBeVisible();
+    await expect(selectAll.locator('span')).toHaveText('Select all');
+    const selectAllBox = await selectAll.boundingBox();
+    expect(selectAllBox).not.toBeNull();
+    expect(selectAllBox!.height).toBeGreaterThanOrEqual(44);
+
+    const rowHit = page.locator('.select-cards tbody label.check-hit').first();
+    await expect(rowHit).toBeVisible();
+    await expect(rowHit.locator('span')).toHaveText('Select');
+    const rowBox = await rowHit.boundingBox();
+    expect(rowBox).not.toBeNull();
+    expect(rowBox!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
 });
