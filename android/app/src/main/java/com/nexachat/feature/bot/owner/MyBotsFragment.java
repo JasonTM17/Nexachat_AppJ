@@ -64,9 +64,11 @@ public final class MyBotsFragment extends Fragment {
         binding.myBotsLoadMoreButton.setOnClickListener(v -> {
             if (viewModel != null) viewModel.loadMore();
         });
-        // Task 1 renders Create as disabled; Task 2 activates the real sheet flow.
-        binding.myBotsCreateButton.setEnabled(false);
-        binding.myBotsCreateButton.setOnClickListener(null);
+        binding.myBotsCreateButton.setOnClickListener(v -> {
+            if (viewModel == null || !isAdded()) return;
+            if (!canCreate(viewModel.getCurrentState())) return;
+            NavHostFragment.findNavController(this).navigate(R.id.action_myBots_to_botCreate);
+        });
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         render(viewModel.getCurrentState());
     }
@@ -121,6 +123,7 @@ public final class MyBotsFragment extends Fragment {
                 !loading && !hasError && !bots.isEmpty() && state.getNextCursor() != null
                         ? View.VISIBLE : View.GONE);
         binding.myBotsLoadMoreButton.setEnabled(!loading);
+        binding.myBotsCreateButton.setEnabled(canCreate(state));
         adapter.submitBots(bots);
 
         if (state.isSessionActive() && !initialListRequested) {
@@ -132,6 +135,19 @@ public final class MyBotsFragment extends Fragment {
                 viewModel.refreshList();
             }
         }
+    }
+
+    /**
+     * Current admission for opening the create sheet: active session, no
+     * pending mutation and no unresolved uncertain create. Initial list loading
+     * also keeps mutations closed.
+     */
+    private static boolean canCreate(@Nullable MyBotsViewModel.State state) {
+        return state != null && state.isSessionActive()
+                && state.getPendingMutation() == null
+                && !state.isCreateUncertain()
+                && !state.isLoadingList()
+                && !state.isLoadingMore();
     }
 
     /**

@@ -81,6 +81,11 @@
         android:name="com.nexachat.feature.bot.owner.MyBotsFragment"
         android:label="@string/bot_owner_title" />
 
+    <dialog
+        android:id="@+id/botCreateBottomSheetFragment"
+        android:name="com.nexachat.feature.bot.owner.BotCreateBottomSheetFragment"
+        android:label="@string/bot_owner_create" />
+
     <fragment
         android:id="@+id/botManageFragment"
         android:name="com.nexachat.feature.bot.owner.BotManageFragment"
@@ -122,6 +127,10 @@
     <action
         android:id="@+id/action_profile_to_recoveryEmailManage"
         app:destination="@id/recoveryEmailManageFragment" />
+
+    <action
+        android:id="@+id/action_myBots_to_botCreate"
+        app:destination="@id/botCreateBottomSheetFragment" />
 
     <action
         android:id="@+id/action_recoveryEmailManage_to_recoveryEmailForm"
