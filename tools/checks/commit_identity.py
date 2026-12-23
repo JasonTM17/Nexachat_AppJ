@@ -1,4 +1,4 @@
-"""Commit credit for the owner and the approved NexaChat collaborator."""
+"""Commit credit for the owner and approved NexaChat collaborators."""
 
 from __future__ import annotations
 
@@ -18,6 +18,10 @@ COLLABORATOR_EMAIL_HASHES = {
     "066fa5b7f1c31af7300405c77d2d12d90c1989846eb4adab59150bc0dfb3a492",
     "ae162ae7a776d9873d1f48c2746996bd6be5d62785019a3c20a010c018397e1b",
 }
+# Additional approved contributor accounts keyed by lowercase Git email hash.
+APPROVED_COLLABORATOR_LOGINS = {
+    "dd217dcb1599b10d35799b2040270535cf3fb83988533748ce9f29b5e115520c": "hcinnamon",
+}
 FORBIDDEN_ATTRIBUTION = re.compile(
     r"co-authored-by|generated[ -]with|generated[ -]by|made[ -]with"
     r"|devin-ai-integration|vibe@mistral\.ai|noreply.*\[bot\]",
@@ -29,9 +33,10 @@ def author_login(name: str, email: str) -> str | None:
     normalized = email.lower()
     if normalized == OWNER_EMAIL:
         return OWNER if name == OWNER_NAME else None
-    if hashlib.sha256(normalized.encode("utf-8")).hexdigest() in COLLABORATOR_EMAIL_HASHES:
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    if digest in COLLABORATOR_EMAIL_HASHES:
         return COLLABORATOR
-    return None
+    return APPROVED_COLLABORATOR_LOGINS.get(digest)
 
 
 def check_pr_author(pr_author: str, association: str, commit_author: str, github_author: str) -> None:
