@@ -193,7 +193,17 @@ function fixture({
       onPC?.(this, instances.length - 1);
     }
     addTrack(track) {
-      const sender = { track, replaceTrack: async next => { sender.track = next; } };
+      const sender = {
+        track,
+        parameterCalls: [],
+        replaceTrack: async next => { sender.track = next; },
+        getParameters() {
+          return { encodings: [{ maxBitrate: undefined, active: true }], transactionId: 't' };
+        },
+        async setParameters(params) {
+          sender.parameterCalls.push(structuredClone(params));
+        },
+      };
       this.senders.push(sender);
     }
     addTransceiver(kind, options) { this.transceivers.push({ kind, options }); }
@@ -1898,6 +1908,38 @@ test('room heading includes the group name and join sends the requested media fl
   assert.equal(f.dialog.children[0].textContent, 'Group video call · Team Room');
   assert.equal(f.dialog.attributes['aria-label'], 'Group video call · Team Room');
   assert.deepEqual(f.requests.find(r => r.op === 'join').body, { video: true });
+  f.close();
+  await flush();
+});
+
+test('video join requests a crisp camera frame and keeps resolution under uplink pressure', async () => {
+  const peer = { sessionId: 'z-peer', displayName: 'Peer', video: true };
+  let constraints;
+  const f = fixture({
+    video: true,
+    getMedia: async ({ stream, constraints: requested }) => {
+      constraints = requested;
+      return stream;
+    },
+    handler: async ({ op }) => {
+      if (op === 'join') return { sessionId: 's1', peers: [peer], iceServers: [] };
+      if (op === 'poll') return { peers: [peer], signals: [] };
+      return null;
+    },
+  });
+  await flush();
+  assert.equal(constraints.video.facingMode, 'user');
+  assert.ok(constraints.video.width.ideal >= 1280, 'requests at least 720p width');
+  assert.ok(constraints.video.height.ideal >= 720, 'requests at least 720p height');
+  assert.ok(constraints.video.frameRate.ideal >= 24, 'requests a smooth frame rate');
+  assert.equal(f.cameraTrack.contentHint, 'motion');
+  const pc = f.instances[0];
+  const sender = pc.senders.find(item => item.track.kind === 'video');
+  assert.ok(sender, 'video sender created');
+  const tuned = sender.parameterCalls.at(-1);
+  assert.ok(tuned, 'video sender parameters applied');
+  assert.equal(tuned.encodings[0].maxBitrate, 2000000);
+  assert.equal(tuned.degradationPreference, 'maintain-resolution');
   f.close();
   await flush();
 });

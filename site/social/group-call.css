@@ -153,12 +153,14 @@
   inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  object-position: center 35%;
+  /* Show the whole camera frame: cover crops phones/webcams when the source
+     aspect ratio differs from the tile, especially at full-screen sizes. */
+  object-fit: contain;
+  object-position: center;
   background: #0d0e14;
   opacity: 0;
 }
-.gc-player.gc-self { object-position: center 45%; }
+.gc-player.gc-self { object-position: center; }
 .gc-player.gc-visible { opacity: 1; }
 .gc-self { transform: scaleX(-1); }
 .gc-name, .gc-notice {

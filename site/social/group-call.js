@@ -483,6 +483,50 @@ function retryDelay(error, attempt, base, max) {
   return Math.max(backoff, retryAfterMs(error));
 }
 
+const VIDEO_SENDER_MAX_BITRATE = 2_000_000;
+
+// Camera capture defaults to a low resolution/bitrate for mesh calls, which
+// looks fine on a phone-sized preview but turns blocky and soft when a desktop
+// stage scales it up. Request a normal video-call frame and ask WebRTC to keep
+// resolution (dropping frame rate first) when the uplink fluctuates.
+function tuneVideoTrack(track) {
+  if (!track || track.kind !== 'video') return;
+  try { track.contentHint = 'motion'; } catch { /* not supported */ }
+}
+
+function tuneVideoSender(sender) {
+  if (!sender || typeof sender.getParameters !== 'function'
+      || typeof sender.setParameters !== 'function') return;
+  const apply = withDegradationPreference => {
+    const params = sender.getParameters();
+    if (!params || !Array.isArray(params.encodings) || !params.encodings.length) return null;
+    for (const encoding of params.encodings) encoding.maxBitrate = VIDEO_SENDER_MAX_BITRATE;
+    if (withDegradationPreference) params.degradationPreference = 'maintain-resolution';
+    return sender.setParameters(params);
+  };
+  const fallback = () => {
+    try {
+      const result = apply(false);
+      if (result && typeof result.catch === 'function') result.catch(() => {});
+    } catch { /* keep browser defaults */ }
+  };
+  try {
+    const result = apply(true);
+    if (result && typeof result.catch === 'function') result.catch(fallback);
+  } catch {
+    // Some engines reject setParameters before negotiation or without the
+    // degradationPreference member; retry with just the bitrate cap.
+    fallback();
+  }
+}
+
+function tunePeerVideoSenders(pc) {
+  if (typeof pc?.getSenders !== 'function') return;
+  for (const sender of pc.getSenders()) {
+    if (sender?.track?.kind === 'video') tuneVideoSender(sender);
+  }
+}
+
 function normalizeIceServers(raw) {
   if (!Array.isArray(raw)) return [];
   const normalized = [];
@@ -927,6 +971,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         if (!active()) return;
         await pc.setLocalDescription(description);
         if (!active()) return;
+        tunePeerVideoSenders(pc);
         sendDescription(peer, pc.localDescription);
       } finally {
         peer.offering = false;
@@ -1066,7 +1111,11 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       updatePeer(peer);
       if (state === 'failed') attemptIceRecovery();
     };
-    for (const track of local.getTracks()) pc.addTrack(track, local);
+    for (const track of local.getTracks()) {
+      if (track.kind === 'video') tuneVideoTrack(track);
+      const sender = pc.addTrack(track, local);
+      if (track.kind === 'video') tuneVideoSender(sender);
+    }
     // An audio-only initiator still needs a video m-line for a video answer.
     if (!effectiveVideo && member.video && offerer) pc.addTransceiver('video', { direction: 'recvonly' });
     if (offerer) void offer(false).catch(() => { if (active()) tile.notice.textContent = t.failed; });
@@ -1118,6 +1167,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         try {
           const answer = await pc.createAnswer();
           await pc.setLocalDescription(answer);
+          tunePeerVideoSenders(pc);
         } catch {
           if (activePeer(peer)) peer.tile.notice.textContent = t.failed;
           return;
@@ -1174,11 +1224,14 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
           fresh = stream.getVideoTracks()[0];
           if (ended) return;
           if (!fresh || fresh.readyState !== 'live') throw new Error('camera unavailable');
+          tuneVideoTrack(fresh);
           local.removeTrack(track);
           local.addTrack(fresh);
           await Promise.all([...peers.values()].map(peer => {
             const sender = peer.pc.getSenders().find(item => item.track === track);
-            return sender?.replaceTrack(fresh);
+            if (!sender) return undefined;
+            tuneVideoSender(sender);
+            return sender.replaceTrack(fresh);
           }));
           if (ended) return;
           self.stream(local);
@@ -2307,8 +2360,8 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     syncAudioPrefsToUi();
   }
 
-  const cameraOptions = { facingMode: 'user', width: { ideal: 480 }, height: { ideal: 360 },
-    frameRate: { ideal: 18, max: 24 } };
+  const cameraOptions = { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 },
+    frameRate: { ideal: 30, max: 30 } };
 
   async function join() {
     if (!win.navigator?.mediaDevices?.getUserMedia || !win.RTCPeerConnection) return fail(t.unsupported);

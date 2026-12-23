@@ -58,9 +58,10 @@ test('remote faces own the stage while the local preview becomes a compact PiP',
   assert.match(pip, /border:/);
   assert.match(ruleBlock(css, '.gc-grid'), /position:\s*relative;/);
   assert.match(ruleBlock(css, '.gc-grid'), /min-height:\s*0;/);
-  assert.match(ruleBlock(css, '.gc-player'), /object-fit:\s*cover;/);
-  assert.match(ruleBlock(css, '.gc-player'), /object-position:\s*center 35%;/);
-  assert.match(ruleBlock(css, '.gc-player.gc-self'), /object-position:\s*center 45%;/);
+  assert.match(ruleBlock(css, '.gc-player'), /object-fit:\s*contain;/);
+  assert.match(ruleBlock(css, '.gc-player'), /object-position:\s*center;/);
+  assert.doesNotMatch(ruleBlock(css, '.gc-player'), /object-fit:\s*cover;/, 'remote video must never crop the camera frame');
+  assert.match(ruleBlock(css, '.gc-player.gc-self'), /object-position:\s*center;/);
   const notice = ruleBlock(css, '.gc-notice');
   assert.match(notice, /bottom:\s*42px;/);
   assert.match(notice, /left:\s*10px;/, 'peer notices stack at bottom-left away from the top-right PiP');
