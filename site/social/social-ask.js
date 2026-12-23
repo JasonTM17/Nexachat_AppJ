@@ -502,19 +502,27 @@ export function initChatAsk({
     if (dialog.open) dialog.close();
   }
 
+  let chromeSynced = false;
   function sync(language) {
     const next = copy[language] || copy.vi;
     const chat = currentChat();
-    if (next !== text) clearRetryWait();
-    if (scope && (next !== text || chat?.id !== scope.id || chat?.optedOut !== scope.optedOut)) close();
+    const languageChanged = next !== text;
+    if (languageChanged) clearRetryWait();
+    if (scope && (languageChanged || chat?.id !== scope.id || chat?.optedOut !== scope.optedOut)) close();
     text = next;
-    get('label').textContent = text.ask;
-    trigger.title = text.ask;
-    trigger.setAttribute('aria-label', text.ask);
+    // Only touch the static localized labels when the language changes (or on
+    // first sync); message/presence renders call this repeatedly with the same
+    // language and only need the trigger visibility refreshed.
+    if (!chromeSynced || languageChanged) {
+      chromeSynced = true;
+      get('label').textContent = text.ask;
+      trigger.title = text.ask;
+      trigger.setAttribute('aria-label', text.ask);
+      result.setAttribute('role', 'region');
+      result.setAttribute('aria-label', text.answerLabel);
+      if (newQuestion) newQuestion.textContent = text.newQuestion;
+    }
     trigger.hidden = !chat || !client.askConversation || !dialog.showModal;
-    result.setAttribute('role', 'region');
-    result.setAttribute('aria-label', text.answerLabel);
-    if (newQuestion) newQuestion.textContent = text.newQuestion;
   }
 
   function fill(question) {

@@ -421,8 +421,14 @@ export function initChatWallpaper({
     }
   }
 
+  let labelsSynced = false;
   function sync(nextLang) {
+    const langChanged = Boolean(nextLang) && nextLang !== lang;
     if (nextLang) lang = nextLang;
+    // Header renders run on every message/presence event; only rewrite the
+    // dialog chrome on a language change, first sync, or while it is open.
+    if (labelsSynced && !langChanged && !els.dialog?.open) return;
+    labelsSynced = true;
     if (els.openBtn) {
       const label = t('button');
       els.openBtn.setAttribute('aria-label', label);

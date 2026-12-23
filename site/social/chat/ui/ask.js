@@ -7,6 +7,9 @@ export function createAskBridge({
 }) {
   const { conversationTitle } = presenter;
   const { messagesByConv, nextBeforeSeqByConv, hasOlderByConv } = history;
+  let cachedList = null;
+  let cachedConvId = null;
+  let cachedFlags = null;
   return initChatAsk({
     doc, client, onError: handleChatError, setTimer, clearTimer,
     setExclusion(id, aiOptOut) {
@@ -21,14 +24,20 @@ export function createAskBridge({
       const conv = state.conversations.find((c) => c.id === state.activeConversationId);
       if (!conv || isEncryptedConversation(conv) || failedHistory.has(conv.id)) return null;
       const list = messagesByConv.get(conv.id) || [];
-      let hasAttachments = false;
-      let hasLinks = false;
-      for (const m of list) {
-        if (!m || m.deletedAt) continue;
-        if (Array.isArray(m.attachments) && m.attachments.length > 0) hasAttachments = true;
-        if (typeof m.content === 'string' && /https?:\/\//i.test(m.content)) hasLinks = true;
-        if (hasAttachments && hasLinks) break;
+      if (list !== cachedList || conv.id !== cachedConvId || !cachedFlags) {
+        let hasAttachments = false;
+        let hasLinks = false;
+        for (const m of list) {
+          if (!m || m.deletedAt) continue;
+          if (Array.isArray(m.attachments) && m.attachments.length > 0) hasAttachments = true;
+          if (typeof m.content === 'string' && /https?:\/\//i.test(m.content)) hasLinks = true;
+          if (hasAttachments && hasLinks) break;
+        }
+        cachedList = list;
+        cachedConvId = conv.id;
+        cachedFlags = { hasAttachments, hasLinks };
       }
+      const { hasAttachments, hasLinks } = cachedFlags;
       return {
         id: conv.id,
         title: conversationTitle(conv),
