@@ -55,7 +55,7 @@ public class AdminFeedController {
         this.storageService = storageService;
     }
 
-    public record ReasonRequest(@NotBlank @Size(max = 500) String reason) {
+    public record ReasonRequest(@Size(max = 500) String reason) {
     }
 
     public record ResolveRequest(@NotBlank String status, @Size(max = 500) String reason) {

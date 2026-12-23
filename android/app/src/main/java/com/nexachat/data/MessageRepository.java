@@ -800,13 +800,50 @@ public final class MessageRepository {
     public Completable send(String conversationId, String content, @Nullable String replyToId,
             String type, List<AttachmentDto> attachments, List<MessageMention> mentions,
             boolean mentionAll) {
+        return sendInternal(conversationId, content, replyToId, type, attachments, mentions,
+                mentionAll, null);
+    }
+
+    /**
+     * Sends an inline notification reply and reports whether it was accepted for delivery.
+     * Delivered, realtime-accepted and durably queued rows return true; terminal rejections
+     * and rows stamped {@code FAILED_PAUSED} by the local E2EE trust gate return false.
+     */
+    public Single<Boolean> sendNotificationReply(String conversationId, String content) {
+        AtomicReference<OutboxEntity> accepted = new AtomicReference<>();
+        return sendInternal(conversationId, content, null, MessageDto.TYPE_TEXT,
+                Collections.emptyList(), Collections.emptyList(), false, accepted)
+                .onErrorResumeNext(error -> error instanceof QueuedForDeliveryException
+                        ? Completable.complete() : Completable.error(error))
+                .andThen(Single.defer(() -> {
+                    OutboxEntity entry = accepted.get();
+                    if (entry == null) {
+                        return Single.just(false);
+                    }
+                    return outboxDao.byId(entry.getClientMessageId(), entry.getOwnerUserId())
+                            .map(row -> !isTerminalOutboxFailure(row.getState()))
+                            .defaultIfEmpty(true);
+                }));
+    }
+
+    private static boolean isTerminalOutboxFailure(@Nullable String state) {
+        return OutboxState.FAILED.equals(state)
+                || OutboxState.FAILED_PAUSED.equals(state)
+                || OutboxState.FAILED_UPLOAD.equals(state)
+                || OutboxState.FAILED_UPLOAD_SEND.equals(state);
+    }
+
+    private Completable sendInternal(String conversationId, String content, @Nullable String replyToId,
+            String type, List<AttachmentDto> attachments, List<MessageMention> mentions,
+            boolean mentionAll, @Nullable AtomicReference<OutboxEntity> acceptedOut) {
         if (removedConversations.contains(conversationId)) {
             return operationTracker.trackCancellable(Completable.fromAction(this::emitNotMember)
                     .andThen(Completable.error(
                             new IllegalStateException("Not a member of this conversation"))));
         }
         return operationTracker.trackCancellable(Completable.defer(() -> {
-            AtomicReference<OutboxEntity> accepted = new AtomicReference<>();
+            AtomicReference<OutboxEntity> accepted =
+                    acceptedOut == null ? new AtomicReference<>() : acceptedOut;
             SessionBoundRequest bound = tokenRefresher == null
                     ? null : new SessionBoundRequest(tokenRefresher.sessionEpoch());
             Completable write = ownerOf(bound)

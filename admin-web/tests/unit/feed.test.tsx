@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import FeedPage from '../../src/pages/FeedPage';
 import { I18nProvider } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
 import {
   ApiException,
   feedReportsPath,
@@ -62,6 +63,7 @@ const renderPage = () =>
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('feed api helpers', () => {
@@ -93,6 +95,42 @@ describe('FeedPage', () => {
     expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument();
+  });
+
+  it('keeps the assignee-load error outside the select label and retries loading assignees', async () => {
+    const user = userEvent.setup();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    let failAssignees = true;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/feed/assignees') {
+        return failAssignees
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve([{ userId: 'mod-1', displayName: 'Mod', role: 'MODERATOR' }]);
+      }
+      if (path.startsWith('/api/v1/admin/feed/reports?')) return Promise.resolve(page([report()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <FeedPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.closest('label')).toBeNull();
+    expect(screen.getByLabelText('Assignee')).toBeInTheDocument();
+
+    failAssignees = false;
+    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/assignees');
   });
 
   it('falls back to the author id when there is no display name', async () => {
@@ -584,12 +622,25 @@ describe('FeedPage', () => {
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getByText('Mai')).toBeInTheDocument();
 
-    // a list failure preserves the loaded queue and exposes one stale-data
-    // alert instead of blanking the moderation view.
+    // A failed refetch for a NEW filter must not leave the previous filter's
+    // rows actionable under the new dropdown; it shows the full error block.
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
-    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(1));
-    expect(screen.getByText('Mai')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('Mai')).toBeNull());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+  });
+
+  it('keeps loaded rows with a stale marker when a same-view poll fails', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValueOnce(page([report()]));
+    renderPage();
+    await screen.findByText('Mai');
+    apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByText('Mai')).toBeInTheDocument();
+    expect(screen.getByText('Refresh failed \u2014 showing older data')).toBeInTheDocument();
   });
 
   it('renders ReportVideoPreview only when targetHasVideo is true and targetDeleted is false', async () => {
@@ -628,5 +679,12 @@ describe('FeedPage', () => {
     expect(within(row).getAllByText('Mai')).toHaveLength(1);
     expect(within(row).getAllByText('SPAM')).toHaveLength(1);
     expect(within(row).getAllByText('Visible')).toHaveLength(1);
+  });
+
+  it('renders the server SEXUAL report reason with localized labels', async () => {
+    apiMock.mockResolvedValue(page([report({ reason: 'SEXUAL' })]));
+    renderPage();
+    expect(await screen.findByText('Sexual content')).toBeInTheDocument();
+    expect(screen.queryByText('SEXUAL')).toBeNull();
   });
 });

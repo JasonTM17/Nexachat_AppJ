@@ -6,9 +6,11 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import com.nexachat.BuildConfig;
+import com.nexachat.call.core.CallEndReason;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.call.core.CallSession;
+import com.nexachat.call.core.CallState;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.service.CallNotifications;
 import com.nexachat.call.ui.CallNotificationActionRouter;
@@ -31,6 +33,7 @@ import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.TimeUnit;
 import java.util.function.LongSupplier;
 import java.util.Map.Entry;
 import java.util.Map;
@@ -53,7 +56,10 @@ public final class FcmMessageProcessor {
      */
     private static final int MAX_REMINDER_PAYLOAD_BYTES = 2048;
     public static final String TYPE_CALL_INVITE = "CALL_INVITE";
+    public static final String TYPE_CALL_ENDED = "CALL_ENDED";
+    public static final String TYPE_CALL_CANCELLED = "CALL_CANCELLED";
     public static final String TYPE_NEW_MESSAGE = "NEW_MESSAGE";
+    private static final long INLINE_MESSAGE_TIMEOUT_SECONDS = 6L;
     public static final String TYPE_REMINDER = "REMINDER";
     public static final String TYPE_STREAK_REMINDER = "STREAK_REMINDER";
     public static final String TYPE_SOCIAL_ACTIVITY = "SOCIAL_ACTIVITY";
@@ -93,6 +99,7 @@ public final class FcmMessageProcessor {
     @Nullable private final GroupCallAlertLedger groupCallAlertLedger;
     @Nullable private final AppUpdateCoordinator appUpdateCoordinator;
     @Nullable private final AppUpdateNotifications appUpdateNotifications;
+    @Nullable private final NotificationWorkExecutor notificationWorkExecutor;
     private final int currentVersionCode;
     private final Scheduler ioScheduler;
     private final LongSupplier clock;
@@ -115,13 +122,15 @@ public final class FcmMessageProcessor {
             @NonNull GroupCallEvents groupCallEvents,
             @NonNull GroupCallAlertLedger groupCallAlertLedger,
             @NonNull AppUpdateCoordinator appUpdateCoordinator,
-            @NonNull AppUpdateNotifications appUpdateNotifications) {
+            @NonNull AppUpdateNotifications appUpdateNotifications,
+            @NonNull NotificationWorkExecutor notificationWorkExecutor) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
                 notificationWorkScheduler, foregroundConversationTracker, appVisibility,
                 streakNotifications, socialActivityNotifications, groupCallEvents,
                 groupCallAlertLedger, appUpdateCoordinator, appUpdateNotifications,
-                BuildConfig.VERSION_CODE, Schedulers.io(), System::currentTimeMillis);
+                notificationWorkExecutor, BuildConfig.VERSION_CODE, Schedulers.io(),
+                System::currentTimeMillis);
     }
 
     @VisibleForTesting
@@ -188,7 +197,7 @@ public final class FcmMessageProcessor {
         this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
                 moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
                 appVisibility, streakNotifications, socialActivityNotifications, groupCallEvents,
-                groupCallAlertLedger, null, null, BuildConfig.VERSION_CODE, ioScheduler, clock);
+                groupCallAlertLedger, null, null, null, BuildConfig.VERSION_CODE, ioScheduler, clock);
     }
 
     FcmMessageProcessor(
@@ -212,6 +221,35 @@ public final class FcmMessageProcessor {
             int currentVersionCode,
             @NonNull Scheduler ioScheduler,
             @NonNull LongSupplier clock) {
+        this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
+                appVisibility, streakNotifications, socialActivityNotifications, groupCallEvents,
+                groupCallAlertLedger, appUpdateCoordinator, appUpdateNotifications, null,
+                currentVersionCode, ioScheduler, clock);
+    }
+
+    FcmMessageProcessor(
+            @NonNull CallManager callManager,
+            @NonNull Context context,
+            @NonNull IncomingCallLauncher callLauncher,
+            @NonNull ReminderPushEvents reminderPushEvents,
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @NonNull NotificationAdmission notificationAdmission,
+            @NonNull NotificationWorkScheduler notificationWorkScheduler,
+            @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull NotificationAppVisibility appVisibility,
+            @NonNull StreakNotifications streakNotifications,
+            @Nullable SocialActivityNotifications socialActivityNotifications,
+            @Nullable GroupCallEvents groupCallEvents,
+            @Nullable GroupCallAlertLedger groupCallAlertLedger,
+            @Nullable AppUpdateCoordinator appUpdateCoordinator,
+            @Nullable AppUpdateNotifications appUpdateNotifications,
+            @Nullable NotificationWorkExecutor notificationWorkExecutor,
+            int currentVersionCode,
+            @NonNull Scheduler ioScheduler,
+            @NonNull LongSupplier clock) {
         this.callManager = callManager;
         this.context = context.getApplicationContext();
         this.callLauncher = callLauncher;
@@ -229,6 +267,7 @@ public final class FcmMessageProcessor {
         this.groupCallAlertLedger = groupCallAlertLedger;
         this.appUpdateCoordinator = appUpdateCoordinator;
         this.appUpdateNotifications = appUpdateNotifications;
+        this.notificationWorkExecutor = notificationWorkExecutor;
         this.currentVersionCode = currentVersionCode;
         this.ioScheduler = ioScheduler;
         this.clock = clock;
@@ -286,6 +325,11 @@ public final class FcmMessageProcessor {
         String type = data.get("type");
         int maxPayloadBytes = TYPE_REMINDER.equalsIgnoreCase(type)
                         || TYPE_STREAK_REMINDER.equalsIgnoreCase(type)
+                        || TYPE_CALL_INVITE.equalsIgnoreCase(type)
+                        || TYPE_CALL_ENDED.equalsIgnoreCase(type)
+                        || TYPE_CALL_CANCELLED.equalsIgnoreCase(type)
+                        || TYPE_GROUP_CALL_STARTED.equalsIgnoreCase(type)
+                        || TYPE_GROUP_CALL_ENDED.equalsIgnoreCase(type)
                 ? MAX_REMINDER_PAYLOAD_BYTES
                 : MAX_PAYLOAD_BYTES;
         if (exceedsPayloadLimit(data, maxPayloadBytes)) {
@@ -293,6 +337,9 @@ public final class FcmMessageProcessor {
         }
         if (TYPE_CALL_INVITE.equalsIgnoreCase(type)) {
             return handleCallInvite(data).onErrorComplete();
+        } else if (TYPE_CALL_ENDED.equalsIgnoreCase(type)
+                || TYPE_CALL_CANCELLED.equalsIgnoreCase(type)) {
+            return handleCallEnded(data).onErrorComplete();
         } else if (TYPE_NEW_MESSAGE.equalsIgnoreCase(type)) {
             return handleNewMessage(data).onErrorComplete();
         } else if (TYPE_REMINDER.equalsIgnoreCase(type)) {
@@ -529,6 +576,120 @@ public final class FcmMessageProcessor {
         }
     }
 
+    private Completable handleCallEnded(@NonNull Map<String, String> data) {
+        String callId = data.get("callId");
+        String conversationId = data.get("conversationId");
+        String recipientId = data.get("recipientId");
+        String reason = data.get("reason");
+        if (!hasText(callId) || !hasText(conversationId) || !hasText(recipientId)
+                || !hasText(reason)) {
+            return Completable.complete();
+        }
+        String normalizedReason = reason.trim().toUpperCase(java.util.Locale.ROOT);
+        String expandedReason = null;
+        if ("MISSED".equals(normalizedReason)) expandedReason = CallEndReason.MISSED.name();
+        else if ("CANCELLED".equals(normalizedReason)) expandedReason = CallEndReason.CANCELLED.name();
+        else if ("REJECTED".equals(normalizedReason)) expandedReason = CallEndReason.REJECTED.name();
+        else if ("BUSY".equals(normalizedReason)) expandedReason = CallEndReason.BUSY.name();
+        else if ("FAILED".equals(normalizedReason)) expandedReason = CallEndReason.FAILED.name();
+        else if ("COMPLETED".equals(normalizedReason)) expandedReason = CallEndReason.COMPLETED.name();
+        else if ("ACCEPTED".equals(normalizedReason)) expandedReason = "ACCEPTED";
+        if (expandedReason == null) {
+            return Completable.complete();
+        }
+        long now = clock.getAsLong();
+        long expiresAt = 0L;
+        String rawExpiresAt = data.get("expiresAt");
+        if (hasText(rawExpiresAt)) {
+            try {
+                expiresAt = Long.parseLong(rawExpiresAt.trim());
+            } catch (NumberFormatException malformedExpiry) {
+                return Completable.complete();
+            }
+            if (expiresAt <= now) {
+                return Completable.complete();
+            }
+        }
+        final String terminalReason = expandedReason;
+        return currentSessionCredential()
+                .subscribeOn(ioScheduler)
+                .flatMapCompletable(credential -> {
+                    String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
+                    if (!recipientId.equals(currentUserId)
+                            || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
+                        return Completable.complete();
+                    }
+                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch, () -> {
+                        CallNotifications.clearIncomingIfBelongsTo(context, callId);
+                        CallSession active = callManager.currentSessionSnapshot();
+                        boolean sameCall = active != null && callId.equals(active.getCallId());
+                        CallState state = active == null ? CallState.IDLE : active.getState();
+                        boolean localRinging = sameCall && (state == CallState.PENDING_INCOMING
+                                || state == CallState.INCOMING_RINGING);
+                        boolean liveWithCall = sameCall && (state == CallState.CONNECTING
+                                || state == CallState.ACTIVE
+                                || state == CallState.RECONNECTING_NETWORK);
+                        if ("ACCEPTED".equals(terminalReason)) {
+                            // Another device answered; ignore while this device
+                            // handles the connected call, otherwise stop ringing.
+                            if (!liveWithCall && localRinging) {
+                                callManager.onPushCallEnded(callId, terminalReason);
+                            }
+                            return;
+                        }
+                        if (localRinging || liveWithCall) {
+                            callManager.onPushCallEnded(callId, terminalReason);
+                            return;
+                        }
+                        if ("MISSED".equals(terminalReason) && !sameCall) {
+                            CallSession missed = missedCallFromPush(data, callId, conversationId, now);
+                            if (missed != null) {
+                                CallNotifications.showMissed(context, missed);
+                            }
+                        }
+                    });
+                    return Completable.complete();
+                });
+    }
+
+    private static CallSession missedCallFromPush(
+            @NonNull Map<String, String> data,
+            @NonNull String callId,
+            @NonNull String conversationId,
+            long now) {
+        String callerId = data.get("callerId");
+        if (!hasText(callerId)) {
+            return null;
+        }
+        long startedAt = now;
+        String rawTimestamp = data.get("timestamp");
+        if (hasText(rawTimestamp)) {
+            try {
+                long parsed = Long.parseLong(rawTimestamp.trim());
+                if (parsed > 0L) startedAt = parsed;
+            } catch (NumberFormatException ignored) {
+                // Use receipt time for an older server without timestamp.
+            }
+        }
+        String callerName = data.get("callerName");
+        CallMediaType mediaType = CallMediaType.parse(data.get("callType"));
+        boolean video = mediaType == CallMediaType.VIDEO;
+        return new CallSession(
+                callId,
+                conversationId,
+                callerId,
+                hasText(callerName) ? callerName : null,
+                CallSession.Direction.INCOMING,
+                CallState.ENDED,
+                CallEndReason.MISSED,
+                startedAt,
+                null,
+                false,
+                false,
+                mediaType,
+                video);
+    }
+
     private Completable handleReminder(@NonNull Map<String, String> data) {
         String reminderId = data.get("reminderId");
         String conversationId = data.get("conversationId");
@@ -731,24 +892,55 @@ public final class FcmMessageProcessor {
         } catch (NumberFormatException malformedSequence) {
             return Completable.complete();
         }
+        if (foregroundConversationTracker.isForegroundConversation(conversationId)) {
+            return Completable.complete();
+        }
         boolean visibleAtReceipt = appVisibility.isVisible();
-        return notificationAdmission.admitPush(recipientId, conversationId)
+        if (visibleAtReceipt || appVisibility.isVisible()) {
+            // Realtime may be reconnecting. Refresh Room without scheduling an
+            // alert that could surface later after the user leaves the app.
+            return notificationAdmission.admitPush(recipientId, conversationId)
+                    .subscribeOn(ioScheduler)
+                    .flatMapCompletable(session -> {
+                        if (!recipientId.equals(session.recipientId())
+                                || foregroundConversationTracker.isForegroundConversation(conversationId)) {
+                            return Completable.complete();
+                        }
+                        return notificationAdmission.syncAndCheck(
+                                recipientId, session.sessionEpoch(), conversationId).ignoreElement();
+                    });
+        }
+        // Background/closed app: capture only the signed-in audience/epoch and
+        // hand membership hydration + message fetch to durable WorkManager, so
+        // a cold/non-cached conversation or slow network cannot drop the push
+        // inside the FCM service timeout.
+        return notificationAdmission.admitAudience(recipientId)
                 .subscribeOn(ioScheduler)
                 .flatMapCompletable(session -> {
                     if (!recipientId.equals(session.recipientId())
                             || foregroundConversationTracker.isForegroundConversation(conversationId)) {
                         return Completable.complete();
                     }
-                    if (visibleAtReceipt || appVisibility.isVisible()) {
-                        // Realtime may be reconnecting. Refresh Room without scheduling an
-                        // alert that could surface later after the user leaves the app.
-                        return notificationAdmission.syncAndCheck(
-                                recipientId, session.sessionEpoch(), conversationId).ignoreElement();
+                    NotificationWorkRequest request = NotificationWorkRequest.message(
+                            recipientId, session.sessionEpoch(), conversationId,
+                            messageId, sequence);
+                    if (notificationWorkExecutor != null) {
+                        // Attempt instant inline delivery inside FCM's high-priority
+                        // wake window (Zalo-speed when killed/Doze). Fall back to
+                        // WorkManager only on transient retry/error/timeout.
+                        return notificationWorkExecutor.execute(request)
+                                .timeout(INLINE_MESSAGE_TIMEOUT_SECONDS, TimeUnit.SECONDS, ioScheduler)
+                                .onErrorReturnItem(NotificationWorkExecutor.Outcome.RETRY)
+                                .doOnSuccess(outcome -> {
+                                    if (outcome == NotificationWorkExecutor.Outcome.RETRY) {
+                                        tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
+                                                notificationWorkScheduler.enqueue(request));
+                                    }
+                                })
+                                .ignoreElement();
                     }
                     tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
-                            notificationWorkScheduler.enqueue(NotificationWorkRequest.message(
-                                    recipientId, session.sessionEpoch(), conversationId,
-                                    messageId, sequence)));
+                            notificationWorkScheduler.enqueue(request));
                     return Completable.complete();
                 });
     }

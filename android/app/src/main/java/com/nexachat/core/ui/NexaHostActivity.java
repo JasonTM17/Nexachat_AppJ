@@ -627,6 +627,7 @@ public class NexaHostActivity extends AppCompatActivity {
         if (groupCallAlertController != null) {
             groupCallAlertController.stop();
         }
+        dismissGroupCallAlert(null);
         if (socialActivityAlertController != null) {
             socialActivityAlertController.stop();
         }

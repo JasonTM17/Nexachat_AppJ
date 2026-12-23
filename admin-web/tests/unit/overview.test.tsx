@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import OverviewPage from '../../src/pages/OverviewPage';
 import { I18nProvider } from '../../src/i18n';
-import { ApiException, type Overview } from '../../src/api';
+import { SessionProvider } from '../../src/auth';
+import { ApiException, type E2eeAdminSnapshot, type Overview } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
@@ -68,6 +69,7 @@ const tile = (label: string) =>
 beforeEach(() => {
   apiMock.mockReset();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 describe('OverviewPage', () => {
@@ -92,6 +94,69 @@ describe('OverviewPage', () => {
     expect(tile('Content safety queue')).toHaveTextContent('1 dropped / 50 scanned / 0 failed');
     // i18n keys are resolved, not leaked raw
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
+  });
+
+  it('keeps the newest E2EE snapshot when admin requests resolve out of order', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    const pending: Array<(snap: E2eeAdminSnapshot) => void> = [];
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/overview') return Promise.resolve(overview());
+      if (path === '/api/v1/admin/e2ee') {
+        return new Promise<E2eeAdminSnapshot>((resolve) => { pending.push(resolve); });
+      }
+      return Promise.reject(new Error(`unstubbed ${path}`));
+    });
+    const snapshot = (devices: number, chats: number): E2eeAdminSnapshot => ({
+      settings: {
+        revision: 1,
+        activationEnabled: false,
+        activationOverride: null,
+        envActivationDefault: false,
+        requireV2: false,
+        settingsUiEnabled: false,
+        settingsUiOverride: null,
+        maxActiveDevices: 10,
+        updatedBy: null,
+        updatedAt: null,
+      },
+      overview: {
+        activeDevices: devices,
+        v2CapableDevices: devices,
+        revokedDevices: 0,
+        usersWithActiveDevice: devices,
+        enabledConversations: chats,
+        v2Conversations: chats,
+        v1Conversations: 0,
+        overCapUsers: 0,
+      },
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <OverviewPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    await waitFor(() => expect(pending).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(pending).toHaveLength(2));
+
+    await act(async () => {
+      pending[1](snapshot(5, 2));
+    });
+    expect(await screen.findByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
+    await act(async () => {
+      pending[0](snapshot(99, 88));
+    });
+    await waitFor(() => expect(screen.queryByText(/99 active devices/)).toBeNull());
+    expect(screen.getByText('5 active devices · 2 encrypted chats')).toBeInTheDocument();
   });
 
   it('deep-links the open-alerts KPI to /alerts while keeping the tile look', async () => {

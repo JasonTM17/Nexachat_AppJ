@@ -491,6 +491,21 @@ final class ChatVoiceController {
         binding.composerBar.recordingDot.setAlpha(1f);
     }
 
+    /** Cancel any active or starting capture when the screen backgrounds (not rotation). */
+    void cancelForBackground() {
+        if (voiceRecorder == null && !voiceStartPending && !viewModel.isVoiceRecordingActive()) {
+            return;
+        }
+        if (voiceStartPending) {
+            voiceStopWhenStarted = true;
+            voiceSendWhenStarted = false;
+            return;
+        }
+        if (voiceRecorder != null && (voiceRecorder.isRecording() || viewModel.isVoiceRecordingActive())) {
+            finishVoiceRecording(true, true);
+        }
+    }
+
     void detach(boolean configChange) {
         if (recordingTimerRunnable != null) {
             recordingHandler.removeCallbacks(recordingTimerRunnable);

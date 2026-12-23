@@ -1,0 +1,82 @@
+package com.nexachat.admin;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.config.ClientIpResolver;
+import com.nexachat.user.User;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** Regression coverage for audit export IP attribution. */
+@ExtendWith(MockitoExtension.class)
+class AdminAuditControllerExportTest {
+
+    @Mock
+    private AdminAuditService auditService;
+    @Mock
+    private JdbcTemplate jdbc;
+    @Mock
+    private RateLimitService limits;
+    @Mock
+    private ClientIpResolver resolver;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    @Test
+    void exportRecordsTheRateLimitClientIpInsteadOfDroppingSharedProxyAttribution() {
+        UUID actor = UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(actor), null,
+                        List.of(() -> "ROLE_ADMIN")));
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+        when(limits.tryConsume(eq("audit-export:" + actor), eq(10L), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        when(auditService.newest(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+                isNull(), eq(AdminAuditService.EXPORT_MAX_ROWS))).thenReturn(List.of());
+        MockHttpServletRequest request = new MockHttpServletRequest(
+                "GET", "/api/v1/admin/audit/export");
+        // The audit action row must still carry the IP recorded by the other
+        // admin writers instead of using loginClientIp, which can be null for
+        // a shared trusted proxy without a per-user forwarded address.
+        when(resolver.rateLimitClientIp(request)).thenReturn("203.0.113.5");
+
+        AdminAuditController controller = new AdminAuditController(
+                auditService, jdbc, limits, resolver, new ObjectMapper());
+        ResponseEntity<byte[]> response = controller.export(
+                null, null, null, null, null, null, null, request);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        verify(resolver).rateLimitClientIp(request);
+        verify(resolver, never()).loginClientIp(request);
+        verify(auditService).record(eq(actor), eq(User.Role.ADMIN), eq("AUDIT_EXPORT"),
+                eq("AUDIT"), isNull(), isNull(), anyMap(), eq("203.0.113.5"));
+    }
+}

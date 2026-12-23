@@ -17,6 +17,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -126,6 +127,36 @@ class AdminSafetyReportServiceTest {
                 () -> service.assign(actorId, User.Role.MODERATOR, reportId, actorId, 3L, "127.0.0.1"));
         assertThat(conflict.getCode()).isEqualTo(ApiErrorCode.REPORT_ASSIGNMENT_CONFLICT);
         verifyNoInteractions(audit);
+    }
+
+    @Test
+    void assignLocksActorAndAssigneeInCanonicalUuidOrderWithForShare() throws Exception {
+        UUID low = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID high = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        UUID reportId = UUID.randomUUID();
+        when(jdbc.queryForList(
+                argThat((String sql) -> sql.contains("ORDER BY id FOR SHARE")),
+                eq(low), eq(high)))
+                .thenReturn(List.of(
+                        Map.<String, Object>of("id", low, "role", "MODERATOR"),
+                        Map.<String, Object>of("id", high, "role", "ADMIN")));
+        Class<?> lockedClass = Class.forName("com.nexachat.report.admin.AdminSafetyReportService$LockedReport");
+        var ctor = lockedClass.getDeclaredConstructor(
+                Report.TargetType.class, Report.Status.class, UUID.class, long.class);
+        ctor.setAccessible(true);
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(reportId)))
+                .thenReturn((List) List.of(ctor.newInstance(
+                        Report.TargetType.USER, Report.Status.OPEN, null, 0L)));
+
+        // Actor is the lexicographically larger id; the lock query must bind
+        // the assignee first and sort rows by id to avoid AB-BA deadlocks.
+        service.assign(high, User.Role.ADMIN, reportId, low, 0L, "127.0.0.1");
+
+        verify(jdbc).queryForList(
+                argThat((String sql) -> sql.contains("WHERE id IN (?, ?)")
+                        && sql.contains("ORDER BY id FOR SHARE")),
+                eq(low), eq(high));
+        verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(low), eq(reportId));
     }
 
     @Test

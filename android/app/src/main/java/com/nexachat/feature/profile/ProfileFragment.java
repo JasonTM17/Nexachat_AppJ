@@ -284,7 +284,7 @@ public final class ProfileFragment extends Fragment {
                 viewModel.getSeenSave(), viewModel::setShowSeen);
         binding.notificationRow.setTitle(getString(R.string.settings_notifications));
         binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
-        binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
+        binding.notificationRow.setOnClickListener(v -> showNotificationReliabilityDialog());
         bindStreak();
         consentSession = consentRepository.currentSession();
         consentRepository.refresh(consentSession);
@@ -478,6 +478,58 @@ public final class ProfileFragment extends Fragment {
                 .append(", ").append(days);
         if (detail.length() > 0) description.append(", ").append(detail);
         binding.streakRow.setContentDescription(description);
+    }
+
+    /**
+     * Shows every OS toggle that decides whether messages and incoming calls
+     * reach the device while NexaChat is closed, with a direct fix path per row.
+     */
+    private void showNotificationReliabilityDialog() {
+        android.content.Context ctx = requireContext();
+        boolean notifications = com.nexachat.notification.NotificationReliability
+                .notificationsEnabled(ctx);
+        boolean fullScreen = com.nexachat.notification.NotificationReliability
+                .fullScreenIntentAllowed(ctx);
+        boolean battery = com.nexachat.notification.NotificationReliability
+                .batteryOptimizationOff(ctx);
+        boolean channels = com.nexachat.notification.NotificationReliability
+                .channelsHealthy(ctx);
+        String ok = getString(R.string.notification_health_ok);
+        String fix = getString(R.string.notification_health_fix);
+
+        java.util.List<String> items = new java.util.ArrayList<>();
+        java.util.List<Intent> actions = new java.util.ArrayList<>();
+        items.add(getString(R.string.notification_health_app_alerts,
+                notifications ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .appNotificationSettingsIntent(ctx));
+        if (Build.VERSION.SDK_INT >= 34) {
+            items.add(getString(R.string.notification_health_fullscreen_calls,
+                    fullScreen ? ok : fix));
+            actions.add(com.nexachat.notification.NotificationReliability
+                    .fullScreenIntentSettingsIntent(ctx));
+        }
+        items.add(getString(R.string.notification_health_battery, battery ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .batteryOptimizationSettingsIntent());
+        items.add(getString(R.string.notification_health_channels, channels ? ok : fix));
+        actions.add(com.nexachat.notification.NotificationReliability
+                .appNotificationSettingsIntent(ctx));
+
+        dialogTracker.track(new MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.notification_health_title)
+                .setItems(items.toArray(new CharSequence[0]), (dialog, which) -> {
+                    Intent target = actions.get(which);
+                    try {
+                        startActivity(target);
+                    } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+                        openNotificationSettings();
+                    }
+                })
+                .setPositiveButton(R.string.notification_health_open_settings,
+                        (dialog, which) -> openNotificationSettings())
+                .setNegativeButton(R.string.call_permission_cancel, null)
+                .show());
     }
 
     private void openNotificationSettings() {

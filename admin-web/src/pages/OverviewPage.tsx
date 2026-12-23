@@ -152,6 +152,9 @@ export default function OverviewPage() {
   // The poll, the visibility handler and the manual button can overlap; only
   // the newest response may write state.
   const latest = useLatestRequest();
+  // The E2EE summary is fetched alongside each overview load; guard it with
+  // the same newest-response rule so an older poll cannot overwrite fresh data.
+  const latestE2ee = useLatestRequest();
 
   const load = useCallback(() => {
     setRefreshing(true);
@@ -175,11 +178,11 @@ export default function OverviewPage() {
       setStale(false);
     });
     if (isAdmin) {
-      api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
-        .then((snap) => setE2eeStats(snap))
-        .catch(() => setE2eeStats(null));
+      latestE2ee(api<E2eeAdminSnapshot>('/api/v1/admin/e2ee'), (snap) => {
+        setE2eeStats(snap);
+      });
     }
-  }, [latest, days, isAdmin]);
+  }, [latest, latestE2ee, days, isAdmin]);
 
   useEffect(() => {
     load();

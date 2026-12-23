@@ -989,6 +989,25 @@ export function initSocialCall({
     renderUi();
   }
 
+  function stopIncomingVideoForVoiceAnswer(targetCall) {
+    // Answering a video call audio-only must mark the offer's video m-line
+    // inactive, matching Android. Without this the answer is receive-only and
+    // the caller keeps capturing/sending video that is never shown.
+    if (targetCall.direction !== 'INCOMING' || targetCall.mediaType !== 'VIDEO') return;
+    const localVideo = targetCall.localStream?.getVideoTracks?.() || [];
+    if (localVideo.some((track) => track && track.readyState !== 'ended')) return;
+    if (typeof targetCall.pc?.getTransceivers !== 'function') return;
+    for (const transceiver of targetCall.pc.getTransceivers() || []) {
+      const kind = transceiver?.receiver?.track?.kind || transceiver?.sender?.track?.kind;
+      if (kind !== 'video') continue;
+      try {
+        transceiver.direction = 'inactive';
+      } catch {
+        // Best effort: browsers without writable direction keep the old answer.
+      }
+    }
+  }
+
   async function applyRemoteSdp(targetCall, sdp) {
     if (!targetCall?.pc || !sdp?.description || call !== targetCall) return;
     await targetCall.pc.setRemoteDescription({
@@ -1001,6 +1020,7 @@ export function initSocialCall({
     await flushPendingIce(targetCall);
     if (call !== targetCall) return;
     if (targetCall.direction === 'INCOMING' && (sdp.type === 'offer' || !sdp.type)) {
+      stopIncomingVideoForVoiceAnswer(targetCall);
       const answer = await targetCall.pc.createAnswer();
       await targetCall.pc.setLocalDescription(answer);
       if (call !== targetCall) return;
@@ -1183,6 +1203,9 @@ export function initSocialCall({
     if (!wantVideo) targetCall.cameraMuted = true;
     attachStream(els.localVideo, stream);
     markConnecting(targetCall);
+    // Cover the ICE-config and stored-offer fetches too: a stalled request
+    // must not leave the callee in CONNECTING with live camera/microphone.
+    armSetupTimeout(targetCall);
 
     if (wantVideo) {
       void hasMultipleCameras().then((multi) => {
@@ -1227,7 +1250,6 @@ export function initSocialCall({
       cleanupCall({ toast: tr('notConnected') });
       return false;
     }
-    armSetupTimeout(targetCall);
 
     if (targetCall.pendingOffer && !targetCall.remoteDescriptionSet) {
       const offer = targetCall.pendingOffer;

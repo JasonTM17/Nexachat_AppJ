@@ -205,14 +205,16 @@ export default function UsersPage() {
       }
       setAction(null);
       toast.show(t('users.success.action'));
-      openDetail(id);
+      // Refresh the detail silently so mounted investigation panels (notices,
+      // sessions, activity, monitor) keep their loaded state and purpose.
+      openDetail(id, false, true);
       load();
     } catch (err) {
       // The page-top alert renders behind the open drawer scrim, so the
       // failure is shown inside the drawer instead (see below). Refetch the
       // detail as well: the server may have applied part of the action
       // before failing, and the drawer must not stay stale.
-      openDetail(id);
+      openDetail(id, false, true);
       setActionError(err);
       setAction(null);
     } finally {

@@ -244,17 +244,23 @@ negotiated by the Android client; signaling does not carry audio bytes.
   Group calls are out of scope for this 1:1 call document; their signaling-only
   contract is in
   [`api-contract.md`](api-contract.md#group-information-and-calls).
-- Call delivery while offline: token registration and server high-priority
-  `CALL_INVITE` FCM dispatch exist with OAuth2 service-account authentication
-  (`DefaultFcmPushService.sendCallInviteNotification`, `NotificationEventListener.onCallRinging`),
-  and the Android client implements payload hydration and incoming call UI
-  (`FcmMessageProcessor.java:159-200`, `IncomingCallActivity.java`). However,
-  live push delivery requires an external Firebase project and credentials
-  (`FCM_SERVICE_ACCOUNT_JSON` on the server and `google-services.json` on
-  Android, none bundled in the repository). Without external Firebase
-  credentials configured, an offline or backgrounded callee receives no
-  over-the-air ring notification; the ring expires as a missed call after the
-  45-second timeout and leaves a history row plus a localized chat line.
+- Call delivery while closed: token registration and server high-priority
+  FCM dispatch exist with OAuth2 service-account authentication
+  (`DefaultFcmPushService`, `NotificationEventListener`). A closed or
+  recents-swiped Android app receives `CALL_INVITE`, rings for the full
+  server-issued `ringExpiresAt` window, and receives `CALL_ENDED` terminal
+  pushes (`ACCEPTED`, `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED`, `FAILED`;
+  `BUSY` invitations never ring and are not pushed) so another device answering
+  or a caller cancelling dismisses the ring and a timeout can still post the
+  missed-call alert. A push-woken answer parks `ACCEPT` briefly while its STOMP
+  reconnect completes. However, live push delivery still requires an external
+  Firebase project and credentials (`FCM_SERVICE_ACCOUNT_JSON` on the server and
+  `google-services.json` on Android, none bundled in the repository). Without
+  external Firebase credentials configured, an offline or backgrounded callee
+  receives no over-the-air ring notification; the ring expires as a missed call
+  after the 45-second timeout and leaves a history row plus a localized chat
+  line. Android force-stop (Settings > Force stop) prevents FCM wakeup until the
+  user opens the app again.
 - If Android notification permission is denied while NexaChat is backgrounded,
   a direct activity launch may be blocked by Android; the incoming call may
   expire as missed.

@@ -1,5 +1,6 @@
 package com.nexachat.call.service;
 
+import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
@@ -13,6 +14,7 @@ import android.service.notification.StatusBarNotification;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.core.app.Person;
 import androidx.navigation.NavDeepLinkBuilder;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
@@ -67,9 +69,7 @@ public final class CallNotifications {
             Context context,
             CallSession session,
             @Nullable IncomingCallPushData pushData) {
-        if (context == null || session == null
-                || (session.getState() != CallState.INCOMING_RINGING
-                && session.getState() != CallState.PENDING_INCOMING)) {
+        if (context == null || !isIncomingRinging(session)) {
             return false;
         }
         Context appContext = localizedAppContext(context);
@@ -80,6 +80,12 @@ public final class CallNotifications {
         }
         ensureChannel(appContext);
         if (!canPost(appContext, CHANNEL_ID)) return false;
+        // The FCM processor and the process-wide observer both request the
+        // incoming notification for a push-woken call; re-posting the same
+        // notification would re-alert/re-launch it, so keep the first post.
+        if (shouldSkipDuplicateIncoming(postedIncomingCallId, session.getCallId())) {
+            return true;
+        }
         Intent openIntent = incomingActivityIntent(
                 appContext, session, CallNotificationActionRouter.ACTION_OPEN, pushData);
         Intent acceptIntent = incomingActivityIntent(
@@ -104,11 +110,18 @@ public final class CallNotifications {
         }
 
         String peerName = displayName(appContext, session);
+        boolean isVideo = session.getMediaType() == CallMediaType.VIDEO;
         CallNotificationPrivacyPolicy.Content copy = CallNotificationPrivacyPolicy.incoming(
                 peerName, appContext.getString(
-                        session.getMediaType() == CallMediaType.VIDEO
+                        isVideo
                                 ? R.string.call_notification_incoming_video
                                 : R.string.call_notification_incoming));
+        Person callerPerson = new Person.Builder()
+                .setKey(session.getPeerUserId() != null ? session.getPeerUserId() : "caller")
+                .setName(copy.getPrivateTitle())
+                .setImportant(true)
+                .build();
+        long timeoutMs = incomingTimeoutMs(pushData, System.currentTimeMillis());
         NotificationCompat.Builder builder = new NotificationCompat.Builder(appContext, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(copy.getPrivateTitle())
@@ -119,21 +132,32 @@ public final class CallNotifications {
                 .setPublicVersion(publicVersion(appContext, CHANNEL_ID, copy))
                 .setOngoing(true)
                 .setAutoCancel(false)
-                .setContentIntent(open)
-                .addAction(android.R.drawable.sym_action_call,
-                        appContext.getString(R.string.call_notification_accept), accept)
-                .addAction(android.R.drawable.ic_menu_close_clear_cancel,
-                        appContext.getString(R.string.call_notification_decline), decline);
+                .setTimeoutAfter(timeoutMs)
+                .setStyle(NotificationCompat.CallStyle.forIncomingCall(callerPerson, decline, accept)
+                        .setIsVideo(isVideo))
+                .setContentIntent(open);
         if (canUseFullScreen) {
             builder.setFullScreenIntent(open, true);
         } else {
             builder.setPriority(NotificationCompat.PRIORITY_MAX);
         }
-        boolean posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, builder.build());
+        Notification notification = builder.build();
+        // Keep ringing like the system dialer when full-screen intent is suppressed.
+        notification.flags |= Notification.FLAG_INSISTENT;
+        boolean posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, notification);
         if (posted) {
             postedIncomingCallId = session.getCallId();
         }
         return posted;
+    }
+
+    /** Remaining server ring window for a push invite, clamped to a sane notification timeout. */
+    static long incomingTimeoutMs(@Nullable IncomingCallPushData pushData, long nowMs) {
+        if (pushData == null) {
+            return 45_000L;
+        }
+        long remaining = pushData.getRingExpiresAtMs() - nowMs;
+        return Math.max(5_000L, Math.min(60_000L, remaining));
     }
 
     /**
@@ -177,6 +201,18 @@ public final class CallNotifications {
     static boolean shouldClearIncoming(@Nullable String postedCallId, @Nullable String requestedCallId) {
         return postedCallId == null || requestedCallId == null
                 || postedCallId.equals(requestedCallId);
+    }
+
+    /** True while an incoming direct call is still waiting to be answered. */
+    public static boolean isIncomingRinging(@Nullable CallSession session) {
+        return session != null
+                && (session.getState() == CallState.INCOMING_RINGING
+                || session.getState() == CallState.PENDING_INCOMING);
+    }
+
+    /** Avoids re-posting/re-alerting the same active incoming call notification. */
+    static boolean shouldSkipDuplicateIncoming(@Nullable String postedCallId, @Nullable String callId) {
+        return postedCallId != null && postedCallId.equals(callId);
     }
 
     /** Whether the session is the terminal state of an incoming call nobody answered. */
@@ -319,6 +355,7 @@ public final class CallNotifications {
                         video ? R.string.call_notification_ongoing_video
                                 : R.string.call_notification_ongoing));
         Intent openIntent = new Intent(appContext, CallActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(CallLauncher.EXTRA_CONVERSATION_ID,
                         session == null ? null : session.getConversationId())
                 .putExtra(CallLauncher.EXTRA_PEER_USER_ID,

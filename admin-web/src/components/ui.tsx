@@ -457,10 +457,12 @@ export function useToast(durationMs = 4_000) {
 }
 
 export function Toast({ message }: { message: string | null }) {
-  if (!message) return null;
+  // Keep the live region mounted even while idle: screen readers reliably
+  // announce text inserted into an existing role=status region, unlike a
+  // region created already containing its first message.
   const node = (
-    <div className="toast" role="status" aria-live="polite">
-      {message}
+    <div className="toast-region" role="status" aria-live="polite" aria-atomic="true">
+      {message ? <div className="toast">{message}</div> : null}
     </div>
   );
   return typeof document !== 'undefined' && document.body ? createPortal(node, document.body) : node;

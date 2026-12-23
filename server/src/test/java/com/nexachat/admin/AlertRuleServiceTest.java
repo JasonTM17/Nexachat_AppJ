@@ -10,6 +10,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -59,7 +60,9 @@ class AlertRuleServiceTest {
         assertThat(updated).isSameAs(rule);
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
                 eq("alert_rule"), eq(ruleId.toString()), eq("disabling during the payments migration"),
-                eq(Map.of("enabled", true, "severity", "MEDIUM")), eq("203.0.113.7"));
+                eq(ruleDetail("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD", "invoice",
+                        "any", null, true)),
+                eq("203.0.113.7"));
     }
 
     @Test
@@ -72,7 +75,9 @@ class AlertRuleServiceTest {
 
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
                 eq("alert_rule"), eq(ruleId.toString()), isNull(),
-                eq(Map.of("enabled", false, "severity", "MEDIUM")), eq("203.0.113.7"));
+                eq(ruleDetail("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD", "invoice",
+                        "any", null, false)),
+                eq("203.0.113.7"));
     }
 
     @Test
@@ -129,7 +134,8 @@ class AlertRuleServiceTest {
         assertThat(created).isSameAs(rule);
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_CREATE"),
                 eq("alert_rule"), any(), eq("new invoice scam wave"),
-                eq(Map.of("name", "Payments keyword", "category", "CUSTOM", "enabled", true)),
+                eq(ruleDetail("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD", "invoice",
+                        "any", null, true)),
                 eq("203.0.113.7"));
     }
 
@@ -143,7 +149,8 @@ class AlertRuleServiceTest {
 
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_CREATE"),
                 eq("alert_rule"), any(), isNull(),
-                eq(Map.of("name", "Payments keyword", "category", "CUSTOM", "enabled", false)),
+                eq(ruleDetail("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD", "invoice",
+                        "any", null, false)),
                 eq("203.0.113.7"));
     }
 
@@ -161,7 +168,9 @@ class AlertRuleServiceTest {
                 "zebra\\s+unicorn", "vi", "updated description", false);
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_UPDATE"),
                 eq("alert_rule"), eq(ruleId.toString()), eq("retune"),
-                eq(Map.of("enabled", false, "severity", "HIGH")), eq("203.0.113.7"));
+                eq(ruleDetail("Renamed", "SCAM_PHISHING", "HIGH", "REGEX",
+                        "zebra\\s+unicorn", "vi", "updated description", false)),
+                eq("203.0.113.7"));
     }
 
     @Test
@@ -317,6 +326,11 @@ class AlertRuleServiceTest {
         verify(repository).insert(any(UUID.class), eq("trimmed rule"), eq("CUSTOM"),
                 eq("MEDIUM"), eq("REGEX"), eq("zebra\\s+unicorn"), eq("en"), eq(false),
                 eq(true), eq("desc"), eq(actorId));
+        verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_CREATE"),
+                eq("alert_rule"), any(), eq("create"),
+                eq(ruleDetail("trimmed rule", "CUSTOM", "MEDIUM", "REGEX",
+                        "zebra\\s+unicorn", "en", "desc", true)),
+                eq("203.0.113.7"));
     }
 
     @Test
@@ -337,6 +351,21 @@ class AlertRuleServiceTest {
                         "pa\0ttern", "any", null, true, "reason",
                         actorId, User.Role.ADMIN, "203.0.113.7"));
         assertThat(createNul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
+    private static Map<String, Object> ruleDetail(String name, String category, String severity,
+                                                  String patternType, String pattern, String locale,
+                                                  String description, boolean enabled) {
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("name", name);
+        detail.put("category", category);
+        detail.put("severity", severity);
+        detail.put("patternType", patternType);
+        detail.put("pattern", pattern);
+        detail.put("locale", locale);
+        detail.put("description", description);
+        detail.put("enabled", enabled);
+        return detail;
     }
 
     private AlertRuleRow customRule() {

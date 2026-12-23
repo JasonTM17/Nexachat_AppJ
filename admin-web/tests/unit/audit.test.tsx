@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import userEvent from '@testing-library/user-event';
 import AuditPage from '../../src/pages/AuditPage';
@@ -163,6 +163,26 @@ describe('AuditPage', () => {
     expect(apiMock).not.toHaveBeenLastCalledWith(expect.stringContaining('actorId'));
     expect(screen.getByText('Enter the full 36-character UUID')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+  });
+
+  it('blocks refresh and CSV export while the date range is invalid', async () => {
+    const user = userEvent.setup();
+    apiMock.mockResolvedValue(page([entry()]));
+    exportMock.mockResolvedValue(new Blob(['id,createdAt\r\n'], { type: 'text/csv;charset=utf-8' }));
+    renderPage();
+    await screen.findByText('u-admin');
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-12-22T12:00' } });
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-21T12:00' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid time range.');
+    const callsWhileInvalid = apiMock.mock.calls.length;
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(exportMock).not.toHaveBeenCalled();
+    expect(apiMock.mock.calls.length).toBe(callsWhileInvalid);
   });
 
   it('debounces a complete actor UUID into the query', async () => {
@@ -487,5 +507,27 @@ describe('AuditPage', () => {
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeEnabled();
     expect(createObjectURLMock).not.toHaveBeenCalled();
     expect(anchorClicks).toBe(0);
+  });
+
+  it('hides the ADMIN-only user history tab from moderators', async () => {
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'mod-1', role: 'MODERATOR', displayName: 'Mod' });
+      }
+      return Promise.resolve(page([entry()]));
+    });
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <AuditPage />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'User history' })).toBeNull();
+    expect(screen.queryByRole('tabpanel', { name: 'User history' })).toBeNull();
   });
 });

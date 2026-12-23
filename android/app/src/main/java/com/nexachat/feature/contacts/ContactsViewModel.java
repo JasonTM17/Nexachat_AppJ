@@ -20,6 +20,7 @@ import com.nexachat.feature.people.FriendsRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Collections;
 import java.util.List;
@@ -56,6 +57,7 @@ public final class ContactsViewModel extends ViewModel {
     private final MutableLiveData<List<ConversationSummary>> matchedConversations =
             new MutableLiveData<>(List.of());
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
+    private final SerialDisposable activeSearch = new SerialDisposable();
     private long searchGeneration;
     private long addLookupGeneration;
     private long addFlowGeneration;
@@ -136,7 +138,7 @@ public final class ContactsViewModel extends ViewModel {
                                         : state.withContacts(snapshot).withContactsLoaded(false));
                             }
                         },
-                        error -> updateState(state -> state.withError(
+                        error -> updateState(state -> state.withContactsError(
                                 new ApiError.Network(error.getMessage())))));
         if (conversationRepository != null) {
             disposables.add(conversationRepository.inboxFlow()
@@ -182,17 +184,17 @@ public final class ContactsViewModel extends ViewModel {
     /** Loads the shared contact list once for this ViewModel instance. */
     public void loadContacts() {
         refreshThrottle.markRefreshed();
-        updateState(state -> state.withLoading(true).withError(null));
+        updateState(state -> state.withLoading(true).withContactsError(null));
         disposables.add(contactsRepository.contacts()
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(state -> result instanceof Result.Success<?>
                                 ? state.withLoading(false).withContactsLoaded(true)
                                 : state.withLoading(false)
-                                        .withError(((Result.Failure<?>) result).getError())
+                                        .withContactsError(((Result.Failure<?>) result).getError())
                                         .withContactsLoaded(true)),
                         error -> updateState(state -> state.withLoading(false)
-                                .withError(new ApiError.Network(error.getMessage()))
+                                .withContactsError(new ApiError.Network(error.getMessage()))
                                 .withContactsLoaded(true))));
     }
 
@@ -209,19 +211,20 @@ public final class ContactsViewModel extends ViewModel {
         loadContacts();
     }
 
-    public void onQueryChange(String value) {
+    public synchronized void onQueryChange(String value) {
         Objects.requireNonNull(value, "value");
+        if (value.equals(currentState.getQuery())) {
+            return;
+        }
         savedStateHandle.set(KEY_SEARCH_QUERY, value);
         searchGeneration++;
-        updateState(state -> state
-                .withQuery(value)
+        activeSearch.set(null);
+        updateState(state -> state.withQuery(value)
                 .withError(null)
-                // A changed query is a new unsubmitted query: stale server
-                // results must not shadow the local as-you-type filter.
-                .withSearched(state.isSearched() && value.equals(state.getQuery())));
-        synchronized (this) {
-            updateConversationMatches(value);
-        }
+                .withSearchLoading(false)
+                .withSearchResults(Collections.emptyList())
+                .withSearched(false));
+        updateConversationMatches(value);
     }
 
     private void updateConversationMatches(@NonNull String rawQuery) {
@@ -276,13 +279,13 @@ public final class ContactsViewModel extends ViewModel {
      * Explicit submit only: phone input uses exact lookup and other input uses
      * name-prefix search because the endpoint is rate-limited.
      */
-    public void search() {
+    public synchronized void search() {
         UiState state = currentState();
         String query = trimWhitespace(state.getQuery());
-        if (query.isEmpty() || state.isLoading()) {
+        if (query.isEmpty() || state.searchLoading) {
             return;
         }
-        updateState(current -> current.withLoading(true).withError(null).withSearched(true));
+        updateState(current -> current.withSearchLoading(true).withError(null).withSearched(true));
         Single<Result<List<UserDto>>> request;
         if (isPhoneQuery(query)) {
             request = contactsRepository.searchByPhone(query);
@@ -293,19 +296,19 @@ public final class ContactsViewModel extends ViewModel {
             request = contactsRepository.searchByName(query);
         }
         long generation = ++searchGeneration;
-        disposables.add(request.subscribeOn(Schedulers.io())
+        activeSearch.set(request.subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(current -> {
-                            UiState base = current.withLoading(false);
-                            if (generation != searchGeneration) return base;
+                            if (generation != searchGeneration) return current;
+                            UiState base = current.withSearchLoading(false);
                             return result instanceof Result.Success<List<UserDto>> success
                                     ? base.withSearchResults(success.getValue())
                                     : base.withError(((Result.Failure<?>) result).getError())
                                             .withSearchResults(Collections.emptyList());
                         }),
                         error -> updateState(current -> {
-                            UiState base = current.withLoading(false);
-                            if (generation != searchGeneration) return base;
+                            if (generation != searchGeneration) return current;
+                            UiState base = current.withSearchLoading(false);
                             return base.withError(new ApiError.Network(error.getMessage()))
                                     .withSearchResults(Collections.emptyList());
                         })));
@@ -814,6 +817,7 @@ public final class ContactsViewModel extends ViewModel {
 
     @Override
     protected void onCleared() {
+        activeSearch.dispose();
         disposables.clear();
     }
 
@@ -852,6 +856,7 @@ public final class ContactsViewModel extends ViewModel {
         private final List<Contact> contacts;
         private final boolean contactsLoaded;
         private final boolean loading;
+        private final boolean searchLoading;
         @Nullable private final ApiError error;
         private final String addPhone;
         private final boolean addSearching;
@@ -878,6 +883,7 @@ public final class ContactsViewModel extends ViewModel {
             contacts = Objects.requireNonNull(builder.contacts, "contacts");
             contactsLoaded = builder.contactsLoaded;
             loading = builder.loading;
+            searchLoading = builder.searchLoading;
             error = builder.error;
             addPhone = Objects.requireNonNull(builder.addPhone, "addPhone");
             addSearching = builder.addSearching;
@@ -907,8 +913,8 @@ public final class ContactsViewModel extends ViewModel {
         public List<Contact> getContacts() { return contacts; }
         public boolean isContactsLoaded() { return contactsLoaded; }
         public boolean getContactsLoaded() { return contactsLoaded; }
-        public boolean isLoading() { return loading; }
-        public boolean getLoading() { return loading; }
+        public boolean isLoading() { return searchLoading || (!searched && loading); }
+        public boolean getLoading() { return isLoading(); }
         @Nullable public ApiError getError() { return error; }
         public String getAddPhone() { return addPhone; }
         public boolean isAddSearching() { return addSearching; }
@@ -949,6 +955,15 @@ public final class ContactsViewModel extends ViewModel {
 
         public UiState withContactsLoaded(boolean value) {
             return change(builder -> builder.contactsLoaded = value);
+        }
+
+        // A background contacts refresh must not replace the submitted query's status.
+        private UiState withContactsError(@Nullable ApiError error) {
+            return searched ? this : withError(error);
+        }
+
+        private UiState withSearchLoading(boolean value) {
+            return change(builder -> builder.searchLoading = value);
         }
 
         public UiState withLoading(boolean value) {
@@ -1030,6 +1045,7 @@ public final class ContactsViewModel extends ViewModel {
             return searched == that.searched
                     && contactsLoaded == that.contactsLoaded
                     && loading == that.loading
+                    && searchLoading == that.searchLoading
                     && addSearching == that.addSearching
                     && adding == that.adding
                     && addDone == that.addDone
@@ -1058,6 +1074,7 @@ public final class ContactsViewModel extends ViewModel {
                     contacts,
                     contactsLoaded,
                     loading,
+                    searchLoading,
                     error,
                     addPhone,
                     addSearching,
@@ -1082,6 +1099,7 @@ public final class ContactsViewModel extends ViewModel {
                     + ", contacts=" + contacts
                     + ", contactsLoaded=" + contactsLoaded
                     + ", loading=" + loading
+                    + ", searchLoading=" + searchLoading
                     + ", error=" + error
                     + ", addPhone=" + addPhone
                     + ", addSearching=" + addSearching
@@ -1105,6 +1123,7 @@ public final class ContactsViewModel extends ViewModel {
             private List<Contact> contacts = Collections.emptyList();
             private boolean contactsLoaded;
             private boolean loading;
+            private boolean searchLoading;
             private ApiError error;
             private String addPhone = "";
             private boolean addSearching;
@@ -1129,6 +1148,7 @@ public final class ContactsViewModel extends ViewModel {
                 contacts = source.contacts;
                 contactsLoaded = source.contactsLoaded;
                 loading = source.loading;
+                searchLoading = source.searchLoading;
                 error = source.error;
                 addPhone = source.addPhone;
                 addSearching = source.addSearching;

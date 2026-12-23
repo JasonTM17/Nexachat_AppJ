@@ -251,9 +251,23 @@ public final class NotesRail implements DefaultLifecycleObserver {
         view.notesHeading.setVisibility(empty ? View.GONE : View.VISIBLE);
         view.notesScroll.setVisibility(empty ? View.GONE : View.VISIBLE);
         if (!empty) view.notesScroll.post(() -> view.notesScroll.scrollTo(scrollX, 0));
+        if (dialog == null && savedDraftSnapshot != null) {
+            NoteEditorDraft draft = savedDraftSnapshot;
+            savedDraftSnapshot = null;
+            pendingDraftText = draft.text;
+            pendingDraftAudience = draft.audience;
+            pendingPhotoUri = draft.photoUri == null ? null : Uri.parse(draft.photoUri);
+            pendingRemovePhoto = draft.removePhoto;
+            edit(own);
+        }
         if (pendingComposerReopen && dialog == null) {
             pendingComposerReopen = false;
             edit(own);
+        }
+        if (pendingReply == null && savedReplySnapshot != null) {
+            pendingReply = savedReplySnapshot;
+            savedReplySnapshot = null;
+            preserveReplySnapshotOnDismiss = false;
         }
         if (pendingReply != null && dialog == null) {
             NoteReplyDraft pending = pendingReply;
@@ -738,37 +752,44 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                     if (!started || requestedEpoch != epoch) {
                                         return;
                                     }
-                                    clearPendingDraftState();
-                                    editor.dismiss();
-                                    refresh();
                                     if (!(uploadResult instanceof ApiResult.Success<?>)) {
-                                        Snackbar.make(view.getRoot(), R.string.notes_network_error,
-                                                Snackbar.LENGTH_SHORT).show();
+                                        // Keep the editor and typed draft/photo attached so
+                                        // the operator can retry instead of losing the note.
+                                        endEditorRequest(form, editor, true);
+                                        setError(form, R.string.notes_network_error);
+                                        return;
                                     }
-                                }, err -> {
                                     clearPendingDraftState();
                                     editor.dismiss();
                                     refresh();
-                                    Snackbar.make(view.getRoot(), R.string.notes_network_error,
-                                            Snackbar.LENGTH_SHORT).show();
+                                }, err -> {
+                                    if (!started || requestedEpoch != epoch) {
+                                        return;
+                                    }
+                                    endEditorRequest(form, editor, true);
+                                    setError(form, R.string.notes_network_error);
                                 }));
                     } else {
                         actions.add(repository.request(requestedEpoch, repository.api::clearImage)
                                 .observeOn(AndroidSchedulers.mainThread())
                                 .subscribe(clearResult -> {
-                                    clearPendingDraftState();
-                                    editor.dismiss();
-                                    refresh();
-                                    if (!(clearResult instanceof ApiResult.Success<?>)) {
-                                        Snackbar.make(view.getRoot(), R.string.notes_network_error,
-                                                Snackbar.LENGTH_SHORT).show();
+                                    if (!started || requestedEpoch != epoch) {
+                                        return;
                                     }
-                                }, err -> {
+                                    if (!(clearResult instanceof ApiResult.Success<?>)) {
+                                        endEditorRequest(form, editor, true);
+                                        setError(form, R.string.notes_network_error);
+                                        return;
+                                    }
                                     clearPendingDraftState();
                                     editor.dismiss();
                                     refresh();
-                                    Snackbar.make(view.getRoot(), R.string.notes_network_error,
-                                            Snackbar.LENGTH_SHORT).show();
+                                }, err -> {
+                                    if (!started || requestedEpoch != epoch) {
+                                        return;
+                                    }
+                                    endEditorRequest(form, editor, true);
+                                    setError(form, R.string.notes_network_error);
                                 }));
                     }
                 }, err -> {

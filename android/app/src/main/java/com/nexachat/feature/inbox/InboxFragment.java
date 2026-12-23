@@ -11,6 +11,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -113,7 +114,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @Nullable private NotesRail notesRail;
     private final ActivityResultLauncher<String> notificationPermissionRequest =
             registerForActivityResult(
-                    new ActivityResultContracts.RequestPermission(), granted -> { });
+                    new ActivityResultContracts.RequestPermission(),
+                    this::onNotificationPermissionResult);
     private final ActivityResultLauncher<PickVisualMediaRequest> notePhotoPicker =
             registerForActivityResult(
                     new ActivityResultContracts.PickVisualMedia(),
@@ -171,10 +173,14 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         boolean inFlight = labelFiltering
                 ? lastLabelState.isFilterLoading()
                 : (lastState != null && lastState.isLoading());
-        if (!inFlight) {
-            pullRefreshing = false;
-            binding.swipeRefresh.setRefreshing(false);
+        if (inFlight) {
+            // retrySelectedFilter() no-ops when a label page is already in
+            // flight; latch sawLoading so the completing render clears the spinner.
+            pullRefreshSawLoading = true;
+            return;
         }
+        pullRefreshing = false;
+        binding.swipeRefresh.setRefreshing(false);
     };
     private final Runnable overlayViewportSyncRunnable = () -> {
         overlayViewportSyncPosted = false;
@@ -237,6 +243,47 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         }
         settingsRepository.recordNotificationPermissionPrompt();
         notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+    }
+
+    /**
+     * Android 14+ denies full-screen call alerts by default unless the user grants
+     * the special access. Offer it once right after notification permission is
+     * granted so incoming calls can light up the lock screen while the app is closed.
+     */
+    private void onNotificationPermissionResult(boolean granted) {
+        if (!granted || getContext() == null || !isAdded()) {
+            return;
+        }
+        android.content.Context context = requireContext();
+        if (!com.nexachat.notification.NotificationReliability.shouldPromptFullScreenAfterGrant(
+                Build.VERSION.SDK_INT,
+                com.nexachat.notification.NotificationReliability.fullScreenIntentAllowed(context),
+                settingsRepository.shouldPromptFullScreenIntent())) {
+            return;
+        }
+        settingsRepository.recordFullScreenIntentPrompt();
+        new MaterialAlertDialogBuilder(context)
+                .setTitle(R.string.notification_fullscreen_prompt_title)
+                .setMessage(R.string.notification_fullscreen_prompt_message)
+                .setPositiveButton(R.string.notification_fullscreen_prompt_open, (dialog, which) ->
+                        openNotificationSettingsSafely(
+                                com.nexachat.notification.NotificationReliability
+                                        .fullScreenIntentSettingsIntent(context)))
+                .setNegativeButton(R.string.notification_fullscreen_prompt_later, null)
+                .show();
+    }
+
+    private void openNotificationSettingsSafely(@NonNull Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (android.content.ActivityNotFoundException | SecurityException unavailable) {
+            try {
+                startActivity(com.nexachat.notification.NotificationReliability
+                        .appNotificationSettingsIntent(requireContext()));
+            } catch (android.content.ActivityNotFoundException | SecurityException ignored) {
+                // Settings screen unavailable on this device/profile.
+            }
+        }
     }
 
     @Override

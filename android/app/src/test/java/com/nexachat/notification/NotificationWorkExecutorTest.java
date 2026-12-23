@@ -80,6 +80,7 @@ public final class NotificationWorkExecutorTest {
 
     @Before
     public void setUp() {
+        when(admission.ensureCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(true));
         when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(true));
         when(admission.runIfCurrent(eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(Consumer.class)))
                 .thenAnswer(invocation -> {
@@ -111,6 +112,7 @@ public final class NotificationWorkExecutorTest {
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
                 executor.execute(request).blockingGet());
 
+        verify(admission, never()).ensureCurrent(any(), anyLong(), any());
         verify(admission, never()).isCurrent(any(), anyLong(), any());
         verify(messageNotifications, never()).show(any());
         verify(reminderNotifications, never()).show(any());
@@ -304,7 +306,7 @@ public final class NotificationWorkExecutorTest {
     @Test
     public void removedMembershipBetweenPushAndFetchSuppressesTheAlert() {
         when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION))
-                .thenReturn(Single.just(true), Single.just(false));
+                .thenReturn(Single.just(false));
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
                 executor.execute(messageRequest()).blockingGet());
@@ -329,7 +331,7 @@ public final class NotificationWorkExecutorTest {
 
     @Test
     public void accountSwitchToBRejectsTheQueuedAWork() {
-        when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(false));
+        when(admission.ensureCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(false));
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
                 executor.execute(messageRequest()).blockingGet());
@@ -341,9 +343,47 @@ public final class NotificationWorkExecutorTest {
     @Test
     public void logoutThenReloginToARejectsThePriorEpochWork() {
         // The user id is unchanged; only the persisted session epoch changed.
-        when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(false));
+        when(admission.ensureCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(false));
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+
+        verify(messageNotifications, never()).show(any());
+    }
+
+    @Test
+    public void missingConversationHydrationFailureRetriesInsteadOfDroppingPush() {
+        when(admission.ensureCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(
+                Single.error(new IOException("offline")), Single.just(true));
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(messageRequest()).blockingGet());
+        verify(syncEngine, never()).sync();
+        verify(messageNotifications, never()).show(any());
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+        verify(messageNotifications).show(any());
+    }
+
+    @Test
+    public void newConversationHydratedFromInboxFetchesMissingMessageAndNotifies() {
+        when(messageDao.byId(MESSAGE)).thenReturn(Maybe.empty(), Maybe.just(messageEntity));
+        when(syncEngine.hydrateMessageForNotification(CONVERSATION, 9L))
+                .thenReturn(Single.just(true));
+
+        expectMessageAlert();
+
+        verify(syncEngine).hydrateMessageForNotification(CONVERSATION, 9L);
+    }
+
+    @Test
+    public void messageHydrationNetworkFailureRetriesInsteadOfDroppingTheAlert() {
+        when(messageDao.byId(MESSAGE)).thenReturn(Maybe.empty());
+        when(syncEngine.hydrateMessageForNotification(CONVERSATION, 9L))
+                .thenReturn(Single.error(new IOException("offline")));
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
                 executor.execute(messageRequest()).blockingGet());
 
         verify(messageNotifications, never()).show(any());

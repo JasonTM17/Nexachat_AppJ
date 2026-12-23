@@ -3,12 +3,15 @@ package com.nexachat.notification;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import com.nexachat.core.common.ApiError;
+import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
+import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.SyncEngine;
 import com.nexachat.data.TimeAndJwt;
 import com.squareup.moshi.Moshi;
@@ -16,10 +19,12 @@ import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.IOException;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import javax.inject.Inject;
+import javax.inject.Provider;
 import javax.inject.Singleton;
 
 /** Fails closed unless the current account, session revision and cached membership all match. */
@@ -32,6 +37,8 @@ public final class NotificationAdmission {
     private final SyncEngine syncEngine;
     private final Moshi moshi;
     private final Scheduler ioScheduler;
+    /** Lazily resolved so the cold FCM path never builds the inbox graph unnecessarily. */
+    @Nullable private final Provider<ConversationRepository> conversationRepositoryProvider;
 
     @Inject
     public NotificationAdmission(
@@ -40,8 +47,22 @@ public final class NotificationAdmission {
             @NonNull AppDatabase appDatabase,
             @NonNull ConversationDao conversationDao,
             @NonNull SyncEngine syncEngine,
+            @NonNull Moshi moshi,
+            @NonNull Provider<ConversationRepository> conversationRepositoryProvider) {
+        this(tokenRefresher, tokenStore, appDatabase, conversationDao, syncEngine, moshi,
+                Schedulers.io(), conversationRepositoryProvider);
+    }
+
+    @VisibleForTesting
+    public NotificationAdmission(
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull AppDatabase appDatabase,
+            @NonNull ConversationDao conversationDao,
+            @NonNull SyncEngine syncEngine,
             @NonNull Moshi moshi) {
-        this(tokenRefresher, tokenStore, appDatabase, conversationDao, syncEngine, moshi, Schedulers.io());
+        this(tokenRefresher, tokenStore, appDatabase, conversationDao, syncEngine, moshi,
+                Schedulers.io(), null);
     }
 
     @VisibleForTesting
@@ -53,6 +74,20 @@ public final class NotificationAdmission {
             @NonNull SyncEngine syncEngine,
             @NonNull Moshi moshi,
             @NonNull Scheduler ioScheduler) {
+        this(tokenRefresher, tokenStore, appDatabase, conversationDao, syncEngine, moshi,
+                ioScheduler, null);
+    }
+
+    @VisibleForTesting
+    NotificationAdmission(
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull AppDatabase appDatabase,
+            @NonNull ConversationDao conversationDao,
+            @NonNull SyncEngine syncEngine,
+            @NonNull Moshi moshi,
+            @NonNull Scheduler ioScheduler,
+            @Nullable Provider<ConversationRepository> conversationRepositoryProvider) {
         this.tokenRefresher = tokenRefresher;
         this.tokenStore = tokenStore;
         this.appDatabase = appDatabase;
@@ -60,6 +95,49 @@ public final class NotificationAdmission {
         this.syncEngine = syncEngine;
         this.moshi = moshi;
         this.ioScheduler = ioScheduler;
+        this.conversationRepositoryProvider = conversationRepositoryProvider;
+    }
+
+    /**
+     * Captures the current account epoch for a recipient-bound push without
+     * reading or syncing conversation membership. Durable message work uses
+     * this on a cold FCM wake so a slow sync cannot drop the push; the worker
+     * hydrates membership with WorkManager retries before publishing.
+     */
+    @NonNull
+    public Maybe<NotificationSession> admitAudience(@Nullable String recipientId) {
+        if (!hasText(recipientId)) return Maybe.empty();
+        return currentCredential(null)
+                .filter(credential -> recipientId.equals(
+                        TimeAndJwt.userIdFromJwt(credential.accessToken, moshi)))
+                .filter(credential -> tokenRefresher.isSessionCurrent(credential.epoch))
+                .map(credential -> new NotificationSession(recipientId, credential.epoch))
+                .subscribeOn(ioScheduler);
+    }
+
+    /**
+     * Worker preflight: true when the queued account/epoch/membership is
+     * current, hydrating a never-cached conversation through an authoritative
+     * sync (and then the newest inbox page for a brand-new chat) when needed.
+     * Retryable network failures propagate so WorkManager retries.
+     */
+    @NonNull
+    public Single<Boolean> ensureCurrent(
+            @NonNull String recipientId, long sessionEpoch, @NonNull String conversationId) {
+        if (!hasText(recipientId) || !hasText(conversationId) || sessionEpoch <= 0L) {
+            return Single.just(false);
+        }
+        return isCurrent(recipientId, sessionEpoch, conversationId)
+                .flatMap(current -> {
+                    if (current) return Single.just(true);
+                    return currentCredential(sessionEpoch)
+                            .filter(credential -> recipientId.equals(
+                                    TimeAndJwt.userIdFromJwt(credential.accessToken, moshi)))
+                            .flatMap(ignored -> hydrateConversationRow(conversationId, sessionEpoch))
+                            .map(ignored -> true)
+                            .defaultIfEmpty(false);
+                })
+                .subscribeOn(ioScheduler);
     }
 
     /** Captures a currently active account epoch only when it matches the push audience. */
@@ -97,10 +175,10 @@ public final class NotificationAdmission {
 
     /**
      * Membership row for the push's conversation, hydrating through an
-     * authoritative sync when Room has never cached it (fresh install, cleared
-     * storage). The push is still dropped when the sync cannot produce the row:
-     * failing closed here is better than notifying about a conversation the
-     * account cannot see.
+     * authoritative delta sync and then a page-one inbox refresh when Room has
+     * never cached a brand-new conversation (fresh install, cleared storage, or a
+     * new chat created while the app was closed). A conversation absent after
+     * both authoritative reads still fails closed.
      */
     @NonNull
     private Maybe<ConversationEntity> hydrateConversationRow(
@@ -109,7 +187,76 @@ public final class NotificationAdmission {
                 .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))
                 .switchIfEmpty(syncEngine.sync()
                         .andThen(Maybe.defer(() -> conversationDao.byId(conversationId)
-                                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch)))));
+                                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch)))))
+                .switchIfEmpty(Maybe.defer(() -> hydrateFromInbox(conversationId, epoch)
+                        .flatMapMaybe(optional -> optional.isPresent()
+                                ? Maybe.just(optional.get())
+                                : Maybe.empty())));
+    }
+
+    /**
+     * Refreshes the default inbox page, then the archived page, so a push for a
+     * new conversation has a local membership row. Retryable failures propagate so
+     * WorkManager can retry instead of silently dropping the alert.
+     */
+    @NonNull
+    private Single<Optional<ConversationEntity>> hydrateFromInbox(
+            @NonNull String conversationId, long epoch) {
+        Provider<ConversationRepository> provider = conversationRepositoryProvider;
+        if (provider == null) return Single.just(Optional.empty());
+        final ConversationRepository repository;
+        try {
+            repository = provider.get();
+        } catch (RuntimeException unavailable) {
+            return Single.error(new IOException("inbox repository unavailable"));
+        }
+        return refreshInboxPage(repository, false, conversationId, epoch)
+                .flatMap(found -> found.isPresent()
+                        ? Single.just(found)
+                        : refreshInboxPage(repository, true, conversationId, epoch));
+    }
+
+    @NonNull
+    private Single<Optional<ConversationEntity>> refreshInboxPage(
+            @NonNull ConversationRepository repository,
+            boolean archived,
+            @NonNull String conversationId,
+            long epoch) {
+        final Single<Result<Boolean>> refresh;
+        try {
+            refresh = repository.hydrateConversationFromInbox(conversationId, archived);
+        } catch (RuntimeException failure) {
+            return Single.error(new IOException("inbox refresh unavailable"));
+        }
+        return refresh
+                .flatMap(result -> {
+                    if (result instanceof Result.Failure<?> failure) {
+                        if (isRetryable(failure.getError())) {
+                            return Single.error(new IOException("inbox refresh failed"));
+                        }
+                        return Single.just(Optional.empty());
+                    }
+                    if (!tokenRefresher.isSessionCurrent(epoch)) {
+                        return Single.just(Optional.empty());
+                    }
+                    return conversationDao.byId(conversationId)
+                            .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))
+                            .map(Optional::of)
+                            .defaultIfEmpty(Optional.empty());
+                });
+    }
+
+    private static boolean isRetryable(@Nullable ApiError error) {
+        if (error instanceof ApiError.Network || error instanceof ApiError.Timeout
+                || error instanceof ApiError.RateLimited) {
+            return true;
+        }
+        if (error instanceof ApiError.Unknown unknown) {
+            int status = unknown.getHttpStatus();
+            return status < 0 || status == 408 || status == 425
+                    || status == 429 || status >= 500;
+        }
+        return false;
     }
 
     /** Rechecks audience and local membership before and after authoritative delta sync. */

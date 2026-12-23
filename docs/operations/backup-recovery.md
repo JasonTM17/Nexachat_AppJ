@@ -265,7 +265,7 @@ Behavior:
   with `NEXACHAT_STORAGE_PROVIDER must be local, s3 or azure.`
 - Uses a lock file (`.capture.lock`) and writes `complete.marker` **after** manifest + objects.
 - `pg_dump` always runs from the Postgres client image `BACKUP_PGDOCKER_IMAGE` (default
-  `postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5`),
+  `postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d`),
   reaching the host database via `host.docker.internal` on Windows/macOS
   or the configured host. Client major must be ≥ server major; both are recorded in the manifest.
 - Passwords are passed via subprocess/docker environment only (`-e PGPASSWORD` without a value

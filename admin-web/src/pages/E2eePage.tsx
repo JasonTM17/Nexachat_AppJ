@@ -108,8 +108,12 @@ export default function E2eePage() {
   const convRequest = useRef(0);
   const deviceRequest = useRef(0);
   const conflictBaseline = useRef<E2eeAdminSnapshot['settings'] | null>(null);
+  const snapshotRef = useRef<E2eeAdminSnapshot | null>(null);
+  const loadedConvPage = useRef(0);
+  const loadedDevicePage = useRef(0);
 
   const adoptSettings = useCallback((next: E2eeAdminSnapshot) => {
+    snapshotRef.current = next;
     setSnapshot(next);
     setActivationMode(toTriState(next.settings.activationOverride));
     setSettingsUiMode(toTriState(next.settings.settingsUiOverride));
@@ -119,7 +123,10 @@ export default function E2eePage() {
 
   const loadSnapshot = useCallback(() => {
     const req = ++refreshRequest.current;
-    const before = conflictBaseline.current;
+    // Merge against the pre-mutation baseline when a conflict reload requested
+    // it, otherwise against the last rendered server snapshot: Refresh must
+    // never silently discard unsaved policy edits (same rule as SocialPage).
+    const before = conflictBaseline.current || snapshotRef.current?.settings || null;
     setLoadError(null);
     setRefreshing(true);
     api<E2eeAdminSnapshot>('/api/v1/admin/e2ee')
@@ -130,6 +137,7 @@ export default function E2eePage() {
           return;
         }
         setSnapshot(next);
+        snapshotRef.current = next;
         const beforeActivation = toTriState(before.activationOverride);
         const beforeUi = toTriState(before.settingsUiOverride);
         const beforeMax = String(before.maxActiveDevices);
@@ -163,12 +171,20 @@ export default function E2eePage() {
       .then((data) => {
         if (req !== convRequest.current) return;
         setConversations(data);
+        loadedConvPage.current = page;
         if (data.items.length === 0 && page > 0) {
-          setConvPage(Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1));
+          const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
+          loadedConvPage.current = lastPage;
+          setConvPage(lastPage);
         }
       })
       .catch((err) => {
-        if (req === convRequest.current) setConvError(err ?? true);
+        if (req !== convRequest.current) return;
+        setConvError(err ?? true);
+        // A failed page turn must not leave the pager requesting the same
+        // failed page forever ("Next" would become a no-op). Snap back to the
+        // page whose rows are still on screen.
+        if (page !== loadedConvPage.current) setConvPage(loadedConvPage.current);
       })
       .finally(() => {
         if (req === convRequest.current) setConvLoading(false);
@@ -180,6 +196,7 @@ export default function E2eePage() {
     if (deviceUserIdInvalid) {
       setDeviceLoading(false);
       setDeviceError(null);
+      loadedDevicePage.current = 0;
       setDevices(emptyPage<E2eeDeviceRosterEntry>());
       return;
     }
@@ -197,12 +214,17 @@ export default function E2eePage() {
       .then((data) => {
         if (req !== deviceRequest.current) return;
         setDevices(data);
+        loadedDevicePage.current = page;
         if (data.items.length === 0 && page > 0) {
-          setDevicePage(Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1));
+          const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
+          loadedDevicePage.current = lastPage;
+          setDevicePage(lastPage);
         }
       })
       .catch((err) => {
-        if (req === deviceRequest.current) setDeviceError(err ?? true);
+        if (req !== deviceRequest.current) return;
+        setDeviceError(err ?? true);
+        if (page !== loadedDevicePage.current) setDevicePage(loadedDevicePage.current);
       })
       .finally(() => {
         if (req === deviceRequest.current) setDeviceLoading(false);
@@ -211,6 +233,9 @@ export default function E2eePage() {
 
   useEffect(() => {
     conflictBaseline.current = null;
+    snapshotRef.current = null;
+    loadedConvPage.current = 0;
+    loadedDevicePage.current = 0;
     if (!sessionLoading && isAdmin) {
       loadSnapshot();
     }
@@ -500,12 +525,13 @@ export default function E2eePage() {
                 disabled={controlsBusy}
                 onChange={(e) => setMaxActiveDevices(e.target.value)}
               />
-              {!maxValid && (
+              {!maxValid ? (
                 <span id="e2ee-max-devices-error" className="form-error" role="alert">
                   {t('e2ee.policy.maxDevicesHint')}
                 </span>
+              ) : (
+                <span className="muted meta-copy">{t('e2ee.policy.maxDevicesHint')}</span>
               )}
-              <span className="muted meta-copy">{t('e2ee.policy.maxDevicesHint')}</span>
             </label>
           </div>
 
@@ -782,7 +808,7 @@ export default function E2eePage() {
                   </tbody>
                 </table>
               </div>
-              <Pager page={devicePage} totalPages={deviceTotalPages} onPage={setDevicePage} />
+              <Pager page={devices.page} totalPages={deviceTotalPages} onPage={setDevicePage} />
             </>
           )}
         </section>

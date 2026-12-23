@@ -529,6 +529,7 @@ public final class FeedVideoControllerTest {
         controller.pause();
         assertEquals("post-1", controller.getActivePostId());
         assertEquals(1, fakePlayer.pauseCount);
+        assertFalse("lifecycle pause must actually stop playback", fakePlayer.playWhenReady);
 
         controller.autoplayIfNeeded("holder-1", "post-1", "https://api.example.test/v1.mp4",
                 holder.playerView, holder.playPause, holder.mute, holder.buffering, holder.errorOverlay);
@@ -615,7 +616,7 @@ public final class FeedVideoControllerTest {
         @Override public void setPlayWhenReady(boolean playWhenReady) { this.playWhenReady = playWhenReady; }
         @Override public void prepare() { prepareCount++; }
         @Override public void play() { playing = true; }
-        @Override public void pause() { playing = false; pauseCount++; }
+        @Override public void pause() { playing = false; playWhenReady = false; pauseCount++; }
         @Override public void stop() { playing = false; stopCount++; }
         @Override public void clearMediaItems() { clearMediaItemsCount++; }
         @Override public void seekTo(long positionMs) { this.seekToPositionMs = positionMs; this.currentPositionMs = positionMs; }

@@ -1068,6 +1068,18 @@
     <string name="notification_snippet_voice">Đã gửi tin nhắn thoại</string>
     <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
     <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
+    <string name="notification_health_title">Thông báo &amp; độ ổn định cuộc gọi</string>
+    <string name="notification_health_ok">Sẵn sàng</string>
+    <string name="notification_health_fix">Cần thiết lập</string>
+    <string name="notification_health_app_alerts">Thông báo ứng dụng: %1$s</string>
+    <string name="notification_health_fullscreen_calls">Cuộc gọi đến toàn màn hình: %1$s</string>
+    <string name="notification_health_battery">Tối ưu pin chạy nền: %1$s</string>
+    <string name="notification_health_channels">Kênh tin nhắn &amp; cuộc gọi: %1$s</string>
+    <string name="notification_health_open_settings">Cài đặt hệ thống</string>
+    <string name="notification_fullscreen_prompt_title">Cho phép báo cuộc gọi toàn màn hình</string>
+    <string name="notification_fullscreen_prompt_message">Để hiện cuộc gọi đến trên màn hình khóa khi NexaChat đã đóng, hãy cho phép thông báo toàn màn hình trong Cài đặt hệ thống.</string>
+    <string name="notification_fullscreen_prompt_open">Mở cài đặt</string>
+    <string name="notification_fullscreen_prompt_later">Để sau</string>
     <!-- Unified social/chat bottom nav, CameraX GLSL, Short videos & Feed interactions (1746 P8) -->
     <string name="nav_tab_chats">Tin nhắn</string>
     <string name="nav_tab_feed">Bảng tin</string>

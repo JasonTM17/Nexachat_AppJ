@@ -107,6 +107,7 @@ public class AlertService {
     @Transactional
     public AlertDetail update(UUID alertId, String status, UUID assigneeId, String reason,
                               UUID actorId, User.Role actorRole, String ip) {
+        AdminText.rejectNul(reason, "reason");
         AlertRepository.AlertRow row = requireAlert(alertId);
         // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
         // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
@@ -147,6 +148,7 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A note between 1 and 1000 characters is required");
         }
+        AdminText.rejectNul(body, "body");
         requireAlert(alertId);
         alertRepository.addNote(alertId, actorId, body.trim());
         auditService.record(actorId, actorRole, "ALERT_NOTE", "alert", alertId.toString(),
@@ -161,6 +163,7 @@ public class AlertService {
     @Transactional
     public AlertDetail action(UUID alertId, String action, String reason,
                               UUID actorId, User.Role actorRole, String ip) {
+        AdminText.rejectNul(reason, "reason");
         AlertRepository.AlertRow row = requireAlert(alertId);
         switch (action == null ? "" : action.trim().toUpperCase(java.util.Locale.ROOT)) {
             case "ESCALATE" -> {
@@ -188,6 +191,7 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A dismissal reason is required");
         }
+        AdminText.rejectNul(reason, "reason");
         int dismissed = alertRepository.bulkDismiss(ids, actorId);
         List<String> idStrings = ids.stream().map(UUID::toString).toList();
         // Keep target_id well under PostgreSQL's 2704-byte B-tree index limit while

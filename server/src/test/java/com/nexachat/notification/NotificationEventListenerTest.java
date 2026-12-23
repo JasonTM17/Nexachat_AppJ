@@ -2,10 +2,14 @@ package com.nexachat.notification;
 
 import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
 import com.nexachat.activity.ActivityModels.ActivityKind;
+import com.nexachat.call.CallAcceptedEvent;
+import com.nexachat.call.CallEndReason;
 import com.nexachat.call.CallMediaType;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
 import com.nexachat.call.CallSession;
+import com.nexachat.call.CallState;
+import com.nexachat.call.CallTerminalEvent;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.dto.PushRecipientRow;
 import com.nexachat.message.Message;
@@ -275,6 +279,62 @@ class NotificationEventListenerTest {
         verify(fcmPushService).sendCallInviteNotification(eq(calleeId), eq(callId), eq(conversationId),
                 eq(callerId), eq("Caller"), eq("AUDIO"),
                 eq(Instant.parse("2026-11-11T11:30:00Z").toEpochMilli()));
+    }
+
+    @Test
+    void callTerminalMissedSendsDismissAndMissedPushToCalleeWithEndedTimestamp() {
+        UUID callId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        Instant started = Instant.parse("2026-11-11T11:30:00Z");
+        Instant ended = Instant.parse("2026-11-11T11:30:45Z");
+        CallSession terminal = new CallSession(
+                callId, conversationId, callerId, calleeId,
+                CallState.ENDED, CallEndReason.MISSED, started, null, ended, 0L,
+                CallMediaType.VIDEO);
+        when(callRegistry.find(callId)).thenReturn(Optional.of(terminal));
+        User caller = mock(User.class);
+        when(caller.getDisplayName()).thenReturn("Caller");
+        when(userRepository.findById(callerId)).thenReturn(Optional.of(caller));
+
+        listener.onCallTerminal(new CallTerminalEvent(callId));
+
+        verify(fcmPushService).sendCallEndedNotification(calleeId, callId, conversationId,
+                callerId, "Caller", "MISSED", "VIDEO", ended.toEpochMilli());
+    }
+
+    @Test
+    void callTerminalSkipsBusyInvitationThatNeverRang() {
+        UUID callId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        Instant now = Instant.parse("2026-11-11T11:30:00Z");
+        CallSession busy = new CallSession(
+                callId, conversationId, callerId, calleeId,
+                CallState.ENDED, CallEndReason.BUSY, now, null, now, 0L, CallMediaType.AUDIO);
+        when(callRegistry.find(callId)).thenReturn(Optional.of(busy));
+
+        listener.onCallTerminal(new CallTerminalEvent(callId));
+
+        verifyNoInteractions(fcmPushService);
+    }
+
+    @Test
+    void callAcceptedPushesDismissToOtherCalleeDevices() {
+        UUID callId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        Instant started = Instant.parse("2026-11-11T11:30:00Z");
+        Instant answered = Instant.parse("2026-11-11T11:30:05Z");
+        CallSession active = new CallSession(
+                callId, conversationId, callerId, calleeId,
+                CallState.ACTIVE, null, started, answered, null, null, CallMediaType.AUDIO);
+        when(callRegistry.find(callId)).thenReturn(Optional.of(active));
+        User caller = mock(User.class);
+        when(caller.getDisplayName()).thenReturn("Caller");
+        when(userRepository.findById(callerId)).thenReturn(Optional.of(caller));
+
+        listener.onCallAccepted(new CallAcceptedEvent(callId, calleeId));
+
+        verify(fcmPushService).sendCallEndedNotification(calleeId, callId, conversationId,
+                callerId, "Caller", "ACCEPTED", "AUDIO", answered.toEpochMilli());
     }
 
     private void stubRingingCall(UUID callId, UUID calleeId) {

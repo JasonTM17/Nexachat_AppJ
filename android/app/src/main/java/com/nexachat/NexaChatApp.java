@@ -19,6 +19,7 @@ import com.nexachat.data.SettingsRepository;
 import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import com.nexachat.notification.AppUpdateNotifications;
+import com.nexachat.notification.DeviceTokenWorkScheduler;
 import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
@@ -71,6 +72,11 @@ public final class NexaChatApp extends Application implements Configuration.Prov
     @Inject
     NotificationAppVisibility notificationVisibility;
 
+    @Inject
+    DeviceTokenWorkScheduler deviceTokenSyncScheduler;
+
+    private CallNotificationObserver notificationObserver;
+
     @Override
     public void onCreate() {
         super.onCreate();
@@ -97,7 +103,7 @@ public final class NexaChatApp extends Application implements Configuration.Prov
             mediaCacheCleaner.clearTransientAttachmentCopies()
                     .subscribe(() -> { }, ignored -> { }, startupTasks);
         });
-        new CallNotificationObserver(this, callManager).start();
+        notificationObserver = new CallNotificationObserver(this, callManager).start();
         ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {
             Thread t = new Thread(r, "nexachat-lifecycle");
             t.setDaemon(true);
@@ -106,12 +112,17 @@ public final class NexaChatApp extends Application implements Configuration.Prov
         ProcessLifecycleOwner.get().getLifecycle().addObserver(new DefaultLifecycleObserver() {
             @Override
             public void onStart(@NonNull LifecycleOwner owner) {
+                if (notificationObserver != null) notificationObserver.onAppForeground();
                 callManager.startSignaling();
                 lifecycleExecutor.execute(() -> {
                     realtimeSession.onAppForeground();
                     ephemeralStateRouter.onAppForeground();
                     streakCheckIn.get().onAppForeground();
                     AppUpdateNotifications.ensureSubscribedToTopicAsync(NexaChatApp.this);
+                    // Re-register the FCM token when possible: a login-time
+                    // registration that exhausted its retries must not leave
+                    // closed-app pushes silent.
+                    deviceTokenSyncScheduler.enqueueSync();
                 });
             }
 

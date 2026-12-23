@@ -191,6 +191,45 @@ public final class ContactsViewModelTest {
         viewModel.onQueryChange("Lang");
 
         assertFalse(viewModel.getUiState().getValue().isSearched());
+        assertTrue(viewModel.getUiState().getValue().getSearchResults().isEmpty());
+    }
+
+    @Test
+    public void searchWhileContactsLoadSurvivesLateRefreshFailure() {
+        SingleSubject<Result<List<Contact>>> refresh = SingleSubject.create();
+        when(repository.contacts()).thenReturn(refresh);
+        when(repository.searchByName("Lan"))
+                .thenReturn(Single.just(new Result.Success<>(List.of(user))));
+        viewModel.loadContacts();
+        viewModel.onQueryChange("Lan");
+        viewModel.search();
+        assertFalse(viewModel.currentState().isLoading());
+        refresh.onError(new IllegalStateException("offline"));
+        assertNull(viewModel.currentState().getError());
+        assertEquals(List.of(user), viewModel.currentState().getSearchResults());
+    }
+
+    @Test
+    public void replacementSearchDoesNotWaitForPreviousQuery() {
+        SingleSubject<Result<List<UserDto>>> first = SingleSubject.create();
+        SingleSubject<Result<List<UserDto>>> second = SingleSubject.create();
+        when(repository.searchByName("Lan")).thenReturn(first);
+        when(repository.searchByName("Minh")).thenReturn(second);
+        viewModel.onQueryChange("Lan");
+        viewModel.search();
+        viewModel.onQueryChange("Lan");
+        assertTrue(first.hasObservers());
+
+        viewModel.onQueryChange("Minh");
+        assertFalse(first.hasObservers());
+        assertFalse(viewModel.currentState().isLoading());
+        viewModel.search();
+        first.onSuccess(new Result.Success<>(List.of(user)));
+        assertTrue(viewModel.currentState().isLoading());
+        assertTrue(viewModel.currentState().getSearchResults().isEmpty());
+        second.onSuccess(new Result.Success<>(List.of()));
+        assertFalse(viewModel.currentState().isLoading());
+        assertTrue(viewModel.currentState().isSearched());
     }
 
     @Test

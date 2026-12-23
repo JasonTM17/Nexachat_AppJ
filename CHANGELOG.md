@@ -6,6 +6,26 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Background call and message notifications when the Android app is closed or
+  swiped from recents: full ring window for push-woken calls, terminal
+  `CALL_ENDED` pushes (cancel/missed/accepted-elsewhere), incoming-call
+  notification idempotency and cold-start retention, bounded STOMP reconnect
+  window for a push-woken answer, and durable WorkManager message hydration
+  with retry for new conversations.
+- Follow-up closed-app reliability hardening:
+  - Android: inline FCM message delivery with WorkManager fallback, inbox
+    hydration for never-cached conversations plus history fetch of the pointed
+    message, CallStyle incoming-call notifications with ring-window timeout and
+    insistently looping ringtone, periodic + foreground FCM device-token
+    reconciliation, and in-app notification/call reliability controls for
+    notifications, Android 14+ full-screen call access, battery optimization
+    and channel health (with a first-grant full-screen call prompt and EN/VI
+    copy).
+  - Server: UTF-8 truncation of `senderName` in `NEW_MESSAGE` pointers so long
+    display names stay under the 512-byte client guard, explicit rejected /
+    transport-failed FCM logging without registration tokens, and suppression
+    of duplicate `NEW_MESSAGE` pushes for `CALL|...` system rows.
+
 ## [1.2.102] - 2026-12-22
 
 - Android friend-making, chat bubble and accessibility polish:

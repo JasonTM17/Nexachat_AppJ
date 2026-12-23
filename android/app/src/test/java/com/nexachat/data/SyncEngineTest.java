@@ -30,6 +30,7 @@ import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.MessageDto;
+import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.SyncRequest;
@@ -1159,6 +1160,44 @@ public final class SyncEngineTest {
         verify(conversationDao).updateMuteInTransaction(eq("c1"), eq(true), eq(TimeAndJwt.isoToEpochMsOrNull("2026-11-09T15:00:00Z")));
         verify(conversationDao).updateArchivedInTransaction(eq("c1"), eq(true));
         verify(conversationDao).updatePinInTransaction(eq("c1"), eq(true), eq(TimeAndJwt.isoToEpochMsOrNull("2026-11-09T14:00:00Z")));
+    }
+
+    @Test
+    public void hydrateMessageForNotificationAppliesTheHistoryPageAndCountsUnread() throws Exception {
+        when(tokenStore.readTokens()).thenReturn(
+                Maybe.just(new Tokens(jwt("user-1"), 1800000000000L, "refresh")));
+        com.nexachat.core.database.SyncCursorDao cursorDao =
+                mock(com.nexachat.core.database.SyncCursorDao.class);
+        when(appDatabase.syncCursorDao()).thenReturn(cursorDao);
+        when(conversationDao.byIdSync("new-conv"))
+                .thenReturn(mock(com.nexachat.core.database.ConversationEntity.class));
+        MessageDto pointed = message("m-hydrate", 9L, "new-conv", "hello from a new chat");
+        MessagePageDto page = new MessagePageDto(List.of(pointed), false);
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(page));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        Boolean hydrated = syncEngine.hydrateMessageForNotification("new-conv", 9L).blockingGet();
+
+        assertTrue(hydrated);
+        verify(messageDao).upsertInTransaction(any(MessageEntity.class));
+        verify(conversationDao).incrementUnreadInTransaction("new-conv", 1);
+    }
+
+    @Test
+    public void hydrateMessageForNotificationPropagatesRetryableNetworkFailure() throws Exception {
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenThrow(new java.io.IOException("offline"));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        syncEngine.hydrateMessageForNotification("new-conv", 9L)
+                .test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertError(java.io.IOException.class);
     }
 
     private static MessageDto message(String id, long seq, String conversationId, String content) {

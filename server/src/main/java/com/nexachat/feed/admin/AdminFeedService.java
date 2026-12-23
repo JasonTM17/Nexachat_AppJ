@@ -359,7 +359,8 @@ public class AdminFeedService {
         String cleanReason = report.type() == Report.TargetType.NOTE ? requireReason(reason) : optionalReason(reason);
         jdbc.update("UPDATE reports SET status = ? WHERE id = ?", target.name(), reportId);
         auditService.record(actorId, actorRole, "FEED_REPORT_RESOLVE", "REPORT",
-                reportId.toString(), cleanReason, Map.of("status", target.name()), ip);
+                reportId.toString(), cleanReason,
+                Map.of("status", target.name(), "previousStatus", report.status().name()), ip);
         log.info("Feed report {} resolved as {} by {}", reportId, target, actorId);
     }
 

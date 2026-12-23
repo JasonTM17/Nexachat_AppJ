@@ -106,6 +106,7 @@ public class AdminMessageMonitorController {
         UUID actor = requireLiveAdmin();
         String ip = resolver.loginClientIp(request);
         String reason = input.reason().strip();
+        AdminText.rejectNul(reason, "reason");
         if (!limits.tryConsume("message-reveal:" + actor, Math.max(1, properties.reveal().perMinute()),
                 Duration.ofMinutes(1)).allowed()) {
             deny(request, actor, userId, messageId, input.purpose(), reason, ip, "rate-limited");

@@ -12,8 +12,9 @@ import java.util.Map;
  *
  * <p>Only fields already exposed by the audit list are written; detail is the
  * stored JSON object. String cells starting with a spreadsheet formula trigger
- * ({@code =}, {@code +}, {@code -}, {@code @}, tab or carriage return) are
- * prefixed with an apostrophe so spreadsheet apps treat them as inert text.
+ * ({@code =}, {@code +}, {@code -}, {@code @}, tab or carriage return) - also
+ * when the trigger follows leading whitespace - are prefixed with an apostrophe
+ * so spreadsheet apps treat them as inert text.
  */
 public final class AdminAuditCsv {
 
@@ -73,12 +74,28 @@ public final class AdminAuditCsv {
         if (value.isEmpty()) {
             return value;
         }
-        char first = value.charAt(0);
-        if (first == '=' || first == '+' || first == '-' || first == '@'
-                || first == '\t' || first == '\r') {
+        if (isFormulaTrigger(value.charAt(0))) {
+            return "'" + value;
+        }
+        // Some importers trim leading whitespace before classifying a cell;
+        // neutralize a trigger at the first non-whitespace character too.
+        int index = 0;
+        while (index < value.length()) {
+            char current = value.charAt(index);
+            if (!Character.isWhitespace(current) && !Character.isSpaceChar(current)) {
+                break;
+            }
+            index++;
+        }
+        if (index > 0 && index < value.length() && isFormulaTrigger(value.charAt(index))) {
             return "'" + value;
         }
         return value;
+    }
+
+    private static boolean isFormulaTrigger(char value) {
+        return value == '=' || value == '+' || value == '-' || value == '@'
+                || value == '\t' || value == '\r';
     }
 
     /** RFC 4180 quoting: wrap fields containing comma, quote, CR or LF and double quotes. */

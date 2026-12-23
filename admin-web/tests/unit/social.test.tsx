@@ -429,6 +429,10 @@ describe('SocialPage', () => {
 
     await screen.findByRole('heading', { name: 'Live announcement' });
     const initialGets = apiMock.mock.calls.filter(([p]) => p === '/api/v1/admin/social/settings').length;
+    const viTitle = screen.getByRole('group', { name: 'Tiếng Việt' }).querySelector('input') as HTMLInputElement;
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
+    await user.type(viTitle, ' edited');
+    expect(screen.getByRole('button', { name: 'Save draft' })).toBeEnabled();
 
     apiMock.mockRejectedValueOnce(new ApiException(500, 'SERVER_ERROR', 'boom'));
     await user.click(screen.getByRole('button', { name: 'Save draft' }));

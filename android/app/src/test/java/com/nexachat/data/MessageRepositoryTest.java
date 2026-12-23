@@ -666,6 +666,48 @@ public class MessageRepositoryTest {
         assertEquals(OutboxState.FAILED, outbox.values().iterator().next().getState());
     }
 
+    @Test public void notificationReplyReportsAcceptedRealtimeAndOfflineQueuedSends() {
+        assertTrue(await(repository.sendNotificationReply(CONVERSATION_ID, "accepted")));
+        assertEquals(OutboxState.SENDING, outbox.values().iterator().next().getState());
+
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(failedCall(new IOException("offline")));
+        assertTrue(await(repository.sendNotificationReply(CONVERSATION_ID, "queued")));
+        assertEquals(2, outbox.values().stream()
+                .filter(row -> OutboxState.SENDING.equals(row.getState())).count());
+    }
+
+    @Test public void notificationReplyReportsTerminalRejectionAsNotSent() {
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(Response.error(403, body(""))));
+        assertFalse(await(repository.sendNotificationReply(CONVERSATION_ID, "rejected")));
+        assertEquals(OutboxState.FAILED, outbox.values().iterator().next().getState());
+    }
+
+    @Test public void notificationReplyReportsE2eePauseAsNotSent() {
+        com.nexachat.core.crypto.E2eeSession e2ee =
+                mock(com.nexachat.core.crypto.E2eeSession.class);
+        ConversationEntity conv = mock(ConversationEntity.class);
+        when(conv.isE2eeEnabled()).thenReturn(true);
+        conversations.put(CONVERSATION_ID, conv);
+        com.nexachat.core.crypto.KeysetTrustStore trustStore =
+                new com.nexachat.core.crypto.KeysetTrustStore(changedTrustDao(1_000L));
+        when(e2ee.encryptFor(anyString(), anyString(), anyString(), anyString()))
+                .thenReturn(Single.error(new com.nexachat.core.crypto.E2eeSession.E2eeException(
+                        MessageRepository.ERROR_E2EE_KEYSET_CHANGED)));
+        MessageRepository repo = repositoryWithTrust(e2ee, trustStore);
+        try {
+            assertFalse(await(repo.sendNotificationReply(CONVERSATION_ID, "paused reply")));
+            assertEquals(OutboxState.FAILED_PAUSED, outbox.values().iterator().next().getState());
+            verify(session, never()).sendMessage(anyString(), any());
+            verify(messageApi, never()).sendMessage(anyString(), any());
+        } finally {
+            repo.dispose();
+        }
+    }
+
     @Test public void workerCannotResendWhileForegroundRestRejectionIsInFlight() throws Exception {
         RxJavaPlugins.setIoSchedulerHandler(scheduler -> scheduler);
         isOpen.onNext(false);

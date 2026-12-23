@@ -106,20 +106,22 @@ export default function FeedPage() {
   const formatError = useApiErrorMessage();
   const toast = useToast();
   const [assigneesError, setAssigneesError] = useState<unknown>(null);
-  const hasData = useRef(false);
+  const dataKeyRef = useRef('');
+  const queryKey = `${status}|${content}|${assigneeFilter}|${page}`;
 
   const load = useCallback((clearBanner = true) => {
     if (clearBanner) setActionError(null);
     setFailed(false);
     setRefreshing(true);
+    const requestKey = queryKey;
     latest(
       api<unknown>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter))
         .then((res) => expectPage<FeedReport>(res, 'feed reports')),
       (res, err) => {
         setRefreshing(false);
         if (res) {
-          hasData.current = true;
           setData(res);
+          dataKeyRef.current = requestKey;
           setExpanded((previous) => {
             const visible = new Set(res.items.map((item) => item.id));
             return new Set([...previous].filter((id) => visible.has(id)));
@@ -134,12 +136,15 @@ export default function FeedPage() {
           if (page > totalPages - 1) setPage(totalPages - 1);
         } else {
           setLoadError(err);
-          if (hasData.current) setStale(true);
+          // A failed refetch for a DIFFERENT filter must not keep showing the
+          // previous filter's actionable rows; only a same-view poll may mark
+          // the current rows stale.
+          if (dataKeyRef.current === requestKey) setStale(true);
           else setFailed(true);
         }
       },
     );
-  }, [status, page, content, assigneeFilter, latest]);
+  }, [status, page, content, assigneeFilter, queryKey, latest]);
 
   const pollLoad = useCallback(() => load(false), [load]);
 
@@ -316,15 +321,15 @@ export default function FeedPage() {
               <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
             ))}
           </select>
-          {isAdmin && assigneesFailed && (
-            <span className="form-error dialog-inline-error" role="alert">
-              <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
-              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
-                {t('common.retry')}
-              </button>
-            </span>
-          )}
         </label>
+        {isAdmin && assigneesFailed && (
+          <span className="form-error dialog-inline-error" role="alert">
+            <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
+            <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+              {t('common.retry')}
+            </button>
+          </span>
+        )}
       </div>
 
       {/* An action failure must not hide the queue underneath it: the banner

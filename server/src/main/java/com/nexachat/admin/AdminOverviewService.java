@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Date;
@@ -273,7 +274,10 @@ public class AdminOverviewService {
                             return 0L;
                         }
                     }).sum();
-        } catch (IOException | SecurityException e) {
+        } catch (IOException | UncheckedIOException | SecurityException e) {
+            // Files.walk throws UncheckedIOException lazily when a directory is
+            // unreadable or disappears mid-walk; the dashboard must degrade to 0
+            // instead of turning the whole overview into a 500.
             return 0L;
         }
     }

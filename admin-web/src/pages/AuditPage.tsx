@@ -108,6 +108,9 @@ export default function AuditPage() {
   // Export is ADMIN-only on the server; hide the control from known staff
   // without that role (isolated unit renders without a session stay neutral).
   const canExport = me ? me.role === 'ADMIN' : true;
+  // User activity is an ADMIN-only endpoint; hide the tab from moderators
+  // instead of letting them fill the form and collect a guaranteed 403.
+  const canUseHistory = me ? me.role === 'ADMIN' : true;
   const formatError = useApiErrorMessage();
   const [searchParams] = useSearchParams();
   const queryAction = searchParams.get('action') ?? '';
@@ -128,6 +131,10 @@ export default function AuditPage() {
   useEffect(() => {
     if (tab === 'history') setHistoryMounted(true);
   }, [tab]);
+
+  useEffect(() => {
+    if (!canUseHistory && tab === 'history') setTab('audit');
+  }, [canUseHistory, tab]);
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [dataParams, setDataParams] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
@@ -204,7 +211,7 @@ export default function AuditPage() {
   }, [filterKey]);
 
   const exportCsv = useCallback(async () => {
-    if (exporting) return;
+    if (exporting || dateRangeInvalid) return;
     setExporting(true);
     setExportError(null);
     try {
@@ -226,7 +233,7 @@ export default function AuditPage() {
     } finally {
       setExporting(false);
     }
-  }, [exporting, exportParams]);
+  }, [dateRangeInvalid, exporting, exportParams]);
 
   const load = useCallback(() => {
     if (dateRangeInvalid) return;
@@ -262,6 +269,7 @@ export default function AuditPage() {
   const historySeed = UUID_RE.test(target.trim()) ? target.trim() : undefined;
 
   const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!canUseHistory) return;
     let next: 'audit' | 'history' | null = null;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
       next = tab === 'audit' ? 'history' : 'audit';
@@ -296,24 +304,28 @@ export default function AuditPage() {
         >
           {t('audit.tab.audit')}
         </button>
-        <button
-          type="button"
-          role="tab"
-          id="audit-tab-history"
-          className="tab"
-          aria-selected={tab === 'history'}
-          aria-controls="audit-panel-history"
-          tabIndex={tab === 'history' ? 0 : -1}
-          onClick={() => setTab('history')}
-        >
-          {t('audit.tab.user')}
-        </button>
-      </div>
-      <div role="tabpanel" id="audit-panel-history" aria-labelledby="audit-tab-history" hidden={tab !== 'history'}>
-        {historyMounted && (
-          <UserActivityHistory key={historySeed ?? 'manual'} initialUserId={historySeed} />
+        {canUseHistory && (
+          <button
+            type="button"
+            role="tab"
+            id="audit-tab-history"
+            className="tab"
+            aria-selected={tab === 'history'}
+            aria-controls="audit-panel-history"
+            tabIndex={tab === 'history' ? 0 : -1}
+            onClick={() => setTab('history')}
+          >
+            {t('audit.tab.user')}
+          </button>
         )}
       </div>
+      {canUseHistory && (
+        <div role="tabpanel" id="audit-panel-history" aria-labelledby="audit-tab-history" hidden={tab !== 'history'}>
+          {historyMounted && (
+            <UserActivityHistory key={historySeed ?? 'manual'} initialUserId={historySeed} />
+          )}
+        </div>
+      )}
       <div role="tabpanel" id="audit-panel-audit" aria-labelledby="audit-tab-audit" hidden={tab !== 'audit'}>
           <div className="filters">
         <label className="filter-field">
@@ -426,14 +438,14 @@ export default function AuditPage() {
         </label>
         {dateRangeInvalid && (
           <span className="form-error" id="audit-date-range-error" role="alert">
-            {t('common.error')}
+            {t('audit.filter.dateInvalid')}
           </span>
         )}
         <button
           type="button"
           className="btn ghost"
           onClick={load}
-          disabled={refreshing}
+          disabled={refreshing || dateRangeInvalid}
         >
           {t('common.refresh')}
         </button>
@@ -442,7 +454,7 @@ export default function AuditPage() {
             type="button"
             className="btn ghost"
             onClick={() => void exportCsv()}
-            disabled={exporting || actorInvalid}
+            disabled={exporting || actorInvalid || dateRangeInvalid}
             aria-busy={exporting || undefined}
           >
             {t(exporting ? 'audit.export.busy' : 'audit.export.action')}

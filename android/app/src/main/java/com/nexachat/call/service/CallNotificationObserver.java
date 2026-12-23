@@ -2,30 +2,58 @@ package com.nexachat.call.service;
 
 import android.content.Context;
 import android.content.Intent;
+import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.ProcessLifecycleOwner;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallNotificationActionRouter;
 import com.nexachat.call.ui.CallNotificationFallbackPolicy;
+import java.util.function.BooleanSupplier;
+
 /** Bridges the process-wide call manager to a foreground screen or an incoming call notification. */
 public final class CallNotificationObserver implements CallManager.CallListener {
     private final Context appContext;
     private final CallManager callManager;
+    private final BooleanSupplier foreground;
     private boolean started;
     private String activityFallbackCallId;
 
     public CallNotificationObserver(Context context, CallManager callManager) {
-        appContext = context.getApplicationContext();
-        this.callManager = callManager;
+        this(context, callManager, CallNotificationObserver::isAppForeground);
     }
 
-    public synchronized void start() {
-        if (started) return;
+    @VisibleForTesting
+    public CallNotificationObserver(
+            Context context,
+            CallManager callManager,
+            @NonNull BooleanSupplier foreground) {
+        appContext = context.getApplicationContext();
+        this.callManager = callManager;
+        this.foreground = foreground;
+    }
+
+    public synchronized CallNotificationObserver start() {
+        if (started) return this;
         started = true;
         callManager.addListener(this);
+        CallSession current = callManager.session().getValue();
+        // Never wipe an incoming-call notification left by a previous process
+        // just because a different cold-start entry (e.g. a message push) booted
+        // the app. Only an actual live ringing session is rendered on start.
+        if (CallNotifications.isIncomingRinging(current)) {
+            onCallChanged(current);
+        }
+        return this;
+    }
+
+    /**
+     * A real foreground entry reconciles any call notification left by a dead
+     * process; push-only cold starts never call this until an activity starts.
+     */
+    public void onAppForeground() {
         onCallChanged(callManager.session().getValue());
     }
 
@@ -38,13 +66,13 @@ public final class CallNotificationObserver implements CallManager.CallListener 
 
     @Override
     public void onCallChanged(CallSession session) {
-        if (session != null && session.getState() == CallState.INCOMING_RINGING) {
+        if (CallNotifications.isIncomingRinging(session)) {
             IncomingCallPushData pushData = callManager.currentIncomingPushData(session.getCallId());
             boolean posted = CallNotifications.showIncoming(appContext, session, pushData);
             if (posted) {
                 activityFallbackCallId = null;
             }
-            if (isAppForeground()
+            if (foreground.getAsBoolean()
                     || CallNotificationFallbackPolicy.shouldAttemptActivityFallback(posted)) {
                 openIncomingActivityOnce(session);
             }

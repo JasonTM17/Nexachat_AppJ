@@ -64,15 +64,19 @@ public class AlertRuleService {
         }
         UUID id = UUID.randomUUID();
         boolean newEnabled = enabled == null || enabled;
-        repository.insert(id, requireText(name, "name", 200), cat.name(), sev.name(), type,
-                normalizedPattern,
-                normalizeLocale(locale), false, newEnabled, normalizeDescription(description),
+        String normalizedName = requireText(name, "name", 200);
+        String normalizedLocale = normalizeLocale(locale);
+        String normalizedDescription = normalizeDescription(description);
+        repository.insert(id, normalizedName, cat.name(), sev.name(), type,
+                normalizedPattern, normalizedLocale, false, newEnabled, normalizedDescription,
                 actorId);
         // Rule creation is a safety-routing mutation just like update/delete;
-        // keep the operator's confirmation reason on the audit row. Older
-        // clients can omit the field and still audit null exactly as before.
+        // keep the operator's confirmation reason and the effective rule
+        // definition on the audit row. Older clients can omit reason and still
+        // audit null exactly as before.
         auditService.record(actorId, actorRole, "RULE_CREATE", "alert_rule", id.toString(),
-                reason, Map.of("name", name, "category", cat.name(), "enabled", newEnabled), ip);
+                reason, ruleDetail(normalizedName, cat.name(), sev.name(), type, normalizedPattern,
+                        normalizedLocale, normalizedDescription, newEnabled), ip);
         return repository.findById(id).orElseThrow();
     }
 
@@ -119,9 +123,11 @@ public class AlertRuleService {
                 newLocale, newDescription, newEnabled);
         // C5-03: the rule editor's optional justification lands on the audit
         // row instead of the fixed null: old clients that send no reason keep
-        // auditing exactly as before.
+        // auditing exactly as before. Record the full effective definition so
+        // a pattern/category/locale edit is reconstructable from the audit log.
         auditService.record(actorId, actorRole, "RULE_UPDATE", "alert_rule", ruleId.toString(),
-                reason, Map.of("enabled", newEnabled, "severity", newSeverity), ip);
+                reason, ruleDetail(newName, newCategory, newSeverity, newType, newPattern,
+                        newLocale, newDescription, newEnabled), ip);
         return repository.findById(ruleId).orElseThrow();
     }
 
@@ -204,6 +210,21 @@ public class AlertRuleService {
                     field + " must be 1-" + max + " characters");
         }
         return value.trim();
+    }
+
+    private static Map<String, Object> ruleDetail(String name, String category, String severity,
+                                                  String patternType, String pattern, String locale,
+                                                  String description, boolean enabled) {
+        Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("name", name);
+        detail.put("category", category);
+        detail.put("severity", severity);
+        detail.put("patternType", patternType);
+        detail.put("pattern", pattern);
+        detail.put("locale", locale);
+        detail.put("description", description);
+        detail.put("enabled", enabled);
+        return detail;
     }
 
     private static void rejectNul(String value, String field) {
