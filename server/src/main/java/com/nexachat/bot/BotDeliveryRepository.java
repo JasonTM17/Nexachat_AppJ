@@ -39,6 +39,15 @@ public class BotDeliveryRepository {
     public record FinalPollState(long deliveryGeneration, String mode) {
     }
 
+    /** Locked delivery row carrying only mode, URL and whether secret material exists. */
+    public record WebhookConfig(String mode, String url, boolean secretConfigured,
+                                Integer keyVersion) {
+    }
+
+    /** Result of an authoritative optimistic-free generation bump on the bot row. */
+    public record BumpedGeneration(long generation) {
+    }
+
     private record BotPollRow(String kind, boolean enabled, boolean deleted,
                               boolean tokenActive, long credentialGeneration,
                               long deliveryGeneration, long nextUpdateId, long pollAckOffset,
@@ -182,6 +191,104 @@ public class BotDeliveryRepository {
                 SET poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
                 WHERE bot_id = ? AND poll_lease_id = ?
                 """, botId, leaseId) == 1;
+    }
+
+    /**
+     * Locks the per-bot delivery row for a webhook mode mutation, creating the
+     * default POLLING row only if it is genuinely absent. Callers already hold
+     * the bot row lock, keeping the users -> bot -> delivery lock order.
+     */
+    @Transactional
+    public WebhookConfig lockWebhookConfig(UUID botId) {
+        jdbc.update("""
+                INSERT INTO bot_delivery (bot_id, mode) VALUES (?, 'POLLING')
+                ON CONFLICT (bot_id) DO NOTHING
+                """, botId);
+        List<WebhookConfig> rows = jdbc.query("""
+                SELECT mode, webhook_url,
+                       (webhook_secret_ciphertext IS NOT NULL
+                        AND webhook_secret_nonce IS NOT NULL
+                        AND webhook_key_version IS NOT NULL) AS secret_configured,
+                       webhook_key_version
+                FROM bot_delivery
+                WHERE bot_id = ?
+                FOR UPDATE
+                """, (rs, rowNum) -> new WebhookConfig(
+                rs.getString("mode"),
+                rs.getString("webhook_url"),
+                rs.getBoolean("secret_configured"),
+                rs.getObject("webhook_key_version") == null
+                        ? null : rs.getInt("webhook_key_version")), botId);
+        if (rows.isEmpty()) {
+            throw ApiException.of(ApiErrorCode.BOT_DELIVERY_CHANGED,
+                    "Bot delivery configuration is unavailable");
+        }
+        return rows.getFirst();
+    }
+
+    /** Writes WEBHOOK mode with a fresh encrypted secret and fences any poll lease. */
+    @Transactional
+    public void writeWebhookConfigWithSecret(UUID botId, String url, byte[] ciphertext,
+                                             byte[] nonce, int keyVersion) {
+        jdbc.update("""
+                UPDATE bot_delivery
+                SET mode = 'WEBHOOK', webhook_url = ?, webhook_secret_ciphertext = ?,
+                    webhook_secret_nonce = ?, webhook_key_version = ?,
+                    poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
+                WHERE bot_id = ?
+                """, url, ciphertext, nonce, keyVersion, botId);
+    }
+
+    /** Writes WEBHOOK mode keeping the existing encrypted secret unchanged. */
+    @Transactional
+    public void writeWebhookConfigKeepSecret(UUID botId, String url) {
+        jdbc.update("""
+                UPDATE bot_delivery
+                SET mode = 'WEBHOOK', webhook_url = ?,
+                    poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
+                WHERE bot_id = ?
+                """, url, botId);
+    }
+
+    /** Writes WEBHOOK mode with an explicitly cleared secret. */
+    @Transactional
+    public void writeWebhookConfigWithoutSecret(UUID botId, String url) {
+        jdbc.update("""
+                UPDATE bot_delivery
+                SET mode = 'WEBHOOK', webhook_url = ?,
+                    webhook_secret_ciphertext = NULL, webhook_secret_nonce = NULL,
+                    webhook_key_version = NULL,
+                    poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
+                WHERE bot_id = ?
+                """, url, botId);
+    }
+
+    /** Returns a bot to POLLING and clears URL, secret material and any poll lease. */
+    @Transactional
+    public void clearWebhookConfig(UUID botId) {
+        jdbc.update("""
+                UPDATE bot_delivery
+                SET mode = 'POLLING', webhook_url = NULL,
+                    webhook_secret_ciphertext = NULL, webhook_secret_nonce = NULL,
+                    webhook_key_version = NULL,
+                    poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
+                WHERE bot_id = ?
+                """, botId);
+    }
+
+    /** Increments the authoritative delivery generation on the locked bot row. */
+    @Transactional
+    public long bumpDeliveryGeneration(UUID botId) {
+        Long generation = jdbc.queryForObject("""
+                UPDATE bots SET delivery_generation = delivery_generation + 1
+                WHERE id = ?
+                RETURNING delivery_generation
+                """, Long.class, botId);
+        if (generation == null) {
+            throw ApiException.of(ApiErrorCode.BOT_DELIVERY_CHANGED,
+                    "Bot delivery configuration is unavailable");
+        }
+        return generation;
     }
 
     /**
