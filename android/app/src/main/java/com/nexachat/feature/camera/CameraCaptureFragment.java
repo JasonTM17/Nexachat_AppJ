@@ -128,6 +128,8 @@ public final class CameraCaptureFragment extends Fragment {
         setupFilterChips();
         updateModeButtons();
         binding.cameraPermissionSettings.setOnClickListener(ignored -> openAppSettings());
+        binding.cameraPermissionGrant.setOnClickListener(
+                ignored -> permissionLauncher.launch(new String[] {Manifest.permission.CAMERA}));
 
         binding.cameraClose.setOnClickListener(ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.cameraFilterToggle.setOnClickListener(ignored -> {
@@ -263,6 +265,8 @@ public final class CameraCaptureFragment extends Fragment {
         binding.cameraPermissionPanel.setVisibility(View.VISIBLE);
         boolean permanentlyDenied = !shouldShowRequestPermissionRationale(
                 Manifest.permission.CAMERA);
+        binding.cameraPermissionGrant.setVisibility(
+                permanentlyDenied ? View.GONE : View.VISIBLE);
         binding.cameraPermissionSettings.setVisibility(
                 permanentlyDenied ? View.VISIBLE : View.GONE);
     }

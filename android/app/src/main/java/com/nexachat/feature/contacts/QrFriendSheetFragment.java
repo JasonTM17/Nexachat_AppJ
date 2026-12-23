@@ -309,6 +309,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         stopCamera();
         mainHandler.removeCallbacksAndMessages(null);
         disposables.clear();
+        // A scan request disposed by rotation must not leave the recreated camera
+        // frame listener permanently locked out of decoding.
+        resolvingTarget.set(false);
         if (externalScanDialog != null) {
             externalScanDialog.dismiss();
             externalScanDialog = null;

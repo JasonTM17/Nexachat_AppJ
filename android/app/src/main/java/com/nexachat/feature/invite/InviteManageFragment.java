@@ -117,7 +117,7 @@ public final class InviteManageFragment extends Fragment {
         InviteLinkResponse link = state.getLink();
         boolean hasLink = link != null;
         binding.linkStatus.setVisibility(state.isLoaded() ? View.VISIBLE : View.GONE);
-        if (hasLink) {
+        if (hasLink && !state.isBusy()) {
             approvalDraft = link.requiresApproval;
         }
         binding.linkStatus.setText(hasLink ? R.string.invite_active_link : R.string.invite_no_link);
@@ -127,7 +127,10 @@ public final class InviteManageFragment extends Fragment {
         binding.maxUsesButton.setEnabled(state.isLoaded() && !state.isBusy());
         binding.approvalSwitch.setEnabled(state.isLoaded() && !state.isBusy());
         binding.approvalSwitch.setOnCheckedChangeListener(null);
-        binding.approvalSwitch.setChecked(hasLink ? link.requiresApproval : approvalDraft);
+        boolean approvalChecked = hasLink
+                ? (state.isBusy() ? approvalDraft : link.requiresApproval) : approvalDraft;
+        binding.approvalSwitch.setChecked(approvalChecked);
+        approvalDraft = approvalChecked;
         binding.approvalSwitch.setOnCheckedChangeListener((button, checked) -> {
             approvalDraft = checked;
             InviteManageUiState current = viewModel.getState().getValue();

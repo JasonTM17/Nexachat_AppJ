@@ -846,10 +846,22 @@ function focusEditReturnTarget(article) {
   }
 }
 
+function refreshVisibleRelativeTimes() {
+  const nodes = typeof env.document.querySelectorAll === 'function'
+    ? env.document.querySelectorAll('.post-time[datetime]') : [];
+  for (const node of nodes || []) {
+    const iso = node.getAttribute?.('datetime') || node.dateTime || '';
+    if (!iso) continue;
+    const next = formatRelativeTime(iso, lang);
+    if (next && node.textContent !== next) node.textContent = next;
+  }
+}
+
 function checkNotifications() {
   void home?.refresh();
   if (env.document.hidden) return;
   // Refresh relative times locally, including after a background tab resumes.
+  refreshVisibleRelativeTimes();
   if (activeWorkspaceView === 'chat') socialChat?.refreshTimes?.();
   // Peer avatars can change server-side; refresh the inbox and open thread
   // header on the same visible tick.

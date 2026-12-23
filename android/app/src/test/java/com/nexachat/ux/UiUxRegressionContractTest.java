@@ -198,6 +198,8 @@ public final class UiUxRegressionContractTest {
         findById(layout, "cameraPermissionPanel");
         assertEquals("@string/action_open_app_settings",
                 attr(findById(layout, "cameraPermissionSettings"), ANDROID, "text"));
+        assertEquals("@string/action_allow",
+                attr(findById(layout, "cameraPermissionGrant"), ANDROID, "text"));
         String source = read("java/com/nexachat/feature/camera/CameraCaptureFragment.java");
         assertTrue(source.contains("STATE_LENS_FACING"));
         assertTrue(source.contains("STATE_VIDEO_MODE"));

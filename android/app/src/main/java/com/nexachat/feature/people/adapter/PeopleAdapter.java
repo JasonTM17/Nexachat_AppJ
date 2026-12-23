@@ -129,7 +129,7 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
             binding.personTag.setVisibility(row.highlighted() ? View.VISIBLE : View.GONE);
             binding.personIdentity.setContentDescription(binding.getRoot().getContext().getString(
                     R.string.people_view_profile_status, name, status));
-            binding.personIdentity.setEnabled(!row.busy());
+            binding.personIdentity.setEnabled(true);
             binding.personIdentity.setOnClickListener(v -> listener.onProfile(person));
 
             boolean hasSecondary = tab == PeopleTab.SUGGESTIONS || tab == PeopleTab.INCOMING;
