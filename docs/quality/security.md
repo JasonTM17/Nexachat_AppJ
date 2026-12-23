@@ -565,9 +565,11 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   `LEGACY`/`ACCOUNT`/`MESSAGE` category plus an optional operator-authored
   `user_message`; notice bodies are rendered in EN/VI at read time (explicit
   `lang` > `Accept-Language` > account preference > English), legacy bodies
-  stay verbatim, and the internal warning reason is audit-only, never disclosed
-  in the notice. Staff-visible notice history exposes read state and supports
-  `?lang=` for accountability. Suspending any staff account requires
+  stay verbatim. Structured V96 warnings keep the internal warning reason
+  audit-only and never in the notice body; pre-V96 rows are preserved as
+  `LEGACY` without automatic backfill or redaction, so legacy bodies may still
+  contain the historical reason text. Staff-visible notice history exposes read
+  state and supports `?lang=` for accountability. Suspending any staff account requires
   `X-Admin-Step-Up` purpose `USER_SUSPEND` for an ADMIN actor on both single
   and bulk suspension. Safety reports use optimistic revision assignment
   (`SAFETY_REPORT_ASSIGN`) with the same moderator self-claim/release boundary
