@@ -6,6 +6,54 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.109] - 2026-12-24
+
+- **Bots and external bot platform**: built-in `helper_bot` / `dice_bot` slash
+  commands in direct and group chats, bot discovery and installation, owner
+  "My Bots" management with one-time credentials and rotation, authoritative
+  command definitions, exclusive polling or signed webhook delivery, restricted
+  bot replies, a header-token Bot API with runnable examples, and migrations
+  V98–V100 for the dynamic registry and delivery queue.
+- **Admin Bot Governance (ADMIN-only)**: new `/bots` console page and
+  `/api/v1/admin/bots/**` endpoints with real summary counters, search and
+  filters, deep-linkable detail drawer, command roster, install counts and safe
+  delivery health (webhook URL query/fragment/userinfo stripped; token hashes
+  and secrets never returned). `disable`, `enable` and `revoke-credentials`
+  require step-up purpose `BOT_GOVERNANCE`, re-check the live ADMIN role under
+  lock, fence delivery leases, drop pending updates for disable/revocation, and
+  write immutable audit rows (`BOT_DISABLE`, `BOT_ENABLE`,
+  `BOT_CREDENTIAL_REVOKE`). Migration V101 separates the administrative block
+  from the owner's enabled switch so an owner cannot re-enable a blocked bot.
+- **Admin Web**: command palette lookup for bots (`bot:<uuid>` or bare UUID),
+  audit quick actions and target type for bot governance, a responsive 5×2 bot
+  KPI layout, and a compact mobile header identity row; EN/VI, light/dark and
+  accessibility verified with axe on 1440px and 320px viewports.
+- **Contact aliases**: aliases stay in sync across inbox, direct chat, friends,
+  author profile sheets and the web client through the server-side contact
+  alias resolver and Android/web contact directories, with dedicated alias
+  editing UI and integration coverage.
+- **Group video calls (web and Android)**: remote and self video render in full
+  frame without crop or zoom (`contain`), camera capture raised to 1280×720 at
+  24–30fps with a 2 Mbps sender bitrate, answer-driven ICE restart with offer
+  generation gating and faster recovery polling, and stale-signal guards;
+  Android ignores a stale group-call `leave` after failed recovery instead of
+  closing the call screen.
+- **Android and Web polish**: chat overflow quick actions anchor to the bottom
+  of the options sheet; nested contact routes are proxied in the social E2E
+  test server.
+- **Release automation**: the app-update webhook route is registered in the API
+  contract and the authorization route matrix probe reflects its fail-closed
+  unconfigured response.
+- **Concurrency and test stability**: ordinary message sends keep the
+  `FOR KEY SHARE` sender lock so an in-flight attachment send completes while
+  account deletion skips its claimed upload (slash-command admission still uses
+  `FOR SHARE` to order against block/unblock), the membership guard matrix
+  now covers the conversation bot routes, and the Android Friends repository
+  session-boundary test waits for asynchronous cancellation across the Rx IO
+  scheduler.
+
+See [the release notes](docs/release-notes/v1.2.109.md).
+
 ## [1.2.108] - 2026-12-23
 
 - Android bottom navigation dock: inset the active tab pill so it no longer

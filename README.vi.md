@@ -60,6 +60,11 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 - Vai trò quản trị nhóm, đề cập có cấu trúc và `@all`, liên kết mời đã băm kèm duyệt yêu cầu tham gia
 - Bình chọn nhóm, nhắc hẹn dùng chung, nhãn riêng theo người dùng và kho lưu trữ media/tệp/liên kết theo thành viên
 
+**Bot**
+
+- Lệnh gạch chéo của bot có sẵn `helper_bot` / `dice_bot` cùng bot bên ngoài do chủ bot quản lý với token dùng một lần, bộ lệnh, gửi tin qua polling hoặc webhook có ký và Bot API — [tài liệu](docs/architecture/botfather-external-bots.md)
+- Quản trị bot chỉ dành cho ADMIN trên bảng điều khiển và `/api/v1/admin/bots`: tình trạng gửi tin thực tế, khóa bot, thu hồi khóa, xác thực lại step-up và nhật ký kiểm toán
+
 **Media**
 
 - Ảnh, tệp và tin nhắn thoại (giới hạn 25 MB) với ảnh giữ chỗ BlurHash
@@ -79,7 +84,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 - Web Social & Messenger (`site/social/`) đồng bộ trực tiếp với Android qua REST + STOMP 1.2 (kèm fallback polling)
 - Ứng dụng máy tính Electron 45 (`desktop/`) cho macOS, Windows và Linux với preload cô lập, allowlist origin nghiêm ngặt và Google OAuth qua loopback — [tài liệu](desktop/README.md)
-- Bảng điều khiển quản trị (`admin-web/`, triển khai tại `/admin/`) cho kiểm duyệt người dùng, cảnh báo, xử lý báo cáo bảng tin, bộ lọc từ khóa, nhật ký audit và cờ tính năng Social
+- Bảng điều khiển quản trị (`admin-web/`, triển khai tại `/admin/`) cho kiểm duyệt người dùng, cảnh báo, xử lý báo cáo bảng tin, quản trị bot, bộ lọc từ khóa, nhật ký audit, vận hành và cờ tính năng Social
 
 **Bảo mật & riêng tư**
 
@@ -124,7 +129,7 @@ flowchart LR
         SVC --> BRK
     end
 
-    DB[("PostgreSQL 16<br/>Flyway V1-V82 (V21/V23 dự phòng)")]
+    DB[("PostgreSQL 16<br/>Flyway V1-V101 (V21/V23 dự phòng)")]
     STORE["Lưu trữ tệp<br/>volume nội bộ, tương thích S3 hoặc Azure Blob"]
     FCM[["Firebase (tùy chọn)<br/>FCM push · cầu RTDB tạm thời"]]
     LLM[["Nhà cung cấp AI (tùy chọn)<br/>tương thích OpenAI hoặc model nội bộ"]]
@@ -160,7 +165,7 @@ Các phiên bản dưới đây được đối chiếu từ `server/pom.xml`,
 
 | Tầng | Công nghệ |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V82`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V101`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
 | **Android (`android/`)** | Java 21, Material 3 1.14.0, XML Views + ViewBinding, Hilt 2.61, Room 2.8.5 (schema v24), Retrofit 3.0.0 + OkHttp 5.5.1 + Moshi 1.15.2, RxJava 3.1.12, WorkManager 2.12.0, Tink 1.24.0, stream-webrtc 1.3.10, Glide 5.0.10, Media3 1.11.1, Gradle 9.9.4 / AGP 9.5.3 |
 | **Web & Social (`site/`)** | HTML/CSS/JS tĩnh không phụ thuộc bên ngoài + SPA ES module (`site/social/`) dùng STOMP 1.2 + polling fallback, triển khai trên Vercel (`nexachat.io.vn`) |
 | **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.18.0, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
@@ -269,7 +274,7 @@ server/    Spring Boot modular monolith (REST /api/v1 + STOMP /ws)
   src/main/java/com/nexachat/{auth,user,contact,conversation,message,attachment,
     retention,presence,call,summary,notification,rag,reminder,poll,label,invite,
     archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,admin,common,config}/
-  src/main/resources/db/migration/   Flyway V1-V82 (V21/V23 dự phòng)
+  src/main/resources/db/migration/   Flyway V1-V101 (V21/V23 dự phòng)
 android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
   app/src/main/java/com/nexachat/
     core/      auth · common · crypto · database (Room) · media · network · realtime · storage · ui

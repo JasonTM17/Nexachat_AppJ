@@ -60,6 +60,11 @@ integrations (both off by default).
 - Group admin roles, structured mentions and `@all`, hashed invite links with join approvals
 - Group polls, shared reminders, private per-user labels, and a member-scoped media/file/link archive
 
+**Bots**
+
+- Built-in `helper_bot` / `dice_bot` slash commands plus owner-managed external bots with one-time credentials, command rosters, exclusive polling or signed webhook delivery, and a Bot API — [docs](docs/architecture/botfather-external-bots.md)
+- ADMIN-only bot governance in the console and `/api/v1/admin/bots`: real delivery health, administrative blocks, credential revocation, step-up re-auth and audit trails
+
 **Media**
 
 - Images, files and voice notes (25 MB cap) with BlurHash placeholders
@@ -79,7 +84,7 @@ integrations (both off by default).
 
 - Browser-based Social & Messenger (`site/social/`) synced with Android over REST + STOMP 1.2 (with polling fallback)
 - Electron 45 Desktop app (`desktop/`) for macOS, Windows, and Linux with hardened preload, origin allowlists, and loopback Google OAuth — [docs](desktop/README.md)
-- Staff Admin Console (`admin-web/`, deployed to `/admin/`) for user moderation, alerts, feed/report review, keyword rules, audit log, and Social feature flags
+- Staff Admin Console (`admin-web/`, deployed to `/admin/`) for user moderation, alerts, feed/report review, bot governance, keyword rules, audit log, operations, and Social feature flags
 
 **Security & privacy**
 
@@ -124,7 +129,7 @@ flowchart LR
         SVC --> BRK
     end
 
-    DB[("PostgreSQL 16<br/>Flyway V1-V82 (V21/V23 reserved)")]
+    DB[("PostgreSQL 16<br/>Flyway V1-V101 (V21/V23 reserved)")]
     STORE["File storage<br/>local volume, S3-compatible, or Azure Blob"]
     FCM[["Firebase (opt-in)<br/>FCM push · RTDB ephemeral bridge"]]
     LLM[["AI provider (opt-in)<br/>OpenAI-compatible or local model"]]
@@ -159,7 +164,7 @@ Versions below are verified from `server/pom.xml`, `android/gradle/libs.versions
 
 | Layer | Technology |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V82`, V21/V23 reserved), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1-V101`, V21/V23 reserved), jjwt 0.13.0, BCrypt 10, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
 | **Android (`android/`)** | Java 21, Material 3 1.14.0, XML Views + ViewBinding, Hilt 2.61, Room 2.8.5 (schema v24), Retrofit 3.0.0 + OkHttp 5.5.1 + Moshi 1.15.2, RxJava 3.1.12, WorkManager 2.12.0, Tink 1.24.0, stream-webrtc 1.3.10, Glide 5.0.10, Media3 1.11.1, Gradle 9.9.4 / AGP 9.5.3 |
 | **Web & Social (`site/`)** | Zero-dependency static HTML/CSS/JS + vanilla ES module SPA (`site/social/`) with STOMP 1.2 + polling fallback, deployed on Vercel (`nexachat.io.vn`) |
 | **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.18.0, context-isolated preload, strict origin/permission allowlists, loopback Google OAuth (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
@@ -272,7 +277,7 @@ server/    Spring Boot modular monolith (REST /api/v1 + STOMP /ws)
   src/main/java/com/nexachat/{auth,user,contact,conversation,message,attachment,
     retention,presence,call,summary,notification,rag,reminder,poll,label,invite,
     archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,admin,common,config}/
-  src/main/resources/db/migration/   Flyway V1-V82 (V21/V23 reserved)
+  src/main/resources/db/migration/   Flyway V1-V101 (V21/V23 reserved)
 android/   Java 21 app (XML Views, Fragments, ViewBinding, RxJava 3)
   app/src/main/java/com/nexachat/
     core/      auth · common · crypto · database (Room) · media · network · realtime · storage · ui
