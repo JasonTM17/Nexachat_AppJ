@@ -1,6 +1,10 @@
 package com.nexachat.message;
 
 import com.nexachat.attachment.StorageService;
+import com.nexachat.bot.BotCommandRouter;
+import com.nexachat.bot.BotCommands;
+import com.nexachat.bot.BotSourceAdmission;
+import com.nexachat.bot.BotUpdateRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
@@ -125,6 +129,10 @@ public class MessageService {
     private StreakService streakService;
     /** Optional for existing isolated constructor tests; production uses the transactional built-in registry. */
     private com.nexachat.bot.BotService botService;
+    /** Optional in legacy unit-test wiring; Spring injects the bounded source admission. */
+    private BotSourceAdmission botSourceAdmission;
+    /** Optional in legacy unit-test wiring; Spring injects the durable ordered queue. */
+    private BotUpdateRepository botUpdateRepository;
 
     @Autowired
     public MessageService(MessageRepository messageRepository,
@@ -280,6 +288,16 @@ public class MessageService {
         this.botService = botService;
     }
 
+    @Autowired(required = false)
+    void setBotSourceAdmission(BotSourceAdmission botSourceAdmission) {
+        this.botSourceAdmission = botSourceAdmission;
+    }
+
+    @Autowired(required = false)
+    void setBotUpdateRepository(BotUpdateRepository botUpdateRepository) {
+        this.botUpdateRepository = botUpdateRepository;
+    }
+
     /** Result of {@link #send}: the stored message plus whether this call created it. */
     public record SendResult(MessageResponse message, boolean created) {
     }
@@ -297,8 +315,36 @@ public class MessageService {
      *                      {@code MESSAGE_NOT_FOUND} (reply target),
      *                      {@code FILE_NOT_FOUND} (attachment id)
      */
+    private enum AdmissionMode {
+        STRICT,
+        SAFE_FALLBACK
+    }
+
+    /**
+     * Existing REQUIRED transactional send entry point (also used by internal
+     * transactional callers such as GroupService). It keeps REQUIRED atomicity
+     * and, if the captured installed-bot set changes before the conversation
+     * lock, commits the human source plus a deterministic SYSTEM notice
+     * instead of routing through an unverified install set.
+     */
     @Transactional
     public SendResult send(UUID senderId, UUID conversationId, SendMessageRequest request) {
+        return sendCore(senderId, conversationId, request, AdmissionMode.SAFE_FALLBACK);
+    }
+
+    /**
+     * First proxy attempt for {@link MessageSendDispatcher} (REST/STOMP outside
+     * a transaction). A bounded capture followed by an installed-set mismatch
+     * throws {@link BotSourceAdmission.AdmissionSetChangedException} so the
+     * outer dispatcher rolls back and performs its single fresh attempt.
+     */
+    @Transactional
+    public SendResult sendStrictAdmission(UUID senderId, UUID conversationId, SendMessageRequest request) {
+        return sendCore(senderId, conversationId, request, AdmissionMode.STRICT);
+    }
+
+    private SendResult sendCore(UUID senderId, UUID conversationId, SendMessageRequest request,
+                                AdmissionMode mode) {
         if (userRepository != null) {
             if (userRepository.findAccountKindById(senderId)
                     .filter(com.nexachat.user.User.AccountKind.BOT::equals)
@@ -329,41 +375,56 @@ public class MessageService {
         List<MessageAttachment> lockedAttachments = lockAttachments(attachmentIds);
         String content = normalizedContent(type, request.content());
 
-        // Parent lock order is user -> conversation -> message. Attachment
-        // claim locks above are part of the existing single-use upload path.
-        // An encrypted send widens the "user" parent to EVERY member row: the
-        // device roster is serialized on the owner rows — registration takes
-        // FOR NO KEY UPDATE there for its whole transaction — so the member
-        // set is locked in UUID order before the conversation, never after
-        // (a reverse-direction sender's KEY SHARE would otherwise complete a
-        // lock cycle). The sender is a member, so this subsumes
-        // lockUserParent. E2EE v1 only exists on DIRECT conversations, whose
-        // membership is immutable, so the member list read here is the same
-        // roster validateE2eeSend checks later; an encrypted request into a
-        // GROUP keeps the single-sender lock because validation rejects it
-        // anyway — widening to hundreds of member rows would only block
-        // unrelated writers for the transaction's duration.
+        // Canonical parent order: sorted users FOR SHARE -> sender/client
+        // advisory -> sorted bot rows (external writers) -> conversation ->
+        // messages -> updates. Attachment claim locks above are part of the
+        // existing single-use upload path. An encrypted send widens the "user"
+        // parent to EVERY member row: the device roster is serialized on the
+        // owner rows — registration takes FOR NO KEY UPDATE there for its whole
+        // transaction — so the member set is locked in UUID order before the
+        // conversation, never after (a reverse-direction sender's KEY SHARE
+        // would otherwise complete a lock cycle). The sender is a member, so
+        // this subsumes lockUserParent. E2EE v1 only exists on DIRECT
+        // conversations, whose membership is immutable, so the member list read
+        // here is the same roster validateE2eeSend checks later; an encrypted
+        // request into a GROUP keeps the single-sender lock because validation
+        // rejects it anyway — widening to hundreds of member rows would only
+        // block unrelated writers for the transaction's duration.
+        boolean slashCandidate = botService != null && type == Message.Type.TEXT
+                && content != null && content.startsWith("/") && attachmentIds.isEmpty();
+        boolean dispatchCapture = slashCandidate && botSourceAdmission != null && userRepository != null;
+        BotSourceAdmission.SourceCapture capture = null;
         if ((request.encryption() != null || request.e2eeEnvelopes() != null)
                 && isDirectConversation(conversationId)) {
             lockMemberDeviceOwners(conversationId);
+        } else if (dispatchCapture) {
+            capture = botSourceAdmission.capture(conversationId, senderId);
+            userRepository.lockForShareSorted(capture.parentUserIds());
         } else {
-            if (botService != null && userRepository != null && type == Message.Type.TEXT
-                    && content != null && content.startsWith("/") && attachmentIds.isEmpty()) {
-                List<UUID> parents = new ArrayList<>();
-                parents.add(senderId);
-                com.nexachat.bot.BotCatalog.all().forEach(bot -> parents.add(bot.id()));
-                userRepository.lockForKeyShareSorted(parents);
-            } else {
-                lockUserParent(senderId);
-            }
+            lockUserParentForShare(senderId);
         }
         messageRepository.lockIdempotencyKey(senderId, request.clientMessageId());
+        if (capture != null) {
+            botSourceAdmission.lockExternalBotsForUpdate(capture.externalBotIds());
+        }
         Conversation conversation = lockConversationForWrite(conversationId);
         requireMember(conversationId, senderId);
         var retryAfterConversationLock = messageRepository.findRowBySenderAndClientMessageId(
                 senderId, request.clientMessageId());
         if (retryAfterConversationLock.isPresent()) {
             return replayExisting(conversationId, retryAfterConversationLock.get());
+        }
+        boolean admissionChanged = false;
+        if (capture != null) {
+            try {
+                botSourceAdmission.revalidateInstalledSet(capture);
+            } catch (BotSourceAdmission.AdmissionSetChangedException changed) {
+                if (mode == AdmissionMode.STRICT) {
+                    throw changed;
+                }
+                admissionChanged = true;
+                capture = null;
+            }
         }
 
         // V38 block policy (resolved once, after the dedup replay so retries of
@@ -448,27 +509,205 @@ public class MessageService {
         // flag keeps push fan-out to the one dispatch the stored row already had.
         eventPublisher.publishEvent(new MessageCreatedEvent(
                 conversationId, broadcast, null, !created));
-        if (created && botService != null && !peerSuppressed && envelopesJson == null
+        if (created && !peerSuppressed && envelopesJson == null
                 && !conversation.isE2eeEnabled() && type == Message.Type.TEXT && attachmentIds.isEmpty()
                 && row.deletedAt() == null && (row.expiresAt() == null || row.expiresAt().isAfter(clock.instant()))) {
-            botService.replyFor(conversation, row).ifPresent(reply -> postBotReply(conversationId, row, reply));
+            if (admissionChanged) {
+                postDeterministicRoutingNotice(conversationId, row,
+                        "Bot routing changed while your message was being sent. Please try again.");
+            } else if (slashCandidate) {
+                dispatchBotRoute(conversation, row, capture);
+            }
         }
         return new SendResult(scopeReplyPreviewToViewer(broadcast, row.senderId()), created);
     }
 
-    /** The source send transaction owns all parents; this bypass is private and never credits a human read/streak. */
-    private void postBotReply(UUID conversationId, MessageRow source, com.nexachat.bot.BotCommands.Reply reply) {
+    /** Restricted external bot reply request; never exposed on the human send path. */
+    public record ExternalBotSend(UUID botId, long credentialGeneration, UUID chatId,
+                                  UUID clientMessageId, String text,
+                                  UUID replyToMessageId, long sourceUpdateId) {
+    }
+
+    /**
+     * Restricted normal writer for Bot API {@code sendMessage}: only a current
+     * local bot reply to a retained update capability is accepted. Every
+     * current guard (token generation/owner, bot availability, exact
+     * chat/source/reply reference, installation epoch, requester membership
+     * epoch, source revision/plain eligibility/recall/expiry, DIRECT blocks,
+     * E2EE) runs BEFORE dedup replay; the shared writer preserves normal
+     * seq/changeVersion/history/inbox/timer/AFTER_COMMIT events and never
+     * credits a bot member/read/streak or recursively creates an update.
+     */
+    @Transactional
+    public SendResult sendExternalBotMessage(ExternalBotSend request) {
+        if (request == null || request.botId() == null || request.chatId() == null
+                || request.clientMessageId() == null || request.replyToMessageId() == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "botId, chatId, clientMessageId and replyToMessageId are required");
+        }
+        String text = request.text();
+        int textCodePoints = text == null ? 0 : text.codePointCount(0, text.length());
+        if (text == null || text.indexOf('\u0000') >= 0
+                || textCodePoints < 1 || textCodePoints > 4096) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "text must contain 1 to 4096 characters");
+        }
+        if (botSourceAdmission == null || userRepository == null) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "External bot admission is unavailable");
+        }
+        BotSourceAdmission.ReplyCapture capture = botSourceAdmission.captureReplyParents(
+                request.botId(), request.sourceUpdateId());
+        if (capture == null) {
+            throw ApiException.of(ApiErrorCode.BOT_SOURCE_NOT_FOUND, "Bot update source not found");
+        }
+        userRepository.lockForShareSorted(capture.parentUserIds());
+        messageRepository.lockIdempotencyKey(request.botId(), request.clientMessageId());
+        botSourceAdmission.lockBotForShare(request.botId());
+        Conversation conversation = lockConversationForWrite(capture.conversationId());
+        BotSourceAdmission.ReplyCapability capability = botSourceAdmission.validateReplyCapability(
+                request.botId(), request.credentialGeneration(), request.sourceUpdateId(),
+                request.chatId(), request.replyToMessageId());
+        String content = capability.botDisplayName() + " (@" + capability.botUsername() + ")\n" + text;
+        if (content.length() > MAX_CONTENT_LENGTH) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Attributed reply exceeds the maximum message length");
+        }
+        var existing = messageRepository.findRowBySenderAndClientMessageId(
+                request.botId(), request.clientMessageId());
+        if (existing.isPresent()) {
+            MessageRow row = existing.get();
+            if (!request.chatId().equals(row.conversationId())
+                    || row.type() != Message.Type.TEXT
+                    || !Objects.equals(request.replyToMessageId(), row.replyToId())
+                    || !content.equals(row.content())) {
+                throw ApiException.of(ApiErrorCode.IDEMPOTENCY_KEY_REUSED,
+                        "clientMessageId was reused with a different reply payload");
+            }
+            MessageResponse replay = toBroadcastResponse(row);
+            eventPublisher.publishEvent(new MessageCreatedEvent(request.chatId(), replay, null, true));
+            return new SendResult(replay, false);
+        }
+        MessageRow created = insertRestrictedMessage(conversation.getId(), request.botId(),
+                request.clientMessageId(), Message.Type.TEXT, content,
+                request.replyToMessageId(), false);
+        if (created == null) {
+            MessageRow row = messageRepository.findRowBySenderAndClientMessageId(
+                            request.botId(), request.clientMessageId())
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR,
+                            "External bot reply insert/read-back inconsistency"));
+            if (!request.chatId().equals(row.conversationId())
+                    || row.type() != Message.Type.TEXT
+                    || !Objects.equals(request.replyToMessageId(), row.replyToId())
+                    || !content.equals(row.content())) {
+                throw ApiException.of(ApiErrorCode.IDEMPOTENCY_KEY_REUSED,
+                        "clientMessageId was reused with a different reply payload");
+            }
+            return new SendResult(toBroadcastResponse(row), false);
+        }
+        return new SendResult(toBroadcastResponse(created), true);
+    }
+
+    private void dispatchBotRoute(Conversation conversation, MessageRow source,
+                                  BotSourceAdmission.SourceCapture capture) {
+        if (botService == null) {
+            return;
+        }
+        BotCommandRouter.RouteResult route = botService.route(conversation, source);
+        switch (route) {
+            case BotCommandRouter.Builtin builtin ->
+                    postBotReply(conversation.getId(), source, builtin.reply());
+            case BotCommandRouter.External external -> {
+                if (capture == null) {
+                    return;
+                }
+                BotUpdateRepository.EnqueueResult result = enqueueExternalUpdate(
+                        conversation.getId(), source, capture, external.botId());
+                if (result.status() == BotUpdateRepository.EnqueueStatus.QUEUE_FULL) {
+                    postDeterministicRoutingNotice(conversation.getId(), source,
+                            "This bot is busy right now and cannot accept new commands. Your message was sent; please try again shortly.");
+                } else if (result.status() == BotUpdateRepository.EnqueueStatus.NOT_ELIGIBLE) {
+                    postDeterministicRoutingNotice(conversation.getId(), source,
+                            "This bot is no longer available in this chat. Your message was sent.");
+                }
+            }
+            case BotCommandRouter.Notice notice -> postRoutingNotice(conversation.getId(), source,
+                    notice.content(), notice.actorId(), notice.key());
+            case BotCommandRouter.None ignored -> {
+            }
+        }
+    }
+
+    private BotUpdateRepository.EnqueueResult enqueueExternalUpdate(UUID conversationId,
+            MessageRow source, BotSourceAdmission.SourceCapture capture, UUID botId) {
+        if (botUpdateRepository == null || botSourceAdmission == null) {
+            return new BotUpdateRepository.EnqueueResult(
+                    BotUpdateRepository.EnqueueStatus.NOT_ELIGIBLE, 0);
+        }
+        BotSourceAdmission.InstalledBotState installed = capture.installedBot(botId);
+        if (installed == null || !installed.dispatchableExternal()) {
+            return new BotUpdateRepository.EnqueueResult(
+                    BotUpdateRepository.EnqueueStatus.NOT_ELIGIBLE, 0);
+        }
+        UUID membershipEpoch = botSourceAdmission.currentMembershipEpoch(
+                conversationId, source.senderId());
+        if (membershipEpoch == null) {
+            return new BotUpdateRepository.EnqueueResult(
+                    BotUpdateRepository.EnqueueStatus.NOT_ELIGIBLE, 0);
+        }
+        long revision = source.changeVersion() == null ? 0L : source.changeVersion();
+        return botUpdateRepository.enqueue(botId, conversationId, source.id(), source.senderId(),
+                revision, installed.installationEpoch(), membershipEpoch, source.expiresAt());
+    }
+
+    /** The source send transaction owns all parents; this writer never credits a human read/streak. */
+    private void postBotReply(UUID conversationId, MessageRow source, BotCommands.Reply reply) {
         UUID replyKey = UUID.nameUUIDFromBytes(("nexachat:bot:" + source.id() + ":" + reply.bot().id())
                 .getBytes(java.nio.charset.StandardCharsets.UTF_8));
         if (messageRepository.findRowBySenderAndClientMessageId(reply.bot().id(), replyKey).isPresent()) return;
+        insertRestrictedMessage(conversationId, reply.bot().id(), replyKey, Message.Type.TEXT,
+                reply.content(), source.id(), false);
+    }
+
+    /** Deterministic platform notice with source actor/reply reference; never credits read/streak. */
+    private void postRoutingNotice(UUID conversationId, MessageRow source, String content,
+                                   UUID actorId, UUID key) {
+        if (messageRepository.findRowBySenderAndClientMessageId(actorId, key).isPresent()) {
+            return;
+        }
+        String bounded = BotCommands.boundContent(content);
+        insertRestrictedMessage(conversationId, actorId, key, Message.Type.SYSTEM,
+                bounded, source.id(), false);
+    }
+
+    private void postDeterministicRoutingNotice(UUID conversationId, MessageRow source, String content) {
+        String bounded = BotCommands.boundContent(content);
+        UUID key = UUID.nameUUIDFromBytes(("nexachat:bot-routing-fallback:" + source.id() + ":"
+                + bounded).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        postRoutingNotice(conversationId, source, bounded, source.senderId(), key);
+    }
+
+    /**
+     * Shared restricted writer for built-in replies, platform notices and
+     * current external bot replies: normal seq/changeVersion/history/inbox/timer
+     * and AFTER_COMMIT event semantics, with no bot member/read/streak credit
+     * and no recursive routing/update enqueue.
+     */
+    private MessageRow insertRestrictedMessage(UUID conversationId, UUID senderId,
+                                               UUID clientMessageId, Message.Type type,
+                                               String content, UUID replyToId,
+                                               boolean peerSuppressed) {
         allocateChangeVersion(conversationId);
-        int inserted = messageRepository.insertIgnoringDuplicateKey(conversationId, reply.bot().id(), replyKey,
-                Message.Type.TEXT.name(), reply.content(), source.id(), false);
-        if (inserted != 1) return;
-        MessageRow row = messageRepository.findRowBySenderAndClientMessageId(reply.bot().id(), replyKey)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Bot reply insert/read-back inconsistency"));
+        int inserted = messageRepository.insertIgnoringDuplicateKey(conversationId, senderId,
+                clientMessageId, type.name(), content, replyToId, peerSuppressed);
+        if (inserted != 1) {
+            return null;
+        }
+        MessageRow row = messageRepository.findRowBySenderAndClientMessageId(senderId, clientMessageId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR,
+                        "Restricted bot message insert/read-back inconsistency"));
         conversationRepository.advanceLastMessage(conversationId, row.id(), row.seq());
         eventPublisher.publishEvent(new MessageCreatedEvent(conversationId, toBroadcastResponse(row)));
+        return row;
     }
 
     /**
@@ -1261,9 +1500,9 @@ public class MessageService {
 
     // ------------------------------------------------------------- internals
 
-    private void lockUserParent(UUID userId) {
+    private void lockUserParentForShare(UUID userId) {
         if (userRepository != null) {
-            userRepository.lockForKeyShareSorted(List.of(userId));
+            userRepository.lockForShareSorted(List.of(userId));
         }
     }
 
