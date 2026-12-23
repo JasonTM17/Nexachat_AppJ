@@ -9,10 +9,21 @@ function validTime(message) {
 
 // Seed from the last valid message when appending. A malformed event should
 // neither create an extra separator nor hide a real pause or date change.
+const formatterCache = new Map();
+function cachedFormatter(locale, options) {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = formatterCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    formatterCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 export function messageTimeline(lang, messages, offset, el) {
   const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
-  const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
-  const times = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+  const dates = cachedFormatter(locale, { dateStyle: 'medium' });
+  const times = cachedFormatter(locale, { timeStyle: 'short' });
   const today = dates.format(Date.now());
   let previous = 0;
   for (let i = offset - 1; i >= 0 && !previous; i--) previous = validTime(messages[i]);

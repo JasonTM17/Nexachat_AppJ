@@ -2,6 +2,7 @@ package com.nexachat.feature.ask;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.nio.file.Path;
@@ -198,6 +199,160 @@ public final class AskSheetContractTest {
             assertEquals(id + " lives in the feedback row", "@+id/askAnswerFeedbackActions",
                     parentId(button));
         }
+    }
+
+    @Test
+    public void sheetSizingUsesWindowInsetsNotDisplayMetrics() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertFalse("sheet height must not be derived from full display metrics",
+                source.contains("getDisplayMetrics().heightPixels * 0.9f"));
+        assertTrue("sheet frame height comes from the pure viewport rule",
+                source.contains("AskSheetViewport.sheetHeight("));
+        assertTrue("root bottom padding follows system bars and IME through one helper",
+                source.contains("AskSheetViewport.bottomInset("));
+        assertFalse("system-bar-only padding ignores the keyboard under edge-to-edge",
+                source.contains("applySystemBarBottomPadding"));
+        assertTrue("sheet frame is re-attached when the dialog starts",
+                source.contains("attachSheetFrame(bottomSheet)"));
+        assertTrue("window/dialog height changes re-apply the frame",
+                source.contains("sheetParent.addOnLayoutChangeListener(sheetParentLayoutListener)"));
+        assertTrue("compact windows collapse the drag handle",
+                source.contains("AskSheetViewport.compactChrome("));
+        assertTrue("header stays below the cutout and status bar",
+                source.contains("WindowInsetsCompat.Type.displayCutout()"));
+
+        Element handle = sheetView("askHandle");
+        assertEquals("handle include keeps the shared layout", "include",
+                handle.getTagName());
+        assertEquals("@layout/include_sheet_handle", handle.getAttribute("layout"));
+    }
+
+    @Test
+    public void headerShowsChatNameSubtitleAndKeepsRoundActions() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("AskSheetPolicy.conversationSubtitle("));
+        assertTrue(source.contains("binding.askSubtitle.setVisibility("));
+        assertTrue(source.contains("R.string.ask_conversation_fallback"));
+        Element subtitle = sheetView("askSubtitle");
+        assertEquals("wrap_content", subtitle.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("", subtitle.getAttributeNS(ANDROID, "maxLines"));
+        assertEquals("", subtitle.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("@string/ask_conversation_fallback",
+                subtitle.getAttributeNS(ANDROID, "text"));
+        Element title = sheetView("askTitle");
+        assertEquals("@string/ask_title", title.getAttributeNS(ANDROID, "text"));
+        Element icon = sheetView("askHeaderIcon");
+        assertEquals("no", icon.getAttributeNS(ANDROID, "importantForAccessibility"));
+        Element close = sheetView("askClose");
+        assertEquals("@string/ask_close_accessibility",
+                close.getAttributeNS(ANDROID, "contentDescription"));
+        for (String id : new String[]{"askNewThread", "askClose"}) {
+            Element button = sheetView(id);
+            assertEquals(id + " stays 48dp wide", "@dimen/min_touch_target",
+                    button.getAttributeNS(ANDROID, "layout_width"));
+            assertEquals(id + " stays 48dp tall", "@dimen/min_touch_target",
+                    button.getAttributeNS(ANDROID, "layout_height"));
+            assertEquals(id + " uses the round tonal icon background",
+                    "@drawable/bg_ask_icon_button", button.getAttributeNS(ANDROID, "background"));
+        }
+        for (String locale : new String[]{"src/main/res/values/strings_ask.xml",
+                "src/main/res/values-vi/strings_ask.xml"}) {
+            assertTrue(locale + " must define the subtitle fallback",
+                    read(locale).contains("name=\"ask_conversation_fallback\""));
+        }
+    }
+
+    @Test
+    public void startersAreTwoColumnCardsThatFillTheDraftWithoutTruncation() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("AskSuggestions.gridColumns("));
+        assertTrue(source.contains("binding.askSuggestions.addOnLayoutChangeListener(suggestionsLayoutListener)"));
+        assertTrue("cards keep the full label and example in their content description",
+                source.contains("card.getRoot().setContentDescription("));
+
+        Element card = suggestionView("suggestionButton");
+        assertEquals("vertical", card.getAttributeNS(ANDROID, "orientation"));
+        assertEquals("true", card.getAttributeNS(ANDROID, "clickable"));
+        assertEquals("true", card.getAttributeNS(ANDROID, "focusable"));
+        assertEquals("@dimen/min_touch_target", card.getAttributeNS(ANDROID, "minHeight"));
+        for (String id : new String[]{"suggestionTitle", "suggestionExample"}) {
+            Element node = suggestionView(id);
+            assertEquals(id + " wraps its height", "wrap_content",
+                    node.getAttributeNS(ANDROID, "layout_height"));
+            assertEquals(id + " never ellipsizes", "", node.getAttributeNS(ANDROID, "ellipsize"));
+            assertEquals(id + " never caps lines", "", node.getAttributeNS(ANDROID, "maxLines"));
+        }
+        Element suggestionIcon = suggestionView("suggestionIcon");
+        assertEquals("24dp", suggestionIcon.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("24dp", suggestionIcon.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("no", suggestionView("suggestionIcon")
+                .getAttributeNS(ANDROID, "importantForAccessibility"));
+        assertEquals("the card labels itself as one accessible control", "no",
+                suggestionView("suggestionExample").getAttributeNS(ANDROID, "importantForAccessibility"));
+    }
+
+    @Test
+    public void cancelSharesTheSendSlotSoTheComposerNeverJumps() throws Exception {
+        Element send = sheetView("askSend");
+        Element cancel = sheetView("askCancel");
+        Element slot = sheetView("askActionSlot");
+        assertEquals("@+id/askActionSlot", parentId(send));
+        assertEquals("cancel lives in the same slot as send", "@+id/askActionSlot", parentId(cancel));
+        assertEquals("slot measures hidden children so its width never changes",
+                "true", slot.getAttributeNS(ANDROID, "measureAllChildren"));
+        assertEquals("cancel starts hidden", "gone", cancel.getAttributeNS(ANDROID, "visibility"));
+        assertEquals("@string/ask_cancel", cancel.getAttributeNS(ANDROID, "text"));
+        assertEquals("@string/ask_send", send.getAttributeNS(ANDROID, "text"));
+        assertEquals("send starts visible", "", send.getAttributeNS(ANDROID, "visibility"));
+        for (String id : new String[]{"askSend", "askCancel"}) {
+            assertEquals(id + " meets the 56dp composer height", "56dp",
+                    sheetView(id).getAttributeNS(ANDROID, "minHeight"));
+        }
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("binding.askCancel.setVisibility(loading ? View.VISIBLE : View.GONE)"));
+        assertTrue(source.contains("binding.askSend.setVisibility(loading ? View.GONE : View.VISIBLE)"));
+        Element root = sheetView("askSheetRoot");
+        Element lastChild = null;
+        for (int i = root.getChildNodes().getLength() - 1; i >= 0; i--) {
+            if (root.getChildNodes().item(i) instanceof Element child) {
+                lastChild = child;
+                break;
+            }
+        }
+        assertNotNull("sheet root has children", lastChild);
+        assertNotNull("the live announcement stays the last, zero-height sheet row",
+                findByIdElement(lastChild, "@+id/askLiveAnnouncement"));
+    }
+
+    private static Element suggestionView(String id) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Document document = factory.newDocumentBuilder()
+                .parse(Path.of("src/main/res/layout/item_ask_suggestion.xml").toFile());
+        NodeList nodes = document.getElementsByTagName("*");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            if (("@+id/" + id).equals(node.getAttributeNS(ANDROID, "id"))) {
+                return node;
+            }
+        }
+        throw new AssertionError("Missing " + id + " in item_ask_suggestion.xml");
+    }
+
+    private static Element findByIdElement(Element root, String fullId) {
+        if (fullId.equals(root.getAttributeNS(ANDROID, "id"))) {
+            return root;
+        }
+        org.w3c.dom.NodeList children = root.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            if (children.item(i) instanceof Element child) {
+                Element found = findByIdElement(child, fullId);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static String parentId(Element element) {

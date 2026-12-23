@@ -15,6 +15,9 @@ import java.time.Instant;
 public final class RelativeTimeText {
 
     private static final long FUTURE_SKEW_TOLERANCE_MS = 30_000L;
+    private static final java.util.concurrent.ConcurrentHashMap<java.util.Locale,
+            android.icu.text.RelativeDateTimeFormatter> FORMATTERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
 
     private RelativeTimeText() {
     }
@@ -70,7 +73,8 @@ public final class RelativeTimeText {
             value = Math.max(1L, Math.round(magnitude / (double) (365L * DateUtils.DAY_IN_MILLIS)));
         }
         android.icu.text.RelativeDateTimeFormatter formatter =
-                android.icu.text.RelativeDateTimeFormatter.getInstance(locale);
+                FORMATTERS.computeIfAbsent(locale,
+                        ignored -> android.icu.text.RelativeDateTimeFormatter.getInstance(locale));
         return formatter.format(value, diff >= 0L
                 ? android.icu.text.RelativeDateTimeFormatter.Direction.LAST
                 : android.icu.text.RelativeDateTimeFormatter.Direction.NEXT, unit);

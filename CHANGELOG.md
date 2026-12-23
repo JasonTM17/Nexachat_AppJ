@@ -6,6 +6,49 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.106] - 2026-12-23
+
+- Ask AI reliability and layout:
+  - Android: the Ask sheet measures the real window and IME insets so its
+    composer stays above the keyboard on edge-to-edge Android 15+ and resized
+    windows; the header shows the conversation or group name, starter prompts
+    use a wrapping 2x2 card grid, Cancel replaces Send in place while loading,
+    and the answer and source surfaces use refreshed tonal styling.
+  - Web: the Ask composer stays editable while an answer loads and keeps focus
+    so the mobile keyboard does not close; the dialog follows the visual
+    viewport above the keyboard and the chat-name header wraps.
+- Chat options and scheduled messaging on Android:
+  - The overflow menu is now a grouped bottom sheet with quick actions, tonal
+    icon sections, a destructive privacy section and scheduled-message rows
+    first, preserving the existing policy actions and order.
+  - Scheduled sending is discoverable from a dedicated composer clock button
+    for sendable drafts, with Tonight, Tomorrow morning and Tomorrow night
+    presets, a card-based editor, tonal status pills and clearer list hints.
+
+See [the release notes](docs/release-notes/v1.2.106.md).
+
+## [1.2.105] - 2026-12-23
+
+- Performance hardening across server, web and Android:
+  - Server: conversation-scoped RAG lexical attachment lookup, exact-cache
+    replay before question embedding, batched transactional QuotaStore flushes
+    with lock-free persisted-count loads, index-friendly admin overview date
+    bounds, compiled-rule cache in the sensitive-message scanner, concurrent
+    test-push delivery with a shared deadline, release-email claim lease
+    renewal, throttled audit-export housekeeping and precompiled path
+    normalization.
+  - Web/Desktop: throttled chat draft persistence with a single safety
+    assessment per input, cached chat time/relative formatters and chrome
+    refresh guards, unchanged Activity list reuse, and skipped no-op desktop
+    unread badge updates.
+  - Android: reused feed reaction pills and guarded layout updates, cached
+    relative-time formatters and inbox typefaces, fewer active-now lookups and
+    allocation-free inbox swipe drawing.
+  - Admin Web: cached Intl formatters for tables and charts, plus usable mobile
+    tables and accessible bulk checkboxes.
+
+See [the release notes](docs/release-notes/v1.2.105.md).
+
 ## [1.2.104] - 2026-12-23
 
 - Ask AI (RAG) polish:

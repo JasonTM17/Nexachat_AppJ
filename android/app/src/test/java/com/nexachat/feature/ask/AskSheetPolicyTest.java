@@ -22,4 +22,19 @@ public final class AskSheetPolicyTest {
         assertEquals(R.string.ask_question_counter, AskSheetPolicy.counterLabelRes(false));
         assertEquals(R.string.ask_follow_up_counter, AskSheetPolicy.counterLabelRes(true));
     }
+
+    @Test
+    public void headerSubtitleUsesTheChatNameOrAFallback() {
+        assertEquals("Khánh Linh",
+                AskSheetPolicy.conversationSubtitle("  Khánh   Linh  ", "Cuộc trò chuyện"));
+        assertEquals("Cuộc trò chuyện", AskSheetPolicy.conversationSubtitle(null, "Cuộc trò chuyện"));
+        assertEquals("Cuộc trò chuyện", AskSheetPolicy.conversationSubtitle("   ", "Cuộc trò chuyện"));
+        assertEquals("Conversation", AskSheetPolicy.conversationSubtitle("", "  Conversation  "));
+        assertEquals("Chat", AskSheetPolicy.conversationSubtitle("Chat", "Cuộc trò chuyện"));
+        assertEquals("blank fallback hides the subtitle",
+                "", AskSheetPolicy.conversationSubtitle(null, null));
+        assertEquals("", AskSheetPolicy.conversationSubtitle(" \n\t ", "   "));
+        assertEquals(AskSuggestions.MAX_CONVERSATION_NAME_CHARS,
+                AskSheetPolicy.conversationSubtitle("A".repeat(120), "Fallback").length());
+    }
 }

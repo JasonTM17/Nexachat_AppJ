@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="schedule_preview_label">Tin nhắn dự kiến</string>
+    <string name="schedule_send_hint">Tin nhắn sẽ tự động được gửi vào thời điểm đã chọn</string>
+    <string name="scheduled_list_hint">Tin nhắn sẽ được gửi tự động vào thời điểm đã chọn</string>
+    <string name="schedule_preset_tonight">Tối nay 20:00</string>
+    <string name="schedule_preset_tomorrow_morning">Ngày mai 09:00</string>
+    <string name="schedule_preset_tomorrow_night">Tối mai 20:00</string>
+</resources>

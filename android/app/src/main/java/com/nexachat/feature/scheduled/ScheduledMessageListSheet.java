@@ -1,12 +1,21 @@
 package com.nexachat.feature.scheduled;
 
+import android.content.Context;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -143,9 +152,13 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
         if (binding == null || viewModel == null) {
             return;
         }
-        PopupMenu menu = new PopupMenu(requireContext(), anchor);
-        menu.getMenu().add(0, 2, 0, R.string.scheduled_action_edit);
-        menu.getMenu().add(0, 1, 1, R.string.scheduled_action_cancel);
+        Context context = requireContext();
+        PopupMenu menu = new PopupMenu(context, anchor);
+        MenuItem edit = menu.getMenu().add(0, 2, 0, R.string.scheduled_action_edit);
+        MenuItem cancel = menu.getMenu().add(0, 1, 1,
+                destructiveLabel(context, R.string.scheduled_action_cancel));
+        edit.setIcon(R.drawable.ic_edit);
+        cancel.setIcon(R.drawable.ic_delete);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 2) {
                 openEditor(message);
@@ -158,6 +171,27 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
             return false;
         });
         menu.show();
+    }
+
+    /** Tints the destructive cancel row with the themed error color when supported. */
+    private static CharSequence destructiveLabel(
+            @NonNull Context context, @StringRes int titleRes) {
+        SpannableString label = new SpannableString(context.getString(titleRes));
+        label.setSpan(new ForegroundColorSpan(themeColor(context,
+                        androidx.appcompat.R.attr.colorError, R.color.colorError)),
+                0, label.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return label;
+    }
+
+    private static int themeColor(
+            @NonNull Context context, int attr, @ColorRes int fallbackColorRes) {
+        TypedValue value = new TypedValue();
+        if (context.getTheme().resolveAttribute(attr, value, true)) {
+            return value.resourceId != 0
+                    ? ContextCompat.getColor(context, value.resourceId)
+                    : value.data;
+        }
+        return ContextCompat.getColor(context, fallbackColorRes);
     }
 
     /**

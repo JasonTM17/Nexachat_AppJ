@@ -58,6 +58,7 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
     private static final String AUTH_PREFIX = "/api/v1/auth/";
     private static final String ADMIN_PREFIX = "/api/v1/admin/";
     private static final String SOCIAL_SESSION_PREFIX = "/api/social/v1/session/";
+    private static final Pattern SLASH_RUN = Pattern.compile("/+");
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -71,7 +72,9 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         if (uri != null) {
             // Normalize duplicate slashes so /api//v1//files/... cannot dodge the
             // prefix checks below.
-            uri = uri.replaceAll("/+", "/");
+            if (uri.indexOf("//") >= 0) {
+                uri = SLASH_RUN.matcher(uri).replaceAll("/");
+            }
         }
         if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(ADMIN_PREFIX)
                 || uri.startsWith(SOCIAL_SESSION_PREFIX))) {

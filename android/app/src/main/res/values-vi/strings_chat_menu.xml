@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tùy chọn trò chuyện: tiêu đề, thao tác nhanh, tên nhóm và dòng mô tả. -->
+    <string name="chat_menu_title">Tùy chọn trò chuyện</string>
+    <string name="chat_menu_section_conversation">Trò chuyện &amp; tiện ích</string>
+    <string name="chat_menu_section_customize">Tùy biến</string>
+    <string name="chat_menu_section_manage">Quản lý</string>
+    <string name="chat_menu_section_privacy">Quyền riêng tư &amp; an toàn</string>
+
+    <string name="chat_menu_quick_search">Tìm kiếm</string>
+    <string name="chat_menu_quick_mute">Tắt thông báo</string>
+    <string name="chat_menu_quick_unmute">Bật thông báo</string>
+    <string name="chat_menu_quick_pin">Ghim</string>
+    <string name="chat_menu_quick_unpin">Bỏ ghim</string>
+    <string name="chat_menu_quick_ask">Hỏi AI</string>
+    <string name="chat_menu_quick_scheduled">Lên lịch</string>
+    <string name="chat_menu_quick_settings">Cài đặt</string>
+
+    <string name="chat_menu_desc_ask">Hỏi AI về nội dung trò chuyện</string>
+    <string name="chat_menu_desc_summary">Tóm tắt nội dung trò chuyện</string>
+    <string name="chat_menu_desc_mute">Tắt thông báo cho trò chuyện này</string>
+    <string name="chat_menu_desc_unmute">Bật lại thông báo cho trò chuyện này</string>
+    <string name="chat_menu_desc_archive">Ẩn trò chuyện khỏi hộp thư đến</string>
+    <string name="chat_menu_desc_unarchive">Đưa trò chuyện trở lại hộp thư đến</string>
+    <string name="chat_menu_desc_settings">Quản lý tùy chọn của trò chuyện này</string>
+    <string name="chat_menu_desc_shared_media">Ảnh, tệp và liên kết đã chia sẻ</string>
+    <string name="chat_menu_desc_group_board">Xem nhắc hẹn và bảng tin nhóm</string>
+    <string name="chat_menu_desc_pin">Ghim trò chuyện lên đầu hộp thư</string>
+    <string name="chat_menu_desc_unpin">Bỏ ghim trò chuyện khỏi danh sách</string>
+    <string name="chat_menu_desc_label">Phân loại trò chuyện bằng nhãn</string>
+    <string name="chat_menu_desc_search">Tìm tin nhắn, ảnh và liên kết</string>
+    <string name="chat_menu_desc_info">Xem thông tin và thành viên</string>
+    <string name="chat_menu_desc_encryption">Kiểm tra mã hóa đầu cuối</string>
+    <string name="chat_menu_desc_block">Ngăn người này nhắn tin cho bạn</string>
+    <string name="chat_menu_desc_unblock">Cho phép người này nhắn tin lại</string>
+    <string name="chat_menu_desc_report">Báo cáo trò chuyện này với NexaChat</string>
+    <string name="chat_menu_desc_starred">Những tin nhắn bạn đã đánh dấu</string>
+    <string name="chat_menu_desc_disappearing">Tự động xóa tin nhắn sau một khoảng thời gian</string>
+    <string name="chat_menu_desc_video_call">Bắt đầu gọi video với trò chuyện này</string>
+    <string name="chat_menu_desc_scheduled">Xem và quản lý tin nhắn hẹn giờ</string>
+    <string name="chat_menu_desc_schedule_draft">Hẹn giờ gửi tin nhắn tiếp theo</string>
+    <string name="chat_menu_desc_color">Đổi màu nhấn cho trò chuyện này</string>
+    <string name="chat_menu_desc_wallpaper">Chọn hình nền cho trò chuyện này</string>
+    <string name="chat_menu_desc_group_avatar">Cập nhật ảnh đại diện nhóm</string>
+    <string name="chat_menu_desc_remove_local">Ẩn trò chuyện này trên thiết bị</string>
+    <string name="chat_menu_desc_restore_local">Hiện lại trò chuyện trong hộp thư</string>
+</resources>

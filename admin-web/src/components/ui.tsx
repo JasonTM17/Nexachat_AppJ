@@ -599,18 +599,41 @@ export function Pager({
   );
 }
 
+const dateFormatCache = new Map<string, Intl.DateTimeFormat>();
+const numberFormatCache = new Map<string, Intl.NumberFormat>();
+
+function dateFormat(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale}|${JSON.stringify(options)}`;
+  let formatter = dateFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, options);
+    dateFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
+function numberFormat(locale: string, options?: Intl.NumberFormatOptions): Intl.NumberFormat {
+  const key = `${locale}|${JSON.stringify(options ?? {})}`;
+  let formatter = numberFormatCache.get(key);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, options);
+    numberFormatCache.set(key, formatter);
+  }
+  return formatter;
+}
+
 // Locale-aware grouping for KPI numbers (1,234 / 1.234 depending on lang).
 export function fmtNum(value: number): string {
-  return value.toLocaleString(timeLocale());
+  return numberFormat(timeLocale()).format(value);
 }
 
 export function fmtTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
+  if (!iso) return '-';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
   // Moderation actions are audited across year and timezone boundaries; the
   // short old stamp ("Nov 17, 08:00") was ambiguous in both dimensions.
-  return d.toLocaleString(timeLocale(), {
+  return dateFormat(timeLocale(), {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -618,16 +641,16 @@ export function fmtTime(iso: string | null | undefined): string {
     minute: '2-digit',
     second: '2-digit',
     timeZoneName: 'short',
-  });
+  }).format(d);
 }
 
 // Clock-only formatter on the app-synced display locale, so stamps never
 // mix browser-locale output with table times in the same screen.
 export function fmtClock(d: Date): string {
-  return d.toLocaleTimeString(timeLocale(), {
+  return dateFormat(timeLocale(), {
     hour: '2-digit',
     minute: '2-digit',
-  });
+  }).format(d);
 }
 
 // Truncate a serialized JSON string at a token boundary (never mid-token)
@@ -649,7 +672,7 @@ export function fmtBytes(bytes: number): string {
     v /= 1024;
     i++;
   } while (v >= 1024 && i < units.length - 1);
-  const formatted = new Intl.NumberFormat(timeLocale(), {
+  const formatted = numberFormat(timeLocale(), {
     minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   }).format(v);

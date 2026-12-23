@@ -185,8 +185,14 @@ function loadOfflinePage(query) {
   });
 }
 
+let lastUnreadBadgeCount = null;
+let lastUnreadBadgeWindow = null;
+
 function applyUnreadBadge(count) {
   const safeCount = parseUnreadCount(count);
+  if (safeCount === lastUnreadBadgeCount && mainWindow === lastUnreadBadgeWindow) return;
+  lastUnreadBadgeCount = safeCount;
+  lastUnreadBadgeWindow = mainWindow;
   if (typeof app.setBadgeCount === 'function') {
     try {
       app.setBadgeCount(safeCount);

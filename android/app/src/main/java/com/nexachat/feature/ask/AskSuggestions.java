@@ -12,6 +12,10 @@ import java.util.List;
 final class AskSuggestions {
     static final int MAX_DRAFT_CHARS = 500;
     static final int MAX_CONVERSATION_NAME_CHARS = 60;
+    static final int GRID_COLUMNS = 2;
+    static final int GRID_MIN_CARD_WIDTH_DP = 148;
+    static final int GRID_COLUMN_GAP_DP = 8;
+    static final float GRID_TWO_COLUMN_MAX_FONT_SCALE = 1.5f;
 
     static final List<Suggestion> STARTERS = List.of(
             new Suggestion(R.string.ask_starter_timing, R.string.ask_suggestion_timing,
@@ -68,6 +72,18 @@ final class AskSuggestions {
             collapsed = collapsed.substring(0, cut).trim();
         }
         return collapsed;
+    }
+
+    /**
+     * Column count for the starter cards: two when every card keeps at least
+     * {@link #GRID_MIN_CARD_WIDTH_DP}dp and font scaling stays below 150%; otherwise one
+     * column so example questions wrap in readable lines instead of squeezing or
+     * overflowing at 200% font or narrow/split-screen widths.
+     */
+    static int gridColumns(int contentWidthDp, float fontScale) {
+        int minimumTwoColumnWidth = GRID_MIN_CARD_WIDTH_DP * GRID_COLUMNS + GRID_COLUMN_GAP_DP;
+        return contentWidthDp >= minimumTwoColumnWidth && fontScale < GRID_TWO_COLUMN_MAX_FONT_SCALE
+                ? GRID_COLUMNS : 1;
     }
 
     /** Bounds text filled into the editable composer so chips never bypass the 500-char limit. */

@@ -1,9 +1,14 @@
 package com.nexachat.feature.scheduled;
 
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.util.TypedValue;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.annotation.ColorRes;
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -67,7 +72,7 @@ public final class ScheduledMessageAdapter
         }
 
         void bind(@NonNull ScheduledMessage message, @NonNull Listener listener) {
-            android.content.Context context = binding.getRoot().getContext();
+            Context context = binding.getRoot().getContext();
             String body = message.getBody().isBlank()
                     ? context.getString(R.string.scheduled_body_unavailable)
                     : message.getBody();
@@ -76,25 +81,55 @@ public final class ScheduledMessageAdapter
                     ScheduledMessageText.dateTime(context, message.getSendAt()));
             binding.scheduledStatus.setText(
                     ScheduledMessageText.statusLine(context, message));
-            binding.scheduledStatus.setTextColor(statusColor(context, message));
+            applyStatusTone(context, message.getStatus());
             binding.scheduledMenu.setVisibility(
                     message.isCancelable() ? View.VISIBLE : View.GONE);
             binding.scheduledMenu.setOnClickListener(anchor ->
                     listener.onMenu(message, binding.scheduledMenu));
         }
 
-        private static int statusColor(
-                @NonNull android.content.Context context, @NonNull ScheduledMessage message) {
-            int attr = message.getStatus() == ScheduledMessageStatus.FAILED
-                    ? androidx.appcompat.R.attr.colorError
-                    : com.google.android.material.R.attr.colorOnSurfaceVariant;
-            android.util.TypedValue value = new android.util.TypedValue();
+        /** Renders the status as a tonal pill: pending accent, failed error, terminal neutral. */
+        private void applyStatusTone(@NonNull Context context, @NonNull ScheduledMessageStatus status) {
+            int containerAttr;
+            int contentAttr;
+            @ColorRes int containerFallback;
+            @ColorRes int contentFallback;
+            switch (ScheduledStatusStyle.toneFor(status)) {
+                case PENDING:
+                    containerAttr = com.google.android.material.R.attr.colorSecondaryContainer;
+                    contentAttr = com.google.android.material.R.attr.colorOnSecondaryContainer;
+                    containerFallback = R.color.colorSecondaryContainer;
+                    contentFallback = R.color.colorOnSecondaryContainer;
+                    break;
+                case ERROR:
+                    containerAttr = com.google.android.material.R.attr.colorErrorContainer;
+                    contentAttr = com.google.android.material.R.attr.colorOnErrorContainer;
+                    containerFallback = R.color.colorErrorContainer;
+                    contentFallback = R.color.colorOnErrorContainer;
+                    break;
+                case NEUTRAL:
+                default:
+                    containerAttr = com.google.android.material.R.attr.colorSurfaceContainerHighest;
+                    contentAttr = com.google.android.material.R.attr.colorOnSurfaceVariant;
+                    containerFallback = R.color.colorSurfaceContainerHigh;
+                    contentFallback = R.color.colorOnSurfaceVariant;
+                    break;
+            }
+            binding.scheduledStatus.setBackgroundTintList(ColorStateList.valueOf(
+                    themeColor(context, containerAttr, containerFallback)));
+            binding.scheduledStatus.setTextColor(
+                    themeColor(context, contentAttr, contentFallback));
+        }
+
+        private static int themeColor(
+                @NonNull Context context, int attr, @ColorRes int fallbackColorRes) {
+            TypedValue value = new TypedValue();
             if (context.getTheme().resolveAttribute(attr, value, true)) {
                 return value.resourceId != 0
-                        ? androidx.core.content.ContextCompat.getColor(context, value.resourceId)
+                        ? ContextCompat.getColor(context, value.resourceId)
                         : value.data;
             }
-            return androidx.core.content.ContextCompat.getColor(context, R.color.text_secondary_light);
+            return ContextCompat.getColor(context, fallbackColorRes);
         }
     }
 }

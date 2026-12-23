@@ -101,6 +101,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         MessageActionSheetFragment.Actions,
         ForwardPickerSheet.Host,
         AttachmentPickerSheet.Host,
+        ChatOverflowSheet.Host,
         SharedContentSheet.Host,
         com.nexachat.feature.chat.map.LocationPickerDialog.Host,
         ReportSheetFragment.Host {
@@ -1310,6 +1311,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void showMoreOptions() {
+        if (getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ChatOverflowSheet.TAG) != null) {
+            return;
+        }
         ConversationSummary conversation = currentConversation();
         ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(
                 conversation,
@@ -1332,49 +1337,16 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale),
                 accountId != null, localInbox, e2eeSettingsUiAllowed(), bubbleMode,
                 viewModel != null && viewModel.isEditing());
-        CharSequence[] labels = new CharSequence[items.size()];
-        for (int i = 0; i < items.size(); i++) {
-            labels[i] = getString(items.get(i).label());
-        }
-        AlertDialog overflow = new MaterialAlertDialogBuilder(requireContext())
-                .setItems(labels, (dialog, which) ->
-                        onChatMenuItemSelected(items.get(which).action(), flags))
-                .create();
-        overflow.setOnShowListener(ignored -> configureOverflowList(overflow));
-        dialogTracker.track(overflow);
-        overflow.show();
+        ChatOverflowSheet sheet = ChatOverflowSheet.newInstance(items, flags);
+        sheet.setActionListener(which ->
+                onChatMenuItemSelected(items.get(which).action(), flags));
+        sheet.show(getChildFragmentManager(), ChatOverflowSheet.TAG);
     }
 
-    /**
-     * The overflow menu can exceed the dialog height (16+ entries, larger at 200% font).
-     * Make the scroll affordance obvious and snap the viewport to whole rows so the last
-     * visible entry is never sliced in half at rest.
-     */
-    private void configureOverflowList(@NonNull AlertDialog dialog) {
-        android.widget.ListView list = dialog.getListView();
-        if (list == null) {
-            return;
-        }
-        list.setVerticalFadingEdgeEnabled(true);
-        list.setFadingEdgeLength(getResources().getDimensionPixelSize(R.dimen.space_md));
-        list.setVerticalScrollBarEnabled(true);
-        list.setScrollbarFadingEnabled(false);
-        list.post(() -> {
-            if (!dialog.isShowing() || list.getChildCount() == 0) {
-                return;
-            }
-            int viewport = list.getHeight();
-            int[] childBottoms = new int[list.getChildCount()];
-            for (int i = 0; i < childBottoms.length; i++) {
-                childBottoms[i] = list.getChildAt(i).getBottom();
-            }
-            int snapped = OverflowMenuLayout.snapHeightToWholeRows(viewport, childBottoms);
-            if (snapped > 0 && snapped < viewport) {
-                ViewGroup.LayoutParams params = list.getLayoutParams();
-                params.height = snapped;
-                list.setLayoutParams(params);
-            }
-        });
+    @Override
+    public void onChatOverflowActionSelected(
+            @NonNull ChatMenuPolicy.Action action, @NonNull ChatMenuPolicy.Flags flags) {
+        onChatMenuItemSelected(action, flags);
     }
 
     private void onChatMenuItemSelected(ChatMenuPolicy.Action action, ChatMenuPolicy.Flags flags) {
@@ -1778,7 +1750,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         AskBottomSheetFragment sheet = AskBottomSheetFragment.newInstance(
                 conversationId, state != null && state.isGroup(),
-                state != null && !state.isGroup() ? state.getPeerName() : null);
+                state != null ? state.getPeerName() : null);
         sheet.requireArguments().putInt(ARG_ASK_OPENER_ID, openerId);
         attachAskListener(sheet);
         sheet.show(getChildFragmentManager(), "ask_sheet");

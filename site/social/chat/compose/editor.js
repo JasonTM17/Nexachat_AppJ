@@ -6,6 +6,7 @@ import { formatBytes } from '../domain/attachments.js';
 import { expandShortcuts, matchShortcutAtCaret } from '../domain/emoji-shortcuts.js';
 
 const TYPING_THROTTLE_MS = 2000;
+const DRAFT_WRITE_THROTTLE_MS = 300;
 
 const DRAFT_STORAGE_PREFIX = 'nexachat.chat.drafts.v1.';
 const MAX_STORED_DRAFTS = 100;
@@ -133,13 +134,18 @@ export function createEditor({
     return readStoredDrafts()[convId] || '';
   }
 
-  function writeStoredDraft(convId, text) {
+  let scheduledDraft = null;
+  let scheduledDraftTimer = null;
+
+  function writeStoredDraft(convId, text, safetyWarning) {
     if (!draftStorage || !getAccount()?.id || !convId) return;
     const key = draftStorageKeyFor(String(getAccount().id));
     try {
       const stored = readStoredDrafts();
       // Never persist a flagged message or a partial secret left by an earlier input.
-      const clean = typeof text === 'string' && !assessSafety(text, tr('safetyLocale'))
+      const warning = safetyWarning === undefined
+        ? assessSafety(text, tr('safetyLocale')) : safetyWarning;
+      const clean = typeof text === 'string' && !warning
         ? text.slice(0, 10000) : '';
       if (clean) {
         delete stored[convId];
@@ -160,6 +166,7 @@ export function createEditor({
   }
 
   function clearStoredDrafts(accountId) {
+    cancelScheduledDraft();
     if (!draftStorage || !accountId) return;
     try {
       draftStorage.removeItem(draftStorageKeyFor(String(accountId)));
@@ -168,12 +175,52 @@ export function createEditor({
     }
   }
 
-  function persistActiveDraft() {
-    if (!getAccount()?.id || !getActiveId() || !els.messageInput) return;
+  function activeDraftSnapshot(safetyWarning) {
+    if (!getAccount()?.id || !getActiveId() || !els.messageInput) return null;
     const text = contextMode?.kind === 'edit'
       ? (contextMode.previousDraft ?? '')
       : (els.messageInput.value || '');
-    writeStoredDraft(getActiveId(), text);
+    return {
+      convId: getActiveId(),
+      text,
+      warning: safetyWarning === undefined ? assessSafety(text, tr('safetyLocale')) : safetyWarning,
+    };
+  }
+
+  function persistActiveDraft(safetyWarning) {
+    const snapshot = activeDraftSnapshot(safetyWarning);
+    if (snapshot) writeStoredDraft(snapshot.convId, snapshot.text, snapshot.warning);
+  }
+
+  function cancelScheduledDraft() {
+    if (scheduledDraftTimer !== null) {
+      const clearT = win?.clearTimeout || globalThis.clearTimeout;
+      clearT?.call(win || globalThis, scheduledDraftTimer);
+      scheduledDraftTimer = null;
+    }
+    scheduledDraft = null;
+  }
+
+  function flushScheduledDraft() {
+    const pending = scheduledDraft;
+    cancelScheduledDraft();
+    if (pending) writeStoredDraft(pending.convId, pending.text, pending.warning);
+  }
+
+  // Typing only schedules one throttled localStorage write per window instead of
+  // parsing and rewriting all stored drafts on every keystroke.
+  function schedulePersistActiveDraft(safetyWarning) {
+    const snapshot = activeDraftSnapshot(safetyWarning);
+    if (!snapshot) return;
+    scheduledDraft = snapshot;
+    if (scheduledDraftTimer !== null) return;
+    const setT = win?.setTimeout || globalThis.setTimeout;
+    scheduledDraftTimer = setT.call(win || globalThis, () => {
+      scheduledDraftTimer = null;
+      const pending = scheduledDraft;
+      scheduledDraft = null;
+      if (pending) writeStoredDraft(pending.convId, pending.text, pending.warning);
+    }, DRAFT_WRITE_THROTTLE_MS);
   }
 
   function restoreDraftForConversation(convId) {
@@ -241,6 +288,7 @@ export function createEditor({
   function clearContextBar() {
     const previous = contextMode;
     contextMode = null;
+    cancelScheduledDraft();
     if (previous?.kind === 'edit' && els.messageInput) {
       els.messageInput.value = previous.previousDraft || '';
       resetShortcutInputTracking();
@@ -310,6 +358,7 @@ export function createEditor({
   }
 
   function setDraft(convId, draft = {}) {
+    flushScheduledDraft();
     composing = false;
     pendingBeforeInput = null;
     pendingCompositionEdit = null;
@@ -345,9 +394,10 @@ export function createEditor({
     }
   }
 
-  function updateSafety() {
+  function updateSafety(safetyWarning) {
     if (!els.safetyHint) return;
-    const warning = assessSafety(els.messageInput?.value, tr('safetyLocale'));
+    const warning = safetyWarning === undefined
+      ? assessSafety(els.messageInput?.value, tr('safetyLocale')) : safetyWarning;
     const advice = warning?.advice || '';
     if (els.safetyHint.textContent !== advice) els.safetyHint.textContent = advice;
     els.safetyHint.hidden = !warning;
@@ -355,8 +405,8 @@ export function createEditor({
 
   const nativeSizing = win?.CSS?.supports?.('field-sizing', 'content');
 
-  function resizeComposer() {
-    updateSafety();
+  function resizeComposer(safetyWarning) {
+    updateSafety(safetyWarning);
     const input = els.messageInput;
     // Native sizing also follows wrap changes after zoom or viewport resize.
     if (!input?.style || nativeSizing) return;
@@ -581,6 +631,7 @@ export function createEditor({
 
   function submitComposerFromEditor(event) {
     if (!composing) expandComposerShortcutsBeforeSubmit();
+    flushScheduledDraft();
     hideShortcutSuggestion();
     return handleSubmitComposer(event);
   }
@@ -616,13 +667,14 @@ export function createEditor({
       pendingCompositionEdit = null;
       if ((typedInsertion || legacyInsertion || compositionCommit) && autoConvertShortcutAtCaret()) return;
     }
-    resizeComposer();
+    const safetyWarning = assessSafety(input?.value, tr('safetyLocale'));
+    resizeComposer(safetyWarning);
     if (composingNow) hideShortcutSuggestion();
     else refreshShortcutSuggestion();
     if (!isEnabled() || !getAccount() || !getActiveId()) return;
     const conv = getConversations().find((c) => c.id === getActiveId());
     if (!conv || isEncryptedConversation(conv)) return;
-    persistActiveDraft();
+    schedulePersistActiveDraft(safetyWarning);
     const now = Date.now();
     if (now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
       lastTypingSentAt = now;
@@ -724,7 +776,11 @@ export function createEditor({
   els.messageInput?.addEventListener('blur', (e) => {
     // Keyboard activation of the chip moves focus to it without dismissing it.
     if (e?.relatedTarget && e.relatedTarget === shortcutBar?.chip) return;
+    flushScheduledDraft();
     hideShortcutSuggestion();
+  });
+  doc?.addEventListener?.('visibilitychange', () => {
+    if (doc.visibilityState === 'hidden') flushScheduledDraft();
   });
   els.messageInput?.addEventListener('select', () => {
     syncComposerState();
@@ -829,7 +885,7 @@ export function createEditor({
 
   return {
     closeStickers: closeComposerPopovers,
-    clearStoredDrafts, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
+    clearStoredDrafts, flushDraft: flushScheduledDraft, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,
   };

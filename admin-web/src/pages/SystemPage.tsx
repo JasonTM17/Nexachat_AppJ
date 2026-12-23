@@ -101,8 +101,16 @@ function fmtUptime(
   return t('system.uptime.minutes', { m });
 }
 
+const metricFormatters = new Map<string, Intl.NumberFormat>();
+
 function fmtMetric(value: number): string {
-  return new Intl.NumberFormat(timeLocale(), { maximumFractionDigits: 1 }).format(value);
+  const locale = timeLocale();
+  let formatter = metricFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+    metricFormatters.set(locale, formatter);
+  }
+  return formatter.format(value);
 }
 
 function RagStatsSection() {

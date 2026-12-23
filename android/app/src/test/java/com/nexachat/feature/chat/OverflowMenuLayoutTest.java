@@ -1,6 +1,7 @@
 package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -38,20 +39,29 @@ public final class OverflowMenuLayoutTest {
     }
 
     @Test
-    public void overflowDialogKeepsAllItemsScrollableWithFadingEdgeAndScrollbar() throws Exception {
+    public void overflowMenuLaunchesScrollableBottomSheetWithPolicyDispatch() throws Exception {
         String source = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
-        int start = source.indexOf("private void configureOverflowList");
+        int start = source.indexOf("private void showMoreOptions()");
+        assertTrue("the flat AlertDialog helper must be gone",
+                source.indexOf("private void configureOverflowList") < 0);
         assertTrue(start >= 0);
         int end = source.indexOf("private void onChatMenuItemSelected", start);
         String body = source.substring(start, end);
-        assertTrue(body.contains("setVerticalFadingEdgeEnabled(true)"));
-        assertTrue(body.contains("setVerticalScrollBarEnabled(true)"));
-        assertTrue(body.contains("OverflowMenuLayout.snapHeightToWholeRows"));
         assertTrue("overflow labels must stay policy-backed in showMoreOptions",
-                source.contains("ChatMenuPolicy.items("));
-        assertTrue("menu labels/actions order must stay in showMoreOptions",
-                source.contains(".setItems(labels, (dialog, which) ->")
-                        && source.contains("onChatMenuItemSelected(items.get(which).action(), flags)"));
+                body.contains("ChatMenuPolicy.items("));
+        assertTrue("the overflow menu must launch the options bottom sheet",
+                body.contains("ChatOverflowSheet.newInstance(items, flags)")
+                        && body.contains("sheet.show(getChildFragmentManager(), ChatOverflowSheet.TAG)"));
+        assertTrue("sheet picks must route through the existing menu dispatch",
+                body.contains("onChatMenuItemSelected(items.get(which).action(), flags)"));
+        assertFalse("the flat AlertDialog item list must be gone", body.contains("setItems("));
+
+        String sheet = read("src/main/java/com/nexachat/feature/chat/ChatOverflowSheet.java");
+        assertTrue("the sheet list must scroll with fading edge and scrollbar",
+                sheet.contains("setVerticalFadingEdgeEnabled(true)")
+                        && sheet.contains("setVerticalScrollBarEnabled(true)"));
+        assertTrue("the sheet must cap its scroll area to the screen budget",
+                sheet.contains("ChatOverflowMetrics.scrollHeightPx("));
     }
 
     private static String read(String relative) throws Exception {

@@ -890,7 +890,11 @@ test('Ask exposes accessible region labels and citation button names without ste
   env.enqueue(first.promise);
   env.ask('Khi nào?');
   await flush();
-  assert.equal(env.doc.activeElement, env.stop);
+  assert.equal(env.doc.activeElement, env.input, 'starting a question keeps focus in the composer');
+  assert.equal(env.input.readOnly, false, 'the composer stays editable while an answer is loading');
+  env.type('Địa điểm?');
+  assert.equal(env.input.value, 'Địa điểm?', 'a follow-up draft can be typed while the first answer loads');
+  assert.equal(env.doc.activeElement, env.input, 'typing does not move focus to the stop button');
   first.resolve({
     mode: 'LLM',
     answer: 'Bắt đầu lúc 19:30 [1].',
@@ -898,7 +902,7 @@ test('Ask exposes accessible region labels and citation button names without ste
     suggestedQuestions: ['Còn địa điểm thì sao?'],
   });
   await flush();
-  assert.equal(env.doc.activeElement, env.status, 'completion moves focus to the live status when the stop button was focused');
+  assert.equal(env.doc.activeElement, env.input, 'completion keeps focus in the composer so the mobile keyboard stays open');
   assert.match(env.status.textContent, /Câu trả lời của AI/);
   const source = env.result.querySelector('.chat-ask-source');
   assert.equal(source.tagName, 'BUTTON');
@@ -928,6 +932,9 @@ test('Ask exposes accessible region labels and citation button names without ste
   assert.match(answerRule, /line-height:\s*1\.6;/);
   const markerRule = ruleBody(CSS, '.chat-ask-marker {');
   assert.match(markerRule, /min-height:\s*1\.75rem;/);
+  const threadRule = ruleBody(CSS, '#chat-ask-thread {');
+  assert.match(threadRule, /overflow-wrap:\s*anywhere;/);
+  assert.doesNotMatch(threadRule, /text-overflow:\s*ellipsis/);
 });
 
 test('Ask inline citation marker loads an older citation through the existing cursor path', async () => {

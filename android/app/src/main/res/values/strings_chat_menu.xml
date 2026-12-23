@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Chat options bottom sheet: header, quick actions, section labels and supporting copy. -->
+    <string name="chat_menu_title">Chat options</string>
+    <string name="chat_menu_section_conversation">Chat &amp; utilities</string>
+    <string name="chat_menu_section_customize">Customize</string>
+    <string name="chat_menu_section_manage">Manage</string>
+    <string name="chat_menu_section_privacy">Privacy &amp; safety</string>
+
+    <string name="chat_menu_quick_search">Search</string>
+    <string name="chat_menu_quick_mute">Mute</string>
+    <string name="chat_menu_quick_unmute">Unmute</string>
+    <string name="chat_menu_quick_pin">Pin</string>
+    <string name="chat_menu_quick_unpin">Unpin</string>
+    <string name="chat_menu_quick_ask">Ask AI</string>
+    <string name="chat_menu_quick_scheduled">Scheduled</string>
+    <string name="chat_menu_quick_settings">Settings</string>
+
+    <string name="chat_menu_desc_ask">Ask AI about this conversation</string>
+    <string name="chat_menu_desc_summary">Summarize this conversation</string>
+    <string name="chat_menu_desc_mute">Mute notifications for this chat</string>
+    <string name="chat_menu_desc_unmute">Turn notifications back on</string>
+    <string name="chat_menu_desc_archive">Hide this chat from your inbox</string>
+    <string name="chat_menu_desc_unarchive">Move this chat back to your inbox</string>
+    <string name="chat_menu_desc_settings">Manage preferences for this chat</string>
+    <string name="chat_menu_desc_shared_media">Photos, files and links shared here</string>
+    <string name="chat_menu_desc_group_board">View reminders and the group board</string>
+    <string name="chat_menu_desc_pin">Keep this chat at the top of your inbox</string>
+    <string name="chat_menu_desc_unpin">Remove this chat from your pinned list</string>
+    <string name="chat_menu_desc_label">Organize this chat with labels</string>
+    <string name="chat_menu_desc_search">Find messages, media and links</string>
+    <string name="chat_menu_desc_info">View chat details and members</string>
+    <string name="chat_menu_desc_encryption">Verify end-to-end encryption</string>
+    <string name="chat_menu_desc_block">Stop this person from messaging you</string>
+    <string name="chat_menu_desc_unblock">Allow this person to message you again</string>
+    <string name="chat_menu_desc_report">Report this conversation to NexaChat</string>
+    <string name="chat_menu_desc_starred">Messages you saved with a star</string>
+    <string name="chat_menu_desc_disappearing">Auto-delete messages after a set time</string>
+    <string name="chat_menu_desc_video_call">Start a video call with this chat</string>
+    <string name="chat_menu_desc_scheduled">View and manage scheduled messages</string>
+    <string name="chat_menu_desc_schedule_draft">Pick when to send your next message</string>
+    <string name="chat_menu_desc_color">Change the accent color for this chat</string>
+    <string name="chat_menu_desc_wallpaper">Choose a background for this chat</string>
+    <string name="chat_menu_desc_group_avatar">Update the group photo</string>
+    <string name="chat_menu_desc_remove_local">Hide this chat on this device</string>
+    <string name="chat_menu_desc_restore_local">Show this chat in your inbox again</string>
+</resources>

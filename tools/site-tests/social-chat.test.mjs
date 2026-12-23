@@ -5057,6 +5057,7 @@ test('chat drafts persist per account and conversation in localStorage, survive 
   assert.equal(JSON.stringify(storage.dump()).includes('123456'), false, 'flagged draft stays in memory only');
   input1.value = 'Draft for Alice';
   input1.dispatchEvent({ type: 'input' });
+  input1.dispatchEvent({ type: 'blur' });
   await flush();
   let stored = JSON.parse(storage.getItem(DRAFT_KEY_A) || '{}');
   assert.equal(stored.alice, 'Draft for Alice');
@@ -5071,6 +5072,7 @@ test('chat drafts persist per account and conversation in localStorage, survive 
   assert.equal(input1.value, '');
   input1.value = 'Draft for Bob';
   input1.dispatchEvent({ type: 'input' });
+  input1.dispatchEvent({ type: 'blur' });
   await flush();
   stored = JSON.parse(storage.getItem(DRAFT_KEY_A) || '{}');
   assert.deepEqual(stored, { alice: 'Draft for Alice', bob: 'Draft for Bob' });
@@ -7465,6 +7467,7 @@ test('typing a space after a shortcut auto-converts it Zalo-style, keeps caret a
   assert.equal(input.selectionStart, 6);
   assert.equal(input.selectionEnd, 6);
   assert.equal(bar.hidden, true);
+  input.dispatchEvent({ type: 'blur' });
   assert.match(storage.getItem('nexachat.chat.drafts.v1.u-me') || '', /"alice":"Hi 😊 "/);
 
   typeIntoComposer(input, 'Hi 😊 ok');

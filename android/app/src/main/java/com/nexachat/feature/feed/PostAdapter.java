@@ -419,9 +419,9 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     }
 
     private void bindReactions(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
-        holder.reactions.removeAllViews();
         List<FeedRepository.Reaction> reactions = post.reactions();
         if (reactions.isEmpty()) {
+            if (holder.reactions.getChildCount() > 0) holder.reactions.removeAllViews();
             holder.reactionStrip.setVisibility(View.GONE);
             return;
         }
@@ -435,41 +435,57 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         // The tap area grows by the inset above the pill; take it from the row margin so the pill stays put.
         ViewGroup.MarginLayoutParams rowParams =
                 (ViewGroup.MarginLayoutParams) holder.reactionStrip.getLayoutParams();
-        rowParams.topMargin = Math.max(
+        int topMargin = Math.max(
                 0, context.getResources().getDimensionPixelSize(R.dimen.space_sm) - inset);
-        holder.reactionStrip.setLayoutParams(rowParams);
+        if (rowParams.topMargin != topMargin) {
+            rowParams.topMargin = topMargin;
+            holder.reactionStrip.setLayoutParams(rowParams);
+        }
         int horizontal = context.getResources().getDimensionPixelSize(R.dimen.space_sm);
         int mineColor = MaterialColors.getColor(
                 holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer);
         int otherColor = MaterialColors.getColor(
                 holder.itemView, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        // Reuse existing pill views across rebinds; only create/remove when the count changes.
         for (int i = 0; i < reactions.size(); i++) {
             FeedRepository.Reaction reaction = reactions.get(i);
-            TextView pill = new TextView(context);
+            TextView pill;
+            if (i < holder.reactions.getChildCount()) {
+                pill = (TextView) holder.reactions.getChildAt(i);
+            } else {
+                pill = new TextView(context);
+                pill.setGravity(Gravity.CENTER);
+                // The vertical inset alone left short labels under 48dp wide at high density.
+                pill.setMinWidth(touchTarget);
+                pill.setMinHeight(touchTarget);
+                pill.setPadding(horizontal, inset, horizontal, inset);
+                TextViewCompat.setTextAppearance(pill, R.style.TextAppearance_NexaChat_LabelMedium);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) params.setMarginStart(gap);
+                holder.reactions.addView(pill, params);
+                pill.setTag(null);
+            }
             pill.setText(context.getString(
                     R.string.feed_reaction_pill, reaction.emoji(), reaction.count()));
             pill.setContentDescription(context.getResources().getQuantityString(
                     R.plurals.feed_reaction_count_cd,
                     reaction.count(), reaction.emoji(), reaction.count()));
-            TextViewCompat.setTextAppearance(pill, R.style.TextAppearance_NexaChat_LabelMedium);
             pill.setTextColor(reaction.mine() ? mineColor : otherColor);
-            pill.setGravity(Gravity.CENTER);
-            // The vertical inset alone left short labels under 48dp wide at high density.
-            pill.setMinWidth(touchTarget);
-            pill.setMinHeight(touchTarget);
-            Drawable look = ContextCompat.getDrawable(context, reaction.mine()
-                    ? R.drawable.bg_feed_reaction_pill_mine
-                    : R.drawable.bg_feed_reaction_pill);
-            pill.setBackground(new InsetDrawable(look, 0, inset, 0, inset));
-            // After the background: an inset drawable reports padding that setBackground applies.
-            pill.setPadding(horizontal, inset, horizontal, inset);
-            pill.setOnClickListener(ignored -> listener.onReactionPeople(post, reaction.emoji()));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            if (i > 0) {
-                params.setMarginStart(gap);
+            String styleKey = (reaction.mine() ? "mine|" : "other|") + inset;
+            if (!styleKey.equals(pill.getTag())) {
+                Drawable look = ContextCompat.getDrawable(context, reaction.mine()
+                        ? R.drawable.bg_feed_reaction_pill_mine
+                        : R.drawable.bg_feed_reaction_pill);
+                pill.setBackground(new InsetDrawable(look, 0, inset, 0, inset));
+                // After the background: an inset drawable reports padding that setBackground applies.
+                pill.setPadding(horizontal, inset, horizontal, inset);
+                pill.setTag(styleKey);
             }
-            holder.reactions.addView(pill, params);
+            pill.setOnClickListener(ignored -> listener.onReactionPeople(post, reaction.emoji()));
+        }
+        while (holder.reactions.getChildCount() > reactions.size()) {
+            holder.reactions.removeViewAt(holder.reactions.getChildCount() - 1);
         }
     }
 

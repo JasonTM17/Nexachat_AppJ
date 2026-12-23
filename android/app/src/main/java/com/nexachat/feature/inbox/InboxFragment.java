@@ -1506,6 +1506,13 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         Paint backgroundPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         TextPaint labelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         labelPaint.setTextSize(getResources().getDimension(R.dimen.inbox_swipe_text_size));
+        RectF swipeRect = new RectF();
+        InboxBadgeRules.SwipeAction[] swipeActions = InboxBadgeRules.SwipeAction.values();
+        int[] swipeBgColors = new int[swipeActions.length];
+        int[] swipeTintColors = new int[swipeActions.length];
+        String[] swipeLabels = new String[swipeActions.length];
+        boolean[] swipeCached = new boolean[swipeActions.length];
+        float swipeMargin = getResources().getDimension(R.dimen.space_md);
         ItemTouchHelper.SimpleCallback callback = new ItemTouchHelper.SimpleCallback(
                 0, ItemTouchHelper.START | ItemTouchHelper.END) {
             @Override
@@ -1562,50 +1569,51 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                             recyclerView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
                     boolean pinAction = action == InboxBadgeRules.SwipeAction.PIN
                             || action == InboxBadgeRules.SwipeAction.UNPIN;
-                    int bgColor = resolveThemeColor(
-                            requireContext(),
-                            pinAction
-                                    ? com.google.android.material.R.attr.colorPrimaryContainer
-                                    : com.google.android.material.R.attr.colorSecondaryContainer);
-                    int iconTint = resolveThemeColor(
-                            requireContext(),
-                            pinAction
-                                    ? com.google.android.material.R.attr.colorOnPrimaryContainer
-                                    : com.google.android.material.R.attr.colorOnSecondaryContainer);
-                    backgroundPaint.setColor(bgColor);
-                    RectF rect = swipeRight
-                            ? new RectF(
-                                    itemView.getLeft(),
-                                    itemView.getTop(),
-                                    itemView.getLeft() + dX,
-                                    itemView.getBottom())
-                            : new RectF(
-                                    itemView.getRight() + dX,
-                                    itemView.getTop(),
-                                    itemView.getRight(),
-                                    itemView.getBottom());
-                    c.drawRect(rect, backgroundPaint);
+                    int actionSlot = action.ordinal();
+                    if (!swipeCached[actionSlot]) {
+                        swipeBgColors[actionSlot] = resolveThemeColor(
+                                requireContext(),
+                                pinAction
+                                        ? com.google.android.material.R.attr.colorPrimaryContainer
+                                        : com.google.android.material.R.attr.colorSecondaryContainer);
+                        swipeTintColors[actionSlot] = resolveThemeColor(
+                                requireContext(),
+                                pinAction
+                                        ? com.google.android.material.R.attr.colorOnPrimaryContainer
+                                        : com.google.android.material.R.attr.colorOnSecondaryContainer);
+                        swipeLabels[actionSlot] = getString(switch (action) {
+                            case PIN -> R.string.action_pin_conversation;
+                            case UNPIN -> R.string.action_unpin_conversation;
+                            case UNARCHIVE -> R.string.conversation_unarchive;
+                            default -> R.string.conversation_archive;
+                        });
+                        swipeCached[actionSlot] = true;
+                    }
+                    int iconTint = swipeTintColors[actionSlot];
+                    backgroundPaint.setColor(swipeBgColors[actionSlot]);
+                    if (swipeRight) {
+                        swipeRect.set(itemView.getLeft(), itemView.getTop(),
+                                itemView.getLeft() + dX, itemView.getBottom());
+                    } else {
+                        swipeRect.set(itemView.getRight() + dX, itemView.getTop(),
+                                itemView.getRight(), itemView.getBottom());
+                    }
+                    c.drawRect(swipeRect, backgroundPaint);
 
-                    int label = switch (action) {
-                        case PIN -> R.string.action_pin_conversation;
-                        case UNPIN -> R.string.action_unpin_conversation;
-                        case UNARCHIVE -> R.string.conversation_unarchive;
-                        default -> R.string.conversation_archive;
-                    };
-                    float margin = getResources().getDimension(R.dimen.space_md);
+                    float margin = swipeMargin;
                     float available = Math.abs(dX) - 2 * margin;
                     if (available > 0f) {
                         labelPaint.setColor(iconTint);
                         CharSequence text = TextUtils.ellipsize(
-                                getString(label), labelPaint, available, TextUtils.TruncateAt.END);
-                        float width = labelPaint.measureText(text.toString());
+                                swipeLabels[actionSlot], labelPaint, available, TextUtils.TruncateAt.END);
+                        float width = labelPaint.measureText(text, 0, text.length());
                         float x = swipeRight ? itemView.getLeft() + margin
                                 : itemView.getRight() - margin - width;
                         float y = itemView.getTop() + (itemView.getHeight()
                                 - labelPaint.ascent() - labelPaint.descent()) / 2f;
                         int save = c.save();
-                        c.clipRect(rect);
-                        c.drawText(text.toString(), x, y, labelPaint);
+                        c.clipRect(swipeRect);
+                        c.drawText(text, 0, text.length(), x, y, labelPaint);
                         c.restoreToCount(save);
                     }
                 }

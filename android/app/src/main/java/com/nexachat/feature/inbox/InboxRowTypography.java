@@ -38,11 +38,34 @@ public final class InboxRowTypography {
         applyStyle(view, style);
     }
 
+    private static final java.util.Map<Typeface, Typeface[]> STYLES =
+            java.util.Collections.synchronizedMap(new java.util.WeakHashMap<>());
+
     private static void applyStyle(@NonNull TextView view, int style) {
         Typeface resolved = view.getTypeface();
         if (resolved == null) {
             resolved = ResourcesCompat.getFont(view.getContext(), R.font.inter);
         }
-        view.setTypeface(Typeface.create(resolved, style), style);
+        if (resolved == null) {
+            return;
+        }
+        if (resolved.getStyle() == style) {
+            return;
+        }
+        Typeface target;
+        synchronized (STYLES) {
+            Typeface[] styles = STYLES.get(resolved);
+            if (styles == null) {
+                styles = new Typeface[4];
+                STYLES.put(resolved, styles);
+            }
+            int slot = style & 3;
+            target = styles[slot];
+            if (target == null) {
+                target = Typeface.create(resolved, style);
+                styles[slot] = target;
+            }
+        }
+        view.setTypeface(target, style);
     }
 }

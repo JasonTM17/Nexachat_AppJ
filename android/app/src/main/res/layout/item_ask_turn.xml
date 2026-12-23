@@ -35,7 +35,7 @@
         android:layout_marginTop="@dimen/space_sm"
         android:visibility="gone"
         app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-        app:cardCornerRadius="@dimen/corner_xl"
+        app:cardCornerRadius="@dimen/corner_2xl"
         app:cardElevation="0dp"
         app:strokeWidth="0dp">
 
@@ -49,10 +49,13 @@
                 android:id="@+id/askModeBadge"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="@dimen/space_xs"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_ask_badge"
+                android:paddingHorizontal="@dimen/space_sm"
+                android:paddingVertical="@dimen/space_xs"
                 android:text="@string/ask_from_message"
                 android:textAppearance="?attr/textAppearanceLabelMedium"
-                android:textColor="?attr/colorPrimary"
+                android:textColor="?attr/colorOnPrimaryContainer"
                 android:visibility="gone" />
 
             <TextView
@@ -83,7 +86,7 @@
                 android:id="@+id/askTurnNotice"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
+                android:layout_marginTop="@dimen/space_sm"
                 android:textAppearance="?attr/textAppearanceLabelMedium"
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:visibility="gone" />
@@ -92,14 +95,14 @@
                 android:id="@+id/askAnswerActions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_xs"
+                android:layout_marginTop="@dimen/space_sm"
                 android:orientation="vertical">
 
                 <LinearLayout
                     android:id="@+id/askAnswerPrimaryActions"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
+                    android:gravity="start|center_vertical"
                     android:orientation="horizontal">
 
                     <ImageButton
@@ -182,7 +185,9 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_sm"
         android:layout_marginBottom="@dimen/space_xs"
-        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:letterSpacing="0.06"
+        android:textAllCaps="true"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
@@ -197,11 +202,14 @@
         android:id="@+id/askCitationsLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_sm"
+        android:layout_marginTop="@dimen/space_md"
         android:layout_marginBottom="@dimen/space_xs"
+        android:letterSpacing="0.06"
+        android:paddingTop="@dimen/space_xs"
         android:text="@string/ask_citations_label"
-        android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurface"
+        android:textAllCaps="true"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView

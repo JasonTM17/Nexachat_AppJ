@@ -70,6 +70,23 @@ public class SensitiveMessageScanner {
     private record CompiledRule(AlertRuleRow row, Pattern regex) {
     }
 
+    private static final int COMPILED_CACHE_LIMIT = 256;
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.Optional<Pattern>> regexCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.concurrent.ConcurrentHashMap<String, String> keywordCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private Pattern compiledRegex(String pattern) {
+        if (pattern == null || pattern.isEmpty()) {
+            return null;
+        }
+        if (regexCache.size() >= COMPILED_CACHE_LIMIT) {
+            regexCache.clear();
+        }
+        return regexCache.computeIfAbsent(pattern,
+                value -> java.util.Optional.ofNullable(compileQuietly(value))).orElse(null);
+    }
+
     /**
      * Scans plaintext content against the given rules. Only the first
      * {@value #MAX_SCAN_CHARS} characters are considered — the same cap the
@@ -92,7 +109,8 @@ public class SensitiveMessageScanner {
             }
             switch (rule.patternType()) {
                 case "KEYWORD" -> {
-                    String needle = TextNormalizer.fold(rule.pattern());
+                    String rawPattern = rule.pattern() == null ? "" : rule.pattern();
+                    String needle = keywordCache.computeIfAbsent(rawPattern, TextNormalizer::fold);
                     if (needle.isEmpty()) {
                         continue;
                     }
@@ -113,7 +131,7 @@ public class SensitiveMessageScanner {
                     }
                 }
                 case "REGEX" -> {
-                    Pattern regex = compileQuietly(rule.pattern());
+                    Pattern regex = compiledRegex(rule.pattern());
                     if (regex == null) {
                         continue;
                     }

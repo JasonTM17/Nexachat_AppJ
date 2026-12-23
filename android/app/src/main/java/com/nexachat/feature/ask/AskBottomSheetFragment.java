@@ -16,17 +16,21 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.core.widget.NestedScrollView;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.databinding.BottomSheetAskChatBinding;
 import com.nexachat.databinding.ItemAskSuggestionBinding;
-import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import com.nexachat.summary.AiConsentRepository;
 import com.nexachat.summary.SummaryError;
@@ -68,6 +72,36 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     private final List<Animator> skeletonAnimators = new ArrayList<>();
     private final Runnable updateRetryWait = this::renderCurrentState;
     private boolean showingRetryWait;
+    @Nullable private View sheetFrame;
+    @Nullable private View sheetParent;
+    private int sheetBasePaddingLeft;
+    private int sheetBasePaddingTop;
+    private int sheetBasePaddingRight;
+    private int sheetBasePaddingBottom;
+    private int insetTop;
+    private int insetNavBottom;
+    private int insetImeBottom;
+    @Nullable private List<AskSuggestions.Suggestion> starterSuggestions;
+    private String starterConversationName = "";
+    private int starterColumns;
+    private final View.OnLayoutChangeListener sheetParentLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                    applySheetFrame();
+    private final View.OnLayoutChangeListener suggestionsLayoutListener =
+            (view, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+                if (binding == null || !suggestionsBound || starterSuggestions == null) {
+                    return;
+                }
+                int width = right - left;
+                if (width <= 0) {
+                    return;
+                }
+                int columns = AskSuggestions.gridColumns(dpFromPx(width),
+                        getResources().getConfiguration().fontScale);
+                if (columns != starterColumns) {
+                    renderSuggestions(columns);
+                }
+            };
 
     @NonNull
     public static AskBottomSheetFragment newInstance(@NonNull String conversationId) {
@@ -108,7 +142,8 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        ImeInsets.applySystemBarBottomPadding(view);
+        bindHeader();
+        installSheetInsets(view);
         viewModel = new ViewModelProvider(this).get(AskViewModel.class);
         consentSession = consentRepository.currentSession();
         configureInput();
@@ -223,6 +258,115 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         });
     }
 
+    private void bindHeader() {
+        if (binding == null) {
+            return;
+        }
+        ViewCompat.setAccessibilityHeading(binding.askTitle, true);
+        String rawName = getArguments() == null
+                ? null : getArguments().getString(ARG_CONVERSATION_NAME);
+        String subtitle = AskSheetPolicy.conversationSubtitle(
+                rawName, getString(R.string.ask_conversation_fallback));
+        binding.askSubtitle.setText(subtitle);
+        binding.askSubtitle.setVisibility(subtitle.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void installSheetInsets(@NonNull View view) {
+        sheetBasePaddingLeft = view.getPaddingLeft();
+        sheetBasePaddingTop = view.getPaddingTop();
+        sheetBasePaddingRight = view.getPaddingRight();
+        sheetBasePaddingBottom = view.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(view, (target, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+            applyInsets(bars.left, bars.top, bars.right, bars.bottom, ime.bottom);
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(view);
+    }
+
+    private void applyInsets(int left, int top, int right, int barBottom, int imeBottom) {
+        if (binding == null) {
+            return;
+        }
+        insetTop = Math.max(0, top);
+        insetNavBottom = Math.max(0, barBottom);
+        insetImeBottom = Math.max(0, imeBottom);
+        binding.getRoot().setPadding(
+                sheetBasePaddingLeft + Math.max(0, left),
+                sheetBasePaddingTop,
+                sheetBasePaddingRight + Math.max(0, right),
+                sheetBasePaddingBottom
+                        + AskSheetViewport.bottomInset(insetNavBottom, insetImeBottom));
+        applySheetFrame();
+    }
+
+    private void attachSheetFrame(@NonNull FrameLayout frame) {
+        View parent = frame.getParent() instanceof View view ? view : null;
+        if (sheetFrame != frame) {
+            detachSheetFrame();
+            sheetFrame = frame;
+            sheetParent = parent;
+            if (sheetParent != null) {
+                sheetParent.addOnLayoutChangeListener(sheetParentLayoutListener);
+            }
+        }
+        applySheetFrame();
+    }
+
+    private void detachSheetFrame() {
+        if (sheetParent != null) {
+            sheetParent.removeOnLayoutChangeListener(sheetParentLayoutListener);
+        }
+        sheetFrame = null;
+        sheetParent = null;
+    }
+
+    /**
+     * Sizes the sheet from the real window height and current insets instead of display
+     * metrics so the composer stays above the keyboard whether or not the window resizes.
+     */
+    private void applySheetFrame() {
+        if (binding == null || sheetFrame == null) {
+            return;
+        }
+        int windowHeight = sheetParent != null && sheetParent.getHeight() > 0
+                ? sheetParent.getHeight() : sheetFrame.getRootView().getHeight();
+        if (windowHeight <= 0) {
+            return;
+        }
+        int height = AskSheetViewport.sheetHeight(
+                windowHeight, insetTop, insetNavBottom, insetImeBottom);
+        if (height <= 0) {
+            return;
+        }
+        ViewGroup.LayoutParams params = sheetFrame.getLayoutParams();
+        if (params != null && params.height != height) {
+            params.height = height;
+            sheetFrame.setLayoutParams(params);
+            if (sheetFrame instanceof FrameLayout frame) {
+                BottomSheetBehavior<FrameLayout> behavior = BottomSheetBehavior.from(frame);
+                int state = behavior.getState();
+                if (state == BottomSheetBehavior.STATE_COLLAPSED
+                        || state == BottomSheetBehavior.STATE_HALF_EXPANDED) {
+                    behavior.setState(BottomSheetBehavior.STATE_EXPANDED);
+                }
+            }
+        }
+        boolean compact = AskSheetViewport.compactChrome(windowHeight, insetTop,
+                insetNavBottom, insetImeBottom, getResources().getDisplayMetrics().density);
+        int handleVisibility = compact ? View.GONE : View.VISIBLE;
+        if (binding.askHandle.getRoot().getVisibility() != handleVisibility) {
+            binding.askHandle.getRoot().setVisibility(handleVisibility);
+        }
+    }
+
+    private int dpFromPx(int px) {
+        float density = getResources().getDisplayMetrics().density;
+        return density <= 0f ? 0 : Math.round(px / density);
+    }
+
     private void bindSuggestions() {
         if (suggestionsBound || binding == null) {
             return;
@@ -231,30 +375,101 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         boolean group = getArguments() != null && getArguments().getBoolean(ARG_IS_GROUP, false);
         String conversationName = getArguments() == null
                 ? null : getArguments().getString(ARG_CONVERSATION_NAME);
-        String normalizedName = AskSuggestions.normalizeConversationName(conversationName);
+        starterConversationName = AskSuggestions.normalizeConversationName(conversationName);
+        starterSuggestions = AskSuggestions.forConversation(group, conversationName);
+        int padding = binding.askContentScroll.getPaddingStart()
+                + binding.askContentScroll.getPaddingEnd();
+        int widthPx = getResources().getDisplayMetrics().widthPixels - padding;
+        starterColumns = AskSuggestions.gridColumns(
+                dpFromPx(widthPx), getResources().getConfiguration().fontScale);
+        renderSuggestions(starterColumns);
+        binding.askSuggestions.addOnLayoutChangeListener(suggestionsLayoutListener);
+    }
+
+    private void renderSuggestions(int columns) {
+        if (binding == null || starterSuggestions == null) {
+            return;
+        }
+        starterColumns = columns;
+        LinearLayout container = binding.askSuggestions;
+        container.removeAllViews();
         LayoutInflater inflater = LayoutInflater.from(requireContext());
-        for (AskSuggestions.Suggestion suggestion : AskSuggestions.forConversation(group, conversationName)) {
-            ItemAskSuggestionBinding row = ItemAskSuggestionBinding.inflate(
-                    inflater, binding.askSuggestions, false);
-            String topic = suggestion.usesConversationName() && !normalizedName.isEmpty()
-                    ? normalizedName : getString(suggestion.topic());
-            String draft = getString(suggestion.question(), topic);
-            row.suggestionTitle.setText(suggestion.label());
-            row.suggestionExample.setText(draft);
-            row.suggestionIcon.setImageResource(suggestion.icon());
-            row.getRoot().setContentDescription(getString(suggestion.label()) + ". " + draft);
-            row.getRoot().setOnClickListener(ignored -> {
-                if (viewModel == null || binding == null) return;
-                viewModel.updateDraft(draft);
-                var input = binding.askQuestion;
-                if (!draft.contentEquals(input.getText())) return;
-                input.requestFocus();
-                int start = draft.indexOf(topic);
-                if (start >= 0) input.setSelection(start, start + topic.length());
-                InputMethodManager keyboard = requireContext().getSystemService(InputMethodManager.class);
-                if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
-            });
-            binding.askSuggestions.addView(row.getRoot());
+        int gap = Math.round(AskSuggestions.GRID_COLUMN_GAP_DP
+                * getResources().getDisplayMetrics().density);
+        List<AskSuggestions.Suggestion> items = starterSuggestions;
+        if (columns <= 1) {
+            for (int index = 0; index < items.size(); index++) {
+                View card = buildSuggestionCard(inflater, items.get(index), container);
+                LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT);
+                if (index < items.size() - 1) {
+                    params.bottomMargin = gap;
+                }
+                container.addView(card, params);
+            }
+            return;
+        }
+        for (int start = 0; start < items.size(); start += columns) {
+            LinearLayout row = new LinearLayout(requireContext());
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT);
+            if (start + columns < items.size()) {
+                rowParams.bottomMargin = gap;
+            }
+            for (int column = 0; column < columns; column++) {
+                LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+                if (column > 0) {
+                    cardParams.setMarginStart(gap);
+                }
+                int index = start + column;
+                if (index < items.size()) {
+                    row.addView(buildSuggestionCard(inflater, items.get(index), row), cardParams);
+                } else {
+                    View spacer = new View(requireContext());
+                    spacer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                    row.addView(spacer, cardParams);
+                }
+            }
+            container.addView(row, rowParams);
+        }
+    }
+
+    private View buildSuggestionCard(@NonNull LayoutInflater inflater,
+                                     @NonNull AskSuggestions.Suggestion suggestion,
+                                     @NonNull ViewGroup parent) {
+        ItemAskSuggestionBinding card = ItemAskSuggestionBinding.inflate(inflater, parent, false);
+        String topic = suggestion.usesConversationName() && !starterConversationName.isEmpty()
+                ? starterConversationName : getString(suggestion.topic());
+        String draft = getString(suggestion.question(), topic);
+        card.suggestionTitle.setText(suggestion.label());
+        card.suggestionExample.setText(draft);
+        card.suggestionIcon.setImageResource(suggestion.icon());
+        card.getRoot().setContentDescription(getString(suggestion.label()) + ". " + draft);
+        card.getRoot().setOnClickListener(ignored -> fillStarterDraft(draft, topic));
+        return card.getRoot();
+    }
+
+    private void fillStarterDraft(@NonNull String draft, @NonNull String topic) {
+        if (viewModel == null || binding == null) {
+            return;
+        }
+        viewModel.updateDraft(draft);
+        var input = binding.askQuestion;
+        if (!draft.contentEquals(input.getText())) {
+            return;
+        }
+        input.requestFocus();
+        int start = draft.indexOf(topic);
+        if (start >= 0) {
+            input.setSelection(start, start + topic.length());
+        }
+        InputMethodManager keyboard = requireContext().getSystemService(InputMethodManager.class);
+        if (keyboard != null) {
+            keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
         }
     }
 
@@ -307,7 +522,10 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                 && !state.getDraft().trim().isEmpty()
                 && state.getDraft().trim().length() <= 500);
         binding.askSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
+        // Cancel takes the send button's slot while an answer loads, so the composer row
+        // keeps its exact size and the input stays visible and editable above the keyboard.
         binding.askCancel.setVisibility(loading ? View.VISIBLE : View.GONE);
+        binding.askSend.setVisibility(loading ? View.GONE : View.VISIBLE);
         binding.askNewThread.setVisibility(state.getTurns().isEmpty() ? View.GONE : View.VISIBLE);
         updateSkeletonAnimation(loading);
 
@@ -683,10 +901,8 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             FrameLayout bottomSheet = bottomSheetDialog.findViewById(
                     com.google.android.material.R.id.design_bottom_sheet);
             if (bottomSheet != null) {
-                ViewGroup.LayoutParams params = bottomSheet.getLayoutParams();
-                params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.9f);
-                bottomSheet.setLayoutParams(params);
                 bottomSheet.setBackgroundResource(android.R.color.transparent);
+                attachSheetFrame(bottomSheet);
             }
         }
     }
@@ -756,7 +972,14 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             newThreadDialog.dismiss();
             newThreadDialog = null;
         }
+        detachSheetFrame();
+        insetTop = 0;
+        insetNavBottom = 0;
+        insetImeBottom = 0;
         suggestionsBound = false;
+        starterSuggestions = null;
+        starterConversationName = "";
+        starterColumns = 0;
         historyVisible = false;
         renderingLoading = false;
         renderedTurnCount = 0;

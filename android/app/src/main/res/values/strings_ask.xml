@@ -13,6 +13,7 @@
     <string name="ask_clarify_hint_default">Try being more specific — for example, add a name or time.</string>
     <string name="ask_service_unavailable">Ask is unavailable on this server.</string>
     <string name="ask_retry_available">You can try asking again now.</string>
+    <string name="ask_conversation_fallback">Conversation</string>
     <string name="ask_rate_limit_reached">You\'ve reached the Ask AI limit.</string>
     <plurals name="ask_rate_limited_retry_minutes">
         <item quantity="one">Try again in about %d minute.</item>
