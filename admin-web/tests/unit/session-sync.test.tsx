@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import App from '../../src/App';
 import { I18nProvider } from '../../src/i18n';
@@ -106,6 +106,30 @@ describe('cross-tab admin session lifecycle', () => {
     expect(await screen.findByText(/could not confirm that the server revoked this session/i))
       .toBeInTheDocument();
     expect(revokeSession).toHaveBeenCalledWith('refresh-a', 'access-a');
+  });
+
+  it('drops a remote sign-out revocation warning once a newer sign-in owns the tab', async () => {
+    tokenStore.set('access-a', 'refresh-a');
+    let settleRevoke: ((value: boolean) => void) | null = null;
+    vi.mocked(revokeSession).mockImplementation(() => new Promise<boolean>((resolve) => {
+      settleRevoke = resolve;
+    }));
+    renderApp();
+    expect(await screen.findByText('Root')).toBeInTheDocument();
+
+    act(() => {
+      dispatchStorageSignal('signout', 'evt-signout-superseded');
+    });
+    expect(await screen.findByLabelText('Email or phone')).toBeInTheDocument();
+    await waitFor(() => expect(settleRevoke).not.toBeNull());
+
+    // The operator signs in again before the old tab's revoke resolves.
+    act(() => {
+      tokenStore.set('access-b', 'refresh-b');
+      settleRevoke?.(false);
+    });
+    await waitFor(() => expect(revokeSession).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/could not confirm that the server revoked this session/i)).toBeNull();
   });
 
   it('shows the expired notice when boot /admin/me rejects with 403', async () => {

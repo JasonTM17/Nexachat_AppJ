@@ -114,8 +114,11 @@ public class AdminAuditController {
         if (to != null) detail.put("to", to.toString());
         detail.put("rowCount", entries.size());
         detail.put("limit", AdminAuditService.EXPORT_MAX_ROWS);
+        // Match the other admin mutation/audit writers: the audit row records
+        // the request's IP instead of dropping attribution when a shared proxy
+        // has no per-user forwarded address.
         auditService.record(actor, AdminGuard.role(), "AUDIT_EXPORT", "AUDIT", null, null,
-                detail, clientIpResolver.loginClientIp(request));
+                detail, clientIpResolver.rateLimitClientIp(request));
         String csv = AdminAuditCsv.render(entries, objectMapper);
         String filename = "admin-audit-" + FILENAME_TIMESTAMP.format(Instant.now()) + ".csv";
         HttpHeaders headers = new HttpHeaders();

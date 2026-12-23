@@ -173,8 +173,11 @@ public class AdminSafetyReportService {
         UUID first = actorId;
         UUID second = actorId;
         if (assigneeId != null && !assigneeId.equals(actorId)) {
-            first = actorId.compareTo(assigneeId) < 0 ? actorId : assigneeId;
-            second = actorId.compareTo(assigneeId) < 0 ? assigneeId : actorId;
+            // Compare the canonical hex form (PostgreSQL uuid ordering), not
+            // UUID.compareTo's signed-long ordering.
+            boolean actorFirst = actorId.toString().compareTo(assigneeId.toString()) < 0;
+            first = actorFirst ? actorId : assigneeId;
+            second = actorFirst ? assigneeId : actorId;
         }
         List<Map<String, Object>> staffRows = jdbc.queryForList("""
                 SELECT id, role FROM users

@@ -68,6 +68,14 @@ class AdminAuditCsvTest {
         assertThat(AdminAuditCsv.neutralizeFormula("\rx")).isEqualTo("'\rx");
         assertThat(AdminAuditCsv.neutralizeFormula("plain")).isEqualTo("plain");
         assertThat(AdminAuditCsv.neutralizeFormula("")).isEmpty();
+        // A formula trigger after leading whitespace is neutralized too, while
+        // ordinary leading whitespace remains untouched.
+        assertThat(AdminAuditCsv.neutralizeFormula(" =1+1")).isEqualTo("' =1+1");
+        assertThat(AdminAuditCsv.neutralizeFormula("   +SUM(A1)")).isEqualTo("'   +SUM(A1)");
+        assertThat(AdminAuditCsv.neutralizeFormula("\n@cmd")).isEqualTo("'\n@cmd");
+        assertThat(AdminAuditCsv.neutralizeFormula(" - text")).isEqualTo("' - text");
+        assertThat(AdminAuditCsv.neutralizeFormula(" leading space")).isEqualTo(" leading space");
+        assertThat(AdminAuditCsv.neutralizeFormula("   ")).isEqualTo("   ");
 
         assertThat(AdminAuditCsv.escape("a,b")).isEqualTo("\"a,b\"");
         assertThat(AdminAuditCsv.escape("a\"b")).isEqualTo("\"a\"\"b\"");
