@@ -135,10 +135,14 @@ public final class CreateGroupFragment extends Fragment {
         ApiError toastError = state.getError();
         if (toastError != null && !showLoadError && !Objects.equals(toastError, lastSnackbarError)) {
             lastSnackbarError = toastError;
-            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(toastError)), Snackbar.LENGTH_SHORT)
+            ApiError shownError = toastError;
+            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(shownError)), Snackbar.LENGTH_SHORT)
                     .addCallback(new Snackbar.Callback() {
                         @Override public void onDismissed(Snackbar transientBottomBar, int event) {
-                            viewModel.dismissError();
+                            CreateGroupUiState current = viewModel.getUiState().getValue();
+                            if (current != null && Objects.equals(current.getError(), shownError)) {
+                                viewModel.dismissError();
+                            }
                         }
                     })
                     .show();

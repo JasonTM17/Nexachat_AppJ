@@ -334,10 +334,14 @@ public final class GroupDetailFragment extends Fragment {
         if (error != null && !showLoadError && !state.isShowAddPicker()
                 && !Objects.equals(error, lastSnackbarError)) {
             lastSnackbarError = error;
-            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(error)), Snackbar.LENGTH_SHORT)
+            ApiError shownError = error;
+            Snackbar.make(binding.getRoot(), getString(GroupErrorText.resource(shownError)), Snackbar.LENGTH_SHORT)
                     .addCallback(new Snackbar.Callback() {
                         @Override public void onDismissed(Snackbar transientBottomBar, int event) {
-                            viewModel.dismissError();
+                            GroupDetailUiState current = viewModel.getUiState().getValue();
+                            if (current != null && Objects.equals(current.getError(), shownError)) {
+                                viewModel.dismissError();
+                            }
                         }
                     })
                     .show();
