@@ -1,5 +1,7 @@
 package com.nexachat.admin;
 
+import com.nexachat.auth.QuotaStore;
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.ContentSafetyEvent;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
@@ -22,9 +25,15 @@ import java.util.UUID;
  * content, {@link AlertScanQueue} for messages) — scanner rules and privacy
  * gates stay in {@link ContentSafetyScanService}/{@link AlertScanService}.
  * Every accepted request is audited in the same transaction.
+ *
+ * <p>The operator role is re-checked against the live database row under lock
+ * inside the call, and accepted rescans consume a durable per-actor quota so
+ * a stale token or a request loop cannot flood the bounded scan queues.
  */
 @Service
 public class ContentSafetyRescanService {
+
+    static final int RESCAN_LIMIT_PER_MINUTE = 30;
 
     public enum TargetType {
         POST,
@@ -52,15 +61,20 @@ public class ContentSafetyRescanService {
     private final AlertScanQueue alertQueue;
     private final AdminAuditService auditService;
     private final AdminProperties properties;
+    private final AdminAuthorityService authority;
+    private final QuotaStore quotaStore;
 
     public ContentSafetyRescanService(JdbcTemplate jdbc, ContentSafetyScanQueue contentQueue,
                                       AlertScanQueue alertQueue, AdminAuditService auditService,
-                                      AdminProperties properties) {
+                                      AdminProperties properties, AdminAuthorityService authority,
+                                      QuotaStore quotaStore) {
         this.jdbc = jdbc;
         this.contentQueue = contentQueue;
         this.alertQueue = alertQueue;
         this.auditService = auditService;
         this.properties = properties;
+        this.authority = authority;
+        this.quotaStore = quotaStore;
     }
 
     @Transactional
@@ -72,10 +86,18 @@ public class ContentSafetyRescanService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "targetId is required");
         }
         TargetType type = parseTargetType(rawTargetType);
+        User.Role liveRole = authority.lockActiveStaff(actorId,
+                User.Role.ADMIN, User.Role.MODERATOR);
+        RateLimitService.Consumption budget = quotaStore.tryConsume(
+                "admin:content-rescan:" + actorId, RESCAN_LIMIT_PER_MINUTE, Duration.ofMinutes(1));
+        if (!budget.allowed()) {
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many rescan requests",
+                    Map.of("retryAfterSeconds", budget.retryAfterSeconds()));
+        }
         return switch (type) {
-            case POST -> rescanPost(targetId, cleanReason, actorId, actorRole, ip);
-            case COMMENT -> rescanComment(targetId, cleanReason, actorId, actorRole, ip);
-            case MESSAGE -> rescanMessage(targetId, cleanReason, actorId, actorRole, ip);
+            case POST -> rescanPost(targetId, cleanReason, actorId, liveRole, ip);
+            case COMMENT -> rescanComment(targetId, cleanReason, actorId, liveRole, ip);
+            case MESSAGE -> rescanMessage(targetId, cleanReason, actorId, liveRole, ip);
             case NOTE -> throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Unsupported target type");
         };

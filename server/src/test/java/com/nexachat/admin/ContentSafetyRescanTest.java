@@ -1,6 +1,8 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.QuotaStore;
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -26,6 +28,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import javax.sql.DataSource;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
@@ -57,11 +62,14 @@ class ContentSafetyRescanTest {
     private static JdbcTemplate jdbc;
     private static ContentSafetyScanQueue contentQueue;
     private static AlertScanQueue alertQueue;
+    private static QuotaStore quotaStore;
     private static ContentSafetyRescanService service;
     private static MockMvc mockMvc;
     private static UUID adminId;
     private static UUID moderatorId;
     private static UUID regularId;
+    private static UUID auditorId;
+    private static UUID supportId;
     private static UUID postId;
     private static UUID hiddenPostId;
     private static UUID deletedPostId;
@@ -86,9 +94,11 @@ class ContentSafetyRescanTest {
         jdbc = new JdbcTemplate(dataSource);
         contentQueue = mock(ContentSafetyScanQueue.class);
         alertQueue = mock(AlertScanQueue.class);
+        quotaStore = mock(QuotaStore.class);
         AdminProperties enabled = new AdminProperties(null, null, null, null);
         AdminAuditService audit = new AdminAuditService(jdbc, new ObjectMapper());
-        service = new ContentSafetyRescanService(jdbc, contentQueue, alertQueue, audit, enabled);
+        service = new ContentSafetyRescanService(jdbc, contentQueue, alertQueue, audit, enabled,
+                new AdminAuthorityService(jdbc), quotaStore);
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
         when(ipResolver.rateLimitClientIp(any(HttpServletRequest.class))).thenReturn("127.0.0.1");
         mockMvc = MockMvcBuilders
@@ -99,6 +109,8 @@ class ContentSafetyRescanTest {
         adminId = createUser("Rescan Admin", "ADMIN");
         moderatorId = createUser("Rescan Mod", "MODERATOR");
         regularId = createUser("Rescan User", "USER");
+        auditorId = createUser("Rescan Auditor", "AUDITOR");
+        supportId = createUser("Rescan Support", "SUPPORT");
         conversationId = createConversation("GROUP", null, false);
         optOutConversationId = createConversation("GROUP", null, false);
 
@@ -143,9 +155,11 @@ class ContentSafetyRescanTest {
 
     @BeforeEach
     void resetMocksAndAudit() {
-        reset(contentQueue, alertQueue);
+        reset(contentQueue, alertQueue, quotaStore);
         when(contentQueue.enqueue(any())).thenReturn(true);
         when(alertQueue.enqueue(any())).thenReturn(true);
+        when(quotaStore.tryConsume(anyString(), anyLong(), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
         jdbc.execute("TRUNCATE admin_audit_log");
     }
 
@@ -164,6 +178,18 @@ class ContentSafetyRescanTest {
         mockMvc.perform(post("/api/v1/admin/content-safety/rescan")
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isForbidden());
+        // Read-only staff roles are not rescan operators even if they pass
+        // the outer Bearer filter's staff check.
+        signIn(auditorId, "AUDITOR");
+        mockMvc.perform(post("/api/v1/admin/content-safety/rescan")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
+        signIn(supportId, "SUPPORT");
+        mockMvc.perform(post("/api/v1/admin/content-safety/rescan")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
         verifyNoInteractions(contentQueue, alertQueue);
         assertThat(auditCount()).isZero();
 
@@ -172,6 +198,35 @@ class ContentSafetyRescanTest {
                         .contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status").value("ACCEPTED"));
+    }
+
+    @Test
+    void rejectsDemotedSuspendedAndRateLimitedActorsBeforeQueueingOrAudit() {
+        // A stale MODERATOR claim whose live row is a plain user is refused.
+        ApiException demoted = catchThrowableOfType(
+                () -> service.rescan("POST", postId, "stale role probe", regularId,
+                        User.Role.MODERATOR, "127.0.0.1"), ApiException.class);
+        assertThat(demoted.getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
+
+        // A suspended moderator is refused by the live actor lock.
+        UUID suspendedId = createUser("Rescan Suspended", "MODERATOR");
+        jdbc.update("UPDATE users SET suspended_at = now() WHERE id = ?", suspendedId);
+        ApiException suspended = catchThrowableOfType(
+                () -> service.rescan("POST", postId, "suspended probe", suspendedId,
+                        User.Role.MODERATOR, "127.0.0.1"), ApiException.class);
+        assertThat(suspended.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN);
+
+        // Durable quota refusal returns 429 without enqueueing or auditing.
+        when(quotaStore.tryConsume(anyString(), anyLong(), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(false, 17));
+        ApiException limited = catchThrowableOfType(
+                () -> service.rescan("POST", postId, "quota probe", moderatorId,
+                        User.Role.MODERATOR, "127.0.0.1"), ApiException.class);
+        assertThat(limited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(limited.getDetails()).containsEntry("retryAfterSeconds", 17L);
+
+        verifyNoInteractions(contentQueue, alertQueue);
+        assertThat(auditCount()).isZero();
     }
 
     @Test
@@ -323,7 +378,8 @@ class ContentSafetyRescanTest {
         AdminProperties disabled = new AdminProperties(null,
                 new AdminProperties.Alerts(false, false, 100, 4, 500, 120, 3, 10, null, true), null, null);
         ContentSafetyRescanService muted = new ContentSafetyRescanService(jdbc, contentQueue,
-                alertQueue, new AdminAuditService(jdbc, new ObjectMapper()), disabled);
+                alertQueue, new AdminAuditService(jdbc, new ObjectMapper()), disabled,
+                new AdminAuthorityService(jdbc), quotaStore);
         reset(contentQueue, alertQueue);
         ApiException failure = catchThrowableOfType(() -> muted.rescan("POST", postId,
                 "disabled probe", moderatorId, User.Role.MODERATOR, "127.0.0.1"), ApiException.class);

@@ -5,6 +5,7 @@ import com.nexachat.admin.AdminAuthorityService;
 import com.nexachat.auth.QuotaStore;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.feed.ContentSafetyEvent;
 import com.nexachat.feed.FeedImageService;
 import com.nexachat.report.Report;
 import com.nexachat.report.admin.AdminReportPage;
@@ -15,6 +16,7 @@ import com.nexachat.report.admin.ReportWorkflowSupport;
 import com.nexachat.user.User;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
@@ -132,19 +134,26 @@ public class AdminFeedService {
 
     private record NoteState(int revision, boolean hidden) {}
 
+    private record UnhiddenPost(UUID authorId, String body) {}
+
+    private record UnhiddenComment(UUID postId, UUID authorId, String body) {}
+
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
     private final AdminAuditService auditService;
     private final QuotaStore quotaStore;
     private final AdminAuthorityService authority;
+    private final ApplicationEventPublisher eventPublisher;
 
     public AdminFeedService(JdbcTemplate jdbc, AdminAuditService auditService,
-                            QuotaStore quotaStore, AdminAuthorityService authority) {
+                            QuotaStore quotaStore, AdminAuthorityService authority,
+                            ApplicationEventPublisher eventPublisher) {
         this.jdbc = jdbc;
         this.named = new NamedParameterJdbcTemplate(jdbc);
         this.auditService = auditService;
         this.quotaStore = quotaStore;
         this.authority = authority;
+        this.eventPublisher = eventPublisher;
     }
 
     private static MapSqlParameterSource videoParams() {
@@ -379,21 +388,32 @@ public class AdminFeedService {
         }
     }
 
-    /** Unhides a post; idempotent, audited. */
+    /**
+     * Unhides a post; idempotent, audited. Restoring a live, nonblank body
+     * publishes a {@link ContentSafetyEvent} inside the transaction so the
+     * existing after-commit content-safety listener re-scans content whose
+     * signal was removed when it was hidden.
+     */
     @Transactional
     public void unhidePost(UUID actorId, User.Role actorRole, UUID postId, String reason, String ip) {
         String cleanReason = optionalReason(reason);
         User.Role liveRole = authority.lockActiveStaff(actorId,
                 User.Role.ADMIN, User.Role.MODERATOR);
-        int updated = jdbc.update("""
+        List<UnhiddenPost> changed = jdbc.query("""
                         UPDATE public_posts
                         SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL
                         WHERE id = ? AND hidden_at IS NOT NULL
-                        """, postId);
-        requireTargetExists(updated, "public_posts", postId, ApiErrorCode.POST_NOT_FOUND);
-        if (updated == 1) {
+                        RETURNING author_id, body
+                        """, (rs, row) -> new UnhiddenPost(
+                        rs.getObject("author_id", UUID.class),
+                        rs.getString("body")), postId);
+        requireTargetExists(changed.size(), "public_posts", postId, ApiErrorCode.POST_NOT_FOUND);
+        if (!changed.isEmpty()) {
+            UnhiddenPost post = changed.getFirst();
             auditService.record(actorId, liveRole, "FEED_POST_UNHIDE", "POST", postId.toString(),
                     cleanReason, null, ip);
+            publishContentRescan(ContentSafetyEvent.SourceType.POST, postId,
+                    post.authorId(), post.body());
             log.info("Feed post {} unhidden by {}", postId, actorId);
         }
     }
@@ -439,7 +459,9 @@ public class AdminFeedService {
 
     /**
      * Unhides a comment; idempotent, audited, and moves the post's comment
-     * count. Like hide, it skips comments the author already deleted.
+     * count. Like hide, it skips comments the author already deleted. A
+     * restored nonblank body publishes a {@link ContentSafetyEvent} for an
+     * after-commit rescan, matching post unhide.
      */
     @Transactional
     public void unhideComment(UUID actorId, User.Role actorRole, UUID commentId, String reason,
@@ -447,21 +469,36 @@ public class AdminFeedService {
         String cleanReason = optionalReason(reason);
         User.Role liveRole = authority.lockActiveStaff(actorId,
                 User.Role.ADMIN, User.Role.MODERATOR);
-        List<UUID> changed = jdbc.queryForList("""
+        List<UnhiddenComment> changed = jdbc.query("""
                         UPDATE public_comments
                         SET hidden_at = NULL, hidden_by = NULL, hidden_reason = NULL
                         WHERE id = ? AND hidden_at IS NOT NULL AND deleted_at IS NULL
-                        RETURNING post_id
-                        """, UUID.class, commentId);
+                        RETURNING post_id, author_id, body
+                        """, (rs, row) -> new UnhiddenComment(
+                        rs.getObject("post_id", UUID.class),
+                        rs.getObject("author_id", UUID.class),
+                        rs.getString("body")), commentId);
         if (changed.isEmpty()) {
             requireTargetExists(0, "public_comments", commentId, ApiErrorCode.COMMENT_NOT_FOUND);
             return;
         }
+        UnhiddenComment comment = changed.getFirst();
         jdbc.update("UPDATE public_posts SET comment_count = comment_count + 1 WHERE id = ?",
-                changed.get(0));
+                comment.postId());
         auditService.record(actorId, liveRole, "FEED_COMMENT_UNHIDE", "COMMENT",
                 commentId.toString(), cleanReason, null, ip);
+        publishContentRescan(ContentSafetyEvent.SourceType.COMMENT, commentId,
+                comment.authorId(), comment.body());
         log.info("Feed comment {} unhidden by {}", commentId, actorId);
+    }
+
+    /** Best-effort rescan hand-off: the existing listener enqueues AFTER_COMMIT. */
+    private void publishContentRescan(ContentSafetyEvent.SourceType sourceType, UUID sourceId,
+                                      UUID authorId, String body) {
+        if (eventPublisher == null || authorId == null || body == null || body.isBlank()) {
+            return;
+        }
+        eventPublisher.publishEvent(new ContentSafetyEvent(sourceType, sourceId, authorId, body));
     }
 
     /** Resolves a feed report to {@code REVIEWED} or {@code DISMISSED}; audited. */

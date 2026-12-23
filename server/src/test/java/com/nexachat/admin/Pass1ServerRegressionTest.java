@@ -89,7 +89,8 @@ class Pass1ServerRegressionTest {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         AdminAuthorityService authority = mock(AdminAuthorityService.class);
         AdminFeedService feedService = new AdminFeedService(
-                jdbc, mock(AdminAuditService.class), mock(QuotaStore.class), authority);
+                jdbc, mock(AdminAuditService.class), mock(QuotaStore.class), authority,
+                mock(ApplicationEventPublisher.class));
 
         UUID actorId = UUID.randomUUID();
         UUID missingReportId = UUID.randomUUID();

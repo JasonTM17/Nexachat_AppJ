@@ -38,7 +38,9 @@ public class AdminOverviewService {
     public record Kpis(long registrationsToday, long dau, long wau, long messagesToday,
                        long activeCalls, long databaseBytes, long uploadsBytes,
                        long pendingAlerts, double errorRate,
-                       QueueHealth queue, ContentSafetyQueueHealth contentSafetyQueue) {
+                       QueueHealth queue, ContentSafetyQueueHealth contentSafetyQueue,
+                       long openSafetyReports, long openFeedReports, long overdueReports,
+                       long activeContentSignals, long activeSafetySignals) {
     }
 
     public record QueueHealth(int depth, long dropped, long scanned, long alertsCreated,
@@ -178,7 +180,70 @@ public class AdminOverviewService {
         long pendingAlerts = scalar("SELECT count(*) FROM message_alerts WHERE status = 'OPEN'");
         return new Kpis(registrationsToday, dau, wau, messagesToday, activeCalls,
                 databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(), queueHealth(),
-                contentSafetyQueueHealth());
+                contentSafetyQueueHealth(), openSafetyReports(), openFeedReports(),
+                overdueReports(), activeContentSignals(), activeSafetySignals());
+    }
+
+    /**
+     * Queue-workload KPIs alongside the legacy alert count. In the default
+     * reference-only mode new message risk is stored only in
+     * {@code safety_signals} and public-feed risk in
+     * {@code content_safety_signals}; these counts make both visible without
+     * exposing signal content or sender identity.
+     */
+    private long openSafetyReports() {
+        return scalar("""
+                SELECT count(*) FROM reports
+                WHERE status = 'OPEN' AND target_type IN ('USER', 'MESSAGE', 'CONVERSATION')
+                """);
+    }
+
+    private long openFeedReports() {
+        return scalar("""
+                SELECT count(*) FROM reports
+                WHERE status = 'OPEN' AND target_type IN ('POST', 'COMMENT', 'NOTE')
+                """);
+    }
+
+    private long overdueReports() {
+        return scalar("""
+                SELECT count(*) FROM reports
+                WHERE status = 'OPEN' AND created_at < now() - interval '24 hours'
+                """);
+    }
+
+    private long activeContentSignals() {
+        return scalar("""
+                SELECT count(*) FROM content_safety_signals s
+                LEFT JOIN public_posts p ON s.source_type = 'POST' AND p.id = s.source_id
+                LEFT JOIN public_comments c ON s.source_type = 'COMMENT' AND c.id = s.source_id
+                LEFT JOIN public_posts cp ON s.source_type = 'COMMENT' AND cp.id = c.post_id
+                WHERE s.created_at > now() - interval '7 days'
+                  AND (
+                      (s.source_type = 'POST' AND p.id IS NOT NULL
+                       AND p.deleted_at IS NULL AND p.hidden_at IS NULL)
+                      OR (s.source_type = 'COMMENT' AND c.id IS NOT NULL
+                          AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+                          AND cp.id IS NOT NULL AND cp.deleted_at IS NULL
+                          AND cp.hidden_at IS NULL)
+                  )
+                """);
+    }
+
+    private long activeSafetySignals() {
+        return scalar("""
+                SELECT count(*) FROM safety_signals s JOIN messages m ON s.message_id = m.id
+                WHERE s.created_at > now() - interval '7 days'
+                  AND s.edited_at IS NOT DISTINCT FROM m.edited_at
+                  AND m.deleted_at IS NULL AND NOT m.peer_suppressed AND m.encryption IS NULL
+                  AND m.type = 'TEXT' AND m.content IS NOT NULL
+                  AND (m.expires_at IS NULL OR m.expires_at > now())
+                  AND NOT EXISTS (SELECT 1 FROM conversations c
+                                  WHERE c.id = m.conversation_id AND c.e2ee_enabled)
+                  AND NOT EXISTS (SELECT 1 FROM conversation_ai_opt_outs o
+                                  WHERE o.conversation_id = m.conversation_id
+                                    AND o.user_id = m.sender_id)
+                """);
     }
 
     private QueueHealth queueHealth() {

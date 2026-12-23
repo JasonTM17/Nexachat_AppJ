@@ -18,7 +18,9 @@ import java.util.UUID;
 
 /**
  * Staff-triggered content-safety rescan ({@code /api/v1/admin/content-safety/rescan}).
- * ADMIN and MODERATOR may request a rescan; every accepted request is audited.
+ * ADMIN and MODERATOR may request a rescan; the service re-checks the live
+ * role under lock, applies a durable per-actor quota and audits every accepted
+ * request.
  */
 @RestController
 @RequestMapping("/api/v1/admin/content-safety")
@@ -41,7 +43,7 @@ public class ContentSafetyRescanController {
     @ResponseStatus(HttpStatus.ACCEPTED)
     public ContentSafetyRescanService.RescanResponse rescan(@Valid @RequestBody RescanRequest body,
                                                             HttpServletRequest request) {
-        JwtPrincipal actor = AdminGuard.requireStaff();
+        JwtPrincipal actor = AdminGuard.requireOperator();
         return service.rescan(body.targetType(), body.targetId(), body.reason(),
                 actor.userId(), AdminGuard.role(), clientIpResolver.rateLimitClientIp(request));
     }
