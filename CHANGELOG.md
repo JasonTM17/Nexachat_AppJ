@@ -6,6 +6,8 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.103] - 2026-12-23
+
 - Background call and message notifications when the Android app is closed or
   swiped from recents: full ring window for push-woken calls, terminal
   `CALL_ENDED` pushes (cancel/missed/accepted-elsewhere), incoming-call
@@ -55,7 +57,7 @@ All notable changes to NexaChat are documented here. The format follows
     step-up re-auth (`X-Admin-Step-Up`, password + TOTP/recovery or WebAuthn
     passkey), TOTP MFA with one-time recovery codes, and WebAuthn passkey
     enrollment/step-up.
-  - Admin web: URL-backed filters/tabs/drawers across queues, Ctrl/⌘+K command
+  - Admin web: URL-backed filters/tabs/drawers across queues, Ctrl/Cmd+K command
     palette, focus/visibility authority refresh, cross-tab role/logout sync,
     idle lock and session countdown, case/moderation/ops consoles, E2EE fleet
     roster/over-cap/detail/policy history, bulk account moderation, audit
@@ -73,6 +75,14 @@ All notable changes to NexaChat are documented here. The format follows
   sharing, responsive archive grid, lifecycle-safe QR decode, post-comment
   feedback; web short-lived revalidation for unversioned assets and group-call
   busy feedback.
+- Group read receipts: message bubbles show per-member read watermarks and
+  read summaries, Inbox sync carries the new receipt fields, and Web Social
+  chat renders matching receipt labels and updates.
+- Transactional email: welcome email after Google OAuth account creation and
+  announcement email broadcasts for important notices and app updates, with
+  category selection and per-release deduplication.
+
+See [the release notes](docs/release-notes/v1.2.103.md).
 
 ## [1.2.102] - 2026-12-22
 
