@@ -40,6 +40,39 @@ All notable changes to NexaChat are documented here. The format follows
     notifications already granted (tracked on view teardown).
   - Stale-epoch admission no longer triggers sync/inbox hydration, and a stale
     chat fragment pause no longer cancels the newer conversation's focus refresh.
+- Admin console program (V88-V94):
+  - Reports & cases: resolution metadata (`resolved_by/at/reason/revision`) with
+    409 conflict guards, timeline + staff notes, SLA/overdue summary and bulk
+    claim/assign/resolve for safety and feed queues, ADMIN-only audited MESSAGE
+    evidence view, and note moderation provenance.
+  - Alerts & moderation: alert assignee picker/unassign with revision guard,
+    required status-change reasons, date filters, note author names, unified
+    moderation queue (safety/feed reports, alerts, content-safety signals) and
+    content-safety rescan.
+  - Security & roles: `AUDITOR` (read-only) and `SUPPORT` (read-only, alert
+    notes, plain-user session revoke) roles, live-actor `FOR SHARE` checks on
+    admin mutations, durable `QuotaStore` limits for admin budgets, single-use
+    step-up re-auth (`X-Admin-Step-Up`, password + TOTP/recovery or WebAuthn
+    passkey), TOTP MFA with one-time recovery codes, and WebAuthn passkey
+    enrollment/step-up.
+  - Admin web: URL-backed filters/tabs/drawers across queues, Ctrl/⌘+K command
+    palette, focus/visibility authority refresh, cross-tab role/logout sync,
+    idle lock and session countdown, case/moderation/ops consoles, E2EE fleet
+    roster/over-cap/detail/policy history, bulk account moderation, audit
+    compliance tools, data-subject tools and passkey/MFA security page.
+  - Ops & audit: release/ops dashboard with peer/tier probes, backup/restore
+    freshness, drift flags and runtime alert-pipeline settings; audit purpose +
+    cursor pagination, async exports, saved views, governance/attestation
+    archive and hash-chain verification; user data export, deletion status
+    verification, test push history and retention preview dry-run.
+  - Ops docs/tooling: Azure PostgreSQL 18.7 operational docs, Render readiness
+    guidance, trusted-proxy tightening, VM env drift audit tool and backup
+    freshness/restore-drill verification tooling.
+- Platform residuals: Android feed/search and chat jump reliability, bubble-mode
+  affordances, unread badge accessibility, notification-permission cooldown
+  sharing, responsive archive grid, lifecycle-safe QR decode, post-comment
+  feedback; web short-lived revalidation for unversioned assets and group-call
+  busy feedback.
 
 ## [1.2.102] - 2026-12-22
 
