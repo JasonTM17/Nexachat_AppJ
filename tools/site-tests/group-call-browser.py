@@ -1,16 +1,36 @@
 """Local, three-peer Chromium media smoke test. No external endpoints or real devices."""
 import argparse
+import io
 import json
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from PIL import Image
 from playwright.sync_api import sync_playwright
 
 SITE = Path(__file__).resolve().parents[2] / "site" / "social"
 ORIGIN = "https://call.test"
 APK = "https://appassets.androidplatform.net/group-call/"
 ACTIVITY = SITE.parents[1] / "android/app/src/main/java/com/nexachat/feature/groupcall/GroupCallActivity.java"
+
+# Peer b publishes a portrait source with edge bands and corner markers so
+# screenshots can prove the whole camera frame is shown (contain) instead of
+# cover-cropped. Colors must match install_video_source() and .gc-player
+# background #0d0e14 in group-call.css.
+PORTRAIT_WIDTH, PORTRAIT_HEIGHT = 360, 640
+BAND_X_RATIO, BAND_Y_RATIO, CORNER_RATIO = 0.11, 0.085, 0.22
+PLAYER_BACKGROUND = (13, 14, 20)
+CENTERED_OBJECT_POSITION = {"50% 50%", "center", "center center"}
+MARKER_COLORS = {
+    "top": (255, 45, 85),
+    "bottom": (255, 214, 10),
+    "left": (10, 132, 255),
+    "right": (48, 209, 88),
+    "corner": (255, 255, 255),
+    "base": (7, 106, 102),
+    "bg": PLAYER_BACKGROUND,
+}
 
 
 class LocalRoom:
@@ -91,44 +111,65 @@ def wait_for_state(page, expression):
     raise AssertionError(f"{page.url} timed out waiting for {expression}: {state}")
 
 
-def install_video_source(page, actor):
+def install_video_source(page, actor, width=480, height=360, markers=False):
     """Windows Chrome's fake camera can end after one frame even in a single tab.
 
     Replace only camera input. Chromium still provides the fake microphone,
     real MediaStreamTracks, encoding, peer connections and decoding.
     """
-    page.evaluate("""actor => {
+    page.evaluate("""({actor, width, height, markers, bandX: bandRatio, bandY: bandYRatio, corner: cornerRatio}) => {
       const devices = navigator.mediaDevices;
       const getMedia = devices.getUserMedia.bind(devices);
       devices.getUserMedia = async ({audio, video}) => {
         const stream = audio ? await getMedia({audio}) : new MediaStream();
         if (!video) return stream;
         const canvas = document.createElement('canvas');
-        canvas.width = 480;
-        canvas.height = 360;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
+        const bandX = Math.round(width * bandRatio);
+        const bandY = Math.round(height * bandYRatio);
+        const corner = Math.round(width * cornerRatio);
+        const drawMarkers = () => {
+          // Distinct edge bands and white corner squares make cropping obvious.
+          ctx.fillStyle = '#ff2d55';
+          ctx.fillRect(0, 0, width, bandY);
+          ctx.fillStyle = '#ffd60a';
+          ctx.fillRect(0, height - bandY, width, bandY);
+          ctx.fillStyle = '#0a84ff';
+          ctx.fillRect(0, 0, bandX, height);
+          ctx.fillStyle = '#30d158';
+          ctx.fillRect(width - bandX, 0, bandX, height);
+          ctx.fillStyle = '#ffffff';
+          for (const [x, y] of [[0, 0], [width - corner, 0], [0, height - corner], [width - corner, height - corner]]) {
+            ctx.fillRect(x, y, corner, corner);
+          }
+        };
         const track = canvas.captureStream(15).getVideoTracks()[0];
         stream.addTrack(track);
         let frame = 0;
+        const unit = Math.min(width, height);
         const draw = () => {
           if (track.readyState === 'ended') return;
           ctx.fillStyle = actor === 'b' ? '#076a66' : '#673b88';
-          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.fillRect(0, 0, width, height);
+          if (markers) drawMarkers();
           ctx.fillStyle = 'white';
           ctx.textAlign = 'center';
-          ctx.font = 'bold 44px sans-serif';
-          ctx.fillText(actor.toUpperCase(), 240, 174);
-          ctx.font = '22px monospace';
-          ctx.fillText(String(++frame), 240, 210);
+          ctx.font = `bold ${Math.round(unit * 0.122)}px sans-serif`;
+          ctx.fillText(actor.toUpperCase(), width / 2, height * 0.483);
+          ctx.font = `${Math.round(unit * 0.061)}px monospace`;
+          ctx.fillText(String(++frame), width / 2, height * 0.583);
           ctx.beginPath();
-          ctx.arc(240 + 50 * Math.sin(frame / 6), 265, 12, 0, 2 * Math.PI);
+          ctx.arc(width / 2 + width * 0.104 * Math.sin(frame / 6), height * 0.736, unit * 0.033, 0, 2 * Math.PI);
           ctx.fill();
           setTimeout(draw, 65);
         };
         draw();
         return stream;
       };
-    }""", actor)
+    }""", {"actor": actor, "width": width, "height": height, "markers": markers,
+           "bandX": BAND_X_RATIO, "bandY": BAND_Y_RATIO, "corner": CORNER_RATIO})
 
 
 def room_metrics(page):
@@ -192,6 +233,162 @@ def assert_fullscreen_room(metrics, label, expected_controls):
     for tile in tiles:
         assert tile[0] >= grid[0] - 1 and tile[4] <= grid[4] + 1 and tile[1] >= grid[1] - 1 and tile[5] <= grid[5] + 2, (label, "tile outside stage", tile, grid)
     return metrics
+
+
+def player_layout(page):
+    return page.evaluate("""() => {
+      const rect = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height, r.right, r.bottom]; };
+      const overlays = [];
+      for (const el of document.querySelectorAll('.gc-name, .gc-notice')) {
+        if (el.getClientRects().length && (!el.classList.contains('gc-notice') || el.textContent.trim())) overlays.push(rect(el));
+      }
+      const pip = document.querySelector('.gc-local');
+      const players = [...document.querySelectorAll('video.gc-player')].map(v => {
+        const tile = v.closest('.gc-tile');
+        const self = v.classList.contains('gc-self');
+        const style = getComputedStyle(v);
+        return {
+          name: tile?.querySelector('.gc-name')?.textContent || '',
+          self, visible: v.classList.contains('gc-visible'),
+          rect: rect(v), width: v.videoWidth, height: v.videoHeight,
+          objectFit: style.objectFit, objectPosition: style.objectPosition,
+          background: style.backgroundColor,
+          overlays: overlays.concat(!self && pip ? [rect(pip)] : []),
+        };
+      });
+      return { playerCount: document.querySelectorAll('video.gc-player').length, players, viewport: [innerWidth, innerHeight] };
+    }""")
+
+
+def assert_player_fit_styles(info, label):
+    players = info["players"]
+    assert len(players) == info["playerCount"] and players, (label, "video players missing", info["playerCount"])
+    assert any(p["self"] for p in players), (label, "self player missing")
+    assert any(not p["self"] for p in players), (label, "remote player missing")
+    for player in players:
+        ident = (label, player["name"], "self" if player["self"] else "remote")
+        assert player["objectFit"] == "contain", (ident, "player must not crop video", player["objectFit"])
+        assert player["objectPosition"] in CENTERED_OBJECT_POSITION, (ident, "player must center video", player["objectPosition"])
+        assert player["background"] == "rgb(13, 14, 20)", (ident, "letterbox background", player["background"])
+        assert player["rect"][2] > 0 and player["rect"][3] > 0, (ident, "empty player", player["rect"])
+    return players
+
+
+def sample_rgb(image, x, y, radius=1):
+    pixels = image.load()
+    width, height = image.size
+    values = [pixels[i, j]
+              for j in range(max(0, int(y) - radius), min(height, int(y) + radius + 1))
+              for i in range(max(0, int(x) - radius), min(width, int(x) + radius + 1))]
+    assert values, (x, y, image.size)
+    return tuple(round(sum(value[channel] for value in values) / len(values)) for channel in range(3))
+
+
+def color_distance(a, b):
+    return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+
+def assert_portrait_uncropped(image, player, label):
+    """Confirm via rendered screenshot pixels that a portrait feed is letterboxed, not cropped."""
+    left, top, width, height, right, bottom = player["rect"]
+    source_width, source_height = player["width"], player["height"]
+    aspect = source_width / source_height
+    scale = min(width / source_width, height / source_height)
+    content_width, content_height = source_width * scale, source_height * scale
+    content_left = left + (width - content_width) / 2
+    content_top = top + (height - content_height) / 2
+    slack_x = (width - content_width) / 2
+    slack_y = (height - content_height) / 2
+    assert slack_x >= 4 or slack_y >= 4, (
+        label, "portrait feed contacts the player edge instead of letterboxing", player["rect"], content_width, content_height)
+
+    def inside(x, y):
+        return left + 1 <= x <= right - 1 and top + 1 <= y <= bottom - 1
+
+    def unoccluded(x, y):
+        return all(not (o[0] - 2 <= x <= o[4] + 2 and o[1] - 2 <= y <= o[5] + 2) for o in player["overlays"])
+
+    bands = []
+    if slack_x >= 4:
+        for side in ("left", "right"):
+            x = left + slack_x * 0.5 if side == "left" else right - slack_x * 0.5
+            for fraction in (0.36, 0.46, 0.56, 0.66, 0.74):
+                bands.append((side, x, top + height * fraction))
+    else:
+        for side in ("top", "bottom"):
+            y = top + slack_y * 0.5 if side == "top" else bottom - slack_y * 0.5
+            for fraction in (0.3, 0.4, 0.5, 0.6, 0.7):
+                bands.append((side, left + width * fraction, y))
+    band_samples = []
+    for side, x, y in bands:
+        if not inside(x, y) or not unoccluded(x, y):
+            continue
+        band_samples.append({"side": side, "point": [round(x, 1), round(y, 1)], "rgb": sample_rgb(image, x, y)})
+    for side in {band[0] for band in bands}:
+        chosen = [sample for sample in band_samples if sample["side"] == side]
+        assert len(chosen) >= 2, (label, "not enough unoccluded letterbox samples", side, chosen)
+    for sample in band_samples:
+        distance = color_distance(sample["rgb"], PLAYER_BACKGROUND)
+        assert distance <= 18, (label, "letterbox must show #0d0e14 player background", sample, round(distance, 1))
+
+    corner_x = CORNER_RATIO / 2
+    corner_y = aspect * CORNER_RATIO / 2
+    markers = [
+        ("top", 0.5, BAND_Y_RATIO / 2),
+        ("bottom", 0.5, 1 - BAND_Y_RATIO / 2),
+        ("left", BAND_X_RATIO / 2, 0.55),
+        ("right", 1 - BAND_X_RATIO / 2, 0.55),
+        ("corner", corner_x, corner_y),
+        ("corner", 1 - corner_x, corner_y),
+        ("corner", corner_x, 1 - corner_y),
+        ("corner", 1 - corner_x, 1 - corner_y),
+    ]
+    if player["self"]:
+        # Self previews are mirrored with scaleX(-1): swap left/right expectations.
+        markers = [({"left": "right", "right": "left"}.get(name, name), fx, fy) for name, fx, fy in markers]
+    marker_samples = []
+    for expected, fx, fy in markers:
+        x = content_left + content_width * fx
+        y = content_top + content_height * fy
+        assert left <= x <= right and top <= y <= bottom, (label, "marker outside player", expected, x, y)
+        rgb = sample_rgb(image, x, y)
+        distances = {name: color_distance(rgb, color) for name, color in MARKER_COLORS.items()}
+        nearest = min(distances, key=distances.get)
+        assert nearest == expected and distances[expected] <= 90, (
+            label, "portrait edge marker missing or cropped", expected, rgb, nearest,
+            round(distances[expected], 1), [round(x, 1), round(y, 1)])
+        marker_samples.append({"marker": expected, "point": [round(x, 1), round(y, 1)], "rgb": rgb,
+                               "distance": round(distances[expected], 1)})
+    return {
+        "content": [round(content_left, 1), round(content_top, 1), round(content_width, 1), round(content_height, 1)],
+        "slack": [round(slack_x, 1), round(slack_y, 1)],
+        "bands": band_samples, "markers": marker_samples,
+    }
+
+
+def check_player_fit(page, label, output=None):
+    info = player_layout(page)
+    players = assert_player_fit_styles(info, label)
+    image = Image.open(io.BytesIO(page.screenshot())).convert("RGB")
+    assert list(image.size) == info["viewport"], (label, "screenshot size mismatch", image.size, info["viewport"])
+    if output:
+        image.save(output / f"group-call-fit-{label}.png")
+    report = {
+        "viewport": info["viewport"],
+        "players": [{key: player[key] for key in ("name", "self", "objectFit", "objectPosition", "background", "rect", "width", "height")}
+                    for player in players],
+        "feeds": {},
+    }
+    for player in players:
+        if player["width"] <= 0 or player["height"] <= 0:
+            continue
+        if abs(player["width"] / player["height"] - PORTRAIT_WIDTH / PORTRAIT_HEIGHT) > 0.02:
+            continue  # Landscape peers are covered by the computed-style assertions.
+        assert player["visible"], (label, "portrait feed hidden", player["name"])
+        feed = f"{'self' if player['self'] else 'remote'}:{player['name']}"
+        report["feeds"][feed] = assert_portrait_uncropped(image, player, f"{label} {feed}")
+    assert report["feeds"], (label, "no visible portrait feed", report["players"])
+    return report
 
 
 def audio_geometry(page):
@@ -262,7 +459,10 @@ def browser_smoke(browsers, output):
         page.expose_function("signalRequest", lambda path, body, key=actor: room.request(key, path, body))
         page.goto(APK + "index.html" if actor == "c" else ORIGIN)
         if video:
-            install_video_source(page, actor)
+            if actor == "b":
+                install_video_source(page, actor, PORTRAIT_WIDTH, PORTRAIT_HEIGHT, markers=True)
+            else:
+                install_video_source(page, actor)
         if actor == "c":
             # Exercise the JS half of the Android message channel and local asset restrictions.
             page.evaluate("""video => {
@@ -317,16 +517,25 @@ def browser_smoke(browsers, output):
     for actor, page in pages.items():
         label = f"{actor}-mobile"
         layout[label] = assert_fullscreen_room(room_metrics(page), label, 4 if actor in ("b", "c") else 3)
+    # Full-frame video fit: every player keeps aspect ratio (contain, centered)
+    # and the portrait peer's edge markers stay visible inside #0d0e14 letterbox
+    # bands on remote tiles and the mirrored self PiP, instead of cover-cropping.
+    video_fit = {}
+    for actor in ("a", "b", "c"):
+        video_fit[f"{actor}-mobile"] = check_player_fit(pages[actor], f"{actor}-mobile", output)
     pages["a"].set_viewport_size({"width": 1280, "height": 900})
     pages["a"].wait_for_timeout(200)
     layout["a-desktop"] = assert_fullscreen_room(room_metrics(pages["a"]), "a-desktop", 3)
+    video_fit["a-desktop"] = check_player_fit(pages["a"], "a-desktop", output)
     if output:
         pages["a"].screenshot(path=output / "group-call-desktop-a.png")
     pages["a"].set_viewport_size({"width": 844, "height": 390})
     pages["a"].wait_for_timeout(200)
     layout["a-landscape"] = assert_fullscreen_room(room_metrics(pages["a"]), "a-landscape", 3)
+    video_fit["a-landscape"] = check_player_fit(pages["a"], "a-landscape", output)
     if output:
         pages["a"].screenshot(path=output / "group-call-landscape-a.png")
+        (output / "group-call-video-fit.json").write_text(json.dumps(video_fit, indent=2), encoding="utf-8")
     pages["a"].set_viewport_size({"width": 320, "height": 640})
     pages["a"].wait_for_timeout(180)
 
@@ -521,8 +730,9 @@ def browser_smoke(browsers, output):
     assert not room.members and not errors, errors
     offers = [s for s in room.signals if json.loads(s["payload"]).get("description", {}).get("type") == "offer"]
     assert {(s["from"], s["to"]) for s in offers} == {("a", "b"), ("a", "c"), ("b", "c")}
-    print("PASS 3 Chromium peers including simulated Android port: full-screen/PiP layout, audio panel, "
-          "mic/output switching, volume, gain, processing, reset, mute, camera, exit, device cleanup")
+    print("PASS 3 Chromium peers including simulated Android port: full-screen/PiP layout, uncropped portrait video "
+          "(contain + #0d0e14 letterbox), audio panel, mic/output switching, volume, gain, processing, reset, mute, "
+          "camera, exit, device cleanup")
 
 
 GRID_VIEWPORTS = [
