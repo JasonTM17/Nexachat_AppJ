@@ -608,13 +608,22 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
-  async function askConversation(conversationId, question, { signal } = {}) {
+  async function askConversation(conversationId, question, { signal, verifiedPriorTurns } = {}) {
     const conv = safeSegment(conversationId, 'conversationId');
     const text = typeof question === 'string' ? question.trim() : '';
     if (!text || text.length > 500) throw new TypeError('Expected a question of 1–500 characters');
-    return request(`/chat/conversations/${conv}/ask`, {
-      method: 'POST', body: { question: text, language: 'AUTO' }, signal,
-    });
+    const body = { question: text, language: 'AUTO' };
+    const prior = Array.isArray(verifiedPriorTurns)
+      ? verifiedPriorTurns
+        .filter((turn) => turn
+          && typeof turn.question === 'string' && turn.question.trim()
+          && typeof turn.answer === 'string' && turn.answer.trim()
+          && typeof turn.receipt === 'string' && turn.receipt.trim())
+        .slice(-3)
+        .map((turn) => ({ question: turn.question, answer: turn.answer, receipt: turn.receipt }))
+      : [];
+    if (prior.length) body.verifiedPriorTurns = prior;
+    return request(`/chat/conversations/${conv}/ask`, { method: 'POST', body, signal });
   }
 
   async function listMessages(conversationId, { beforeSeq, afterSeq, limit } = {}) {
