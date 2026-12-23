@@ -6,6 +6,19 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.108] - 2026-12-23
+
+- Android bottom navigation dock: inset the active tab pill so it no longer
+  clips flat at the top and bottom edges, add a subtle 1dp hairline border to
+  the floating dock, and refine icon/avatar sizing (`24dp` / `26dp`).
+- Backend & GitHub Actions release pipeline: add an HMAC-SHA256 authenticated
+  `POST /api/v1/internal/app-update/publish` webhook backed by Postgres live
+  metadata (`V97`), automatically notifying the backend after
+  `Publish Unified Release` so devices receive update notices without manual
+  env edits or restarts.
+
+See [the release notes](docs/release-notes/v1.2.108.md).
+
 ## [1.2.107] - 2026-12-23
 
 - Android chat toolbar: keep voice call, video call, and AI Ask buttons visible
