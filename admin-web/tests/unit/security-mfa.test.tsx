@@ -7,17 +7,38 @@ import { ApiException, type AdminMfaStatus } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
-  return { ...actual, api: vi.fn() };
+  return {
+    ...actual,
+    api: vi.fn(),
+    getAdminMfaStatus: vi.fn(),
+    getPasskeys: vi.fn(),
+    getPasskeyRegistrationOptions: vi.fn(),
+    verifyPasskeyRegistration: vi.fn(),
+    revokePasskey: vi.fn(),
+  };
 });
 
-import { api } from '../../src/api';
+import {
+  api,
+  getAdminMfaStatus,
+  getPasskeys,
+  getPasskeyRegistrationOptions,
+  revokePasskey,
+  verifyPasskeyRegistration,
+} from '../../src/api';
 
 const apiMock = api as ReturnType<typeof vi.fn>;
+const getStatusMock = getAdminMfaStatus as ReturnType<typeof vi.fn>;
+const getPasskeysMock = getPasskeys as ReturnType<typeof vi.fn>;
+const getOptionsMock = getPasskeyRegistrationOptions as ReturnType<typeof vi.fn>;
+const verifyRegistrationMock = verifyPasskeyRegistration as ReturnType<typeof vi.fn>;
+const revokePasskeyMock = revokePasskey as ReturnType<typeof vi.fn>;
 
 const status = (over: Partial<AdminMfaStatus> = {}): AdminMfaStatus => ({
   enrolled: false,
   confirmed: false,
   recoveryCodesRemaining: 0,
+  passkeyCount: 0,
   ...over,
 });
 
@@ -42,6 +63,11 @@ let revokeObjectURLMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   apiMock.mockReset();
+  getStatusMock.mockReset().mockResolvedValue(status());
+  getPasskeysMock.mockReset().mockResolvedValue([]);
+  getOptionsMock.mockReset();
+  verifyRegistrationMock.mockReset();
+  revokePasskeyMock.mockReset();
   localStorage.clear();
   sessionStorage.clear();
   clipboardWrite = vi.fn().mockResolvedValue(undefined);
@@ -90,19 +116,20 @@ afterEach(() => {
 });
 
 describe('SecurityPage MFA', () => {
-  it('shows MFA status, the step-up requirement, and that passkeys are not available', async () => {
-    apiMock.mockImplementation((path: string) => {
-      if (path === '/api/v1/admin/mfa/status') return Promise.resolve(status());
-      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
-    });
+  it('shows MFA status, the step-up requirement, and the passkey section for an unsupported browser', async () => {
     renderPage();
     expect(await screen.findByText('Not enrolled')).toBeInTheDocument();
     expect(screen.getByText(/dangerous actions require a fresh step-up re-authentication/i)).toBeInTheDocument();
-    expect(screen.getByText(/Passkeys are not available yet/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Passkeys (WebAuthn)' })).toBeInTheDocument();
+    expect(await screen.findByText('No passkeys enrolled.')).toBeInTheDocument();
+    expect(screen.getByText(/does not support passkeys/i)).toBeInTheDocument();
+    expect(screen.getByText(/cannot be used for passwordless sign-in/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /passkey/i })).toBeNull();
+    expect(screen.queryByText(/Passkeys are not available yet/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Start setup' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Disable MFA' })).toBeNull();
     expect(screen.getByText('0')).toBeInTheDocument();
+    expect(screen.getByText('Passkeys: 0')).toBeInTheDocument();
   });
 
   it('runs TOTP setup, confirms with a 6-digit code, shows recovery codes once, copies/downloads, and refreshes status', async () => {
@@ -110,13 +137,13 @@ describe('SecurityPage MFA', () => {
     // userEvent installs its own clipboard shim on setup; spy on the active one.
     clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
     let statusCalls = 0;
+    getStatusMock.mockImplementation(() => {
+      statusCalls += 1;
+      return Promise.resolve(statusCalls === 1
+        ? status()
+        : status({ enrolled: true, confirmed: true, recoveryCodesRemaining: 10 }));
+    });
     apiMock.mockImplementation((path: string, opts?: { method?: string; body?: Record<string, unknown> }) => {
-      if (path === '/api/v1/admin/mfa/status') {
-        statusCalls += 1;
-        return Promise.resolve(statusCalls === 1
-          ? status()
-          : status({ enrolled: true, confirmed: true, recoveryCodesRemaining: 10 }));
-      }
       if (path === '/api/v1/admin/mfa/totp/setup' && opts?.method === 'POST') {
         return Promise.resolve(setupPayload);
       }
@@ -178,7 +205,6 @@ describe('SecurityPage MFA', () => {
   it('maps MFA_CODE_INVALID on confirm and keeps the setup panel open for retry', async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((path: string) => {
-      if (path === '/api/v1/admin/mfa/status') return Promise.resolve(status());
       if (path === '/api/v1/admin/mfa/totp/setup') return Promise.resolve(setupPayload);
       if (path === '/api/v1/admin/mfa/totp/confirm') {
         return Promise.reject(new ApiException(400, 'MFA_CODE_INVALID', 'Invalid authentication code'));
@@ -198,7 +224,6 @@ describe('SecurityPage MFA', () => {
   it('maps setup/already-enabled errors clearly', async () => {
     const user = userEvent.setup();
     apiMock.mockImplementation((path: string) => {
-      if (path === '/api/v1/admin/mfa/status') return Promise.resolve(status());
       if (path === '/api/v1/admin/mfa/totp/setup') {
         return Promise.reject(new ApiException(409, 'MFA_ALREADY_ENABLED', 'already enabled'));
       }
@@ -214,13 +239,13 @@ describe('SecurityPage MFA', () => {
     let statusCalls = 0;
     const disableCalls: Record<string, unknown>[] = [];
     let phase = 0;
+    getStatusMock.mockImplementation(() => {
+      statusCalls += 1;
+      return Promise.resolve(statusCalls === 1
+        ? status({ enrolled: true, confirmed: true, recoveryCodesRemaining: 7 })
+        : status());
+    });
     apiMock.mockImplementation((path: string, opts?: { method?: string; body?: Record<string, unknown> }) => {
-      if (path === '/api/v1/admin/mfa/status') {
-        statusCalls += 1;
-        return Promise.resolve(statusCalls === 1
-          ? status({ enrolled: true, confirmed: true, recoveryCodesRemaining: 7 })
-          : status());
-      }
       if (path === '/api/v1/admin/mfa/totp/disable' && opts?.method === 'POST') {
         disableCalls.push(opts.body ?? {});
         if (phase === 0) {

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 
 import { createPortal } from 'react-dom';
 import {
   ApiException,
+  getAdminMfaStatus,
+  requestPasskeyStepUp,
   setStepUpPromptHandler,
   type StepUpCredentials,
   type StepUpGrant,
@@ -9,6 +11,11 @@ import {
   type StepUpPurpose,
 } from '../api';
 import { useI18n, type StringKey } from '../i18n';
+import {
+  isWebAuthnSupported,
+  WEBAUTHN_ERROR_KEYS,
+  WebAuthnClientError,
+} from '../lib/webauthn';
 import { useApiErrorMessage, useModalLayer } from './ui';
 
 const PURPOSE_KEYS: Record<StepUpPurpose, StringKey> = {
@@ -90,7 +97,10 @@ function StepUpDialog({
   const [mode, setMode] = useState<'totp' | 'recovery'>('totp');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [busyMode, setBusyMode] = useState<'password' | 'passkey' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [passkeyCount, setPasskeyCount] = useState<number | null>(null);
+  const passkeySupported = isWebAuthnSupported();
   busyRef.current = busy;
 
   const titleId = useId();
@@ -99,6 +109,21 @@ function StepUpDialog({
   const codeId = useId();
   const hintId = useId();
   const errorId = useId();
+
+  useEffect(() => {
+    if (!passkeySupported) return;
+    let cancelled = false;
+    getAdminMfaStatus()
+      .then((status) => {
+        if (!cancelled) setPasskeyCount(status.passkeyCount);
+      })
+      .catch(() => {
+        if (!cancelled) setPasskeyCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [passkeySupported]);
 
   useModalLayer(
     () => {
@@ -144,6 +169,7 @@ function StepUpDialog({
       : { password, ...(cleanCode ? { totpCode: cleanCode } : {}) };
     busyRef.current = true;
     setBusy(true);
+    setBusyMode('password');
     setError(null);
     try {
       const grant = await request.verify(credentials);
@@ -170,6 +196,44 @@ function StepUpDialog({
     } finally {
       busyRef.current = false;
       setBusy(false);
+      setBusyMode(null);
+    }
+  };
+
+  const startPasskey = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    setBusyMode('passkey');
+    setError(null);
+    try {
+      const grant = request.verifyPasskey
+        ? await request.verifyPasskey()
+        : await requestPasskeyStepUp(request.purpose);
+      setPassword('');
+      setCode('');
+      onResolved(grant);
+    } catch (err) {
+      if (err instanceof WebAuthnClientError) {
+        setError(t(WEBAUTHN_ERROR_KEYS[err.code]));
+      } else if (err instanceof ApiException) {
+        if (err.code === 'MFA_NOT_ENROLLED') {
+          setPasskeyCount(0);
+          setError(t('mfa.passkeys.error.noneEnrolled'));
+        } else if (err.code === 'MFA_CODE_INVALID') {
+          setError(t('stepUp.passkey.invalid'));
+        } else if (err.code === 'STEP_UP_CANCELLED') {
+          setError(t('stepUp.cancelled'));
+        } else {
+          setError(formatError(err));
+        }
+      } else {
+        setError(formatError(err));
+      }
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+      setBusyMode(null);
     }
   };
 
@@ -203,6 +267,19 @@ function StepUpDialog({
         <p className="muted meta-copy">
           {t('stepUp.purposeLabel')}: <strong>{t(PURPOSE_KEYS[request.purpose])}</strong>
         </p>
+        {passkeySupported && passkeyCount !== null && passkeyCount > 0 && (
+          <div className="action-row" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              aria-busy={busyMode === 'passkey' || undefined}
+              onClick={() => void startPasskey()}
+            >
+              {busyMode === 'passkey' ? t('stepUp.passkey.waiting') : t('stepUp.passkey.use')}
+            </button>
+          </div>
+        )}
         <form noValidate onSubmit={(e) => void submit(e)}>
           <div className="field">
             <label htmlFor={passwordId}>{t('stepUp.password')} *</label>
@@ -288,9 +365,9 @@ function StepUpDialog({
               type="submit"
               className="btn primary"
               disabled={busy}
-              aria-busy={busy || undefined}
+              aria-busy={busyMode === 'password' || undefined}
             >
-              {busy ? t('stepUp.verifying') : t('stepUp.submit')}
+              {busyMode === 'password' ? t('stepUp.verifying') : t('stepUp.submit')}
             </button>
           </div>
         </form>

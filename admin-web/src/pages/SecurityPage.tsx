@@ -3,32 +3,92 @@ import { createPortal } from 'react-dom';
 import {
   api,
   ApiException,
+  getAdminMfaStatus,
+  getPasskeyRegistrationOptions,
+  getPasskeys,
+  revokePasskey,
+  verifyPasskeyRegistration,
   type AdminMfaDisableRequest,
   type AdminMfaSetup,
   type AdminMfaStatus,
+  type AdminPasskeySummary,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { expectRecord, malformedResponse } from '../lib/shape';
+import {
+  isWebAuthnSupported,
+  mapWebAuthnError,
+  serializeRegistrationCredential,
+  toCreationOptions,
+  WEBAUTHN_ERROR_KEYS,
+  WebAuthnClientError,
+} from '../lib/webauthn';
 import {
   Chip,
   ErrorBlock,
   Loading,
   Toast,
+  fmtTime,
   useApiErrorMessage,
   useModalLayer,
   useToast,
 } from '../components/ui';
 
-function normalizeStatus(value: unknown): AdminMfaStatus {
-  const raw = expectRecord<Record<string, unknown>>(value, 'MFA status');
+type Translate = (key: StringKey, vars?: Record<string, string | number>) => string;
+
+function normalizePasskey(value: unknown): AdminPasskeySummary {
+  const raw = expectRecord<Record<string, unknown>>(value, 'passkey');
+  if (typeof raw.id !== 'string' || !raw.id) throw malformedResponse('passkey');
+  if (typeof raw.credentialId !== 'string' || !raw.credentialId) throw malformedResponse('passkey');
+  const transports = Array.isArray(raw.transports)
+    ? raw.transports.filter((item): item is string => typeof item === 'string')
+    : [];
   return {
-    enrolled: raw.enrolled === true,
-    confirmed: raw.confirmed === true,
-    recoveryCodesRemaining: typeof raw.recoveryCodesRemaining === 'number'
-      && Number.isFinite(raw.recoveryCodesRemaining)
-      ? Math.max(0, Math.trunc(raw.recoveryCodesRemaining))
+    id: raw.id,
+    credentialId: raw.credentialId,
+    label: typeof raw.label === 'string' && raw.label.trim() ? raw.label.trim() : null,
+    transports,
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : null,
+    lastUsedAt: typeof raw.lastUsedAt === 'string' ? raw.lastUsedAt : null,
+    signCount: typeof raw.signCount === 'number' && Number.isFinite(raw.signCount)
+      ? Math.max(0, Math.trunc(raw.signCount))
       : 0,
   };
+}
+
+function credentialFingerprint(credentialId: string): string {
+  if (credentialId.length <= 16) return credentialId;
+  return `${credentialId.slice(0, 8)}…${credentialId.slice(-6)}`;
+}
+
+function webAuthnErrorText(error: WebAuthnClientError, t: Translate): string {
+  return t(WEBAUTHN_ERROR_KEYS[error.code]);
+}
+
+function registrationErrorText(
+  error: unknown,
+  t: Translate,
+  formatError: (error: unknown) => string,
+): string {
+  if (error instanceof WebAuthnClientError) return webAuthnErrorText(error, t);
+  if (error instanceof ApiException) {
+    if (error.status === 409 || error.code === 'CONFLICT') return t('mfa.passkeys.error.alreadyRegistered');
+    if (error.status === 400) return t('mfa.passkeys.error.registrationFailed');
+  }
+  return formatError(error);
+}
+
+function revokeErrorText(
+  error: unknown,
+  t: Translate,
+  formatError: (error: unknown) => string,
+): string {
+  if (error instanceof ApiException) {
+    if (error.code === 'WRONG_PASSWORD') return t('stepUp.error.wrongPassword');
+    if (error.code === 'PASSWORD_REQUIRED') return t('mfa.passkeys.error.passwordRequired');
+    if (error.code === 'NOT_FOUND' || error.status === 404) return t('mfa.passkeys.error.notFound');
+  }
+  return formatError(error);
 }
 
 function normalizeSetup(value: unknown): AdminMfaSetup {
@@ -89,7 +149,7 @@ function downloadText(filename: string, content: string) {
 
 function mfaErrorText(
   error: unknown,
-  t: (key: Parameters<ReturnType<typeof useI18n>['t']>[0], vars?: Record<string, string | number>) => string,
+  t: Translate,
   formatError: (error: unknown) => string,
 ): string {
   if (error instanceof ApiException) {
@@ -103,9 +163,8 @@ function mfaErrorText(
 
 /**
  * Self-service staff security page: TOTP enrollment, one-time recovery codes,
- * and disabling. Available to every staff role (ADMIN/MODERATOR/AUDITOR/SUPPORT).
- * Passkeys/WebAuthn are not implemented by the backend yet and are explicitly
- * marked unavailable here instead of faked.
+ * disabling, and browser WebAuthn passkey enrollment/removal. Available to
+ * every staff role (ADMIN/MODERATOR/AUDITOR/SUPPORT).
  */
 export default function SecurityPage() {
   const { t } = useI18n();
@@ -133,14 +192,32 @@ export default function SecurityPage() {
   const [disableBusy, setDisableBusy] = useState(false);
   const [disableError, setDisableError] = useState<unknown>(null);
 
+  const [passkeys, setPasskeys] = useState<AdminPasskeySummary[] | null>(null);
+  const [passkeysError, setPasskeysError] = useState<unknown>(null);
+  const [passkeysRefreshing, setPasskeysRefreshing] = useState(false);
+
+  const [addOpen, setAddOpen] = useState(false);
+  const [label, setLabel] = useState('');
+  const [labelTooLong, setLabelTooLong] = useState(false);
+  const [addBusy, setAddBusy] = useState(false);
+  const [addError, setAddError] = useState<unknown>(null);
+
+  const [revokeTarget, setRevokeTarget] = useState<AdminPasskeySummary | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
+  const [revokeError, setRevokeError] = useState<unknown>(null);
+
   const statusRequest = useRef(0);
+  const passkeysRequest = useRef(0);
+  const labelInputRef = useRef<HTMLInputElement>(null);
+  const addButtonRef = useRef<HTMLButtonElement>(null);
+  const addWasOpen = useRef(false);
+  const webAuthnSupported = isWebAuthnSupported();
 
   const loadStatus = useCallback(() => {
     const req = ++statusRequest.current;
     setRefreshing(true);
     setStatusError(null);
-    api<unknown>('/api/v1/admin/mfa/status', { noStore: true })
-      .then(normalizeStatus)
+    getAdminMfaStatus()
       .then((next) => {
         if (req !== statusRequest.current) return;
         setStatus(next);
@@ -154,12 +231,43 @@ export default function SecurityPage() {
       });
   }, []);
 
+  const loadPasskeys = useCallback(() => {
+    const req = ++passkeysRequest.current;
+    setPasskeysRefreshing(true);
+    setPasskeysError(null);
+    getPasskeys()
+      .then((items) => items.map(normalizePasskey))
+      .then((next) => {
+        if (req !== passkeysRequest.current) return;
+        setPasskeys(next);
+      })
+      .catch((err) => {
+        if (req !== passkeysRequest.current) return;
+        setPasskeysError(err ?? true);
+      })
+      .finally(() => {
+        if (req === passkeysRequest.current) setPasskeysRefreshing(false);
+      });
+  }, []);
+
   useEffect(() => {
     loadStatus();
+    loadPasskeys();
     return () => {
       statusRequest.current += 1;
+      passkeysRequest.current += 1;
     };
-  }, [loadStatus]);
+  }, [loadStatus, loadPasskeys]);
+
+  useEffect(() => {
+    if (addOpen) {
+      addWasOpen.current = true;
+      labelInputRef.current?.focus();
+    } else if (addWasOpen.current) {
+      addWasOpen.current = false;
+      addButtonRef.current?.focus();
+    }
+  }, [addOpen]);
 
   useEffect(() => () => {
     if (copyTimer.current) clearTimeout(copyTimer.current);
@@ -273,6 +381,100 @@ export default function SecurityPage() {
     }
   };
 
+  const openAdd = () => {
+    if (addBusy) return;
+    setLabel('');
+    setLabelTooLong(false);
+    setAddError(null);
+    setAddOpen(true);
+  };
+
+  const cancelAdd = () => {
+    if (addBusy) return;
+    setAddOpen(false);
+    setLabel('');
+    setLabelTooLong(false);
+    setAddError(null);
+  };
+
+  const addPasskey = async (e: FormEvent) => {
+    e.preventDefault();
+    if (addBusy) return;
+    const trimmedLabel = label.trim();
+    if (trimmedLabel.length > 100) {
+      setLabelTooLong(true);
+      labelInputRef.current?.focus();
+      return;
+    }
+    if (!webAuthnSupported) {
+      setAddError(new WebAuthnClientError('unsupported'));
+      return;
+    }
+    setAddBusy(true);
+    setAddError(null);
+    try {
+      const serverOptions = await getPasskeyRegistrationOptions();
+      const publicKey = toCreationOptions(serverOptions);
+      let credential: Credential | null;
+      try {
+        credential = await navigator.credentials.create({ publicKey });
+      } catch (err) {
+        throw mapWebAuthnError(err);
+      }
+      if (!credential || credential.type !== 'public-key') {
+        throw new WebAuthnClientError('failed');
+      }
+      const credentialPayload = serializeRegistrationCredential(credential as PublicKeyCredential);
+      await verifyPasskeyRegistration({
+        ...(trimmedLabel ? { label: trimmedLabel } : {}),
+        credential: credentialPayload,
+      });
+      setAddOpen(false);
+      setLabel('');
+      setLabelTooLong(false);
+      setAddError(null);
+      toast.show(t('mfa.passkeys.added'));
+      loadStatus();
+      loadPasskeys();
+    } catch (err) {
+      setAddError(err);
+    } finally {
+      setAddBusy(false);
+    }
+  };
+
+  const openRevoke = (passkey: AdminPasskeySummary) => {
+    setRevokeError(null);
+    setRevokeTarget(passkey);
+  };
+
+  const cancelRevoke = () => {
+    if (revokeBusy) return;
+    setRevokeTarget(null);
+    setRevokeError(null);
+  };
+
+  const submitRevoke = async (passkey: AdminPasskeySummary, password: string) => {
+    if (revokeBusy) return;
+    setRevokeBusy(true);
+    setRevokeError(null);
+    try {
+      await revokePasskey(passkey.id, password);
+      setRevokeTarget(null);
+      toast.show(t('mfa.passkeys.revoked'));
+      loadStatus();
+      loadPasskeys();
+    } catch (err) {
+      setRevokeError(err);
+      if (err instanceof ApiException && (err.status === 404 || err.code === 'NOT_FOUND')) {
+        loadStatus();
+        loadPasskeys();
+      }
+    } finally {
+      setRevokeBusy(false);
+    }
+  };
+
   return (
     <>
       <div className="social-stack" aria-busy={refreshing || undefined}>
@@ -306,6 +508,9 @@ export default function SecurityPage() {
               <div className="action-row">
                 <Chip tone={status.confirmed ? 'success' : 'medium'}>
                   {t(status.confirmed ? 'mfa.status.confirmed' : status.enrolled ? 'mfa.status.pending' : 'mfa.status.notEnrolled')}
+                </Chip>
+                <Chip tone={status.passkeyCount > 0 ? 'success' : 'medium'}>
+                  {`${t('mfa.status.passkeys')}: ${status.passkeyCount}`}
                 </Chip>
                 <span className="muted meta-copy">
                   {t('mfa.status.recoveryRemaining')}: <strong>{status.recoveryCodesRemaining}</strong>
@@ -498,8 +703,152 @@ export default function SecurityPage() {
         )}
 
         <section className="card" aria-labelledby="mfa-passkeys-title">
-          <h2 id="mfa-passkeys-title" style={{ marginTop: 0 }}>{t('mfa.passkeys.title')}</h2>
-          <p className="muted meta-copy">{t('mfa.passkeys.unavailable')}</p>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 id="mfa-passkeys-title" style={{ margin: 0 }}>{t('mfa.passkeys.title')}</h2>
+            {status && (
+              <Chip tone={status.passkeyCount > 0 ? 'success' : 'medium'}>
+                {t('mfa.passkeys.count', { n: status.passkeyCount })}
+              </Chip>
+            )}
+          </div>
+          <p className="muted meta-copy" role="note" style={{ marginTop: 8 }}>
+            {t('mfa.passkeys.description')}
+          </p>
+          {!webAuthnSupported && (
+            <div className="social-banner is-warn" role="note">{t('mfa.passkeys.unsupported')}</div>
+          )}
+          {passkeysError !== null && passkeys === null ? (
+            <ErrorBlock error={passkeysError} onRetry={loadPasskeys} retrying={passkeysRefreshing} />
+          ) : passkeys === null ? (
+            <Loading />
+          ) : (
+            <>
+              {passkeysError !== null && (
+                <div className="form-error" role="alert">
+                  {formatError(passkeysError)}{' '}
+                  <button type="button" className="btn ghost sm" onClick={loadPasskeys} disabled={passkeysRefreshing}>
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
+              {passkeys.length === 0 ? (
+                <p className="muted meta-copy">{t('mfa.passkeys.empty')}</p>
+              ) : (
+                <ul
+                  className="passkey-list"
+                  style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'grid', gap: 10 }}
+                >
+                  {passkeys.map((passkey) => {
+                    const displayLabel = passkey.label ?? t('mfa.passkeys.unnamed');
+                    return (
+                      <li
+                        key={passkey.id}
+                        style={{ border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 12 }}
+                      >
+                        <div className="action-row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                          <strong>{displayLabel}</strong>
+                          <button
+                            type="button"
+                            className="btn danger sm"
+                            aria-label={t('mfa.passkeys.removeNamed', { label: displayLabel })}
+                            disabled={revokeBusy && revokeTarget?.id === passkey.id}
+                            onClick={() => openRevoke(passkey)}
+                          >
+                            {t('mfa.passkeys.remove')}
+                          </button>
+                        </div>
+                        <dl className="evidence-meta">
+                          <div>
+                            <dt>{t('mfa.passkeys.fingerprint')}</dt>
+                            <dd><code dir="ltr">{credentialFingerprint(passkey.credentialId)}</code></dd>
+                          </div>
+                          <div>
+                            <dt>{t('mfa.passkeys.transports')}</dt>
+                            <dd>{passkey.transports.length > 0 ? passkey.transports.join(', ') : '-'}</dd>
+                          </div>
+                          <div>
+                            <dt>{t('mfa.passkeys.createdAt')}</dt>
+                            <dd>{fmtTime(passkey.createdAt)}</dd>
+                          </div>
+                          <div>
+                            <dt>{t('mfa.passkeys.lastUsedAt')}</dt>
+                            <dd>
+                              {passkey.lastUsedAt
+                                ? fmtTime(passkey.lastUsedAt)
+                                : t('mfa.passkeys.neverUsed')}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t('mfa.passkeys.signCount')}</dt>
+                            <dd>{passkey.signCount}</dd>
+                          </div>
+                        </dl>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
+          {webAuthnSupported && !addOpen && (
+            <div className="action-row" style={{ marginTop: 12 }}>
+              <button
+                ref={addButtonRef}
+                type="button"
+                className="btn primary"
+                onClick={openAdd}
+              >
+                {t('mfa.passkeys.add')}
+              </button>
+            </div>
+          )}
+          {webAuthnSupported && addOpen && (
+            <form noValidate onSubmit={(e) => void addPasskey(e)} style={{ marginTop: 12 }}>
+              <div className="field" style={{ maxWidth: 360 }}>
+                <label htmlFor="passkey-label">{t('mfa.passkeys.label')}</label>
+                <input
+                  id="passkey-label"
+                  ref={labelInputRef}
+                  className="input"
+                  type="text"
+                  autoComplete="off"
+                  maxLength={100}
+                  disabled={addBusy}
+                  value={label}
+                  aria-invalid={labelTooLong || undefined}
+                  aria-describedby={labelTooLong ? 'passkey-label-error' : undefined}
+                  onChange={(e) => {
+                    setLabel(e.target.value);
+                    if (labelTooLong) setLabelTooLong(false);
+                    if (addError !== null) setAddError(null);
+                  }}
+                />
+                {labelTooLong && (
+                  <span className="form-error" id="passkey-label-error" role="alert">
+                    {t('mfa.passkeys.labelTooLong')}
+                  </span>
+                )}
+              </div>
+              {addError !== null && (
+                <div className="form-error" role="alert">
+                  {registrationErrorText(addError, t, formatError)}
+                </div>
+              )}
+              <div className="action-row">
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={addBusy}
+                  aria-busy={addBusy || undefined}
+                >
+                  {addBusy ? t('mfa.passkeys.registering') : t('mfa.passkeys.register')}
+                </button>
+                <button type="button" className="btn ghost" disabled={addBusy} onClick={cancelAdd}>
+                  {t('common.cancel')}
+                </button>
+              </div>
+            </form>
+          )}
         </section>
       </div>
 
@@ -513,6 +862,17 @@ export default function SecurityPage() {
             setDisableError(null);
           }}
           onSubmit={(payload) => void disableMfa(payload)}
+        />
+      )}
+
+      {revokeTarget && (
+        <RevokePasskeyDialog
+          key={revokeTarget.id}
+          passkey={revokeTarget}
+          busy={revokeBusy}
+          error={revokeError}
+          onCancel={cancelRevoke}
+          onSubmit={(password) => void submitRevoke(revokeTarget, password)}
         />
       )}
 
@@ -672,6 +1032,113 @@ function DisableMfaDialog({
             </button>
             <button type="submit" className="btn danger" disabled={busy} aria-busy={busy || undefined}>
               {busy ? t('mfa.disable.busy') : t('mfa.disable.confirm')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function RevokePasskeyDialog({
+  passkey,
+  busy,
+  error,
+  onCancel,
+  onSubmit,
+}: {
+  passkey: AdminPasskeySummary;
+  busy: boolean;
+  error: unknown;
+  onCancel: () => void;
+  onSubmit: (password: string) => void;
+}) {
+  const { t } = useI18n();
+  const formatError = useApiErrorMessage();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const [password, setPassword] = useState('');
+  const [missing, setMissing] = useState(false);
+  const titleId = useId();
+  const descId = useId();
+  const passwordId = useId();
+  const displayLabel = passkey.label ?? t('mfa.passkeys.unnamed');
+
+  useModalLayer(
+    () => {
+      if (!busyRef.current) onCancel();
+    },
+    dialogRef,
+    passwordRef,
+  );
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (busyRef.current) return;
+    if (password.length === 0) {
+      setMissing(true);
+      passwordRef.current?.focus();
+      return;
+    }
+    setMissing(false);
+    onSubmit(password);
+  };
+
+  return createPortal(
+    <div className="dialog-backdrop">
+      <div
+        className="dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        aria-busy={busy || undefined}
+        tabIndex={-1}
+        ref={dialogRef}
+      >
+        <h2 id={titleId}>{t('mfa.passkeys.revoke.title')}</h2>
+        <p className="muted meta-copy" id={descId}>{t('mfa.passkeys.revoke.description')}</p>
+        <p className="muted meta-copy">
+          {displayLabel} · <code dir="ltr">{credentialFingerprint(passkey.credentialId)}</code>
+        </p>
+        <form noValidate onSubmit={submit}>
+          <div className="field">
+            <label htmlFor={passwordId}>{t('stepUp.password')} *</label>
+            <input
+              id={passwordId}
+              ref={passwordRef}
+              className="input"
+              type="password"
+              name="current-password"
+              autoComplete="current-password"
+              required
+              disabled={busy}
+              value={password}
+              aria-invalid={missing || undefined}
+              aria-describedby={missing ? `${passwordId}-error` : undefined}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (missing) setMissing(false);
+              }}
+            />
+            {missing && (
+              <span className="form-error" id={`${passwordId}-error`} role="alert">
+                {t('stepUp.error.passwordMissing')}
+              </span>
+            )}
+          </div>
+          {error !== null && (
+            <div className="form-error" role="alert">{revokeErrorText(error, t, formatError)}</div>
+          )}
+          <div className="dialog-actions">
+            <button type="button" className="btn ghost" disabled={busy} onClick={onCancel}>
+              {t('common.cancel')}
+            </button>
+            <button type="submit" className="btn danger" disabled={busy} aria-busy={busy || undefined}>
+              {busy ? t('mfa.passkeys.revoke.busy') : t('mfa.passkeys.revoke.confirm')}
             </button>
           </div>
         </form>

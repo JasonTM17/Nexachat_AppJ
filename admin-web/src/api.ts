@@ -3,6 +3,17 @@
 
 import { broadcastSessionEnd, rememberSessionBaseline } from './lib/sessionSync';
 import { isStaffRole, type AdminRole, type StaffRole } from './lib/roles';
+import {
+  isWebAuthnSupported,
+  mapWebAuthnError,
+  serializeAssertionCredential,
+  toRequestOptions,
+  WebAuthnClientError,
+  type AssertionCredentialPayload,
+  type RegistrationCredentialPayload,
+  type ServerRegistrationOptions,
+  type ServerStepUpOptions,
+} from './lib/webauthn';
 
 export type { AdminRole, StaffRole };
 
@@ -161,6 +172,15 @@ export interface StepUpGrant {
   expiresAt: string;
   purpose: StepUpPurpose;
   mfaRequired: boolean;
+  method?: string;
+}
+
+export interface StepUpResponse {
+  token: string;
+  expiresAt: string;
+  purpose: StepUpPurpose;
+  mfaRequired: boolean;
+  method?: string;
 }
 
 interface StepUpCacheEntry {
@@ -307,6 +327,7 @@ export function stepUpPurposeFor(method: string, path: string): StepUpPurpose | 
 export interface StepUpPromptRequest {
   purpose: StepUpPurpose;
   verify: (credentials: StepUpCredentials) => Promise<StepUpGrant>;
+  verifyPasskey?: () => Promise<StepUpGrant>;
   signal?: AbortSignal;
 }
 export type StepUpPromptHandler = (request: StepUpPromptRequest) => Promise<StepUpGrant | null>;
@@ -359,6 +380,10 @@ export async function requestAdminStepUp(
     signal: options.signal,
     verifyAuthority: false,
   });
+  return parseStepUpGrant(purpose, response);
+}
+
+function parseStepUpGrant(purpose: StepUpPurpose, response: unknown): StepUpGrant {
   if (typeof response !== 'object' || response === null) {
     throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected step-up response');
   }
@@ -373,12 +398,50 @@ export async function requestAdminStepUp(
   }
   const generation = sessionGeneration;
   storeStepUpToken(generation, purpose, token, expiresAtMs);
+  const method = typeof raw.method === 'string' && raw.method ? raw.method : undefined;
   return {
     token,
     expiresAt: typeof expiresRaw === 'string' ? expiresRaw : new Date(expiresAtMs).toISOString(),
     purpose,
     mfaRequired: raw.mfaRequired === true,
+    ...(method ? { method } : {}),
   };
+}
+
+/**
+ * Verify step-up with an enrolled staff passkey: request assertion options,
+ * run navigator.credentials.get, verify the signed assertion, and cache the
+ * returned single-use grant exactly like the password path.
+ */
+export async function requestPasskeyStepUp(
+  purpose: StepUpPurpose,
+  options: { signal?: AbortSignal } = {},
+): Promise<StepUpGrant> {
+  if (!isWebAuthnSupported()) {
+    throw new WebAuthnClientError('unsupported');
+  }
+  if (!tokenStore.access) {
+    throw new ApiException(401, 'UNAUTHORIZED', 'Authentication required');
+  }
+  const generation = sessionGeneration;
+  const serverOptions = await getPasskeyStepUpOptions(purpose, options);
+  const publicKey = toRequestOptions(serverOptions);
+  let credential: Credential | null;
+  try {
+    credential = await navigator.credentials.get({
+      publicKey,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+  } catch (err) {
+    throw mapWebAuthnError(err);
+  }
+  if (!credential || credential.type !== 'public-key') {
+    throw new WebAuthnClientError('failed');
+  }
+  const assertion = serializeAssertionCredential(credential as PublicKeyCredential);
+  const response = await verifyPasskeyStepUp(purpose, assertion, options);
+  requireCurrentSession(generation);
+  return parseStepUpGrant(purpose, response);
 }
 
 export function requireCurrentSession(generation: number) {
@@ -715,6 +778,7 @@ async function apiRequest<T>(
         purpose,
         signal,
         verify: (credentials) => requestAdminStepUp(purpose, credentials),
+        verifyPasskey: () => requestPasskeyStepUp(purpose),
       });
     } catch (err) {
       if (err instanceof ApiException && (err.status === 401 || err.status === 403)) throw err;
@@ -1401,12 +1465,13 @@ export function e2eeConversationDisablePath(conversationId: string): string {
   return `/api/v1/admin/e2ee/conversations/${encodeURIComponent(conversationId)}/disable`;
 }
 
-// ---- Staff self-service MFA (TOTP) ----
+// ---- Staff self-service MFA (TOTP, passkeys and step-up) ----
 
 export interface AdminMfaStatus {
   enrolled: boolean;
   confirmed: boolean;
   recoveryCodesRemaining: number;
+  passkeyCount: number;
 }
 
 export interface AdminMfaSetup {
@@ -1418,6 +1483,133 @@ export interface AdminMfaDisableRequest {
   password: string;
   totpCode?: string;
   recoveryCode?: string;
+}
+
+export interface AdminPasskeySummary {
+  id: string;
+  credentialId: string;
+  label: string | null;
+  transports: string[];
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  signCount: number;
+  aaguid?: string | null;
+}
+
+export interface AdminPasskeyList {
+  items: AdminPasskeySummary[];
+}
+
+function optionalSignal(signal?: AbortSignal): { signal?: AbortSignal } {
+  return signal ? { signal } : {};
+}
+
+function nonNegativeInteger(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : 0;
+}
+
+export async function getAdminMfaStatus(options: { signal?: AbortSignal } = {}): Promise<AdminMfaStatus> {
+  const res = await api<unknown>('/api/v1/admin/mfa/status', {
+    noStore: true,
+    ...optionalSignal(options.signal),
+  });
+  if (typeof res !== 'object' || res === null || Array.isArray(res)) {
+    throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected MFA status response');
+  }
+  const raw = res as Record<string, unknown>;
+  return {
+    enrolled: raw.enrolled === true,
+    confirmed: raw.confirmed === true,
+    recoveryCodesRemaining: nonNegativeInteger(raw.recoveryCodesRemaining),
+    passkeyCount: nonNegativeInteger(raw.passkeyCount),
+  };
+}
+
+export async function getPasskeys(options: { signal?: AbortSignal } = {}): Promise<AdminPasskeySummary[]> {
+  const res = await api<unknown>('/api/v1/admin/mfa/passkeys', {
+    noStore: true,
+    ...optionalSignal(options.signal),
+  });
+  if (
+    typeof res !== 'object'
+    || res === null
+    || Array.isArray(res)
+    || !Array.isArray((res as { items?: unknown }).items)
+  ) {
+    throw new ApiException(502, 'MALFORMED_RESPONSE', 'Unexpected passkey list response');
+  }
+  return (res as { items: AdminPasskeySummary[] }).items;
+}
+
+export async function getPasskeyRegistrationOptions(
+  options: { signal?: AbortSignal } = {},
+): Promise<ServerRegistrationOptions> {
+  return api<ServerRegistrationOptions>('/api/v1/admin/mfa/passkeys/registration/options', {
+    method: 'POST',
+    body: {},
+    noStore: true,
+    ...optionalSignal(options.signal),
+  });
+}
+
+export interface PasskeyRegistrationVerifyRequest {
+  label?: string;
+  credential: RegistrationCredentialPayload;
+}
+
+export async function verifyPasskeyRegistration(
+  body: PasskeyRegistrationVerifyRequest,
+  options: { signal?: AbortSignal } = {},
+): Promise<AdminPasskeySummary> {
+  const payload: Record<string, unknown> = { credential: body.credential };
+  const label = body.label?.trim();
+  if (label) payload.label = label;
+  return api<AdminPasskeySummary>('/api/v1/admin/mfa/passkeys/registration/verify', {
+    method: 'POST',
+    body: payload,
+    noStore: true,
+    ...optionalSignal(options.signal),
+  });
+}
+
+export async function revokePasskey(
+  id: string,
+  password: string,
+  options: { signal?: AbortSignal } = {},
+): Promise<void> {
+  await api<void>(`/api/v1/admin/mfa/passkeys/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+    body: { password },
+    noStore: true,
+    ...optionalSignal(options.signal),
+  });
+}
+
+export async function getPasskeyStepUpOptions(
+  purpose: StepUpPurpose,
+  options: { signal?: AbortSignal } = {},
+): Promise<ServerStepUpOptions> {
+  return api<ServerStepUpOptions>('/api/v1/admin/step-up/passkey/options', {
+    method: 'POST',
+    body: { purpose },
+    noStore: true,
+    verifyAuthority: false,
+    ...optionalSignal(options.signal),
+  });
+}
+
+export async function verifyPasskeyStepUp(
+  purpose: StepUpPurpose,
+  credential: AssertionCredentialPayload,
+  options: { signal?: AbortSignal } = {},
+): Promise<StepUpResponse> {
+  return api<StepUpResponse>('/api/v1/admin/step-up/passkey/verify', {
+    method: 'POST',
+    body: { purpose, credential },
+    noStore: true,
+    verifyAuthority: false,
+    ...optionalSignal(options.signal),
+  });
 }
 
 export function feedReportsPath(
