@@ -48,7 +48,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 /**
  * Native three-tab owner bot management screen (Profile, Commands, Delivery).
@@ -906,25 +905,7 @@ public final class BotManageFragment extends Fragment {
 
     // -------------------------------------------------------- Android secret ports
 
-    /** Minimal editor seam so flags and clearing stay testable without an Activity. */
-    public interface EditorPort {
-        void setSaveEnabled(boolean enabled);
-        void setFreezesText(boolean freezesText);
-        void setSaveFromParentEnabled(boolean enabled);
-        void setImportantForAutofill(int mode);
-        void setAutofillHints(@Nullable String[] hints);
-        void setInputType(int inputType);
-        void setImeOptions(int imeOptions);
-        void clearText();
-        void clearFocus();
-    }
-
-    public interface ContainerPort {
-        void setSaveFromParentEnabled(boolean enabled);
-        void setImportantForAutofill(int mode);
-    }
-
-    private static final class AndroidEditorPort implements EditorPort {
+    private static final class AndroidEditorPort implements WebhookSecretEditorGuard.EditorPort {
         private final EditText input;
 
         AndroidEditorPort(EditText input) {
@@ -953,7 +934,8 @@ public final class BotManageFragment extends Fragment {
         @Override public void clearFocus() { input.clearFocus(); }
     }
 
-    private static final class AndroidContainerPort implements ContainerPort {
+    private static final class AndroidContainerPort
+            implements WebhookSecretEditorGuard.ContainerPort {
         private final TextInputLayout container;
 
         AndroidContainerPort(TextInputLayout container) {
@@ -969,141 +951,73 @@ public final class BotManageFragment extends Fragment {
     }
 
     /**
-     * Task-1 direct primitive wiring: acquires an owned secure window lease
-     * before the secret field is configured/bound, uses {@link WebhookSecretDraft}
-     * for the transient secret and releases/clears on every exit.
+     * Adapter from the explicit {@link WebhookSecretEditorGuard} to the
+     * controller's {@link SecretEditorSession} seam. The reachable delivery
+     * editor uses this exact implementation; JVM tests bind the same seam to a
+     * real guard with fake field/container/window ports.
      */
-    private static final class DirectSecretSession implements SecretEditorSession {
-        private final TokenWindowGuard windowGuard;
-        private final Supplier<Window> windowSupplier;
-        private final EditorPort editor;
-        private final ContainerPort container;
-        @Nullable private TokenWindowGuard.Lease lease;
-        @Nullable private WebhookSecretDraft draft;
-        private boolean active;
+    public static final class GuardSecretSession implements SecretEditorSession {
+        private final WebhookSecretEditorGuard guard;
 
-        DirectSecretSession(TokenWindowGuard windowGuard, Supplier<Window> windowSupplier,
-                            EditorPort editor, ContainerPort container) {
-            this.windowGuard = windowGuard;
-            this.windowSupplier = windowSupplier;
-            this.editor = editor;
-            this.container = container;
+        public GuardSecretSession(@NonNull WebhookSecretEditorGuard guard) {
+            this.guard = Objects.requireNonNull(guard, "guard");
         }
 
-        @Override public boolean isActive() { return active; }
+        @NonNull public WebhookSecretEditorGuard guard() { return guard; }
+
+        @Override public boolean isActive() { return guard.isActive(); }
 
         @Nullable @Override public WebhookSecretDraft.Action action() {
-            return draft == null ? null : draft.getAction();
+            return guard.action();
         }
 
-        @Override public boolean hasSecret() {
-            return draft != null && draft.hasSecret();
-        }
+        @Override public boolean hasSecret() { return guard.hasSecret(); }
 
         @Override public boolean open(boolean secretConfigured,
                                       @Nullable WebhookSecretDraft.Action initialAction) {
-            if (active) close(CloseReason.TAB_EXIT);
-            TokenWindowGuard.Lease acquired = null;
-            try {
-                Window window = windowSupplier.get();
-                if (window == null) return false;
-                // Owned secure lease must exist before any secret field bind.
-                acquired = windowGuard.acquire(TokenWindowGuard.forWindow(window));
-                editor.setSaveEnabled(false);
-                editor.setFreezesText(false);
-                editor.setSaveFromParentEnabled(false);
-                editor.setImportantForAutofill(
-                        View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-                editor.setAutofillHints(new String[0]);
-                editor.setInputType(InputType.TYPE_CLASS_TEXT
-                        | InputType.TYPE_TEXT_VARIATION_PASSWORD
-                        | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-                editor.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-                container.setSaveFromParentEnabled(false);
-                container.setImportantForAutofill(
-                        View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
-                editor.clearText();
-                editor.clearFocus();
-                WebhookSecretDraft created = new WebhookSecretDraft(secretConfigured);
-                if (initialAction != null) {
-                    switch (initialAction) {
-                        case KEEP -> created.chooseKeep();
-                        case REPLACE -> created.chooseReplace();
-                        case CLEAR -> created.chooseClear();
-                    }
+            WebhookSecretDraft draft = new WebhookSecretDraft(secretConfigured);
+            if (initialAction != null) {
+                switch (initialAction) {
+                    case KEEP -> draft.chooseKeep();
+                    case REPLACE -> draft.chooseReplace();
+                    case CLEAR -> draft.chooseClear();
                 }
-                draft = created;
-                lease = acquired;
-                active = true;
-                return true;
-            } catch (RuntimeException failure) {
-                if (acquired != null) acquired.release();
-                active = false;
-                draft = null;
-                lease = null;
-                return false;
             }
+            return guard.open(draft);
         }
 
         @Override public boolean chooseAction(WebhookSecretDraft.Action action) {
-            if (!active || draft == null || action == null) return false;
-            boolean chosen = switch (action) {
-                case KEEP -> draft.chooseKeep();
-                case REPLACE -> draft.chooseReplace();
-                case CLEAR -> draft.chooseClear();
-            };
-            if (chosen && action != WebhookSecretDraft.Action.REPLACE) {
-                editor.clearText();
-            }
-            return chosen;
+            return action != null && guard.chooseAction(action);
         }
 
         @Override public boolean setSecret(@Nullable CharSequence value) {
-            if (!active || draft == null) return false;
-            return draft.setSecret(value);
+            return guard.setSecret(value);
         }
 
         @Nullable @Override public WebhookRequest buildRequest(@Nullable String url,
                                                               boolean dropPendingUpdates) {
-            if (!active || draft == null) return null;
-            return draft.buildRequest(url, dropPendingUpdates);
+            return guard.buildRequest(url, dropPendingUpdates);
         }
 
         @Override public void onSaveSucceeded(boolean secretConfigured) {
-            if (draft != null) draft.onSaveSucceeded(secretConfigured);
-            clearAndRelease();
-            active = false;
+            guard.onSaveSucceeded(secretConfigured);
         }
 
         @Override public void onSaveFailed(@Nullable MyBotsRepository.Failure failure) {
-            if (draft != null) draft.onSaveFailed(failure);
-            clearAndRelease();
-            active = false;
+            guard.onSaveFailed(failure);
         }
 
         @Override public void close(CloseReason reason) {
-            if (draft != null) {
-                switch (reason) {
-                    case SESSION -> draft.onSessionChanged();
-                    case DESTROY -> draft.onDestroy();
-                    case FAILURE -> draft.onSaveFailed(null);
-                    default -> draft.onBackground();
-                }
-            }
-            clearAndRelease();
-            active = false;
-        }
-
-        private void clearAndRelease() {
-            try {
-                editor.clearText();
-                editor.clearFocus();
-            } finally {
-                TokenWindowGuard.Lease current = lease;
-                lease = null;
-                draft = null;
-                if (current != null) current.release();
-            }
+            if (reason == null) return;
+            WebhookSecretEditorGuard.CloseReason mapped = switch (reason) {
+                case TAB_EXIT -> WebhookSecretEditorGuard.CloseReason.TAB_EXIT;
+                case BACKGROUND -> WebhookSecretEditorGuard.CloseReason.BACKGROUND;
+                case DESTROY -> WebhookSecretEditorGuard.CloseReason.DESTROY;
+                case SESSION -> WebhookSecretEditorGuard.CloseReason.SESSION;
+                case SUCCESS -> WebhookSecretEditorGuard.CloseReason.SUCCESS;
+                case FAILURE -> WebhookSecretEditorGuard.CloseReason.FAILURE;
+            };
+            guard.close(mapped);
         }
     }
 
@@ -1162,10 +1076,13 @@ public final class BotManageFragment extends Fragment {
     private SecretEditorSession createSecretSession(@NonNull View view) {
         TextInputLayout secretLayout = view.findViewById(R.id.botDeliverySecretLayout);
         EditText secretInput = view.findViewById(R.id.botDeliverySecretInput);
-        return new DirectSecretSession(TokenWindowGuard.shared(),
-                () -> requireActivity().getWindow(),
+        Window window = requireActivity().getWindow();
+        WebhookSecretEditorGuard guard = new WebhookSecretEditorGuard(
+                TokenWindowGuard.shared(),
+                TokenWindowGuard.forWindow(window),
                 new AndroidEditorPort(secretInput),
                 new AndroidContainerPort(secretLayout));
+        return new GuardSecretSession(guard);
     }
 
     private void showFreshToken(@NonNull FreshTokenEvent event,

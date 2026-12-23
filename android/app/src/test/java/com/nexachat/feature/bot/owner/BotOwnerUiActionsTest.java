@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import androidx.annotation.Nullable;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.R;
 import com.nexachat.feature.bot.owner.BotCommandsEditorRules.FieldError;
@@ -401,6 +402,73 @@ public final class BotOwnerUiActionsTest {
         assertFalse(Controller.isLocallyValidHttpsUrl("https://bot.example.com/hook\nx"));
     }
 
+    @Test public void guardSeamAcquiresOnDeliveryEntryAndCleansOnFailureBackgroundSession() {
+        TokenWindowGuard windowGuard = new TokenWindowGuard();
+        FakeGuardWindow window = new FakeGuardWindow();
+        FakeGuardEditor editor = new FakeGuardEditor(window, windowGuard);
+        FakeGuardContainer container = new FakeGuardContainer();
+        WebhookSecretEditorGuard guard = new WebhookSecretEditorGuard(
+                windowGuard, window, editor, container);
+        BotManageFragment.GuardSecretSession session =
+                new BotManageFragment.GuardSecretSession(guard);
+        Fixture f = loadedDetail(botA(), session);
+
+        f.controller.selectTab(Tab.DELIVERY);
+        assertTrue("reachable delivery editor opens the guard session", session.isActive());
+        assertEquals(1, windowGuard.activeLeases(window));
+        assertTrue((window.flags & TokenWindowGuard.FLAG_SECURE) != 0);
+        assertEquals("secure lease exists before the first secret field bind",
+                TokenWindowGuard.FLAG_SECURE, editor.flagsAtFirstBind
+                        & TokenWindowGuard.FLAG_SECURE);
+        assertEquals(1, editor.leasesAtFirstBind);
+        assertFalse(editor.saveEnabled);
+        assertFalse(editor.saveFromParent);
+
+        assertTrue(f.controller.onDeliveryModeChanged(MyBotsViewModel.MODE_WEBHOOK));
+        assertTrue(f.controller.onDeliveryUrlChanged(WEBHOOK_URL));
+        assertTrue(f.controller.onDeliveryActionChanged(WebhookSecretDraft.Action.REPLACE));
+        assertTrue(f.controller.onDeliverySecretChanged("guard_secret_1"));
+        editor.text = "guard_secret_1";
+        assertTrue(f.controller.saveDelivery().started());
+        f.sync();
+        assertEquals(1, f.repo.putWebhooks.size());
+        f.repo.putWebhooks.get(0).fail(MyBotsRepository.Failure.offline(false));
+        f.sync();
+        assertFalse("failure closes and releases the guard", session.isActive());
+        assertEquals(0, windowGuard.activeLeases(window));
+        assertEquals(0, window.flags);
+        assertTrue("failure clears editor text", editor.text.isEmpty());
+        assertEquals("failure preserves non-secret URL", WEBHOOK_URL,
+                f.state().getDeliveryDraft().getUrl());
+        assertEquals("failure preserves non-secret mode", MyBotsViewModel.MODE_WEBHOOK,
+                f.state().getDeliveryDraft().getMode());
+        ActionOutcome retry = f.controller.saveDelivery();
+        assertTrue("REPLACE requires re-entry after guard failure", retry.blocked());
+        assertEquals("secretToken", retry.field());
+
+        assertTrue(f.controller.ensureDeliverySession());
+        assertEquals(1, windowGuard.activeLeases(window));
+        assertTrue(f.controller.onDeliverySecretChanged("bg_secret_1"));
+        editor.text = "bg_secret_1";
+        f.controller.onBackground();
+        assertFalse("background closes the guard", session.isActive());
+        assertEquals(0, windowGuard.activeLeases(window));
+        assertTrue(editor.text.isEmpty());
+
+        f.controller.onResume();
+        assertTrue("resume on delivery tab reopens a fresh guard", session.isActive());
+        assertEquals(1, windowGuard.activeLeases(window));
+        assertTrue(f.controller.onDeliverySecretChanged("session_secret_1"));
+        editor.text = "session_secret_1";
+        f.session.change(2L, true);
+        f.sync();
+        assertFalse("session invalidation closes the guard", session.isActive());
+        assertEquals(0, windowGuard.activeLeases(window));
+        assertTrue("session cleanup clears editor text", editor.text.isEmpty());
+        assertTrue(f.state().getBots().isEmpty());
+        assertNull(f.state().getConfirmed());
+    }
+
     @Test public void sourceAndLayoutContractEnforceUuidNavAndSecretFlags() throws Exception {
         Document nav = parse("src/main/res/navigation/nav_main.xml");
         Element manage = byAndroidId(nav, "botManageFragment");
@@ -610,21 +678,84 @@ public final class BotOwnerUiActionsTest {
         return null;
     }
 
+    private static final class FakeGuardWindow implements TokenWindowGuard.SecureWindow {
+        int flags;
+
+        @Override public int getFlags() { return flags; }
+
+        @Override public void setFlags(int flags) { this.flags = flags; }
+    }
+
+    private static final class FakeGuardEditor implements WebhookSecretEditorGuard.EditorPort {
+        final FakeGuardWindow window;
+        final TokenWindowGuard guard;
+        boolean saveEnabled = true;
+        boolean saveFromParent = true;
+        boolean configured;
+        int flagsAtFirstBind = -1;
+        int leasesAtFirstBind = -1;
+        String text = "";
+
+        FakeGuardEditor(FakeGuardWindow window, TokenWindowGuard guard) {
+            this.window = window;
+            this.guard = guard;
+        }
+
+        private void firstBind() {
+            if (configured) return;
+            configured = true;
+            flagsAtFirstBind = window.getFlags();
+            leasesAtFirstBind = guard.activeLeases(window);
+        }
+
+        @Override public void setSaveEnabled(boolean enabled) {
+            firstBind();
+            saveEnabled = enabled;
+        }
+        @Override public void setFreezesText(boolean freezesText) { firstBind(); }
+        @Override public void setSaveFromParentEnabled(boolean enabled) {
+            firstBind();
+            saveFromParent = enabled;
+        }
+        @Override public void setImportantForAutofill(int mode) { firstBind(); }
+        @Override public void setAutofillHints(String[] hints) { firstBind(); }
+        @Override public void setInputType(int inputType) { firstBind(); }
+        @Override public void setImeOptions(int imeOptions) { firstBind(); }
+        @Override public void clearText() {
+            firstBind();
+            text = "";
+        }
+        @Override public void clearFocus() { firstBind(); }
+    }
+
+    private static final class FakeGuardContainer
+            implements WebhookSecretEditorGuard.ContainerPort {
+        @Override public void setSaveFromParentEnabled(boolean enabled) { }
+        @Override public void setImportantForAutofill(int mode) { }
+    }
+
     // ------------------------------------------------------------- fixtures
 
     private static final class Fixture {
         final FakeRepository repo = new FakeRepository();
         final FakeSession session = new FakeSession();
         final MyBotsViewModel vm;
-        final FakeSecretEditor secret = new FakeSecretEditor();
+        @Nullable final FakeSecretEditor secret;
+        final BotManageFragment.SecretEditorSession secretSession;
         final Controller controller;
         FreshTokenEvent tokenEvent;
         FreshTokenEvent.Scope tokenScope;
         int receipts;
 
         Fixture() {
+            this(new FakeSecretEditor());
+        }
+
+        Fixture(BotManageFragment.SecretEditorSession secretSession) {
+            this.secret = secretSession instanceof FakeSecretEditor fake ? fake : null;
+            this.secretSession = secretSession;
             vm = new MyBotsViewModel(repo, session, Runnable::run);
-            controller = new Controller(vm, secret, (event, scope) -> {
+            controller = new Controller(vm, secretSession, (event, scope) -> {
                 receipts++;
                 tokenEvent = event;
                 tokenScope = scope;
@@ -641,7 +772,12 @@ public final class BotOwnerUiActionsTest {
     }
 
     private static Fixture loadedDetail(OwnerBotDto detail) {
-        Fixture f = new Fixture();
+        return loadedDetail(detail, new FakeSecretEditor());
+    }
+
+    private static Fixture loadedDetail(OwnerBotDto detail,
+                                        BotManageFragment.SecretEditorSession secretSession) {
+        Fixture f = new Fixture(secretSession);
         f.controller.update(f.state());
         f.repo.lists.get(0).success(new OwnerBotPageDto(List.of(detail), null));
         f.sync();
