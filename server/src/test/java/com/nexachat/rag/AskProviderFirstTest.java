@@ -911,6 +911,19 @@ class AskProviderFirstTest {
         assertThat(RagProviderFirstGrounding.grounded(
                 new RagLlmAnswer("Cuộc họp lúc 8:00.", List.of(eveningId)),
                 Map.of(eveningId, evening), "Mấy giờ họp?")).isFalse();
+
+        UUID pmId = UUID.randomUUID();
+        RagMessage pm = new RagMessage(pmId, conversationId, 36, peerId, "B",
+                "Cuộc họp bắt đầu lúc 9 PM. Có 2 người tham gia.", Instant.parse("2026-12-19T10:06:00Z"), null, null);
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Bắt đầu lúc 21:00.", List.of(pmId)),
+                Map.of(pmId, pm), "Mấy giờ?")).isTrue();
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Bắt đầu lúc 9:00.", List.of(pmId)),
+                Map.of(pmId, pm), "Mấy giờ?")).isFalse();
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Có 2 người tham gia lúc 2:00.", List.of(pmId)),
+                Map.of(pmId, pm), "Mấy giờ?")).isFalse();
     }
 
     @Test

@@ -41,9 +41,11 @@ final class RagProviderFirstGrounding {
             "(?:(?<![\\p{L}\\p{N}])(?<leadingPeriod>" + VIETNAMESE_PERIOD + ")"
                     + "\\s+(?:(?:nay|qua|mai|nữa|nua)\\s+)?(?:lúc\\s+|luc\\s+)?)?"
                     + "(?<![\\p{L}\\p{N}:])(?<hour>\\d{1,2})"
-                    + "(?:\\s*[:hH]\\s*(?<minutesColon>\\d{1,2})?"
+                    + "(?:"
+                    + "\\s*[:hH]\\s*(?<minutesColon>\\d{1,2})?"
                     + "|\\s*(?:giờ|gio)\\s*(?:(?<minutesWord>\\d{1,2})(?!\\d))?"
-                    + ")?"
+                    + "|(?=\\s*(?:" + VIETNAMESE_PERIOD + ")(?![\\p{L}\\p{N}]))"
+                    + ")"
                     + "(?:\\s*(?<period>" + VIETNAMESE_PERIOD + "))?"
                     + "(?![\\p{L}\\p{N}])";
     private static final Pattern CLOCK = Pattern.compile("(?iu)" + CLOCK_TIME);
