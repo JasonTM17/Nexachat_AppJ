@@ -83,6 +83,8 @@ final class ChatComposer {
     private int lastChangeStart = -1;
     private int lastChangeBefore;
     private int lastChangeCount;
+    @Nullable private Runnable composerChangedListener;
+    @Nullable private java.util.function.BooleanSupplier slashListFocusHandler;
 
     ChatComposer(Fragment fragment, FragmentChatBinding binding, ChatViewModel viewModel,
             InboxViewModel inboxViewModel, ChatFeedback feedback, Supplier<ChatViewModel.UiState> currentState,
@@ -110,6 +112,14 @@ final class ChatComposer {
 
     void dismissMentions() {
         if (mentionPicker != null) mentionPicker.dismiss();
+    }
+
+    void setOnComposerChanged(@Nullable Runnable listener) {
+        composerChangedListener = listener;
+    }
+
+    void setSlashListFocusHandler(@Nullable java.util.function.BooleanSupplier handler) {
+        slashListFocusHandler = handler;
     }
 
     void refreshMentions() {
@@ -210,6 +220,11 @@ final class ChatComposer {
             return false;
         });
         binding.composerBar.messageInput.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                    && slashListFocusHandler != null && slashListFocusHandler.getAsBoolean()) {
+                return true;
+            }
             if (keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                     && event.getAction() == android.view.KeyEvent.ACTION_DOWN
                     && mentionPicker != null) {
@@ -465,6 +480,37 @@ final class ChatComposer {
         InboxUiState inbox = inboxViewModel == null ? null : inboxViewModel.getUiState().getValue();
         mentionPicker.update(text, selectionStart, currentState.get().isGroup(), members.get(),
                 inbox == null ? null : inbox.getCurrentUserId(), currentMentionDraft());
+        if (composerChangedListener != null) composerChangedListener.run();
+    }
+
+    /**
+     * Replaces the composer range selected by a slash-command suggestion.
+     * Mirrors mention insertion: the TextWatcher draft bookkeeping is bypassed
+     * while the explicit replacement text, caret and mention offsets are
+     * written together so mention spans attached to the same draft range stay
+     * consistent with the new text.
+     */
+    boolean insertSlashCommand(com.nexachat.feature.bot.SlashCommandRules.Insertion insertion) {
+        if (binding == null || insertion == null) return false;
+        MentionDraft next = composerMentionDraft.afterEdit(insertion.getReplacementStart(),
+                insertion.getReplacementEnd() - insertion.getReplacementStart(),
+                insertion.getReplacementLength(), insertion.getText());
+        settingDraft = true;
+        try {
+            binding.composerBar.messageInput.setText(insertion.getText());
+            binding.composerBar.messageInput.setSelection(insertion.getCaretPosition());
+        } finally {
+            settingDraft = false;
+        }
+        lastMentionSpanKey = null;
+        composerMentionDraft = next;
+        viewModel.onComposerDraftChange(next);
+        applyMentionSpans(binding.composerBar.messageInput, next);
+        binding.composerBar.messageInput.requestFocus();
+        if (mentionPicker != null) mentionPicker.dismiss();
+        updateComposerButtons(true);
+        refreshEmojiShortcutSuggestion();
+        return true;
     }
 
     private void insertMention(MentionPickerRules.Suggestion suggestion) {

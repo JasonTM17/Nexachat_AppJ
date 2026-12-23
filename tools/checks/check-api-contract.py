@@ -36,13 +36,14 @@ MAPPING_ANNOTATIONS = {
 }
 
 STRING_LITERAL = re.compile(r'"((?:[^"\\]|\\.)*)"')
+STRING_CONSTANT = re.compile(r'\bstatic\s+final\s+String\s+(\w+)\s*=\s*"((?:[^"\\]|\\.)*)"\s*;')
 ANNOTATION = re.compile(
     r"@(RequestMapping|GetMapping|PostMapping|PutMapping|PatchMapping|DeleteMapping)\b"
 )
 REQUEST_METHOD = re.compile(r"RequestMethod\.([A-Z]+)")
 CLASS_DECL = re.compile(r"\b(?:public\s+)?(?:final\s+)?class\s+\w+")
 DOC_ROUTE = re.compile(
-    r"`?\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+"
+    r"`?\b(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|TRACE)\s+"
     r"(/api/v1/[A-Za-z0-9_./{}*:-]*|/api/social/v1/[A-Za-z0-9_./{}*:-]*"
     r"|/actuator[A-Za-z0-9_./{}*:-]*"
     r"|/ws[A-Za-z0-9_./{}*:-]*"
@@ -75,17 +76,24 @@ def annotation_arguments(source: str, start: int) -> str:
     return ""
 
 
-def annotation_paths(arguments: str) -> list[str]:
+def annotation_paths(arguments: str, constants: dict[str, str] | None = None) -> list[str]:
     """Extract mapping paths from an annotation argument string.
 
-    Handles positional paths, ``value = ...``/``path = ...``, and string arrays.
-    Non-path arguments (``method``, ``consumes``, ``produces``, ``params``,
-    ``headers``) contain no ``/``-prefixed literal and are ignored.
+    Handles positional paths, ``value = ...``/``path = ...``, string arrays and
+    same-file ``static final String`` constants. Non-path arguments
+    (``method``, ``consumes``, ``produces``, ``params``, ``headers``) contain no
+    ``/``-prefixed literal or constant and are ignored.
     """
     paths: list[str] = []
     for literal in STRING_LITERAL.findall(arguments):
         if literal.startswith("/"):
             paths.append(literal)
+    if constants:
+        without_strings = STRING_LITERAL.sub("", arguments)
+        for identifier in re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", without_strings):
+            value = constants.get(identifier)
+            if value is not None and value.startswith("/") and value not in paths:
+                paths.append(value)
     return paths
 
 
@@ -103,12 +111,14 @@ def controller_routes(root: Path) -> set[tuple[str, str]]:
         if "@RestController" not in source and "@Controller" not in source:
             continue
 
+        constants = dict(STRING_CONSTANT.findall(source))
         class_match = CLASS_DECL.search(source)
         class_body = source[: class_match.start()] if class_match else source
         prefixes: list[str] = []
         for match in ANNOTATION.finditer(class_body):
             if match.group(1) == "RequestMapping":
-                prefixes.extend(annotation_paths(annotation_arguments(source, match.end())))
+                prefixes.extend(annotation_paths(
+                    annotation_arguments(source, match.end()), constants))
         if not prefixes:
             prefixes = [""]
 
@@ -121,7 +131,7 @@ def controller_routes(root: Path) -> set[tuple[str, str]]:
                 methods = tuple(m.group(1) for m in REQUEST_METHOD.finditer(arguments))
             else:
                 methods = MAPPING_ANNOTATIONS[name]
-            paths = annotation_paths(arguments)
+            paths = annotation_paths(arguments, constants)
             method_mappings.append((methods or ("ANY",), paths))
 
         for methods, paths in method_mappings:
@@ -189,6 +199,18 @@ class ApiContractCheckerSelfTest(unittest.TestCase):
                 """,
                 encoding="utf-8",
             )
+            (controller_dir / "ConstantPathController.java").write_text(
+                """
+                @RestController
+                public class ConstantPathController {
+                    static final String PATH = "/api/v1/internal/constant";
+
+                    @PostMapping(value = PATH, consumes = "application/json")
+                    public void publish() {}
+                }
+                """,
+                encoding="utf-8",
+            )
 
             self.assertEqual(
                 {
@@ -199,6 +221,7 @@ class ApiContractCheckerSelfTest(unittest.TestCase):
                     ("DELETE", "/api/v1/widgets/{}/archive"),
                     ("DELETE", "/api/v1/gadgets/{}/archive"),
                     ("PUT", "/api/v1/widgets/{}"),
+                    ("POST", "/api/v1/internal/constant"),
                 },
                 controller_routes(root),
             )

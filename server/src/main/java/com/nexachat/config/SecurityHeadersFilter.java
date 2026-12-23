@@ -22,10 +22,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *   <li>{@code X-Frame-Options: DENY} — no endpoint is meant to be framed.</li>
  *   <li>{@code Referrer-Policy: no-referrer} — the API never needs to leak its
  *       URLs to third parties.</li>
- *   <li>{@code Cache-Control: no-store} on {@code /api/v1/auth/**} and
- *       {@code /api/v1/admin/**} - credential responses and staff-only admin
- *       data (PII, report evidence, audit IPs, plaintext reveal) must never be
- *       written to a shared or browser cache.</li>
+ *   <li>{@code Cache-Control: no-store} on {@code /api/v1/auth/**},
+ *       {@code /api/v1/bots/me}, {@code /api/v1/bot-api} and
+ *       {@code /api/v1/admin/**} - credential, owner-token and staff-only admin
+ *       responses (and their failures) must never be written to any cache.</li>
  *   <li>{@code Content-Security-Policy: default-src 'none'; sandbox} on every
  *       untrusted media-content route (raw files, feed/social images and videos,
  *       notes images, attachment content) — stored user bytes are never allowed
@@ -33,8 +33,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * </ul>
  *
  * <p>Registered after Spring Security's {@code HeaderWriterFilter} so the
- * auth-only cache policy can replace the global cache header. The bean is also
- * auto-registered as a plain servlet filter; {@link OncePerRequestFilter}'s
+ * sensitive-route cache policy can replace the global cache header. The bean is
+ * also auto-registered as a plain servlet filter; {@link OncePerRequestFilter}'s
  * already-filtered guard makes that second registration a no-op, and the
  * in-chain execution is the one that runs before the response is committed.
  */
@@ -56,6 +56,8 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
     }
 
     private static final String AUTH_PREFIX = "/api/v1/auth/";
+    private static final String BOT_OWNER_PREFIX = "/api/v1/bots/me";
+    private static final String BOT_API_PREFIX = "/api/v1/bot-api";
     private static final String ADMIN_PREFIX = "/api/v1/admin/";
     private static final String SOCIAL_SESSION_PREFIX = "/api/social/v1/session/";
     private static final Pattern SLASH_RUN = Pattern.compile("/+");
@@ -77,7 +79,9 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
             }
         }
         if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(ADMIN_PREFIX)
-                || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
+                || uri.startsWith(SOCIAL_SESSION_PREFIX)
+                || uri.equals(BOT_OWNER_PREFIX) || uri.startsWith(BOT_OWNER_PREFIX + "/")
+                || uri.equals(BOT_API_PREFIX) || uri.startsWith(BOT_API_PREFIX + "/"))) {
             response.setHeader("Cache-Control", "no-store");
         }
         if (uri != null && isUntrustedMediaContentUri(uri)) {

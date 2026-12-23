@@ -74,6 +74,9 @@ public class TokenService {
         }
         // issueSession may have loaded this managed user before acquiring the owner lock.
         entityManager.refresh(lockedUser, LockModeType.PESSIMISTIC_WRITE);
+        if (lockedUser.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         Instant now = databaseTime();
         String raw = generateOpaqueToken();
         refreshTokenRepository.save(RefreshToken.issue(
@@ -99,6 +102,10 @@ public class TokenService {
         }
         if (user.getDeletedAt() != null) {
             throw RefreshTokenException.invalid(userId);
+        }
+        if (user.isBot()) {
+            // BOT identities hold no human refresh family; reject without touching one.
+            throw RefreshTokenException.invalid(null);
         }
         // No token entity is read before the owner lock; this query sees current row state.
         RefreshToken predecessor = refreshTokenRepository.findByTokenHashForUpdate(predecessorHash)

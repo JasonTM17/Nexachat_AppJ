@@ -78,15 +78,16 @@ public class UserBlockService {
         if (userId.equals(targetId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Cannot block yourself");
         }
+        // Both block writers serialize on the sorted user parents FOR NO KEY
+        // UPDATE. Readers (source admission, publication, reply guards) hold
+        // FOR SHARE on those parents, so a committed block cannot interleave
+        // with a concurrent eligibility snapshot. FOR KEY SHARE alone does not
+        // conflict with FOR SHARE and is insufficient for this fence.
+        userRepository.lockForNoKeyUpdateSorted(List.of(userId, targetId));
+        ActiveUserSupport.requireHumanAccount(userRepository, userId);
         User target = userRepository.findById(targetId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (target.getDeletedAt() != null) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
-        // The user_blocks FK checks take key-share on both user parents; take
-        // them explicitly in UUID order so a concurrent block in the reverse
-        // direction cannot complete a lock cycle (user -> user order).
-        userRepository.lockForKeyShareSorted(List.of(userId, targetId));
+        ActiveUserSupport.assertActiveHuman(target);
         int inserted = blockRepository.insertIgnoringConflict(userId, targetId);
         if (inserted == 1) {
             evictStompSnapshotsAfterCommit();
@@ -100,6 +101,11 @@ public class UserBlockService {
     /** Removes the block edge; idempotent on a missing edge. */
     @Transactional
     public void unblock(UUID userId, UUID targetId) {
+        // The same sorted NO KEY UPDATE parent fence as block, before kind
+        // validation, so unblock conflicts with every FOR SHARE reader too.
+        userRepository.lockForNoKeyUpdateSorted(List.of(userId, targetId));
+        ActiveUserSupport.requireHumanAccount(userRepository, userId);
+        ActiveUserSupport.requireHumanAccount(userRepository, targetId);
         int removed = blockRepository.deleteOne(userId, targetId);
         if (removed == 1) {
             evictStompSnapshotsAfterCommit();

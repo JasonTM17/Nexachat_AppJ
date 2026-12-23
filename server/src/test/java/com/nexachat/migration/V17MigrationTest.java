@@ -81,7 +81,7 @@ class V17MigrationTest {
                  Statement statement = connection.createStatement()) {
                 assertThat(tableExists(statement, "message_mentions")).isTrue();
                 assertThat(columnExists(statement, "messages", "mention_all")).isTrue();
-                assertThat(count(statement, "users")).isEqualTo(3);
+                assertThat(count(statement, "users WHERE account_kind = 'HUMAN'")).isEqualTo(3);
                 assertThat(count(statement, "conversations")).isEqualTo(2);
                 assertThat(count(statement, "messages")).isEqualTo(1);
                 assertThat(singleBoolean(statement,

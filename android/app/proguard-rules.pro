@@ -117,6 +117,22 @@
 -keep class com.nexachat.feature.activity.ActivityDto { *; }
 -keep class com.nexachat.feature.activity.ActivityDto$* { *; }
 -keep class com.nexachat.feature.streak.StreakDto { *; }
+# Bot and BotFather wire beans: Moshi binds these by field name.
+-keep class com.nexachat.feature.bot.BotDto { *; }
+-keep class com.nexachat.feature.bot.BotDto$Command { *; }
+-keep class com.nexachat.feature.bot.BotPageDto { *; }
+-keep class com.nexachat.feature.bot.ConversationBotsDto { *; }
+-keep class com.nexachat.feature.bot.owner.FreshBotCredentialDto { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CreateBotRequest { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$PatchBotRequest { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandRequest { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandsRequest { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$WebhookRequest { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandDto { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$DeliveryDto { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$OwnerBotDto { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$OwnerBotPageDto { *; }
+-keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandsDto { *; }
 -keep class com.nexachat.call.core.CallFrameCodec$* { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;

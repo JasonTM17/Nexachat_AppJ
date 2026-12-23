@@ -42,6 +42,9 @@ public class DeviceTokenService {
 
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (user.isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
 
         Optional<UserDeviceToken> existing = tokenRepository.findByUserIdAndToken(userId, cleanToken);
         UserDeviceToken tokenEntity;
@@ -82,6 +85,9 @@ public class DeviceTokenService {
     public void unregisterToken(UUID userId, String token) {
         if (token == null || token.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "token is required");
+        }
+        if (userRepository.findById(userId).map(User::isBot).orElse(false)) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         tokenRepository.deleteByUserIdAndToken(userId, token.strip());
         log.info("Unregistered device token for user {}", userId);

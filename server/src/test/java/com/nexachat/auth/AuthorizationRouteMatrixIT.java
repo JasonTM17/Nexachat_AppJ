@@ -82,6 +82,12 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.auth.AuthFlowIT", "protectedEndpointRequiresBearer"),
                     test("com.nexachat.contact.ContactConversationIT", "contactsLifecycle"),
                     test("com.nexachat.contact.ContactConversationIT", "nonOwnerCannotPatchAnotherUsersContactAlias"))),
+            Map.entry("authenticated_bots", roleScenario("AUTHENTICATED",
+                    "anonymous=401; valid user reaches bot catalog/owner/conversation handlers; ownership and group-admin/member scope are enforced inside the bot services",
+                    "registered user plus bot catalog, owner and per-conversation installation routes",
+                    test("com.nexachat.bot.BotFlowIT", "catalogIsAuthenticatedAndMetadataMatchesRouting"),
+                    test("com.nexachat.bot.BotFlowIT", "groupManagementRequiresCurrentAdminAndMembership"),
+                    test("com.nexachat.bot.BotFlowIT", "installationAndRemovalAreIdempotentWithoutChangingDirectRoster"))),
             Map.entry("authenticated_friends", roleScenario("AUTHENTICATED",
                     "anonymous=401, only recipient may accept or decline, only sender may cancel",
                     "requester, recipient and unrelated account",
@@ -180,6 +186,11 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     test("com.nexachat.auth.AccountRecoveryFlowTest", "unknownDeletionConfirmationHasOneGenericCodeError"),
                     test("com.nexachat.auth.AccountRecoveryFlowTest", "publicPasswordResetRequestAlwaysReturnsAnEmptyAcceptedResponse"),
                     test("com.nexachat.auth.AccountRecoveryFlowTest", "unknownPasswordResetConfirmationHasOneGenericCodeError"))),
+            Map.entry("bot_api_token", roleScenario("BOT_API_TOKEN",
+                    "bot API routes require exactly one X-NexaChat-Bot-Token header; missing, invalid or duplicate credentials=401 BOT_TOKEN_INVALID; human JWT authority is never installed; TRACE is rejected with 400 by the HTTP firewall before dispatch",
+                    "isolated bot-token filter probes for valid, missing, duplicate and oversized credentials",
+                    test("com.nexachat.bot.BotTokenSecurityTest", "missingAndInvalidTokensShareGeneric401AndNeverReachController"),
+                    test("com.nexachat.bot.BotTokenSecurityTest", "validHeaderAdmitsIsolatedBotPrincipalWithCurrentGeneration"))),
             Map.entry("reminder_creator_or_admin", roleScenario("REMINDER_CREATOR_OR_ADMIN",
                     "reminder creator or group admin=allowed; another member=403",
                     "reminder creator, promoted admin, and another member",
@@ -349,7 +360,20 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
         for (Route route : routes) {
             var result = mockMvc.perform(requestFor(route));
-            if (route.requiresAuthentication()) {
+            if (route.policy().equals("BOT_API_TOKEN")) {
+                var response = result.andReturn().getResponse();
+                if (route.method().equals("TRACE")) {
+                    // Spring Security's StrictHttpFirewall rejects TRACE before the bot chain.
+                    assertThat(response.getStatus())
+                            .as("TRACE is rejected by the HTTP firewall: " + route).isEqualTo(400);
+                } else {
+                    assertThat(response.getStatus())
+                            .as("bot API route requires its bot token: " + route).isEqualTo(401);
+                    JsonNode body = objectMapper.readTree(response.getContentAsString());
+                    assertThat(body.path("ok").asBoolean()).isFalse();
+                    assertThat(body.path("code").asText()).isEqualTo("BOT_TOKEN_INVALID");
+                }
+            } else if (route.requiresAuthentication()) {
                 assertResponse(result.andReturn(), route, 401, ApiErrorCode.UNAUTHORIZED.getCode());
             } else {
                 String content = result.andReturn().getResponse().getContentAsString();
@@ -488,7 +512,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         List<Route> routes = readMatrix();
         Set<String> expectedProbeIds = routes.stream()
                 .filter(route -> !Set.of("AUTHENTICATED", "PUBLIC_AUTH", "OPERATOR_ADMIN",
-                        "ADMIN_STAFF")
+                        "ADMIN_STAFF", "BOT_API_TOKEN")
                         .contains(route.policy()))
                 .map(Route::probeId)
                 .collect(Collectors.toSet());
@@ -1102,6 +1126,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 .replace("{scheduledId}", fixtures.scheduledId().toString())
                 .replace("{requestId}", fixtures.requestId().toString())
                 .replace("{token}", fixtures.inviteToken())
+                .replace("{username}", "helper_bot")
                 .replace("{emoji}", PROBE_REACTION_EMOJI);
         return path;
     }
@@ -1457,7 +1482,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     private record Route(String method, String path, String policy, String roleScenario, String probeId) {
         private boolean requiresAuthentication() {
-            return !policy.equals("PUBLIC_AUTH");
+            return !policy.equals("PUBLIC_AUTH") && !policy.equals("BOT_API_TOKEN");
         }
     }
 

@@ -87,7 +87,7 @@ final class ChatMenuPolicy {
         ASK, SUMMARY, MUTE, ARCHIVE, SETTINGS, SHARED_MEDIA, GROUP_BOARD, PIN,
         ASSIGN_LABEL, SEARCH, INFO, ENCRYPTION, BLOCK_PEER, UNBLOCK_PEER, REPORT,
         STARRED, DISAPPEARING, VIDEO_CALL, SCHEDULED, SCHEDULE_DRAFT, COLOR, WALLPAPER, GROUP_AVATAR,
-        REMOVE_LOCAL, RESTORE_LOCAL
+        REMOVE_LOCAL, RESTORE_LOCAL, BOTS
     }
 
     enum LocalInbox { UNAVAILABLE, VISIBLE, HIDDEN }
@@ -165,6 +165,7 @@ final class ChatMenuPolicy {
         items.add(new Item(pinLabelRes(flags), Action.PIN));
         items.add(new Item(R.string.conversation_settings_title, Action.SETTINGS));
         items.add(new Item(R.string.label_assign_menu, Action.ASSIGN_LABEL));
+        items.add(new Item(R.string.bot_title, Action.BOTS));
         items.add(new Item(R.string.archive_title, Action.SHARED_MEDIA));
         items.add(new Item(R.string.starred_messages_title, Action.STARRED));
         items.add(new Item(flags.group ? R.string.group_board_title : R.string.group_board_tab_reminders,

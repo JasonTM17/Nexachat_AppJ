@@ -76,9 +76,7 @@ public class UserService {
     public User getById(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (user.getDeletedAt() != null) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
+        ActiveUserSupport.assertActiveHuman(user);
         return user;
     }
 
@@ -231,6 +229,7 @@ public class UserService {
      */
     @Transactional(readOnly = true)
     public List<UserResponse> search(UUID callerId, String phone, String email, String q) {
+        ActiveUserSupport.requireHumanAccount(userRepository, callerId);
         boolean hasPhone = phone != null && !phone.isBlank();
         boolean hasEmail = email != null && !email.isBlank();
         boolean hasQ = q != null && !q.isBlank();
@@ -250,6 +249,7 @@ public class UserService {
             }
             return userRepository.findByPhoneAndDeletedAtIsNull(e164)
                     .filter(user -> !user.getId().equals(callerId))
+                    .filter(user -> !user.isBot())
                     .map(user -> List.of(scrubBlocked(UserResponse.from(user), callerId, user.getId())))
                     .orElseGet(List::of);
         }
@@ -258,6 +258,7 @@ public class UserService {
             String normalized = EmailOtpService.normalizeEmail(email);
             return userRepository.findActiveByVerifiedEmail(normalized)
                     .filter(user -> !user.getId().equals(callerId))
+                    .filter(user -> !user.isBot())
                     .map(user -> {
                         // Email and name search follow the mutual contact rule.
                         boolean contact = contactRepository
@@ -271,7 +272,9 @@ public class UserService {
 
         String escaped = escapeLike(q.trim());
         List<User> matches = userRepository.searchByDisplayNamePrefix(
-                escaped, callerId, PageRequest.of(0, SEARCH_LIMIT));
+                        escaped, callerId, PageRequest.of(0, SEARCH_LIMIT)).stream()
+                .filter(user -> user != null && !user.isBot() && user.getDeletedAt() == null)
+                .toList();
         if (matches.isEmpty()) {
             return List.of();
         }

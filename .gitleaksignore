@@ -5,3 +5,12 @@
 8f94a511ebe7d92070f0ec57c99cc6fb0a886c4d:server/src/test/java/com/nexachat/bot/BotWebhookControlIT.java:generic-api-key:79
 3f1e91b21b7d31544bcbbb161d5d2f0f6a7dd638:server/src/test/java/com/nexachat/bot/delivery/WebhookSecretCipherTest.java:generic-api-key:22
 3dcd3696bff529024088cc46480547a86e6393b5:server/src/test/java/com/nexachat/bot/delivery/PinnedWebhookTransportTest.java:generic-api-key:64
+
+# Synthetic webhook fixtures use fixed fake secrets in unit/integration tests; keep the
+# staged-file fingerprints alongside the historical commit fingerprints.
+server/src/test/java/com/nexachat/bot/BotWebhookConcurrencyIT.java:generic-api-key:41
+server/src/test/java/com/nexachat/bot/BotWebhookConcurrencyIT.java:generic-api-key:42
+server/src/test/java/com/nexachat/bot/BotWebhookControlIT.java:generic-api-key:78
+server/src/test/java/com/nexachat/bot/BotWebhookControlIT.java:generic-api-key:79
+server/src/test/java/com/nexachat/bot/delivery/WebhookSecretCipherTest.java:generic-api-key:22
+server/src/test/java/com/nexachat/bot/delivery/PinnedWebhookTransportTest.java:generic-api-key:64

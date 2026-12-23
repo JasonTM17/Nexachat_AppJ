@@ -81,7 +81,7 @@ class MessageControllerValidationTest {
 
     @Test
     void fortyEnvelopesReachTheServiceOverRest() throws Exception {
-        when(messageService.send(eq(userId), eq(conversationId), any()))
+        when(messageService.sendStrictAdmission(eq(userId), eq(conversationId), any()))
                 .thenReturn(new MessageService.SendResult(null, true));
 
         mockMvc.perform(post("/api/v1/conversations/{id}/messages", conversationId)
@@ -91,7 +91,7 @@ class MessageControllerValidationTest {
 
         ArgumentCaptor<com.nexachat.message.dto.SendMessageRequest> captor =
                 ArgumentCaptor.forClass(com.nexachat.message.dto.SendMessageRequest.class);
-        verify(messageService).send(eq(userId), eq(conversationId), captor.capture());
+        verify(messageService).sendStrictAdmission(eq(userId), eq(conversationId), captor.capture());
         assertThat(captor.getValue().e2eeEnvelopes()).hasSize(40);
     }
 

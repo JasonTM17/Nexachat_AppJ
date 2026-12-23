@@ -142,7 +142,7 @@ public class AccountDeletionService {
         final String verifiedHash = executeInTx(() -> {
             User snapshot = userRepository.findById(userId)
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-            if (snapshot.getDeletedAt() != null) {
+            if (snapshot.getDeletedAt() != null || snapshot.isBot()) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
             return snapshot.hasPassword() ? snapshot.getPasswordHash() : null;
@@ -161,7 +161,7 @@ public class AccountDeletionService {
             Integer activeAdmins = lockAdminSetIfTargetIsAdmin(userId);
             User user = userRepository.findByIdForUpdate(userId)
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-            if (user.getDeletedAt() != null) {
+            if (user.getDeletedAt() != null || user.isBot()) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
             if (user.hasPassword()) {
@@ -216,7 +216,7 @@ public class AccountDeletionService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE,
                         "Code is invalid or expired"));
-        if (user.getDeletedAt() != null || !user.hasVerifiedEmail()) {
+        if (user.getDeletedAt() != null || user.isBot() || !user.hasVerifiedEmail()) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
         requireNotLastActiveAdmin(user, activeAdmins);

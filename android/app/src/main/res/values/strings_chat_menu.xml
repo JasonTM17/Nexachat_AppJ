@@ -44,4 +44,5 @@
     <string name="chat_menu_desc_group_avatar">Update the group photo</string>
     <string name="chat_menu_desc_remove_local">Hide this chat on this device</string>
     <string name="chat_menu_desc_restore_local">Show this chat in your inbox again</string>
+    <string name="chat_menu_desc_bots">Enable bots and use their commands</string>
 </resources>

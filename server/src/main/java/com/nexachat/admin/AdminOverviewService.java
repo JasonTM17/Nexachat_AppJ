@@ -161,15 +161,18 @@ public class AdminOverviewService {
     private Kpis kpis() {
         long registrationsToday = scalar(
                 "SELECT count(*) FROM users"
-                        + " WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')"
+                        + " WHERE account_kind = 'HUMAN'"
+                        + " AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')"
                         + " AT TIME ZONE 'UTC'");
         long dau = scalar("""
                 SELECT count(*) FROM users
-                WHERE deleted_at IS NULL AND last_seen_at >= now() - interval '24 hours'
+                WHERE account_kind = 'HUMAN'
+                  AND deleted_at IS NULL AND last_seen_at >= now() - interval '24 hours'
                 """);
         long wau = scalar("""
                 SELECT count(*) FROM users
-                WHERE deleted_at IS NULL AND last_seen_at >= now() - interval '7 days'
+                WHERE account_kind = 'HUMAN'
+                  AND deleted_at IS NULL AND last_seen_at >= now() - interval '7 days'
                 """);
         long messagesToday = scalar(
                 "SELECT count(*) FROM messages"
@@ -315,7 +318,8 @@ public class AdminOverviewService {
                         ), regs AS (
                             SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n
                             FROM users
-                            WHERE created_at >= (?::date::timestamp AT TIME ZONE 'UTC') GROUP BY 1
+                            WHERE account_kind = 'HUMAN'
+                              AND created_at >= (?::date::timestamp AT TIME ZONE 'UTC') GROUP BY 1
                         ), msgs AS (
                             SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*) AS n
                             FROM messages

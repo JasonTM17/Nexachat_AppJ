@@ -126,6 +126,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final String ARG_ARCHIVE_JUMP_MESSAGE_ID = "archiveJumpMessageId";
     private static final String SAVED_SEARCH_OPEN = "chat_search_open";
     private static final String SAVED_SEARCH_QUERY = "chat_search_query";
+    private static final int BOT_SLASH_MAX_ROWS = 3;
     private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private ChatViewModel.UiState lastRenderedState;
     private FragmentChatBinding binding;
@@ -202,6 +203,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private boolean bubbleMode;
     private static final String SAVED_UNREAD_DISMISSED_SEQ = "unreadBannerDismissedForSeq";
     @Nullable private Long dismissedUnreadForSeq;
+    private com.nexachat.feature.bot.BotsViewModel botsViewModel;
+    private com.nexachat.feature.bot.SlashCommandAdapter slashAdapter;
+    private android.view.ViewTreeObserver.OnPreDrawListener botCaretListener;
+    private int lastBotCaret = -1;
+    private int lastBotVisibleHeight = -1;
+    private boolean lastBotEligible;
+    private long lastOwnerMetadataRevision = -1L;
     private List<GroupMember> groupMembers = List.of();
     @Nullable private String currentUserId;
     private boolean groupMembersRequested;
@@ -332,6 +340,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         configureList();
         configureToolbar();
         configureComposer();
+        configureBots();
         viewModel.getClipLinkToCopy().observe(getViewLifecycleOwner(), link -> {
             if (link == null) return;
             viewModel.onClipCopyPromptShown();
@@ -693,6 +702,166 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (composer != null) composer.onPickSticker();
     }
 
+    private void configureBots() {
+        botsViewModel = new ViewModelProvider(this).get(com.nexachat.feature.bot.BotsViewModel.class);
+        slashAdapter = new com.nexachat.feature.bot.SlashCommandAdapter(this::insertBotCommand);
+        if (composer != null) {
+            composer.setOnComposerChanged(this::refreshSlashPanel);
+            composer.setSlashListFocusHandler(() -> binding != null
+                    && binding.botSlashPanel.getVisibility() == View.VISIBLE
+                    && binding.botSlashList.getVisibility() == View.VISIBLE
+                    && slashAdapter != null && slashAdapter.focusFirst());
+        }
+        binding.botSlashList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        binding.botSlashList.setAdapter(slashAdapter);
+        binding.botSlashList.setNestedScrollingEnabled(false);
+        binding.botSlashList.setFocusable(false);
+        binding.openBotsButton.setOnClickListener(v -> showBots());
+        getChildFragmentManager().setFragmentResultListener(
+                com.nexachat.feature.bot.BotsBottomSheetFragment.RESULT, getViewLifecycleOwner(), (key, result) -> {
+                    if (binding == null || botsViewModel == null) return;
+                    com.nexachat.feature.bot.BotsViewModel.State latest = botsViewModel.getCurrentState();
+                    if (!conversationId.equals(result.getString(com.nexachat.feature.bot.BotsBottomSheetFragment.CONVERSATION))
+                            || latest.getSessionEpoch() != result.getLong(com.nexachat.feature.bot.BotsBottomSheetFragment.SESSION)
+                            || !conversationId.equals(latest.getConversationId()) || !latest.isAvailable()
+                            || latest.getConfirmed() == null) return;
+                    com.nexachat.feature.bot.BotDto bot = latest.getConfirmed().findBot(
+                            result.getString(com.nexachat.feature.bot.BotsBottomSheetFragment.USERNAME));
+                    String command = result.getString(com.nexachat.feature.bot.BotsBottomSheetFragment.COMMAND);
+                    if (bot == null || !bot.isInstalled() || command == null) return;
+                    for (com.nexachat.feature.bot.BotDto.Command definition : bot.getCommands()) {
+                        if (command.equalsIgnoreCase(definition.getCommand())) {
+                            com.nexachat.feature.bot.SlashCommandRules.Candidate candidate =
+                                    com.nexachat.feature.bot.SlashCommandRules.candidate(bot, definition);
+                            if (candidate != null) insertBotCommand(candidate);
+                            return;
+                        }
+                    }
+                });
+        botsViewModel.getUiState().observe(getViewLifecycleOwner(), ignored -> refreshSlashPanel());
+        // Owner profile/commands saves invalidate the current conversation metadata at most once.
+        com.nexachat.feature.bot.owner.MyBotsViewModel ownerBots =
+                new ViewModelProvider(requireActivity())
+                        .get(com.nexachat.feature.bot.owner.MyBotsViewModel.class);
+        lastOwnerMetadataRevision = ownerBots.getMetadataRevision();
+        ownerBots.getUiState().observe(getViewLifecycleOwner(), ownerState -> {
+            if (ownerState == null || botsViewModel == null) return;
+            long revision = ownerState.getMetadataRevision();
+            if (revision > lastOwnerMetadataRevision) {
+                lastOwnerMetadataRevision = revision;
+                botsViewModel.notifyOwnerMetadataChanged(ownerState.getMetadataChangedBotId());
+            }
+        });
+        botsViewModel.initialize(conversationId);
+        lastBotCaret = -1;
+        lastBotVisibleHeight = -1;
+        botCaretListener = () -> {
+            if (binding != null) {
+                int caret = binding.composerBar.messageInput.getSelectionStart();
+                android.graphics.Rect visible = new android.graphics.Rect();
+                binding.getRoot().getWindowVisibleDisplayFrame(visible);
+                boolean eligible = slashEligibility().isEligible();
+                boolean viewportChanged = visible.height() != lastBotVisibleHeight;
+                boolean eligibilityChanged = eligible != lastBotEligible;
+                lastBotVisibleHeight = visible.height();
+                lastBotEligible = eligible;
+                if (caret != lastBotCaret) {
+                    lastBotCaret = caret;
+                    if (composer != null) composer.refreshMentions();
+                    else refreshSlashPanel();
+                } else if (viewportChanged || eligibilityChanged) {
+                    refreshSlashPanel();
+                }
+            }
+            return true;
+        };
+        binding.composerBar.messageInput.getViewTreeObserver().addOnPreDrawListener(botCaretListener);
+    }
+
+    private void showBots() {
+        if (botsViewModel == null || conversationId.isBlank() || !isAdded()
+                || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(com.nexachat.feature.bot.BotsBottomSheetFragment.TAG) != null) return;
+        com.nexachat.feature.bot.BotsBottomSheetFragment.create(conversationId,
+                botsViewModel.getCurrentState().getSessionEpoch())
+                .show(getChildFragmentManager(), com.nexachat.feature.bot.BotsBottomSheetFragment.TAG);
+    }
+
+    private com.nexachat.feature.bot.SlashCommandRules.Eligibility slashEligibility() {
+        return new com.nexachat.feature.bot.SlashCommandRules.Eligibility(viewModel.isEditing(),
+                viewModel.isVoiceRecordingActive()
+                        || (binding != null
+                            && binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE),
+                state != null && !state.getPendingAttachments().isEmpty(), peerBlocked,
+                state != null && state.isE2eeEnabled());
+    }
+
+    private void refreshSlashPanel() {
+        if (binding == null || botsViewModel == null || slashAdapter == null) return;
+        String text = binding.composerBar.messageInput.getText() == null ? ""
+                : binding.composerBar.messageInput.getText().toString();
+        int caret = binding.composerBar.messageInput.getSelectionStart();
+        com.nexachat.feature.bot.BotsViewModel.State latest = botsViewModel.getCurrentState();
+        com.nexachat.feature.bot.SlashCommandRules.Eligibility eligibility = slashEligibility();
+        boolean query = com.nexachat.feature.bot.SlashCommandRules.isSlashQuery(text, caret, eligibility);
+        if (!query || !conversationId.equals(latest.getConversationId())
+                || (latest.getConfirmed() != null && !latest.isAvailable())) {
+            binding.botSlashPanel.setVisibility(View.GONE);
+            slashAdapter.submit(List.of());
+            return;
+        }
+        List<com.nexachat.feature.bot.SlashCommandRules.Candidate> candidates =
+                com.nexachat.feature.bot.SlashCommandRules.suggestions(text, caret, latest.getConfirmed(), eligibility);
+        slashAdapter.submit(candidates);
+        boolean empty = candidates.isEmpty();
+        binding.botSlashPanel.setVisibility(View.VISIBLE);
+        binding.botSlashList.setVisibility(empty ? View.GONE : View.VISIBLE);
+        binding.botSlashEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        binding.openBotsButton.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) {
+            int message = latest.getError() != null
+                    ? com.nexachat.feature.bot.BotsBottomSheetFragment.errorMessage(latest.getError())
+                    : latest.getConfirmed() == null ? R.string.bot_loading
+                    : latest.getConfirmed().getBots().stream().noneMatch(com.nexachat.feature.bot.BotDto::isInstalled)
+                    ? R.string.bot_none_installed : R.string.bot_no_matches;
+            binding.botSlashEmpty.setText(message);
+        } else {
+            int rowHeight = getResources().getDimensionPixelSize(R.dimen.list_item_min_height);
+            // Default three rows (192dp max at 64dp rows), shrinking to the current viewport/IME.
+            int desired = rowHeight * Math.min(BOT_SLASH_MAX_ROWS, candidates.size());
+            android.graphics.Rect visible = new android.graphics.Rect();
+            binding.getRoot().getWindowVisibleDisplayFrame(visible);
+            int usable = Math.max(1, visible.height());
+            int height = Math.min(desired, Math.max(1, usable / 3));
+            ViewGroup.LayoutParams params = binding.botSlashList.getLayoutParams();
+            if (params.height != height) { params.height = height; binding.botSlashList.setLayoutParams(params); }
+        }
+    }
+
+    private void insertBotCommand(@Nullable com.nexachat.feature.bot.SlashCommandRules.Candidate candidate) {
+        if (binding == null || candidate == null || botsViewModel == null || !slashEligibility().isEligible()) return;
+        com.nexachat.feature.bot.BotsViewModel.State latest = botsViewModel.getCurrentState();
+        if (!conversationId.equals(latest.getConversationId()) || !latest.isAvailable()) return;
+        com.nexachat.feature.bot.BotsViewModel.CommandSelection selection = botsViewModel.selectCommand(
+                conversationId, latest.getSessionEpoch(), candidate.getBotId(), candidate.getUsername(),
+                candidate.getCommand());
+        if (selection == null) return;
+        String text = binding.composerBar.messageInput.getText() == null ? ""
+                : binding.composerBar.messageInput.getText().toString();
+        com.nexachat.feature.bot.SlashCommandRules.Insertion insertion =
+                botsViewModel.insertSelected(text, selection, slashEligibility());
+        if (insertion == null || composer == null || !composer.insertSlashCommand(insertion)) {
+            feedback.showComposerSnackbar(R.string.bot_insert_failed);
+            return;
+        }
+        binding.botSlashPanel.setVisibility(View.GONE);
+        composer.dismissMentions();
+        android.view.inputmethod.InputMethodManager keyboard = (android.view.inputmethod.InputMethodManager)
+                requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE);
+        if (keyboard != null) keyboard.showSoftInput(binding.composerBar.messageInput,
+                android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+    }
+
     private int themeColor(int attribute) {
         android.util.TypedValue value = new android.util.TypedValue();
         if (requireContext().getTheme().resolveAttribute(attribute, value, true)) {
@@ -735,6 +904,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getPeerBlocked().observe(getViewLifecycleOwner(), next -> {
             peerBlocked = Boolean.TRUE.equals(next);
             renderPeerBlockBanner();
+            refreshSlashPanel();
         });
         viewModel.getSearchState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
@@ -1373,6 +1543,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             case ARCHIVE -> viewModel.setConversationArchived(!flags.archived);
             case PIN -> viewModel.setConversationPinned(flags.pinTarget());
             case SETTINGS -> showConversationSettings();
+            case BOTS -> showBots();
             case ASSIGN_LABEL -> {
                 if (!conversationId.isBlank()) LabelDialogFragment.show(requireActivity(), conversationId);
             }
@@ -2149,6 +2320,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         viewModel.refreshKeysetNotice();
         viewModel.refreshPeerBlocked();
+        // One coalesced metadata refetch per host resume; no per-keystroke slash network.
+        if (botsViewModel != null) botsViewModel.onHostResume();
         refreshE2eePolicy();
         // Return to the chat: re-sync the conversation row (peer avatar/name) through Room.
         if (inboxViewModel != null) {
@@ -2170,6 +2343,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onPause() {
+        if (botsViewModel != null) botsViewModel.onHostPause();
         if (voice != null && !requireActivity().isChangingConfigurations()) {
             // Backgrounding or answering a call must not leave tap-to-record running.
             voice.cancelForBackground();
@@ -2208,6 +2382,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         groupPhotos = null;
         streakRequested = false;
         lastActivitySignature = null;
+        if (binding != null) {
+            if (botCaretListener != null && binding.composerBar.messageInput.getViewTreeObserver().isAlive()) {
+                binding.composerBar.messageInput.getViewTreeObserver().removeOnPreDrawListener(botCaretListener);
+            }
+            binding.botSlashList.setAdapter(null);
+            getChildFragmentManager().clearFragmentResultListener(com.nexachat.feature.bot.BotsBottomSheetFragment.RESULT);
+            getChildFragmentManager().clearFragmentResult(com.nexachat.feature.bot.BotsBottomSheetFragment.RESULT);
+        }
+        botCaretListener = null;
+        slashAdapter = null;
+        lastBotCaret = -1;
+        lastBotVisibleHeight = -1;
+        lastBotEligible = false;
         if (attachments != null) attachments.detach();
         if (location != null) location.detach();
         if (voice != null) voice.detach(requireActivity().isChangingConfigurations());

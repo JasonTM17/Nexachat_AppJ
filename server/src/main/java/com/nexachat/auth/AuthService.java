@@ -262,7 +262,7 @@ public class AuthService {
             User foundUser = claimedEmail != null
                     ? userRepository.findActiveByVerifiedEmail(claimedEmail).orElse(null)
                     : userRepository.findByPhoneAndDeletedAtIsNull(claimedPhone).orElse(null);
-            if (foundUser == null) {
+            if (foundUser == null || foundUser.isBot()) {
                 return null;
             }
             return new LoginCandidate(
@@ -306,6 +306,9 @@ public class AuthService {
             }
             if (entityManager != null) {
                 entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+            }
+            if (user.isBot()) {
+                throw invalidCredentials();
             }
             boolean stillOwned = user.getDeletedAt() == null
                     && (claimedEmail == null
@@ -398,7 +401,7 @@ public class AuthService {
         var ownerState = new TransactionTemplate(
                 transactionManagerProvider.getObject()).execute(status ->
                 userRepository.findByIdForUpdate(rotation.userId())
-                        .map(user -> user.getDeletedAt() != null
+                        .map(user -> user.getDeletedAt() != null || user.isBot()
                                 ? OwnerState.DELETED
                                 : user.isSuspended() ? OwnerState.SUSPENDED : OwnerState.ACTIVE)
                         .orElse(OwnerState.DELETED));
@@ -468,7 +471,7 @@ public class AuthService {
         String existingHash = executeInTx(() -> {
             User user = userRepository.findById(userId)
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-            if (user.getDeletedAt() != null) {
+            if (user.getDeletedAt() != null || user.isBot()) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
             String hash = user.getPasswordHash();
@@ -491,7 +494,7 @@ public class AuthService {
             revocationFence.holdWriteUntilTransactionCompletion(userId);
             User user = userRepository.findByIdForUpdate(userId)
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-            if (user.getDeletedAt() != null) {
+            if (user.getDeletedAt() != null || user.isBot()) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
             if (!existingHash.equals(user.getPasswordHash())) {
@@ -548,6 +551,9 @@ public class AuthService {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         user.changePasswordHash(encodedPasswordHash);

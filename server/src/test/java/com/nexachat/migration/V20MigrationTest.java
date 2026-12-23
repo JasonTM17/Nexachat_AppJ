@@ -87,7 +87,7 @@ class V20MigrationTest {
                 assertThat(indexExists(statement, "idx_group_invite_bans_lookup")).isTrue();
 
                 // Existing rows survive the migration untouched
-                assertThat(countWhere(statement, "SELECT COUNT(*) FROM users")).isEqualTo(2L);
+                assertThat(countWhere(statement, "SELECT COUNT(*) FROM users WHERE account_kind = 'HUMAN'")).isEqualTo(2L);
                 assertThat(countWhere(statement, "SELECT COUNT(*) FROM conversations")).isEqualTo(1L);
                 assertThat(countWhere(statement, "SELECT COUNT(*) FROM messages")).isEqualTo(1L);
 

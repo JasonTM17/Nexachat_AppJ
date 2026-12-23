@@ -45,7 +45,7 @@ class V14MigrationTest {
                 assertThat(indexExists(statement, "idx_reminders_conv_active")).isTrue();
                 assertThat(indexExists(statement, "idx_reminders_fired")).isTrue();
 
-                assertThat(count(statement, "users")).isEqualTo(2);
+                assertThat(count(statement, "users WHERE account_kind = 'HUMAN'")).isEqualTo(2);
                 assertThat(count(statement, "conversations")).isEqualTo(1);
 
                 assertThatThrownBy(() -> insertReminder(statement, "YEARLY", "Title", null, null))

@@ -47,6 +47,7 @@ public class EmailRecoveryService {
     }
 
     public void requestVerification(UUID userId, String email, String password) {
+        otpService.requireHumanAccount(userId);
         // Step-up re-authentication runs synchronously, before any cooldown, budget,
         // OTP or mail work: an access token alone must not move the recovery address.
         String verifiedPasswordHash = otpService.requireEmailChangePassword(userId, password);
@@ -76,6 +77,7 @@ public class EmailRecoveryService {
 
     @Transactional
     public String verify(UUID userId, String code) {
+        otpService.requireHumanAccount(userId);
         enforceLimit("recovery-email-confirm|account|" + userId, ACCOUNT_CONFIRM_CAPACITY);
         boolean addressAllowed = otpService.activeVerificationEmail(userId)
                 .map(email -> consumeLimit("recovery-email-confirm|address|" + sha256Hex(email),
@@ -89,6 +91,7 @@ public class EmailRecoveryService {
     }
 
     public void remove(UUID userId, String currentPassword) {
+        otpService.requireHumanAccount(userId);
         otpService.removeEmail(userId, currentPassword);
     }
 
@@ -97,6 +100,7 @@ public class EmailRecoveryService {
      * Password accounts are refused before any limit or mail work.
      */
     public void requestDeletionCode(UUID userId) {
+        otpService.requireHumanAccount(userId);
         String email = otpService.passwordlessVerifiedEmail(userId);
         requireMailAvailable();
         otpService.requireSendCooldown(userId, OtpPurpose.DELETE_ACCOUNT);

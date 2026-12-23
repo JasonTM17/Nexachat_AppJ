@@ -71,7 +71,7 @@ class V15MigrationTest {
                 assertThat(indexExists(statement, "idx_poll_votes_poll_user")).isTrue();
 
                 // Existing chat rows survive the migration untouched.
-                assertThat(count(statement, "users")).isEqualTo(2);
+                assertThat(count(statement, "users WHERE account_kind = 'HUMAN'")).isEqualTo(2);
                 assertThat(count(statement, "conversations")).isEqualTo(1);
                 assertThat(count(statement, "messages")).isEqualTo(1);
 

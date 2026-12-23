@@ -5,6 +5,7 @@ import com.nexachat.admin.AdminProperties;
 import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.RateLimitService;
+import com.nexachat.bot.security.BotTokenAuthFilter;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.social.SocialSettingsService;
 import jakarta.servlet.Filter;
@@ -68,6 +69,8 @@ class SwaggerProdBlockedTest {
     private MockMvc mockMvc;
     @MockitoBean
     private RagStatsAuthorizationManager adminAuthorizationManager;
+    @MockitoBean
+    private BotTokenAuthFilter botTokenAuthFilter;
     @MockitoBean
     private JwtAuthFilter jwtAuthFilter;
     @MockitoBean

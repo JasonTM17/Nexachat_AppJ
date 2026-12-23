@@ -71,7 +71,7 @@ public class DirectConversationCreator {
     }
 
     private static User requireActiveUser(User user) {
-        if (user == null || user.getDeletedAt() != null) {
+        if (user == null || user.getDeletedAt() != null || user.isBot()) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         return user;

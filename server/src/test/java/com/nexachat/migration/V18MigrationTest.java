@@ -75,7 +75,7 @@ class V18MigrationTest {
                         "uq_conversation_labels_user_name_lower")).isTrue();
                 assertThat(indexExists(statement,
                         "idx_conversation_label_assignments_user_label_conversation")).isTrue();
-                assertThat(count(statement, "users")).isEqualTo(2);
+                assertThat(count(statement, "users WHERE account_kind = 'HUMAN'")).isEqualTo(2);
                 assertThat(count(statement, "conversations")).isEqualTo(1);
                 assertThat(count(statement, "conversation_members")).isEqualTo(2);
                 assertThat(count(statement, "messages")).isEqualTo(1);

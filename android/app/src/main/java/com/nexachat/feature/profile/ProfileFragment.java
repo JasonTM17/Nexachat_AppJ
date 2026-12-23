@@ -204,6 +204,19 @@ public final class ProfileFragment extends Fragment {
                 showPasswordDialog();
             }
         });
+        binding.myBotsRow.setTitle(getString(R.string.bot_owner_title));
+        binding.myBotsRow.setLeadingIcon(R.drawable.ic_forum_outline);
+        View myBotsRowContent = binding.myBotsRow.findViewById(R.id.rowContent);
+        if (myBotsRowContent != null) {
+            int rowHorizontal = getResources().getDimensionPixelSize(R.dimen.space_md);
+            int rowVertical = getResources().getDimensionPixelSize(R.dimen.space_sm);
+            myBotsRowContent.setPadding(
+                    rowHorizontal, rowVertical, rowHorizontal, rowVertical);
+        }
+        binding.myBotsRow.setMinimumHeight(
+                getResources().getDimensionPixelSize(R.dimen.list_item_min_height));
+        binding.myBotsRow.setOnClickListener(v -> NavHostFragment.findNavController(this)
+                .navigate(R.id.myBotsFragment));
         binding.recoveryEmailRow.setTitle(getString(R.string.recovery_email_title));
         binding.recoveryEmailRow.setLeadingIcon(R.drawable.ic_email);
         binding.recoveryEmailRow.setOnClickListener(v -> safeNavigate(R.id.action_profile_to_recoveryEmailManage));

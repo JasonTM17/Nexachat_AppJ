@@ -14,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SecurityConfigPasswordEncoderTest {
 
     private static PasswordEncoder passwordEncoder() {
-        return new SecurityConfig(null, null, null, null, null, null, null).passwordEncoder();
+        return new SecurityConfig(null, null, null, null, null, null, null, null, null).passwordEncoder();
     }
 
     @Test

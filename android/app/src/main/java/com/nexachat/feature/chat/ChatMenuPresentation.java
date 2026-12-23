@@ -81,7 +81,7 @@ final class ChatMenuPresentation {
 
     private static final List<Action> CONVERSATION_ORDER = List.of(
             Action.SCHEDULE_DRAFT, Action.SCHEDULED, Action.GROUP_BOARD,
-            Action.SHARED_MEDIA, Action.STARRED, Action.SEARCH, Action.MUTE,
+            Action.BOTS, Action.SHARED_MEDIA, Action.STARRED, Action.SEARCH, Action.MUTE,
             Action.ASK, Action.SUMMARY);
 
     private static final List<Action> CUSTOMIZE_ORDER = List.of(
@@ -157,6 +157,8 @@ final class ChatMenuPresentation {
                     R.string.chat_menu_desc_remove_local, true, false);
             case RESTORE_LOCAL -> new Spec(R.drawable.ic_refresh, Section.MANAGE,
                     R.string.chat_menu_desc_restore_local, false, false);
+            case BOTS -> new Spec(R.drawable.ic_smart_toy, Section.CONVERSATION,
+                    R.string.chat_menu_desc_bots, false, false);
         };
     }
 

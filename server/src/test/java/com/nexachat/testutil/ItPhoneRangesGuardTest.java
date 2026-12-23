@@ -72,7 +72,8 @@ class ItPhoneRangesGuardTest {
             if (!SEARCH_TRIGRAM.equals(entry.getKey())) {
                 String contents = Files.readString(source);
                 assertThat(contents.contains("ItPhoneRanges.")
-                        || contents.contains("extends FeatureItSupport"))
+                        || contents.contains("extends FeatureItSupport")
+                        || contents.contains("extends BotTestSupport"))
                         .as("registered integration test uses the shared range helper: %s",
                                 entry.getKey())
                         .isTrue();

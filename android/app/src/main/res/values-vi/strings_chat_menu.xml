@@ -44,4 +44,5 @@
     <string name="chat_menu_desc_group_avatar">Cập nhật ảnh đại diện nhóm</string>
     <string name="chat_menu_desc_remove_local">Ẩn trò chuyện này trên thiết bị</string>
     <string name="chat_menu_desc_restore_local">Hiện lại trò chuyện trong hộp thư</string>
+    <string name="chat_menu_desc_bots">Bật bot và dùng lệnh của bot trong cuộc trò chuyện</string>
 </resources>

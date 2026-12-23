@@ -560,7 +560,7 @@ public class InviteService {
                 .collect(Collectors.toMap(User::getId, Function.identity()));
         for (UUID userId : orderedIds) {
             User user = users.get(userId);
-            if (user == null || user.getDeletedAt() != null) {
+            if (user == null || user.getDeletedAt() != null || user.isBot()) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
         }

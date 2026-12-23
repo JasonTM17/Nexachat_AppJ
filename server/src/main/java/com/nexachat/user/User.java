@@ -130,6 +130,20 @@ public class User {
     @Column(name = "role", nullable = false, length = 16)
     private Role role = Role.USER;
 
+    /**
+     * Account classification (V100). HUMAN rows may own bots and use human
+     * credentials; BOT rows are credential-free senders outside every human
+     * roster/contact/block relationship. Immutable after insert.
+     */
+    public enum AccountKind {
+        HUMAN,
+        BOT
+    }
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "account_kind", nullable = false, length = 8, updatable = false)
+    private AccountKind accountKind = AccountKind.HUMAN;
+
     /** Non-null while an administrator has suspended the account (V36). */
     @Column(name = "suspended_at")
     private Instant suspendedAt;
@@ -155,6 +169,20 @@ public class User {
         user.phone = phone;
         user.passwordHash = passwordHash;
         user.displayName = displayName;
+        return user;
+    }
+
+    /**
+     * Bot identity factory (V100): suspended, credential-free, presence/seen
+     * off, role USER. Callers insert the matching {@code bots} registry row.
+     */
+    public static User createBot(String displayName) {
+        User user = new User();
+        user.accountKind = AccountKind.BOT;
+        user.displayName = displayName;
+        user.showPresence = false;
+        user.showSeen = false;
+        user.suspend(Instant.now(), "Bot identity", null);
         return user;
     }
 
@@ -352,6 +380,14 @@ public class User {
 
     public Role getRole() {
         return role;
+    }
+
+    public AccountKind getAccountKind() {
+        return accountKind;
+    }
+
+    public boolean isBot() {
+        return accountKind == AccountKind.BOT;
     }
 
     public void changeRole(Role role) {

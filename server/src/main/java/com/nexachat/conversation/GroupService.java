@@ -19,6 +19,7 @@ import com.nexachat.conversation.dto.PatchGroupRequest;
 import com.nexachat.contact.ContactAliasResolver;
 import com.nexachat.message.MessageAttachmentRepository;
 import com.nexachat.message.MessageService;
+import com.nexachat.user.ActiveUserSupport;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
@@ -176,6 +177,7 @@ public class GroupService {
      */
     @Transactional
     public ConversationResponse createGroup(UUID creatorId, CreateGroupRequest request) {
+        ActiveUserSupport.requireHumanAccount(userRepository, creatorId);
         String title = normalizeTitle(request == null ? null : request.title());
         List<UUID> memberIds = dedupeExcluding(
                 request == null ? null : request.memberIds(), creatorId);
@@ -256,6 +258,7 @@ public class GroupService {
      */
     @Transactional
     public void addMembers(UUID callerId, UUID conversationId, AddMemberRequest request) {
+        ActiveUserSupport.requireHumanAccount(userRepository, callerId);
         requireGroupAsMember(conversationId, callerId);
         ConversationMember caller = requireMember(conversationId, callerId);
         requireAdmin(caller);
@@ -384,6 +387,8 @@ public class GroupService {
      */
     @Transactional
     public void removeMember(UUID callerId, UUID conversationId, UUID targetUserId) {
+        ActiveUserSupport.requireHumanAccount(userRepository, callerId);
+        ActiveUserSupport.requireHumanAccount(userRepository, targetUserId);
         // The SYSTEM line's sender FK takes the acting user key-share; take it
         // before the conversation lock instead of after it.
         userRepository.lockForKeyShareSorted(List.of(callerId));
@@ -398,6 +403,7 @@ public class GroupService {
      */
     @Transactional
     public void leave(UUID callerId, UUID conversationId) {
+        ActiveUserSupport.requireHumanAccount(userRepository, callerId);
         userRepository.lockForKeyShareSorted(List.of(callerId));
         Conversation conversation = lockConversationAsMember(conversationId, callerId);
         removeMemberInternal(conversation, callerId, callerId, false);
@@ -423,6 +429,7 @@ public class GroupService {
                                       boolean accountDeletion) {
         UUID conversationId = conversation.getId();
         ConversationMember caller = requireMember(conversationId, callerId);
+        requireHumanMember(caller);
         boolean selfRemoval = targetUserId.equals(callerId);
         if (!selfRemoval) {
             // AuthZ before target resolution: a non-admin learns nothing about
@@ -433,6 +440,7 @@ public class GroupService {
                 .findByConversation_IdAndUser_Id(conversationId, targetUserId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.NOT_MEMBER, "User is not a member of this group"));
+        requireHumanMember(target);
         long adminCount = memberRepository.countByConversation_IdAndRole(
                 conversationId, ConversationMember.Role.ADMIN);
         long memberCount = memberRepository.countByConversation_Id(conversationId);
@@ -719,6 +727,13 @@ public class GroupService {
         }
     }
 
+    private static void requireHumanMember(ConversationMember member) {
+        if (member.getUser() == null || member.getUser().getDeletedAt() != null
+                || member.getUser().isBot()) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+    }
+
     private void requireCurrentAdmin(UUID conversationId, UUID userId) {
         ConversationMember.Role role = memberRepository.findCurrentRole(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
@@ -855,7 +870,7 @@ public class GroupService {
         List<UUID> missing = new ArrayList<>();
         for (UUID id : orderedIds) {
             User user = byId.get(id);
-            if (user == null || user.getDeletedAt() != null) {
+            if (user == null || user.getDeletedAt() != null || user.isBot()) {
                 missing.add(id);
             }
         }

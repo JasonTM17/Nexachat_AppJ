@@ -4,6 +4,8 @@ import com.nexachat.auth.AccessTokenValidityCache.Validity;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.config.RequestPaths;
+import com.nexachat.user.User;
+import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
@@ -49,6 +51,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     public static final String AUTH_ERROR_ATTRIBUTE = "nexachat.authErrorCode";
     public static final String ACCESS_TOKEN_ID_ATTRIBUTE = "nexachat.accessTokenId";
+    /** Isolated bot-token API prefix; never authenticated by the human JWT filter. */
+    static final String BOT_API_PREFIX = "/api/v1/bot-api";
     public static final String EXPIRED_TOKEN_SUBJECT_ATTRIBUTE = "nexachat.expiredTokenSubject";
     private static final String BEARER_PREFIX = "Bearer ";
     private static final String ADMIN_PREFIX = "/api/v1/admin/";
@@ -63,6 +67,19 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         this.jwtService = jwtService;
         this.userRepository = userRepository;
         this.validityCache = validityCache;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(@NonNull HttpServletRequest request) {
+        String path = request.getRequestURI();
+        if (path == null) {
+            return false;
+        }
+        String contextPath = request.getContextPath();
+        if (contextPath != null && !contextPath.isEmpty() && path.startsWith(contextPath)) {
+            path = path.substring(contextPath.length());
+        }
+        return path.equals(BOT_API_PREFIX) || path.startsWith(BOT_API_PREFIX + "/");
     }
 
     @Override
@@ -118,7 +135,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     private Validity loadValidity(UUID userId, boolean bypassCache) {
         if (bypassCache) {
             return userRepository.findAuthValidityById(userId)
-                    .map(Validity::from)
+                    .map(found -> toValidity(userId, found))
                     .orElseGet(Validity::missing);
         }
         Optional<Validity> cached = validityCache.get(userId);
@@ -127,10 +144,25 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         }
         long generation = validityCache.generation();
         Validity loaded = userRepository.findAuthValidityById(userId)
-                .map(Validity::from)
+                .map(found -> toValidity(userId, found))
                 .orElseGet(Validity::missing);
         validityCache.putIfGeneration(userId, loaded, generation);
         return loaded;
+    }
+
+    /**
+     * BOT identities are credential-free, suspended senders outside the human
+     * account population. They never qualify for a human JWT principal; the
+     * rejection keeps the existing suspension rejection shape so human
+     * suspension/deletion rules are unchanged.
+     */
+    private Validity toValidity(UUID userId, UserAuthValidity found) {
+        boolean bot = userRepository.findAccountKindById(userId)
+                .filter(kind -> kind == User.AccountKind.BOT)
+                .isPresent();
+        return new Validity(true, found.tokensValidAfter(),
+                found.role() == null ? null : found.role().name(),
+                bot || found.suspended(), found.accessTokenVersion());
     }
 
     private static boolean isAdminRequest(HttpServletRequest request) {

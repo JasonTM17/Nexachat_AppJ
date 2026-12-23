@@ -10,6 +10,7 @@ import com.nexachat.message.dto.DeliveryRequest;
 import com.nexachat.message.dto.ReadRequest;
 import com.nexachat.message.dto.SendMessageRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,9 +46,16 @@ import java.util.UUID;
 public class MessageController {
 
     private final MessageService messageService;
+    private final MessageSendDispatcher sendDispatcher;
 
     public MessageController(MessageService messageService) {
+        this(messageService, new MessageSendDispatcher(messageService));
+    }
+
+    @Autowired
+    public MessageController(MessageService messageService, MessageSendDispatcher sendDispatcher) {
         this.messageService = messageService;
+        this.sendDispatcher = sendDispatcher;
     }
 
     @GetMapping("/messages")
@@ -67,7 +75,7 @@ public class MessageController {
             @PathVariable UUID conversationId,
             @Valid @RequestBody SendMessageRequest request) {
         MessageService.SendResult result =
-                messageService.send(requireUserId(principal), conversationId, request);
+                sendDispatcher.send(requireUserId(principal), conversationId, request);
         return ResponseEntity
                 .status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .body(result.message());
