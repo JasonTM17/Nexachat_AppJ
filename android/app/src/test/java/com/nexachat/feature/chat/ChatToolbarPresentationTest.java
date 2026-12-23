@@ -28,13 +28,18 @@ public final class ChatToolbarPresentationTest {
         assertFalse(ChatToolbarPolicy.askToolbarAvailable(true, 411, 1f));
 
         assertTrue(ChatToolbarPolicy.videoCallInOverflow(320, 2f));
-        assertTrue(ChatToolbarPolicy.videoCallInOverflow(399, 2f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(360, 1f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(375, 1f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(383, 1f));
+        assertFalse(ChatToolbarPolicy.videoCallInOverflow(384, 1f));
+        assertFalse(ChatToolbarPolicy.videoCallInOverflow(393, 1f));
+        assertFalse(ChatToolbarPolicy.videoCallInOverflow(399, 1f));
         assertFalse(ChatToolbarPolicy.videoCallInOverflow(400, 2f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(399, 2f));
+        assertTrue(ChatToolbarPolicy.videoCallInOverflow(393, 2f));
         assertFalse(ChatToolbarPolicy.videoCallInOverflow(411, 2f));
-        assertTrue(ChatToolbarPolicy.videoCallInOverflow(320, 1f));
-        assertTrue(ChatToolbarPolicy.videoCallInOverflow(343, 1f));
-        assertFalse(ChatToolbarPolicy.videoCallInOverflow(400, 1f));
         assertTrue(ChatToolbarPolicy.videoCallToolbarAvailable(411, 2f));
+        assertTrue(ChatToolbarPolicy.videoCallToolbarAvailable(393, 1f));
         assertFalse(ChatToolbarPolicy.videoCallToolbarAvailable(343, 1f));
         assertFalse(ChatToolbarPolicy.videoCallToolbarAvailable(320, 2f));
     }

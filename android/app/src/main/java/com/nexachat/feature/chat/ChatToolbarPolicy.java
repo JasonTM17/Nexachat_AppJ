@@ -79,18 +79,23 @@ final class ChatToolbarPolicy {
     }
 
     /**
-     * Video call stays beside the call button while the title can still fit on two lines.
-     * On narrow phones at large type it moves into the overflow; the menu entry keeps the
-     * action reachable.
+     * Video call stays beside the call button for both direct and group chats on
+     * standard phone widths (>= 384dp, including common 390-393dp devices). Only
+     * on narrower phones do three 48dp actions crowd out the title, so the video
+     * call moves into overflow there and stays reachable from the menu.
      */
     static boolean videoCallToolbarAvailable(int widthDp, float fontScale) {
         return !videoCallInOverflow(widthDp, fontScale);
     }
 
     static boolean videoCallInOverflow(int widthDp, float fontScale) {
-        // Below 400dp three 48dp actions leave too little room for even short
-        // display names; keep the video call reachable in overflow instead.
-        return widthDp > 0 && widthDp < 400;
+        if (widthDp <= 0) return false;
+        // Below 384dp three 48dp actions (call, video, overflow) leave too little
+        // room for the title/subtitle; keep video call reachable in overflow.
+        if (widthDp < 384) return true;
+        // Large accessibility type on 384-399dp phones keeps video in overflow so
+        // the wrapped title/subtitle retain their measured width.
+        return fontScale >= 1.5f && widthDp < 400;
     }
 
     /** Normal type keeps one ellipsized line; large type may wrap title and presence to two. */
@@ -133,7 +138,7 @@ final class ChatToolbarPolicy {
     /**
      * Width left for the title/presence lines once the trailing actions rail is reserved.
      * Each visible toolbar action is a 48dp touch target; the overflow button is always on
-     * the bar, call/video only for direct chats, and Ask only when its policy allows it.
+     * the bar, call/video for both direct and group chats, and Ask only when its policy allows it.
      */
     static int titleViewportDp(int widthDp, boolean group, boolean e2ee, float fontScale) {
         if (widthDp <= 0) {

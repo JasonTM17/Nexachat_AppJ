@@ -247,10 +247,11 @@ public final class UiUxRegressionContractTest {
     }
 
     @Test
-    public void wideShortNamesKeepMoreToolbarRoomByDemotingVideoCallBelow400Dp() throws Exception {
+    public void standardPhoneWidthsKeepVideoCallOnToolbarBelowOnlyVeryNarrowBreakpoint() throws Exception {
         String policy = read("java/com/nexachat/feature/chat/ChatToolbarPolicy.java");
         assertTrue(policy.contains("static boolean videoCallInOverflow(int widthDp, float fontScale)"));
-        assertTrue(policy.contains("return widthDp > 0 && widthDp < 400;"));
+        assertTrue(policy.contains("if (widthDp < 384) return true;"));
+        assertTrue(policy.contains("return fontScale >= 1.5f && widthDp < 400;"));
     }
 
     @Test
