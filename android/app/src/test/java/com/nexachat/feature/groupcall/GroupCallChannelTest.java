@@ -228,9 +228,15 @@ public final class GroupCallChannelTest {
     }
 
     @Test
-    public void leaveBeforeJoinOrWithWrongSessionIsRejectedWithoutHttp() throws Exception {
+    public void leaveBeforeJoinIsBenignNoOpWithoutHttpOrClose() throws Exception {
         port.receive("{\"id\":1,\"operation\":\"leave\",\"body\":{\"sessionId\":\"" + SESSION + "\"}}");
-        assertEquals(1, closeRequests);
+        Map<String, Object> reply = awaitReply(1);
+        assertEquals(204, number(reply.get("status")));
+        assertNull(reply.get("result"));
+        assertEquals(0, closeRequests);
+        assertFalse(port.closed);
+        assertEquals(GroupCallChannel.JoinState.IDLE, channel.joinState());
+        assertNull(channel.roomSession());
         assertEquals(0, server.getRequestCount());
 
         channel.close();
@@ -611,7 +617,7 @@ public final class GroupCallChannelTest {
     }
 
     @Test
-    public void failedRecoveryJoinClearsStaleSessionRejectsStaleLeaveAndRetries() throws Exception {
+    public void failedRecoveryJoinClearsStaleSessionIgnoresStaleLeaveAndRetries() throws Exception {
         String renewed = "cccccccc-dddd-eeee-ffff-000000000000";
         server.enqueue(new MockResponse().setBody(joinBody()));
         server.enqueue(new MockResponse().setBody(
@@ -641,16 +647,21 @@ public final class GroupCallChannelTest {
                 takeRequest().getPath());
         assertEquals(0, closeRequests);
 
-        // A late leave carrying the replaced/lost session must not reach the server.
+        // A late cleanup leave carrying the replaced/lost session is acknowledged
+        // without HTTP, state change, or closing the activity as a protocol error.
         port.receive("{\"id\":4,\"operation\":\"leave\",\"body\":{\"sessionId\":\"" + SESSION + "\"}}");
-        assertEquals(1, closeRequests);
+        Map<String, Object> staleLeave = awaitReply(4);
+        assertEquals(204, number(staleLeave.get("status")));
+        assertNull(staleLeave.get("result"));
+        assertEquals(0, closeRequests);
+        assertFalse(port.closed);
         assertEquals(3, server.getRequestCount());
         assertEquals(GroupCallChannel.JoinState.FAILED, channel.joinState());
         assertNull(channel.roomSession());
 
         // FAILED remains retryable: the next join is sent and installs the new session.
         sendJoin(5);
-        Map<String, Object> retry = awaitReply(4);
+        Map<String, Object> retry = awaitReply(5);
         assertEquals(200, number(retry.get("status")));
         @SuppressWarnings("unchecked")
         Map<String, Object> retryResult = (Map<String, Object>) retry.get("result");

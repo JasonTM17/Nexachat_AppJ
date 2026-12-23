@@ -33,7 +33,9 @@ import okhttp3.ResponseBody;
  * <p>The join is acknowledged as {@code JOINED} only after a 2xx reply that
  * carries a non-empty {@code sessionId}. Failed or malformed joins stay
  * retryable instead of poisoning the channel; {@code leave} is sent only while
- * a valid room session is held.
+ * a valid room session is held. A cleanup {@code leave} carrying a stale session
+ * when no matching joined session is held is acknowledged as a benign no-op
+ * without contacting the server or closing the channel.
  *
  * <p>Lease recovery: a session-bound {@code active} probe (bodyless
  * {@code GET {room}/active}) is allowed only while a joined room session is
@@ -42,7 +44,8 @@ import okhttp3.ResponseBody;
  * preceding active probe. A valid probe arms exactly one recovery {@code join}
  * that replaces the stale local session without sending leave; the join reply
  * overwrites {@code roomSession}. A failed recovery join clears the session and
- * returns to {@code FAILED} (retryable, no stale leave sent).
+ * returns to {@code FAILED} (retryable, no stale leave sent); a subsequent
+ * script cleanup leave with the replaced session is ignored without closing.
  *
  * <p>Effective video: the channel starts with the native default passed to the
  * constructor. Each accepted join may carry an explicit boolean {@code video}
@@ -235,7 +238,7 @@ final class GroupCallChannel {
                 body.put("video", joinVideo);
                 send(id, op, body);
             }
-            case "poll", "signal", "leave" -> {
+            case "poll", "signal" -> {
                 String session = roomSession;
                 if (joinState != JoinState.JOINED || session == null
                         || !session.equals(incoming.get("sessionId"))) {
@@ -245,7 +248,7 @@ final class GroupCallChannel {
                 body.put("sessionId", session);
                 if ("poll".equals(op)) {
                     body.put("after", requireLong(incoming.get("after"), "after"));
-                } else if ("signal".equals(op)) {
+                } else {
                     String to = requireString(incoming.get("to"), "to");
                     String payload = requireString(incoming.get("payload"), "payload");
                     String validTo;
@@ -256,13 +259,28 @@ final class GroupCallChannel {
                     }
                     body.put("to", validTo);
                     body.put("payload", payload);
-                } else {
-                    // Clear locally before dispatch so close() cannot send a second leave.
-                    roomSession = null;
-                    joinState = JoinState.IDLE;
-                    rejoinArmed = false;
-                    GroupCallLog.d("leave request");
                 }
+                send(id, op, body);
+            }
+            case "leave" -> {
+                String session = roomSession;
+                if (joinState != JoinState.JOINED || session == null) {
+                    // Script cleanup leave after a failed join/recovery (or with no
+                    // room held) must not close the activity as a protocol error.
+                    GroupCallLog.d("leave ignored state=" + joinState);
+                    postReply(id, 204, null);
+                    return;
+                }
+                if (!session.equals(incoming.get("sessionId"))) {
+                    throw new IllegalArgumentException("invalid room");
+                }
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("sessionId", session);
+                // Clear locally before dispatch so close() cannot send a second leave.
+                roomSession = null;
+                joinState = JoinState.IDLE;
+                rejoinArmed = false;
+                GroupCallLog.d("leave request");
                 send(id, op, body);
             }
             default -> throw new IllegalArgumentException("invalid operation");
