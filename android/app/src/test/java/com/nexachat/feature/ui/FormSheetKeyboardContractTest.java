@@ -12,16 +12,29 @@ import org.junit.Test;
 public final class FormSheetKeyboardContractTest {
 
     @Test
-    public void pollReminderAndAskSheetsResizeAboveTheImeWithSystemBarPadding() throws Exception {
+    public void pollAndReminderSheetsResizeAboveTheImeAndAskSheetTracksImeInsets() throws Exception {
         String poll = read("com/nexachat/feature/poll/PollCreateSheet.java");
         String reminder = read("com/nexachat/feature/reminder/ReminderEditorSheet.java");
-        String ask = read("com/nexachat/feature/ask/AskBottomSheetFragment.java");
-        for (String sheet : new String[] {poll, reminder, ask}) {
+        for (String sheet : new String[] {poll, reminder}) {
             assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
             assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding"));
             assertFalse(sheet.contains("ImeInsets.applyBottomPadding"));
             assertFalse(sheet.contains("applySheetInsets("));
         }
+        // The Ask sheet is an expanded chat sheet whose height is owned by the fragment.
+        // Under Android 15 edge-to-edge the window is not resized for the IME, so the
+        // system-bar-only helper would leave the composer behind the keyboard. It must
+        // measure the real window height and pad for max(system bars, IME) instead.
+        String ask = read("com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        assertTrue(ask.contains("extends NexaBottomSheetFragment"));
+        assertTrue(ask.contains("WindowInsetsCompat.Type.ime()"));
+        assertTrue(ask.contains("AskSheetViewport.bottomInset("));
+        assertTrue(ask.contains("AskSheetViewport.sheetHeight("));
+        assertFalse(ask.contains("ImeInsets.applySystemBarBottomPadding"));
+        assertFalse(ask.contains("ImeInsets.applyBottomPadding"));
+        assertFalse(ask.contains("applySheetInsets("));
+        assertFalse("sheet height must not come from full display metrics",
+                ask.contains("getDisplayMetrics().heightPixels * 0.9f"));
         String scaffold = read("com/nexachat/feature/ui/NexaBottomSheetFragment.java");
         assertTrue(scaffold.contains("STATE_EXPANDED"));
         assertTrue(scaffold.contains("SOFT_INPUT_ADJUST_RESIZE"));

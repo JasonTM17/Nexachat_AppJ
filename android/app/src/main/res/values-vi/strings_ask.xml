@@ -13,6 +13,7 @@
     <string name="ask_clarify_hint_default">Thử hỏi cụ thể hơn — ví dụ thêm tên người hoặc thời điểm.</string>
     <string name="ask_service_unavailable">Hỏi AI không khả dụng trên máy chủ này.</string>
     <string name="ask_retry_available">Bạn có thể hỏi lại ngay bây giờ.</string>
+    <string name="ask_conversation_fallback">Cuộc trò chuyện</string>
     <string name="ask_rate_limit_reached">Bạn đã đạt giới hạn Hỏi AI.</string>
     <plurals name="ask_rate_limited_retry_minutes">
         <item quantity="other">Thử lại sau khoảng %d phút.</item>

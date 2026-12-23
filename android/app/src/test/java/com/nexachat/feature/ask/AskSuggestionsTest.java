@@ -52,6 +52,22 @@ public final class AskSuggestionsTest {
         assertEquals("", AskSuggestions.clampDraft(null));
     }
 
+    @Test public void starterGridUsesTwoColumnsOnlyWhenCardsStayReadable() {
+        // 360dp phone: 328dp content fits two 160dp cards; 320dp phone: 288dp falls back.
+        assertEquals(2, AskSuggestions.gridColumns(328, 1f));
+        assertEquals(2, AskSuggestions.gridColumns(304, 1f));
+        assertEquals(1, AskSuggestions.gridColumns(303, 1f));
+        assertEquals(1, AskSuggestions.gridColumns(288, 1f));
+        // Larger text keeps two columns up to 130% and collapses to one at 150% / 200%.
+        assertEquals(2, AskSuggestions.gridColumns(328, 1.3f));
+        assertEquals(1, AskSuggestions.gridColumns(328, 1.5f));
+        assertEquals(1, AskSuggestions.gridColumns(328, 2f));
+        // Wide tablets keep two columns; unmeasured or nonsense widths fall back to one.
+        assertEquals(2, AskSuggestions.gridColumns(608, 1f));
+        assertEquals(1, AskSuggestions.gridColumns(0, 1f));
+        assertEquals(1, AskSuggestions.gridColumns(-20, 1f));
+    }
+
     private static List<Integer> questions(boolean group, String conversationName) {
         return AskSuggestions.forConversation(group, conversationName).stream()
                 .map(AskSuggestions.Suggestion::question)
