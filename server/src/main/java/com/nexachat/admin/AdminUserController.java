@@ -6,6 +6,7 @@ import com.nexachat.user.User;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.CacheControl;
@@ -38,14 +39,22 @@ import java.util.UUID;
 public class AdminUserController {
 
     private final AdminUserService service;
+    private final AdminBulkUserService bulkService;
     private final ClientIpResolver clientIpResolver;
 
-    public AdminUserController(AdminUserService service, ClientIpResolver clientIpResolver) {
+    public AdminUserController(AdminUserService service, AdminBulkUserService bulkService,
+                               ClientIpResolver clientIpResolver) {
         this.service = service;
+        this.bulkService = bulkService;
         this.clientIpResolver = clientIpResolver;
     }
 
     public record ReasonRequest(@Size(max = 500) String reason) {
+    }
+
+    public record BulkRequest(@NotBlank @Size(max = 32) String action,
+                              @NotNull @Size(min = 1, max = 50) List<@NotNull UUID> userIds,
+                              @Size(max = 500) String reason) {
     }
 
     public record RoleRequest(@NotBlank String role, @NotBlank @Size(max = 500) String reason) {
@@ -90,6 +99,15 @@ public class AdminUserController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(service.notices(userId, page, size));
+    }
+
+    /** Bulk moderation (1..50 unique targets, per-target result + audit rows). */
+    @PostMapping("/bulk")
+    public AdminBulkUserService.BulkResult bulk(@Valid @RequestBody BulkRequest body,
+                                                HttpServletRequest request) {
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        return bulkService.bulk(body.action(), body.userIds(), body.reason(),
+                actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @PostMapping("/{userId}/suspend")

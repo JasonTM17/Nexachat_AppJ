@@ -174,7 +174,10 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.auth.AdminUserActivityIT", "+84780"),
             Map.entry("com.nexachat.auth.ContentSafetyPipelineIT", "+84781"),
             Map.entry("com.nexachat.auth.AdminSecurityFeaturesIT", "+84793"),
-            Map.entry("com.nexachat.report.admin.ReportWorkflowIT", "+84792"));
+            Map.entry("com.nexachat.report.admin.ReportWorkflowIT", "+84792"),
+            Map.entry("com.nexachat.auth.AdminBulkAuditIT", "+84794"),
+            Map.entry("com.nexachat.auth.AdminAuditGovernanceIT", "+84796"),
+            Map.entry("com.nexachat.auth.AdminOpsToolsIT", "+84797"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

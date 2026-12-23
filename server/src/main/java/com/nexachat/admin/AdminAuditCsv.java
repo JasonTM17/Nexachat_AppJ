@@ -29,7 +29,23 @@ public final class AdminAuditCsv {
 
     public static String render(List<AdminAuditService.Entry> entries, ObjectMapper objectMapper) {
         StringBuilder out = new StringBuilder();
+        appendRows(out, entries, objectMapper);
+        return out.toString();
+    }
+
+    /** Header row including the trailing CRLF, for chunked export assembly. */
+    public static String headerLine() {
+        StringBuilder out = new StringBuilder();
         appendRow(out, HEADERS, false);
+        return out.toString();
+    }
+
+    /** Appends the header (when the buffer is empty) followed by each row. */
+    public static void appendRows(StringBuilder out, List<AdminAuditService.Entry> entries,
+                                  ObjectMapper objectMapper) {
+        if (out.isEmpty()) {
+            appendRow(out, HEADERS, false);
+        }
         for (AdminAuditService.Entry entry : entries) {
             appendRow(out, List.of(
                     Long.toString(entry.id()),
@@ -44,7 +60,6 @@ public final class AdminAuditCsv {
                     nullToEmpty(entry.ip()),
                     detailJson(entry.detail(), objectMapper)), true);
         }
-        return out.toString();
     }
 
     private static void appendRow(StringBuilder out, List<String> cells, boolean neutralize) {

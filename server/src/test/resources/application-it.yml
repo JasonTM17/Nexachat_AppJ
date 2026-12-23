@@ -60,6 +60,10 @@ management:
 nexachat:
   observability:
     slow-query-threshold-ms: 500
+  admin:
+    audit:
+      # Integration tests drive the export job explicitly for determinism.
+      export-enabled: false
   security:
     cors-allowed-origins: ""
     admin-phones: ""

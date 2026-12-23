@@ -71,12 +71,12 @@ class AdminAuditControllerExportTest {
         AdminAuditController controller = new AdminAuditController(
                 auditService, jdbc, limits, resolver, new ObjectMapper());
         ResponseEntity<byte[]> response = controller.export(
-                null, null, null, null, null, null, null, request);
+                null, null, null, null, null, null, null, "compliance review", request);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(resolver).rateLimitClientIp(request);
         verify(resolver, never()).loginClientIp(request);
         verify(auditService).record(eq(actor), eq(User.Role.ADMIN), eq("AUDIT_EXPORT"),
-                eq("AUDIT"), isNull(), isNull(), anyMap(), eq("203.0.113.5"));
+                eq("AUDIT"), isNull(), eq("compliance review"), anyMap(), eq("203.0.113.5"));
     }
 }

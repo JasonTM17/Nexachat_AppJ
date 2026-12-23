@@ -220,7 +220,7 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
         getWithAuth(path, mod.accessToken())
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("NOT_ADMIN"));
-        getWithAuth(path + "?actorId=not-a-uuid", admin.accessToken())
+        getWithAuth(path + "?actorId=not-a-uuid&purpose=compliance", admin.accessToken())
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
         assertThat(jdbcTemplate.queryForObject("""
@@ -252,7 +252,8 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
         // Case-insensitive legacy/user target type plus actor + action filters;
         // newest-first, bounded CSV with no-store and attachment headers.
         MvcResult first = getWithAuth(path + "?actorId=" + admin.userId()
-                        + "&action=AUDIT_TEST_A&targetType=USER", admin.accessToken())
+                        + "&action=AUDIT_TEST_A&targetType=USER&purpose=compliance",
+                        admin.accessToken())
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(header().string("Content-Type",
@@ -336,7 +337,8 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
                     java.sql.Timestamp.from(base.plusSeconds(i * 60L)));
         }
 
-        String path = "/api/v1/admin/audit/export?actorId=" + admin.userId() + "&action=" + action;
+        String path = "/api/v1/admin/audit/export?actorId=" + admin.userId() + "&action=" + action
+                + "&purpose=compliance";
         MvcResult result = getWithAuth(path, admin.accessToken())
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -379,7 +381,8 @@ class AdminSecurityFeaturesIT extends SecurityITBase {
     }
 
     private int exportRows(String path, String token) throws Exception {
-        MvcResult result = getWithAuth(path, token)
+        String separator = path.contains("?") ? "&" : "?";
+        MvcResult result = getWithAuth(path + separator + "purpose=compliance", token)
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andReturn();

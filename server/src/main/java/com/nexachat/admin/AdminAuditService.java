@@ -60,6 +60,19 @@ public class AdminAuditService {
     }
 
     /**
+     * Audit log page with compatibility fields matching {@link Page} plus an
+     * opaque keyset {@code nextCursor} (and the numeric {@code nextAfterId})
+     * when more rows remain. In cursor mode {@code page} is 0.
+     */
+    public record AuditPage(List<Entry> items, int page, int size, long total, boolean hasMore,
+                            String nextCursor, Long nextAfterId) {
+    }
+
+    private static final long READ_AUDIT_THROTTLE_NANOS = java.util.concurrent.TimeUnit.MINUTES.toNanos(1);
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> recentReadAudit =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
      * Appends one immutable audit row inside the caller's transaction — the
      * row and the mutation it describes commit or roll back together.
      */
@@ -156,6 +169,133 @@ public class AdminAuditService {
                          ORDER BY a.id DESC LIMIT ?
                         """,
                 this::mapEntry, params.toArray());
+    }
+
+    /**
+     * Offset or keyset page over the audit log. With {@code beforeId} the
+     * query uses {@code a.id < ?} (primary-key range scan, no OFFSET) and
+     * fetches {@code size + 1} rows to decide {@code hasMore}; without it the
+     * legacy offset query is used and the returned cursor is derived from the
+     * last item so clients can migrate page by page.
+     */
+    @Transactional(readOnly = true)
+    public AuditPage searchCursor(UUID actorId, String action, String targetType, String targetId,
+                                  String ip, Instant from, Instant to, int page, int size,
+                                  Long beforeId) {
+        if (beforeId == null) {
+            Page<Entry> offset = search(actorId, action, targetType, targetId, ip, from, to,
+                    page, size);
+            Long lastId = offset.items().isEmpty() ? null : offset.items().getLast().id();
+            boolean more = offset.hasMore() && lastId != null;
+            return new AuditPage(offset.items(), offset.page(), offset.size(), offset.total(),
+                    offset.hasMore(), more ? AdminAuditCursor.encode(lastId) : null,
+                    more ? lastId : null);
+        }
+        Filter filter = filter(actorId, action, targetType, targetId, ip, from, to);
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_audit_log a" + filter.where(), Long.class,
+                filter.params().toArray());
+        List<Object> params = new ArrayList<>(filter.params());
+        params.add(beforeId);
+        params.add(size + 1);
+        List<Entry> fetched = jdbcTemplate.query("""
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id""" + filter.where() + """
+                         AND a.id < ?
+                         ORDER BY a.id DESC LIMIT ?
+                        """,
+                this::mapEntry, params.toArray());
+        boolean hasMore = fetched.size() > size;
+        List<Entry> items = hasMore ? new ArrayList<>(fetched.subList(0, size)) : fetched;
+        Long lastId = items.isEmpty() ? null : items.getLast().id();
+        String nextCursor = hasMore && lastId != null ? AdminAuditCursor.encode(lastId) : null;
+        long totalCount = total == null ? 0 : total;
+        return new AuditPage(items, 0, size, totalCount, hasMore, nextCursor,
+                hasMore ? lastId : null);
+    }
+
+    /** Count of audit rows matching the given filters (capped by caller). */
+    @Transactional(readOnly = true)
+    public long count(AdminAuditFilters filters) {
+        Filter filter = filter(filters.actorId(), filters.action(), filters.targetType(),
+                filters.targetId(), filters.ip(), filters.from(), filters.to());
+        Long total = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_audit_log a" + filter.where(), Long.class,
+                filter.params().toArray());
+        return total == null ? 0 : total;
+    }
+
+    /**
+     * Chunked newest-first export read ({@code id < beforeId}), limited to at
+     * most 1000 rows per query. The asynchronous export worker calls this
+     * repeatedly so one job never issues an unbounded query.
+     */
+    @Transactional(readOnly = true)
+    public List<Entry> exportChunk(AdminAuditFilters filters, Long beforeId, int limit) {
+        Filter filter = filter(filters.actorId(), filters.action(), filters.targetType(),
+                filters.targetId(), filters.ip(), filters.from(), filters.to());
+        int safeLimit = Math.max(1, Math.min(limit, 1000));
+        StringBuilder where = new StringBuilder(filter.where());
+        List<Object> params = new ArrayList<>(filter.params());
+        if (beforeId != null) {
+            where.append(" AND a.id < ?");
+            params.add(beforeId);
+        }
+        params.add(safeLimit);
+        return jdbcTemplate.query("""
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id""" + where + """
+                         ORDER BY a.id DESC LIMIT ?
+                        """,
+                this::mapEntry, params.toArray());
+    }
+
+    /**
+     * Oldest-first slice used by archive snapshots: rows created strictly
+     * before {@code cutoff}, bounded to {@code limit}.
+     */
+    @Transactional(readOnly = true)
+    public List<Entry> olderThan(Instant cutoff, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 100_000));
+        return jdbcTemplate.query("""
+                        SELECT a.id, a.actor_id, u.display_name AS actor_name, a.actor_role,
+                               a.action, a.target_type, a.target_id, a.reason,
+                               a.detail::text AS detail, a.ip, a.created_at
+                        FROM admin_audit_log a
+                        LEFT JOIN users u ON u.id = a.actor_id
+                        WHERE a.created_at < ?
+                        ORDER BY a.id ASC LIMIT ?
+                        """,
+                this::mapEntry, OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC), safeLimit);
+    }
+
+    /**
+     * Returns {@code true} at most once per minute for the given key so list
+     * reads write a throttled {@code AUDIT_READ} row instead of one row per
+     * page request. In-memory throttle (single-node deployment, same as the
+     * shared {@link com.nexachat.auth.RateLimitService}).
+     */
+    public boolean claimReadAudit(String key) {
+        long now = System.nanoTime();
+        boolean[] record = {false};
+        recentReadAudit.compute(key, (ignored, previous) -> {
+            if (previous == null || now - previous >= READ_AUDIT_THROTTLE_NANOS) {
+                record[0] = true;
+                return now;
+            }
+            return previous;
+        });
+        if (recentReadAudit.size() > 4096) {
+            recentReadAudit.entrySet().removeIf(
+                    entry -> now - entry.getValue() >= READ_AUDIT_THROTTLE_NANOS * 2);
+        }
+        return record[0];
     }
 
     private record Filter(String where, List<Object> params) {

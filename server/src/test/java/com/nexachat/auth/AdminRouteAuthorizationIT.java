@@ -30,7 +30,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
             "/api/v1/admin/me",
             "/api/v1/admin/overview",
             "/api/v1/admin/system/health",
-            "/api/v1/admin/audit",
+            "/api/v1/admin/audit?purpose=compliance",
             "/api/v1/admin/users",
             "/api/v1/admin/users/deleted",
             "/api/v1/admin/alerts",
@@ -288,7 +288,8 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
                 Map.of("reason", "audit probe"), admin.accessToken())
                 .andExpect(status().isNoContent());
 
-        var audit = getWithAuth("/api/v1/admin/audit?action=USER_SUSPEND", admin.accessToken())
+        var audit = getWithAuth("/api/v1/admin/audit?action=USER_SUSPEND&purpose=compliance",
+                        admin.accessToken())
                 .andExpect(status().isOk())
                 .andReturn();
         JsonNode items = objectMapper.readTree(audit.getResponse().getContentAsString())

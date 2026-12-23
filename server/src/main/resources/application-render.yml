@@ -47,6 +47,9 @@ nexachat:
     # site origin. Default it here so a fresh Render deploy works even if the
     # env var is not set; NEXACHAT_ADMIN_ALLOWED_ORIGINS still wins when set.
     allowed-origins: ${NEXACHAT_ADMIN_ALLOWED_ORIGINS:https://nexachat.io.vn}
+    audit:
+      # Coarse sweep so Neon Free can suspend between async export polls.
+      export-poll-interval-ms: 1800000
   reminders:
     # Keep the idle safety recheck infrequent while still noticing work created elsewhere.
     max-idle-ms: 1800000

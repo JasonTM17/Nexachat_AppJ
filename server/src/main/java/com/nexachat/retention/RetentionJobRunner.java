@@ -19,6 +19,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
@@ -77,6 +78,33 @@ public class RetentionJobRunner {
     @Scheduled(fixedDelayString = "${nexachat.retention.interval-ms:3600000}")
     public void scheduledSweep() {
         advisoryLock.withLock(ScheduledLockIds.RETENTION_SWEEP, this::runEnabledJobs);
+    }
+
+    /**
+     * Read-only dry-run preview of every retention policy: executes each job's
+     * existing dry-run count path (same predicates, bounded by the configured
+     * batch size) without deleting rows, regardless of the global/job enable
+     * switches so operators can see what would be eligible.
+     */
+    public List<JobPreview> previewAll() {
+        List<JobPreview> previews = new ArrayList<>(Job.values().length);
+        for (Job job : Job.values()) {
+            try {
+                JobRunResult result = runNow(job, true);
+                previews.add(new JobPreview(job.id(), result.rowsAffected(),
+                        properties.isJobEnabled(job), null));
+            } catch (RuntimeException failure) {
+                log.warn("Retention preview failed for {} ({})", job.id(),
+                        failure.getClass().getSimpleName());
+                previews.add(new JobPreview(job.id(), 0, properties.isJobEnabled(job),
+                        failure.getClass().getSimpleName()));
+            }
+        }
+        return List.copyOf(previews);
+    }
+
+    /** One policy's dry-run preview row. */
+    public record JobPreview(String job, int eligibleRows, boolean enabled, String error) {
     }
 
     /** Returns no results while the global safety switch is off. */

@@ -1,0 +1,174 @@
+package com.nexachat.admin;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.notification.FcmGateway;
+import com.nexachat.retention.RetentionJobRunner;
+import com.nexachat.user.User;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+/** Unit validation/audit contract for P3.10 admin ops services. */
+class AdminOpsServicesTest {
+
+    private final JdbcTemplate jdbc = mock(JdbcTemplate.class);
+    private final AdminAuditService audit = mock(AdminAuditService.class);
+    private final RateLimitService limits = mock(RateLimitService.class);
+    private final ObjectMapper mapper = new ObjectMapper();
+    private final UUID actor = UUID.randomUUID();
+    private final UUID target = UUID.randomUUID();
+
+    private void stubLiveAdmin() {
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+    }
+
+    @Test
+    void testPushValidatesUserIdTitleBodyAndReasonBeforeRateLimitOrFcm() {
+        stubLiveAdmin();
+        FcmGateway gateway = mock(FcmGateway.class);
+        AdminNotificationService service = new AdminNotificationService(
+                jdbc, gateway, audit, limits, mapper, null);
+        ApiException missingUser = catchThrowableOfType(
+                () -> service.testPush(actor, new AdminNotificationService.TestPushRequest(
+                        null, "Title", "Body", "reason"), "127.0.0.1"), ApiException.class);
+        ApiException longTitle = catchThrowableOfType(
+                () -> service.testPush(actor, new AdminNotificationService.TestPushRequest(
+                        target, "t".repeat(81), "Body", "reason"), "127.0.0.1"), ApiException.class);
+        ApiException longBody = catchThrowableOfType(
+                () -> service.testPush(actor, new AdminNotificationService.TestPushRequest(
+                        target, "Title", "b".repeat(201), "reason"), "127.0.0.1"), ApiException.class);
+        ApiException missingReason = catchThrowableOfType(
+                () -> service.testPush(actor, new AdminNotificationService.TestPushRequest(
+                        target, "Title", "Body", "  "), "127.0.0.1"), ApiException.class);
+        ApiException nulBody = catchThrowableOfType(
+                () -> service.testPush(actor, new AdminNotificationService.TestPushRequest(
+                        target, "Title", "bad\0body", "reason"), "127.0.0.1"), ApiException.class);
+        for (ApiException ex : List.of(missingUser, longTitle, longBody, missingReason, nulBody)) {
+            assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        }
+        verifyNoInteractions(gateway, limits, audit);
+    }
+
+    @Test
+    void dataExportRequiresReasonAndLiveAdminBeforeQueriesOrLimits() {
+        stubLiveAdmin();
+        AdminUserDataService service = new AdminUserDataService(jdbc, audit, limits);
+        ApiException missing = catchThrowableOfType(
+                () -> service.dataExport(actor, target,
+                        new AdminUserDataService.DataExportRequest("   ", null), "127.0.0.1"),
+                ApiException.class);
+        ApiException nul = catchThrowableOfType(
+                () -> service.dataExport(actor, target,
+                        new AdminUserDataService.DataExportRequest("bad\0reason", null), "127.0.0.1"),
+                ApiException.class);
+        assertThat(missing.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(nul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(limits, audit);
+        verify(jdbc, never()).query(anyString(), any(RowMapper.class), any(Object[].class));
+    }
+
+    @Test
+    void deletionStatusRejectsOverlongPurposeBeforeRateLimitOrQueries() {
+        stubLiveAdmin();
+        AdminUserDataService service = new AdminUserDataService(jdbc, audit, limits);
+        ApiException ex = catchThrowableOfType(
+                () -> service.deletionStatus(actor, target, "p".repeat(201), "127.0.0.1"),
+                ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(limits, audit);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void retentionPreviewMapsJobsToTablesSumsEligibleRowsAndAudits() {
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+        when(limits.tryConsume(eq("admin-retention-preview:" + actor), eq(30L), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        RetentionJobRunner runner = mock(RetentionJobRunner.class);
+        when(runner.previewAll()).thenReturn(List.of(
+                new RetentionJobRunner.JobPreview("refresh-tokens", 3, true, null),
+                new RetentionJobRunner.JobPreview("polls", 0, false, null),
+                new RetentionJobRunner.JobPreview("public-feed", 2, true, "IllegalStateException")));
+        ObjectProvider<RetentionJobRunner> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(runner);
+        AdminRetentionService service = new AdminRetentionService(jdbc, provider, audit, limits);
+
+        AdminRetentionService.RetentionPreview preview = service.preview(actor, "quarterly ops review", "203.0.113.4");
+
+        assertThat(preview.readOnly()).isTrue();
+        assertThat(preview.totalEligible()).isEqualTo(5L);
+        assertThat(preview.jobs()).hasSize(3);
+        assertThat(preview.jobs().get(0).table()).isEqualTo("refresh_tokens");
+        assertThat(preview.jobs().get(0).eligibleRows()).isEqualTo(3);
+        assertThat(preview.jobs().get(2).error()).isEqualTo("IllegalStateException");
+        ArgumentCaptorMap detail = captureAudit();
+        assertThat(detail.value).containsEntry("totalEligible", 5L);
+        verify(runner).previewAll();
+        org.mockito.Mockito.verifyNoMoreInteractions(runner);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void retentionPreviewRateLimitDenialStopsBeforeRunnerAndAudit() {
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+        when(limits.tryConsume(eq("admin-retention-preview:" + actor), eq(30L), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(false, 19));
+        ObjectProvider<RetentionJobRunner> provider = mock(ObjectProvider.class);
+        AdminRetentionService service = new AdminRetentionService(jdbc, provider, audit, limits);
+        ApiException ex = catchThrowableOfType(
+                () -> service.preview(actor, "ops review", "127.0.0.1"), ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(ex.getDetails()).containsEntry("retryAfterSeconds", 19L);
+        verifyNoInteractions(provider, audit);
+    }
+
+    @Test
+    void retentionPreviewRejectsOverlongPurposeBeforeRateLimitOrRunner() {
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+        @SuppressWarnings("unchecked")
+        ObjectProvider<RetentionJobRunner> provider = mock(ObjectProvider.class);
+        AdminRetentionService service = new AdminRetentionService(jdbc, provider, audit, limits);
+        ApiException ex = catchThrowableOfType(
+                () -> service.preview(actor, "p".repeat(201), "127.0.0.1"), ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(limits, audit, provider);
+    }
+
+    private ArgumentCaptorMap captureAudit() {
+        org.mockito.ArgumentCaptor<Map<String, Object>> captor =
+                org.mockito.ArgumentCaptor.forClass(Map.class);
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("RETENTION_PREVIEW"),
+                eq("RETENTION"), org.mockito.ArgumentMatchers.isNull(),
+                eq("quarterly ops review"), captor.capture(), eq("203.0.113.4"));
+        return new ArgumentCaptorMap(captor.getValue());
+    }
+
+    private record ArgumentCaptorMap(Map<String, Object> value) {
+    }
+}
