@@ -112,7 +112,7 @@ async function mockSocialAdmin(
 
     if (method === 'GET' && path === '/api/v1/admin/social/settings/email-broadcasts') {
       return json(route, 200, {
-        mailAvailable: true,
+        mailAvailable: false,
         autoReleaseEmailEnabled: false,
         eligibleRecipientCount: 0,
         emailAnnouncedVersionCode: 0,

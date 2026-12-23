@@ -235,10 +235,11 @@ class SocialModerationIT extends FeatureItSupport {
         Map<String, Object> paused = Map.of("expectedRevision", 1, "webEnabled", true, "videoUploadsEnabled", true,
                 "shortVideosVisible", false);
         patchAs(moderator, FLAGS, paused).andExpect(status().isForbidden());
-        patchAs(admin, FLAGS, paused).andExpect(status().isOk()).andExpect(jsonPath("$.shortVideosVisible").value(false));
-        patchAs(admin, FLAGS, paused).andExpect(status().isConflict());
-        patchAs(admin, FLAGS, Map.of("expectedRevision", 2, "webEnabled", true, "videoUploadsEnabled", true))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.shortVideosVisible").value(false));
+        patchAsWithStepUp(admin, FLAGS, paused, "SOCIAL_SETTINGS").andExpect(status().isOk())
+                .andExpect(jsonPath("$.shortVideosVisible").value(false));
+        patchAsWithStepUp(admin, FLAGS, paused, "SOCIAL_SETTINGS").andExpect(status().isConflict());
+        patchAsWithStepUp(admin, FLAGS, Map.of("expectedRevision", 2, "webEnabled", true, "videoUploadsEnabled", true),
+                "SOCIAL_SETTINGS").andExpect(status().isOk()).andExpect(jsonPath("$.shortVideosVisible").value(false));
         mockMvc.perform(get("/api/social/v1/config")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.shortVideosVisible").value(false))
                 .andExpect(jsonPath("$.videoUploadsEnabled").value(true)).andExpect(header().string("Cache-Control", containsString("no-store")));
@@ -253,13 +254,14 @@ class SocialModerationIT extends FeatureItSupport {
                     .header(HttpHeaders.RANGE, "bytes=0-3")).andExpect(status().isNotFound());
         }
         getAs(reader, "/api/v1/files/" + key).andExpect(status().isNotFound());
-        postAs(moderator, REVIEW + "/" + clipReport + "/video", null).andExpect(status().isOk())
+        postAsWithStepUp(moderator, REVIEW + "/" + clipReport + "/video", null, "CONTENT_REVEAL")
+                .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", containsString("no-store")));
         Actor anotherUploader = newUser("Second author");
         UUID second = publish(anotherUploader, upload(anotherUploader));
         getAs(reader, "/api/v1/feed/posts/" + second).andExpect(status().isNotFound());
-        patchAs(admin, FLAGS, Map.of("expectedRevision", 3, "webEnabled", true, "videoUploadsEnabled", true,
-                "shortVideosVisible", true)).andExpect(status().isOk());
+        patchAsWithStepUp(admin, FLAGS, Map.of("expectedRevision", 3, "webEnabled", true, "videoUploadsEnabled", true,
+                "shortVideosVisible", true), "SOCIAL_SETTINGS").andExpect(status().isOk());
         assertThat(ids(json(getAs(reader, "/api/v1/feed/posts?media=SHORT_VIDEO")
                 .andExpect(status().isOk())).path("items"))).containsExactlyInAnyOrder(clip, second);
         mockMvc.perform(get("/api/v1/feed/videos/" + asset).header(HttpHeaders.AUTHORIZATION, bearer(reader))

@@ -21,6 +21,7 @@ public final class NotificationPermissionPromptContractTest {
     public void inboxAndProfileShareOnePromptLedger() throws IOException {
         String inbox = read("src/main/java/com/nexachat/feature/inbox/InboxFragment.java");
         String profile = read("src/main/java/com/nexachat/feature/profile/ProfileFragment.java");
+        String profileViewModel = read("src/main/java/com/nexachat/feature/profile/ProfileViewModel.java");
         String repository = read("src/main/java/com/nexachat/data/SettingsRepository.java");
 
         assertTrue("SettingsRepository owns the shared prompt cooldown",
@@ -42,16 +43,25 @@ public final class NotificationPermissionPromptContractTest {
                 profilePrompt);
         assertTrue(profilePrompt >= 0 && profileEnd > profilePrompt);
         String profileBody = profile.substring(profilePrompt, profileEnd);
-        assertTrue("Profile must check the shared cooldown before asking again",
-                profileBody.contains("settingsRepository.shouldPromptNotificationPermission()"));
-        assertTrue("Profile must record the prompt in the shared ledger before launching",
-                profileBody.indexOf("recordNotificationPermissionPrompt()")
+        assertTrue("Profile must delegate the shared prompt decision to its ViewModel",
+                profileBody.contains("viewModel.consumeNotificationPermissionPrompt()"));
+        assertTrue("Profile must decide/record the prompt before launching the OS dialog",
+                profileBody.indexOf("consumeNotificationPermissionPrompt()")
                         < profileBody.indexOf("notificationPermissionRequest.launch("));
+        assertFalse("Profile must not inject SettingsRepository",
+                profile.contains("SettingsRepository"));
         assertFalse("Profile must not keep the duplicate legacy prompt store",
                 profile.contains("notification_settings")
                         || profile.contains("permission_requested"));
-        assertTrue("Profile must inject SettingsRepository",
-                profile.contains("SettingsRepository settingsRepository"));
+
+        int vmPrompt = profileViewModel.indexOf("public boolean consumeNotificationPermissionPrompt()");
+        assertTrue(vmPrompt >= 0);
+        String vmBody = profileViewModel.substring(vmPrompt);
+        assertTrue("ProfileViewModel must check the shared cooldown before asking again",
+                vmBody.contains("settingsRepository.shouldPromptNotificationPermission()"));
+        assertTrue("ProfileViewModel must record the prompt in the shared ledger before allowing launch",
+                vmBody.indexOf("recordNotificationPermissionPrompt()")
+                        < vmBody.indexOf("return true;"));
     }
 
     private static String read(String relative) throws IOException {

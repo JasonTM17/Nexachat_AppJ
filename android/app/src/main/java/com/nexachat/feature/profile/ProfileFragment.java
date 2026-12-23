@@ -68,8 +68,6 @@ public final class ProfileFragment extends Fragment {
 
     @Inject
     AiConsentRepository consentRepository;
-    @Inject
-    com.nexachat.data.SettingsRepository settingsRepository;
 
     private FragmentProfileBinding binding;
     private ProfileViewModel viewModel;
@@ -541,9 +539,8 @@ public final class ProfileFragment extends Fragment {
         if (Build.VERSION.SDK_INT >= 33
                 && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS)
                         != android.content.pm.PackageManager.PERMISSION_GRANTED
-                && settingsRepository != null
-                && settingsRepository.shouldPromptNotificationPermission()) {
-            settingsRepository.recordNotificationPermissionPrompt();
+                && viewModel != null
+                && viewModel.consumeNotificationPermissionPrompt()) {
             notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
             return;
         }
