@@ -575,7 +575,12 @@ class AskProviderFirstTest {
                 "Huy kể gì vậy?",
                 "huy nói gì",
                 "Huy hôm qua nhắn gì",
-                "Huy gửi ảnh gì?")) {
+                "Huy gửi ảnh gì?",
+                "Huy gửi ảnh nào?",
+                "Huy nhắn gì gần nhất?",
+                "Huy nói gì mới nhất",
+                "Huy còn nói gì nữa không?",
+                "Huy hay nói gì?")) {
             AskResponse response = service.ask(conversationId, userId,
                     new AskRequest(question, SummaryLanguage.VI));
 
@@ -594,12 +599,83 @@ class AskProviderFirstTest {
         index.add(message);
         setConsent(false);
 
+        for (String question : List.of(
+                "Thằng cu Huy này nó nói gì á bạn",
+                "Kaito_Huy nói gì?",
+                "Bạn Kaito_Huy vừa nhắn gì?")) {
+            AskResponse response = service.ask(conversationId, userId,
+                    new AskRequest(question, SummaryLanguage.VI));
+
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).as(question).contains("phòng 402");
+            assertThat(response.citations()).as(question).extracting(RagCitation::messageId)
+                    .containsExactly(message.id());
+        }
+    }
+
+    @Test
+    void namedSpeakerTopicQuestionFindsTheMatchingMessageAmongRecentChatter() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage project = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Huy", "Dự án Hoa Mai sẽ họp lúc 9 giờ sáng thứ Năm tại phòng 402.");
+        RagMessage chatter1 = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                huyId, "Huy", "Mình vừa ăn trưa xong.");
+        RagMessage chatter2 = RagTestSupport.message(conversationId, UUID.randomUUID(), 3,
+                huyId, "Huy", "Chiều nay mưa to quá.");
+        RagMessage chatter3 = RagTestSupport.message(conversationId, UUID.randomUUID(), 4,
+                huyId, "Huy", "Tối nay xem phim gì nhỉ?");
+        RagMessage other = RagTestSupport.message(conversationId, UUID.randomUUID(), 5,
+                userId, "Jason TM", "Dự án Hoa Mai dự phòng họp lúc 14 giờ.");
+        index.add(project);
+        index.add(chatter1);
+        index.add(chatter2);
+        index.add(chatter3);
+        index.add(other);
+        setConsent(false);
+
+        for (String question : List.of(
+                "Huy nói gì về dự án?",
+                "Huy nhắn gì về dự án?",
+                "Huy bảo gì về dự án Hoa Mai?",
+                "Huy kể gì về dự án?",
+                "Huy đăng gì về dự án?",
+                "Huy nói gì liên quan đến dự án?",
+                "Huy nói về dự án thế nào?",
+                "Huy có nói gì về dự án không?",
+                "Huy nói cho mình biết gì về dự án?",
+                "Huy nhắn gì cho mình về dự án?",
+                "Thằng cu Huy này nó nói gì về dự án?",
+                "huy nói gì về dự án?")) {
+            AskResponse response = service.ask(conversationId, userId,
+                    new AskRequest(question, SummaryLanguage.VI));
+
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).as(question).contains("9 giờ");
+            assertThat(response.citations()).as(question).extracting(RagCitation::messageId)
+                    .containsExactly(project.id());
+        }
+    }
+
+    @Test
+    void namedSpeakerMediaQuestionWithNaoFindsSharedPhoto() {
+        UUID huyId = UUID.randomUUID();
+        RagMessage photo = RagTestSupport.message(conversationId, UUID.randomUUID(), 1,
+                huyId, "Huy", "[Ảnh: ban-thiet-ke.png] Ảnh thiết kế mới nè");
+        RagMessage chatter1 = RagTestSupport.message(conversationId, UUID.randomUUID(), 2,
+                huyId, "Huy", "Mình vừa ăn trưa xong.");
+        RagMessage chatter2 = RagTestSupport.message(conversationId, UUID.randomUUID(), 3,
+                huyId, "Huy", "Chiều nay mưa to quá.");
+        index.add(photo);
+        index.add(chatter1);
+        index.add(chatter2);
+        setConsent(false);
+
         AskResponse response = service.ask(conversationId, userId,
-                new AskRequest("Thằng cu Huy này nó nói gì á bạn", SummaryLanguage.VI));
+                new AskRequest("Huy gửi ảnh nào?", SummaryLanguage.VI));
 
         assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
-        assertThat(response.answer()).contains("phòng 402");
-        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(message.id());
+        assertThat(response.answer()).contains("ban-thiet-ke.png");
+        assertThat(response.citations()).extracting(RagCitation::messageId).contains(photo.id());
     }
 
     @Test

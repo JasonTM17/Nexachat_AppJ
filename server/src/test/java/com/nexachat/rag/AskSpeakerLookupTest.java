@@ -56,6 +56,17 @@ class AskSpeakerLookupTest {
             Thằng cu Huy này nó nói những gì vậy | Huy
             Thằng cu Huy này nó gửi ảnh gì | Huy
             Thằng cu Huy này nó có nói gì không | Huy
+            Huy gửi ảnh gì? | Huy
+            Huy gửi ảnh nào? | Huy
+            Huy gửi file nào? | Huy
+            Huy nhắn gì gần nhất? | Huy
+            Huy nói gì mới nhất | Huy
+            Huy còn nói gì nữa không? | Huy
+            Huy lại nói gì nữa | Huy
+            Huy hay nói gì? | Huy
+            Huy rep gì? | Huy
+            Kaito_Huy nói gì? | Kaito_Huy
+            Bạn Kaito_Huy vừa nhắn gì? | Kaito_Huy
             Thằng cu Huy này nó nói gì rồi | Huy
             """)
     void parsesColloquialTitledRecentSpeechMention(String question, String expectedName) {
@@ -64,6 +75,22 @@ class AskSpeakerLookupTest {
         assertThat(lookup).as(question).isNotNull();
         assertThat(lookup.name()).as(question).isEqualTo(expectedName);
         assertThat(lookup.recentSpeech()).as(question).isTrue();
+    }
+
+    @Test
+    void reducesSpeechTopicQuestionsToTheirTopicForSpeakerRetrieval() {
+        AskSpeakerLookup topic = AskSpeakerLookup.parseMention("Huy kể gì về dự án?");
+
+        assertThat(topic).isNotNull();
+        assertThat(topic.name()).isEqualTo("Huy");
+        assertThat(topic.question()).isEqualTo("dự án");
+        assertThat(topic.recentSpeech()).isFalse();
+        assertThat(AskSpeakerLookup.parseMention("Huy nói gì liên quan đến dự án?").question())
+                .isEqualTo("dự án");
+        assertThat(AskSpeakerLookup.parseMention("Huy nói về dự án thế nào?").question())
+                .startsWith("dự án thế nào");
+        assertThat(AskSpeakerLookup.parseMention("Huy chia sẻ gì về dự án?").question())
+                .isEqualTo("dự án");
     }
 
     @Test
@@ -100,7 +127,10 @@ class AskSpeakerLookupTest {
             "Bạn này nói gì?",
             "Hôm nay ăn gì?",
             "Tháng sau nói gì?",
-            "Bạn đang nói gì?"
+            "Bạn đang nói gì?",
+            "mình nói gì?",
+            "tôi nói gì?",
+            "ai nói gì?"
     })
     void doesNotTreatGrammarWordsAsColloquialMemberMentions(String question) {
         AskSpeakerLookup lookup = AskSpeakerLookup.parseMention(question);
