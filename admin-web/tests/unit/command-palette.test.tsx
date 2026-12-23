@@ -41,6 +41,7 @@ function renderShell(me: typeof adminMe | typeof moderatorMe = adminMe, entry = 
             <Route element={<Layout />}>
               <Route path="/overview" element={<div>overview-page</div>} />
               <Route path="/users" element={<div>users-page</div>} />
+              <Route path="/bots" element={<div>bots-page</div>} />
               <Route path="/alerts" element={<div>alerts-page</div>} />
               <Route path="/feed" element={<div>feed-page</div>} />
               <Route path="/reports" element={<div>reports-page</div>} />
@@ -85,10 +86,11 @@ describe('CommandPalette', () => {
     expect(within(dialog).getByRole('option', { name: /Users/ })).toBeInTheDocument();
     // Every page is searchable.
     const options = within(dialog).getAllByRole('option');
-    expect(options).toHaveLength(13);
+    expect(options).toHaveLength(14);
     expect(options.map((o) => o.textContent)).toEqual(
       expect.arrayContaining([
         expect.stringContaining('Overview'),
+        expect.stringContaining('Bots'),
         expect.stringContaining('Moderation'),
         expect.stringContaining('Audit'),
         expect.stringContaining('System'),
@@ -139,8 +141,8 @@ describe('CommandPalette', () => {
     // ArrowUp wraps to the last option.
     const input2 = openWithShortcut();
     await user.keyboard('{ArrowUp}');
-    expect(screen.getAllByRole('option')[12]).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getAllByRole('option')[12]).toHaveTextContent('Ops');
+    expect(screen.getAllByRole('option')[13]).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getAllByRole('option')[13]).toHaveTextContent('Ops');
     // Backdrop click closes without navigating.
     const backdrop = screen.getByRole('dialog').parentElement as HTMLElement;
     fireEvent.mouseDown(backdrop);
@@ -184,6 +186,14 @@ describe('CommandPalette', () => {
     expect(screen.getByText('users-page')).toBeInTheDocument();
 
     input = openWithShortcut();
+    await user.type(input, `bot:${UUID}`);
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    expect(screen.getByRole('option')).toHaveTextContent(`Open bot ${UUID}`);
+    await user.keyboard('{Enter}');
+    expect(currentLocation()).toBe(`/bots?bot=${UUID}`);
+    expect(screen.getByText('bots-page')).toBeInTheDocument();
+
+    input = openWithShortcut();
     await user.type(input, `alert:${UUID}`);
     expect(screen.getAllByRole('option')).toHaveLength(1);
     expect(screen.getByRole('option')).toHaveTextContent(`Open alert ${UUID}`);
@@ -198,18 +208,19 @@ describe('CommandPalette', () => {
     expect(currentLocation()).toBe(`/reports?report=${UUID}`);
     expect(screen.getByText('reports-page')).toBeInTheDocument();
 
-    // Bare UUID lists all four destinations; arrow navigation picks the third.
+    // Bare UUID lists all five destinations; arrow navigation picks the fourth.
     input = openWithShortcut();
     await user.type(input, UUID);
     options = screen.getAllByRole('option');
-    expect(options).toHaveLength(4);
+    expect(options).toHaveLength(5);
     expect(options.map((o) => o.textContent)).toEqual([
       expect.stringContaining(`Open user ${UUID}`),
+      expect.stringContaining(`Open bot ${UUID}`),
       expect.stringContaining(`Open alert ${UUID}`),
       expect.stringContaining(`Open feed report ${UUID}`),
       expect.stringContaining(`Open safety report ${UUID}`),
     ]);
-    await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    await user.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
     expect(currentLocation()).toBe(`/feed?report=${UUID}`);
     expect(screen.getByText('feed-page')).toBeInTheDocument();
   });
@@ -223,7 +234,7 @@ describe('CommandPalette', () => {
     expect(screen.queryByRole('listbox')).toBeNull();
     const empty = screen.getByRole('status');
     expect(empty).toHaveTextContent('No matching pages or IDs.');
-    expect(empty).toHaveTextContent('user:, alert:, report:, or feed:');
+    expect(empty).toHaveTextContent('user:, bot:, alert:, report:, or feed:');
     await user.keyboard('{Enter}');
     expect(screen.getByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
     expect(currentLocation()).toBe('/overview');
@@ -259,6 +270,7 @@ describe('CommandPalette', () => {
     expect(screen.getByRole('option', { name: /Security/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Social/ })).toBeNull();
     expect(screen.queryByRole('option', { name: /E2EE/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^Bots/ })).toBeNull();
     await user.type(input, 'social');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('No matching pages or IDs.');

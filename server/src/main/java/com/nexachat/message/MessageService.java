@@ -413,7 +413,11 @@ public class MessageService {
             capture = botSourceAdmission.capture(conversationId, senderId);
             userRepository.lockForShareSorted(capture.parentUserIds());
         } else {
-            lockUserParentForShare(senderId);
+            // Ordinary sends keep the historical FOR KEY SHARE parent lock so
+            // an attachment send does not block behind account deletion's
+            // FOR NO KEY UPDATE and then lose its membership check. Slash
+            // candidates above use FOR SHARE to order against block/unblock.
+            lockUserParentForKeyShare(senderId);
         }
         messageRepository.lockIdempotencyKey(senderId, request.clientMessageId());
         if (capture != null) {
@@ -1844,9 +1848,9 @@ public class MessageService {
 
     // ------------------------------------------------------------- internals
 
-    private void lockUserParentForShare(UUID userId) {
+    private void lockUserParentForKeyShare(UUID userId) {
         if (userRepository != null) {
-            userRepository.lockForShareSorted(List.of(userId));
+            userRepository.lockForKeyShareSorted(List.of(userId));
         }
     }
 

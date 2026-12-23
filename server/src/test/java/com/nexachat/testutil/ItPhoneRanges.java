@@ -175,6 +175,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.bot.BotWebhookConcurrencyIT", "+84512"),
             Map.entry("com.nexachat.bot.ExternalBotAdmissionIT", "+84513"),
             Map.entry("com.nexachat.bot.ExternalBotLifecycleIT", "+84514"),
+            Map.entry("com.nexachat.admin.AdminBotGovernanceIT", "+84515"),
             Map.entry("com.nexachat.auth.AccountDeletionScrubIT", "+84768"),
             Map.entry("com.nexachat.auth.AdminMessageMonitorIT", "+84776"),
             Map.entry("com.nexachat.auth.AdminLoginAuditIT", "+84774"),

@@ -50,6 +50,9 @@ export const AUDIT_ACTION_PRESETS = [
   'USER_ACTIVITY_VIEW',
   'USER_DEVICES_VIEW',
   'USER_DEVICE_REVOKE',
+  'BOT_DISABLE',
+  'BOT_ENABLE',
+  'BOT_CREDENTIAL_REVOKE',
   'CONTENT_SAFETY_RESCAN',
   'LOGIN_HISTORY_VIEW',
   'LOGIN_IP_COMPARE',
@@ -90,6 +93,7 @@ export const AUDIT_ACTION_PRESETS = [
 // Server filters targetType case-insensitively, matching legacy lowercase rows.
 export const AUDIT_TARGET_TYPES = [
   'USER',
+  'BOT',
   'MESSAGE',
   'CONVERSATION',
   'REPORT',

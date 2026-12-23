@@ -1,0 +1,322 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import BotsPage from '../../src/pages/BotsPage';
+import { I18nProvider, STRINGS } from '../../src/i18n';
+import { SessionProvider } from '../../src/auth';
+import { ADMIN_NAV, ROUTE_BLURBS, ROUTE_TITLES } from '../../src/lib/navigation';
+import { ApiException, stepUpPurposeFor, type AdminBotDetail, type AdminBotPage } from '../../src/api';
+
+vi.mock('../../src/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/api')>();
+  return { ...actual, api: vi.fn() };
+});
+
+import { api } from '../../src/api';
+
+const apiMock = api as ReturnType<typeof vi.fn>;
+const adminMe = { userId: 'admin-1', role: 'ADMIN', displayName: 'Root' };
+const moderatorMe = { userId: 'mod-1', role: 'MODERATOR', displayName: 'Mod' };
+const BOT_ID = '11111111-1111-4111-8111-111111111111';
+
+function LocationProbe() {
+  const location = useLocation();
+  return <span data-testid="location">{location.pathname + location.search}</span>;
+}
+
+const externalBot: AdminBotPage['items'][number] = {
+  id: BOT_ID,
+  username: 'alpha_bot',
+  displayName: 'Alpha Bot',
+  description: 'Answers support questions',
+  kind: 'EXTERNAL',
+  enabled: true,
+  adminDisabled: false,
+  deleted: false,
+  adminDisabledAt: null,
+  adminDisabledReason: null,
+  ownerId: 'owner-1',
+  ownerDisplayName: 'Owner One',
+  ownerEmail: 'owner@example.test',
+  createdAt: '2026-12-23T10:00:00Z',
+  commandCount: 2,
+  installCount: 3,
+  credentialActive: true,
+  credentialGeneration: 1,
+  delivery: {
+    mode: 'POLLING',
+    webhookEndpoint: null,
+    secretConfigured: false,
+    pendingUpdateCount: 2,
+    inFlightUpdateCount: 0,
+    lastSuccessAt: '2026-12-23T09:55:00Z',
+    lastErrorAt: '2026-12-23T09:58:00Z',
+    lastErrorCode: 'RECEIVER_TIMEOUT',
+    nextRetryAt: '2026-12-23T10:05:00Z',
+    generation: 4,
+  },
+};
+
+const blockedBot: AdminBotPage['items'][number] = {
+  ...externalBot,
+  id: '22222222-2222-4222-8222-222222222222',
+  username: 'blocked_bot',
+  displayName: 'Blocked Bot',
+  ownerId: 'owner-2',
+  ownerDisplayName: 'Owner Two',
+  ownerEmail: 'owner2@example.test',
+  enabled: false,
+  adminDisabled: true,
+  adminDisabledAt: '2026-12-23T11:00:00Z',
+  adminDisabledReason: 'Abuse investigation',
+  credentialActive: false,
+  credentialGeneration: 3,
+  delivery: {
+    ...externalBot.delivery,
+    pendingUpdateCount: 0,
+    lastErrorAt: null,
+    lastErrorCode: null,
+  },
+};
+
+const listPage: AdminBotPage = {
+  items: [externalBot, blockedBot],
+  page: 0,
+  size: 25,
+  total: 2,
+  hasMore: false,
+  summary: {
+    total: 4,
+    builtin: 2,
+    external: 2,
+    enabled: 2,
+    disabled: 0,
+    adminDisabled: 1,
+    deleted: 0,
+    webhook: 1,
+    polling: 3,
+    pendingUpdates: 2,
+    inFlightUpdates: 0,
+    deliveryErrors: 1,
+  },
+};
+
+const externalDetail: AdminBotDetail = {
+  bot: externalBot,
+  adminDisabledBy: null,
+  adminDisabledByName: null,
+  metadataVersion: 2,
+  commands: [
+    { command: 'help', description: 'Show help', usageSuffix: null, position: 0 },
+    { command: 'ping', description: 'Ping the bot', usageSuffix: ' <text>', position: 1 },
+  ],
+};
+
+const disabledDetail: AdminBotDetail = {
+  ...externalDetail,
+  bot: {
+    ...externalBot,
+    enabled: false,
+    adminDisabled: true,
+    adminDisabledAt: '2026-12-23T12:00:00Z',
+    adminDisabledReason: 'Abuse investigation',
+    delivery: { ...externalBot.delivery, pendingUpdateCount: 0 },
+  },
+  adminDisabledBy: 'admin-1',
+  adminDisabledByName: 'Root',
+};
+
+const blockedDetail: AdminBotDetail = {
+  bot: blockedBot,
+  adminDisabledBy: 'admin-1',
+  adminDisabledByName: 'Root',
+  metadataVersion: 3,
+  commands: [],
+};
+
+function mockApi(me: typeof adminMe | typeof moderatorMe = adminMe) {
+  apiMock.mockReset();
+  apiMock.mockImplementation((path: string, init?: RequestInit) => {
+    if (path === '/api/v1/admin/me') return Promise.resolve(me);
+    if (path.startsWith('/api/v1/admin/bots?')) {
+      if (path.includes('status=ADMIN_DISABLED')) {
+        return Promise.resolve({ ...listPage, items: [blockedBot], total: 1 });
+      }
+      return Promise.resolve(listPage);
+    }
+    if (path === `/api/v1/admin/bots/${BOT_ID}`) return Promise.resolve(externalDetail);
+    if (path === `/api/v1/admin/bots/${blockedBot.id}`) return Promise.resolve(blockedDetail);
+    if (path === `/api/v1/admin/bots/${BOT_ID}/disable` && init?.method === 'POST') {
+      return Promise.resolve(disabledDetail);
+    }
+    return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+  });
+}
+
+function renderPage(entry = '/bots') {
+  sessionStorage.setItem('admin.accessToken', 'tok');
+  return render(
+    <I18nProvider>
+      <MemoryRouter initialEntries={[entry]}>
+        <SessionProvider>
+          <Routes>
+            <Route path="/bots" element={<BotsPage />} />
+            <Route path="/users" element={<div>users-page</div>} />
+          </Routes>
+          <LocationProbe />
+        </SessionProvider>
+      </MemoryRouter>
+    </I18nProvider>,
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+});
+
+describe('BotsPage', () => {
+  it('registers the admin-only Bots page in navigation, copy, and step-up mapping', () => {
+    const nav = ADMIN_NAV.find((item) => item.to === '/bots');
+    expect(nav).toMatchObject({ key: 'nav.bots', icon: 'bots', adminOnly: true });
+    expect(ROUTE_TITLES['/bots']).toBe('nav.bots');
+    expect(ROUTE_BLURBS['/bots']).toBe('page.bots');
+    expect(STRINGS.en['nav.bots']).toBe('Bots');
+    expect(STRINGS.vi['nav.bots']).toBe('Bot');
+    expect(STRINGS.en['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
+    expect(STRINGS.vi['stepUp.purpose.BOT_GOVERNANCE']).toBeTruthy();
+    expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/disable`)).toBe('BOT_GOVERNANCE');
+    expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/enable`)).toBe('BOT_GOVERNANCE');
+    expect(stepUpPurposeFor('POST', `/api/v1/admin/bots/${BOT_ID}/revoke-credentials`))
+      .toBe('BOT_GOVERNANCE');
+    expect(stepUpPurposeFor('GET', `/api/v1/admin/bots/${BOT_ID}`)).toBeNull();
+  });
+
+  it('shows an administrator-only state to non-admin staff without calling bot routes', async () => {
+    mockApi(moderatorMe);
+    renderPage();
+    expect(await screen.findByText('Administrator access required')).toBeInTheDocument();
+    expect(screen.getByText('Bot governance is restricted to administrators.')).toBeInTheDocument();
+    expect(apiMock.mock.calls.some(([path]) => String(path).startsWith('/api/v1/admin/bots')))
+      .toBe(false);
+  });
+
+  it('renders summary cards, rows, and a deep-linked detail drawer with commands and delivery health', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText('Alpha Bot')).toBeInTheDocument();
+    expect(apiMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/admin/bots?page=0&size=25'),
+    );
+
+    const kpis = document.querySelector('.bot-kpis') as HTMLElement;
+    expect(within(kpis).getByText('Total bots').closest('.bot-kpi')).toHaveTextContent('4');
+    expect(within(kpis).getByText('Admin blocked').closest('.bot-kpi')).toHaveTextContent('1');
+    expect(within(kpis).getByText('Delivery errors').closest('.bot-kpi')).toHaveTextContent('1');
+    expect(within(kpis).getByText('Pending updates').closest('.bot-kpi')).toHaveTextContent('2');
+    expect(screen.getAllByText('Polling · 2 pending').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Last error: RECEIVER_TIMEOUT')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Owner One' })).toHaveAttribute(
+      'href',
+      '/users?userId=owner-1',
+    );
+    const alphaRow = screen.getByText('Alpha Bot').closest('tr') as HTMLElement;
+    expect(within(alphaRow).getByText('@alpha_bot')).toBeInTheDocument();
+    expect(within(alphaRow).getByText('3 installs · 2 commands')).toBeInTheDocument();
+    await user.click(within(alphaRow).getByRole('button', { name: 'Inspect' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    expect(apiMock).toHaveBeenCalledWith(`/api/v1/admin/bots/${BOT_ID}`);
+    expect(within(drawer).getByText('@alpha_bot · External')).toBeInTheDocument();
+    expect(within(drawer).getByText('Answers support questions')).toBeInTheDocument();
+    expect(within(drawer).getByText('owner@example.test')).toBeInTheDocument();
+    expect(within(drawer).getByText('/ping <text>')).toBeInTheDocument();
+    expect(within(drawer).getByText('Ping the bot')).toBeInTheDocument();
+    expect(within(drawer).getByText('Polling (no public endpoint)')).toBeInTheDocument();
+    expect(within(drawer).getAllByText(/RECEIVER_TIMEOUT/).length).toBeGreaterThanOrEqual(1);
+    expect(within(drawer).getByRole('button', { name: 'Disable bot' })).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Revoke credentials' })).toBeInTheDocument();
+    expect(screen.getByTestId('location')).toHaveTextContent(`/bots?bot=${BOT_ID}`);
+  });
+
+  it('filters by admin-blocked status and applies an audited, reasoned disable action', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    renderPage('/bots?status=ADMIN_DISABLED');
+    expect(await screen.findByText('Blocked Bot')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha Bot')).toBeNull();
+    expect(apiMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/admin/bots?status=ADMIN_DISABLED&page=0&size=25'),
+    );
+
+    let blockedRow = screen.getByText('Blocked Bot').closest('tr') as HTMLElement;
+    await user.click(within(blockedRow).getByRole('button', { name: 'Inspect' }));
+    let drawer = await screen.findByRole('dialog', { name: 'Blocked Bot' });
+    expect(within(drawer).getByText('Administrative block')).toBeInTheDocument();
+    expect(within(drawer).getByText('Abuse investigation')).toBeInTheDocument();
+    expect(within(drawer).getByText('Root')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Enable bot' })).toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: 'Revoke credentials' })).toBeNull();
+    await user.click(within(drawer).getByRole('button', { name: 'Close' }));
+
+    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(await screen.findByText('Alpha Bot')).toBeInTheDocument();
+    blockedRow = screen.getByText('Alpha Bot').closest('tr') as HTMLElement;
+    await user.click(within(blockedRow).getByRole('button', { name: 'Inspect' }));
+    drawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    await user.click(within(drawer).getByRole('button', { name: 'Disable bot' }));
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Disable @alpha_bot?' });
+    const confirm = within(dialog).getByRole('button', { name: 'Confirm' });
+    await user.click(confirm);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('A reason is required');
+    expect(apiMock.mock.calls.some(([path]) => String(path).endsWith('/disable'))).toBe(false);
+
+    const reason = within(dialog).getByLabelText('Reason *');
+    await user.type(reason, 'Abuse investigation');
+    await user.click(confirm);
+
+    await waitFor(() => {
+      expect(apiMock).toHaveBeenCalledWith(
+        `/api/v1/admin/bots/${BOT_ID}/disable`,
+        expect.objectContaining({
+          method: 'POST',
+          body: { reason: 'Abuse investigation' },
+        }),
+      );
+    });
+    expect(await screen.findByText('Bot @alpha_bot disabled')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    const updatedDrawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    await waitFor(() => {
+      expect(within(updatedDrawer).getByRole('button', { name: 'Enable bot' })).toBeInTheDocument();
+    });
+    expect(within(updatedDrawer).getByText('Administrative block')).toBeInTheDocument();
+  });
+
+  it('keeps the confirmation dialog open with a localized error when an action fails', async () => {
+    mockApi();
+    const user = userEvent.setup();
+    const base = apiMock.getMockImplementation() as (path: string, init?: RequestInit) => Promise<unknown>;
+    apiMock.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === `/api/v1/admin/bots/${BOT_ID}/disable`) {
+        return Promise.reject(new ApiException(403, 'NOT_ADMIN', 'Admin role required'));
+      }
+      return base(path, init);
+    });
+    renderPage();
+    expect(await screen.findByText('Alpha Bot')).toBeInTheDocument();
+    const row = screen.getByText('Alpha Bot').closest('tr') as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Inspect' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Alpha Bot' });
+    await user.click(within(drawer).getByRole('button', { name: 'Disable bot' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Disable @alpha_bot?' });
+    await user.type(within(dialog).getByLabelText('Reason *'), 'Test');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'You do not have permission for this action',
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Disable @alpha_bot?' })).toBeInTheDocument();
+  });
+});

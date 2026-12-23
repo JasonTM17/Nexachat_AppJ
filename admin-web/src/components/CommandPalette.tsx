@@ -45,7 +45,7 @@ function navEntries(t: Translate, isAdmin: boolean, rawQuery: string): PaletteEn
 function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
   const query = rawQuery.trim();
   if (!query) return [];
-  const prefixed = /^(user|alert|report|feed|feedreport|feed-report):\s*(.*)$/i.exec(query);
+  const prefixed = /^(user|bot|alert|report|feed|feedreport|feed-report):\s*(.*)$/i.exec(query);
   if (prefixed) {
     const kind = prefixed[1].toLowerCase();
     const candidate = prefixed[2].trim();
@@ -58,6 +58,15 @@ function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
         label: t('palette.openUser', { id }),
         hint: t('nav.users'),
         icon: 'users',
+      }];
+    }
+    if (kind === 'bot') {
+      return [{
+        id: `bot:${id}`,
+        to: `/bots?bot=${id}`,
+        label: t('palette.openBot', { id }),
+        hint: t('nav.bots'),
+        icon: 'bots',
       }];
     }
     if (kind === 'alert') {
@@ -97,6 +106,13 @@ function idEntries(t: Translate, rawQuery: string): PaletteEntry[] {
       label: t('palette.openUser', { id }),
       hint: t('nav.users'),
       icon: 'users',
+    },
+    {
+      id: `bot:${id}`,
+      to: `/bots?bot=${id}`,
+      label: t('palette.openBot', { id }),
+      hint: t('nav.bots'),
+      icon: 'bots',
     },
     {
       id: `alert:${id}`,

@@ -157,7 +157,7 @@ export const tokenStore = {
 // (memory + sessionStorage keyed by session generation and purpose), never the
 // password, TOTP, or recovery code. The cache is cleared on login/logout and
 // every token is removed from the cache as soon as it is presented.
-export type StepUpPurpose = 'ROLE_CHANGE' | 'USER_SUSPEND' | 'E2EE_ADMIN' | 'SOCIAL_SETTINGS' | 'CONTENT_REVEAL';
+export type StepUpPurpose = 'ROLE_CHANGE' | 'USER_SUSPEND' | 'E2EE_ADMIN' | 'SOCIAL_SETTINGS' | 'CONTENT_REVEAL' | 'BOT_GOVERNANCE';
 export const STEP_UP_HEADER = 'X-Admin-Step-Up';
 const STEP_UP_STORAGE_PREFIX = 'admin.stepUp.';
 
@@ -315,6 +315,9 @@ export function stepUpPurposeFor(method: string, path: string): StepUpPurpose | 
   }
   if (m === 'POST' && p === '/admin/social/settings/email-broadcasts/release') {
     return 'SOCIAL_SETTINGS';
+  }
+  if (m === 'POST' && /^\/admin\/bots\/[^/]+\/(disable|enable|revoke-credentials)$/.test(p)) {
+    return 'BOT_GOVERNANCE';
   }
   if (
     m === 'POST'
@@ -2333,4 +2336,109 @@ export interface OpsStatus {
   backup: OpsBackupStatus;
   driftFlags: string[];
   healthy: boolean;
+}
+
+// ---- Admin bot governance ----
+
+export type AdminBotKind = 'BUILTIN' | 'EXTERNAL';
+export type AdminBotStatusFilter = 'ACTIVE' | 'DISABLED' | 'ADMIN_DISABLED' | 'DELETED';
+export type AdminBotDeliveryFilter = 'POLLING' | 'WEBHOOK' | 'ERROR';
+export type AdminBotAction = 'disable' | 'enable' | 'revoke-credentials';
+
+export interface AdminBotSummary {
+  total: number;
+  builtin: number;
+  external: number;
+  enabled: number;
+  disabled: number;
+  adminDisabled: number;
+  deleted: number;
+  webhook: number;
+  polling: number;
+  pendingUpdates: number;
+  inFlightUpdates: number;
+  deliveryErrors: number;
+}
+
+export interface AdminBotDelivery {
+  mode: 'POLLING' | 'WEBHOOK';
+  webhookEndpoint: string | null;
+  secretConfigured: boolean;
+  pendingUpdateCount: number;
+  inFlightUpdateCount: number;
+  lastSuccessAt: string | null;
+  lastErrorAt: string | null;
+  lastErrorCode: string | null;
+  nextRetryAt: string | null;
+  generation: number;
+}
+
+export interface AdminBotItem {
+  id: string;
+  username: string;
+  displayName: string;
+  description: string | null;
+  kind: AdminBotKind;
+  enabled: boolean;
+  adminDisabled: boolean;
+  deleted: boolean;
+  adminDisabledAt: string | null;
+  adminDisabledReason: string | null;
+  ownerId: string | null;
+  ownerDisplayName: string | null;
+  ownerEmail: string | null;
+  createdAt: string;
+  commandCount: number;
+  installCount: number;
+  credentialActive: boolean;
+  credentialGeneration: number;
+  delivery: AdminBotDelivery;
+}
+
+export interface AdminBotCommand {
+  command: string;
+  description: string;
+  usageSuffix: string | null;
+  position: number;
+}
+
+export interface AdminBotDetail {
+  bot: AdminBotItem;
+  adminDisabledBy: string | null;
+  adminDisabledByName: string | null;
+  metadataVersion: number;
+  commands: AdminBotCommand[];
+}
+
+export interface AdminBotPage extends Page<AdminBotItem> {
+  summary: AdminBotSummary;
+}
+
+export interface AdminBotsQuery {
+  q?: string;
+  kind?: AdminBotKind | '';
+  status?: AdminBotStatusFilter | '';
+  delivery?: AdminBotDeliveryFilter | '';
+  page?: number;
+  size?: number;
+}
+
+export function adminBotsPath(opts: AdminBotsQuery = {}): string {
+  const q = new URLSearchParams();
+  if (opts.q) q.set('q', opts.q);
+  if (opts.kind) q.set('kind', opts.kind);
+  if (opts.status) q.set('status', opts.status);
+  if (opts.delivery) q.set('delivery', opts.delivery);
+  if (opts.page !== undefined) q.set('page', String(opts.page));
+  if (opts.size !== undefined) q.set('size', String(opts.size));
+  const query = q.toString();
+  return `/api/v1/admin/bots${query ? `?${query}` : ''}`;
+}
+
+export function adminBotDetailPath(botId: string): string {
+  return `/api/v1/admin/bots/${encodeURIComponent(botId)}`;
+}
+
+export function adminBotActionPath(botId: string, action: AdminBotAction): string {
+  return `/api/v1/admin/bots/${encodeURIComponent(botId)}/${action}`;
 }

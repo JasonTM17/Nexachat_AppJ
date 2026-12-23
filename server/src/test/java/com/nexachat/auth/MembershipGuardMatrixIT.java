@@ -1,9 +1,12 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.nexachat.bot.BotRegistryRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.testutil.ItPhoneRanges;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -78,6 +81,15 @@ class MembershipGuardMatrixIT extends SecurityITBase {
             new Expectation(409, ApiErrorCode.E2EE_UNSUPPORTED_CONVERSATION);
 
     private static final Map<String, Op> OPERATIONS = buildOperations();
+
+    @Autowired
+    private BotRegistryRepository botRegistryRepository;
+
+    /** V100 built-in bot rows are user-backed and disappear with TRUNCATE users CASCADE. */
+    @BeforeEach
+    void seedBuiltinBots() {
+        botRegistryRepository.seedBuiltins();
+    }
 
     @Test
     void everyConversationScopedRouteInTheAuthorizationMatrixHasOneCatalogRow() throws Exception {
@@ -579,6 +591,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 // Never resolved: every scheduled-message assertion is decided
                 // at the membership check, before the row id matters.
                 .replace("{scheduledId}", probe.messageId().toString())
+                .replace("{username}", "helper_bot")
                 .replace("{emoji}", PROBE_EMOJI);
         if (path.contains("{id}")) {
             String id = op.probeId().equals("rest-019") || op.probeId().equals("rest-254")
@@ -899,6 +912,18 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         // signaling routes: unknown, outsider, removed and DIRECT all answer NOT_MEMBER.
         ops.put("rest-312", groupOnlyMember("rest-312", "GET",
                 "/api/v1/conversations/{conversationId}/group-call/active", null));
+
+        // Bots: reads require membership only; install/remove resolve the
+        // conversation, then membership, then require GROUP admin for groups
+        // (DIRECT members may manage bots directly).
+        ops.put("rest-407", member("rest-407", "GET",
+                "/api/v1/conversations/{conversationId}/bots"));
+        ops.put("rest-408", member("rest-408", "PUT",
+                "/api/v1/conversations/{conversationId}/bots/{username}")
+                .withNonAdmin(NOT_ADMIN));
+        ops.put("rest-409", member("rest-409", "DELETE",
+                "/api/v1/conversations/{conversationId}/bots/{username}")
+                .withNonAdmin(NOT_ADMIN));
 
         return Map.copyOf(ops);
     }

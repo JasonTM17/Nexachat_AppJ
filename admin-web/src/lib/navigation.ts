@@ -12,6 +12,7 @@ export interface NavItem {
 export const ADMIN_NAV: NavItem[] = [
   { to: '/overview', key: 'nav.overview', icon: 'overview' },
   { to: '/users', key: 'nav.users', icon: 'users' },
+  { to: '/bots', key: 'nav.bots', icon: 'bots', adminOnly: true },
   { to: '/alerts', key: 'nav.alerts', icon: 'alerts' },
   { to: '/feed', key: 'nav.feed', icon: 'feed' },
   { to: '/reports', key: 'nav.reports', icon: 'reports' },
@@ -32,6 +33,7 @@ export const ROUTE_TITLES: Record<string, StringKey> = Object.fromEntries(
 export const ROUTE_BLURBS: Record<string, StringKey> = {
   '/overview': 'page.overview',
   '/users': 'page.users',
+  '/bots': 'page.bots',
   '/alerts': 'page.alerts',
   '/feed': 'page.feed',
   '/reports': 'page.reports',

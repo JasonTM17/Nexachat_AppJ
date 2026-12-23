@@ -1,6 +1,7 @@
 export type NavIconName =
   | 'overview'
   | 'users'
+  | 'bots'
   | 'alerts'
   | 'feed'
   | 'reports'
@@ -40,6 +41,17 @@ function iconPaths(name: NavIconName) {
           <circle cx="9" cy="7" r="3" />
           <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </>
+      );
+    case 'bots':
+      return (
+        <>
+          <rect x="4" y="8" width="16" height="11" rx="2.5" />
+          <path d="M12 8V4.5" />
+          <circle cx="12" cy="3" r="1" />
+          <path d="M9 13h.01" />
+          <path d="M15 13h.01" />
+          <path d="M9.5 16.5h5" />
         </>
       );
     case 'alerts':

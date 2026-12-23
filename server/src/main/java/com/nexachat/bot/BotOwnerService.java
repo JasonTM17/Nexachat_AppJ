@@ -78,7 +78,8 @@ public class BotOwnerService {
 
     private record LockedBot(UUID id, UUID ownerId, String username, String displayName,
                              String description, boolean enabled, long metadataVersion,
-                             long credentialGeneration, long deliveryGeneration) {
+                             long credentialGeneration, long deliveryGeneration,
+                             java.time.Instant adminDisabledAt) {
     }
 
     private record ApiBotRow(String kind, boolean enabled, boolean deleted, boolean tokenActive,
@@ -196,6 +197,12 @@ public class BotOwnerService {
         lockUsers(List.of(ownerId, botId), true);
         requireActiveHumanOwner(ownerId);
         LockedBot bot = lockOwnedBotForUpdate(ownerId, botId);
+        if (Boolean.TRUE.equals(newEnabled) && bot.adminDisabledAt() != null) {
+            // An administrative quarantine is not owner-reversible; only an
+            // administrator can clear it through /api/v1/admin/bots.
+            throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE,
+                    "Bot is disabled by an administrator");
+        }
 
         boolean changed = false;
         if (newDisplayName != null && !newDisplayName.equals(bot.displayName())) {
@@ -441,7 +448,8 @@ public class BotOwnerService {
     private LockedBot lockOwnedBotForUpdate(UUID ownerId, UUID botId) {
         return jdbc.query("""
                 SELECT b.id, b.owner_id, b.username, u.display_name, b.description,
-                       b.enabled, b.metadata_version, b.credential_generation, b.delivery_generation
+                       b.enabled, b.metadata_version, b.credential_generation, b.delivery_generation,
+                       b.admin_disabled_at
                 FROM bots b
                 JOIN users u ON u.id = b.id
                 WHERE b.id = ? AND b.owner_id = ? AND b.kind = 'EXTERNAL'
@@ -456,7 +464,10 @@ public class BotOwnerService {
                 rs.getBoolean("enabled"),
                 rs.getLong("metadata_version"),
                 rs.getLong("credential_generation"),
-                rs.getLong("delivery_generation")), botId, ownerId).stream().findFirst()
+                rs.getLong("delivery_generation"),
+                rs.getObject("admin_disabled_at", java.time.OffsetDateTime.class) == null
+                        ? null : rs.getObject("admin_disabled_at", java.time.OffsetDateTime.class).toInstant()),
+                botId, ownerId).stream().findFirst()
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.BOT_NOT_FOUND, "Bot not found"));
     }
 

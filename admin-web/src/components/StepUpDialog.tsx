@@ -24,6 +24,7 @@ const PURPOSE_KEYS: Record<StepUpPurpose, StringKey> = {
   E2EE_ADMIN: 'stepUp.purpose.E2EE_ADMIN',
   SOCIAL_SETTINGS: 'stepUp.purpose.SOCIAL_SETTINGS',
   CONTENT_REVEAL: 'stepUp.purpose.CONTENT_REVEAL',
+  BOT_GOVERNANCE: 'stepUp.purpose.BOT_GOVERNANCE',
 };
 
 interface ActivePrompt {

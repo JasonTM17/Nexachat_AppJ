@@ -67,6 +67,7 @@ public class AdminStepUpService {
     public static final String PURPOSE_E2EE_ADMIN = "E2EE_ADMIN";
     public static final String PURPOSE_SOCIAL_SETTINGS = "SOCIAL_SETTINGS";
     public static final String PURPOSE_CONTENT_REVEAL = "CONTENT_REVEAL";
+    public static final String PURPOSE_BOT_GOVERNANCE = "BOT_GOVERNANCE";
 
     static final String METHOD_PASSWORD = "password";
     static final String METHOD_PASSKEY = "passkey";
@@ -75,7 +76,7 @@ public class AdminStepUpService {
     private static final Duration ISSUE_BUDGET_PERIOD = Duration.ofMinutes(5);
     private static final Set<String> PURPOSES = Set.of(
             PURPOSE_ROLE_CHANGE, PURPOSE_USER_SUSPEND, PURPOSE_E2EE_ADMIN,
-            PURPOSE_SOCIAL_SETTINGS, PURPOSE_CONTENT_REVEAL);
+            PURPOSE_SOCIAL_SETTINGS, PURPOSE_CONTENT_REVEAL, PURPOSE_BOT_GOVERNANCE);
     private static final User.Role[] STAFF_ROLES = {
             User.Role.ADMIN, User.Role.MODERATOR, User.Role.AUDITOR, User.Role.SUPPORT
     };

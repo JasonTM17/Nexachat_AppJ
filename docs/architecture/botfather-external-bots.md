@@ -21,6 +21,23 @@ Related references:
 - [Testing](../quality/testing.md#phase-3-botfather-and-external-bot-delivery) —
   scoped commands, evidence and pending runtime acceptance.
 
+## Administrative oversight (V101)
+
+ADMIN staff govern external bots through `/api/v1/admin/bots` and the admin-web
+`/bots` page. Reads expose registry metadata, owner link, real command/install
+counts and safe delivery health (webhook endpoints lose query/fragment/userinfo;
+token hashes and secrets never leave the server). `disable`, `enable` and
+`revoke-credentials` require step-up purpose `BOT_GOVERNANCE`, re-check the live
+ADMIN role under lock, fence delivery leases and (for disable/revoke) drop every
+pending `READY`/`CLAIMED` update. An administrative block lives in
+`bots.admin_disabled_at/by/reason`, separate from the owner's `enabled` switch:
+owner `PATCH /api/v1/bots/me/{id}` with `enabled=true` returns
+`403 BOT_UNAVAILABLE` until an ADMIN clears the block. Credential revocation
+clears `token_hash` and increments credential/delivery generations; the owner
+recovers only by rotating the token. Built-in bots are read-only and all
+governance mutations are audited (`BOT_DISABLE`, `BOT_ENABLE`,
+`BOT_CREDENTIAL_REVOKE`).
+
 ## Trust boundaries and actors
 
 | Boundary | Principal | Notes |

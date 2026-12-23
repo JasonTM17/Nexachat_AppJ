@@ -4,6 +4,7 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
 import UsersPage from './pages/UsersPage';
+import BotsPage from './pages/BotsPage';
 import AlertsPage from './pages/AlertsPage';
 import FeedPage from './pages/FeedPage';
 import ReportsPage from './pages/ReportsPage';
@@ -21,6 +22,7 @@ import { ErrorBlock } from './components/ui';
 const adminRoutes = [
   { path: '/overview', Component: OverviewPage },
   { path: '/users', Component: UsersPage },
+  { path: '/bots', Component: BotsPage },
   { path: '/alerts', Component: AlertsPage },
   { path: '/feed', Component: FeedPage },
   { path: '/reports', Component: ReportsPage },
