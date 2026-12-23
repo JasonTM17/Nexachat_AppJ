@@ -25,6 +25,21 @@ All notable changes to NexaChat are documented here. The format follows
     display names stay under the 512-byte client guard, explicit rejected /
     transport-failed FCM logging without registration tokens, and suppression
     of duplicate `NEW_MESSAGE` pushes for `CALL|...` system rows.
+- Deep follow-up scan of closed-app delivery and call UX:
+  - Message hydration no longer double-counts unread messages already covered by
+    the inbox watermark, and notification tap keeps a bounded 2-second server
+    refresh before opening cached membership offline or on a cold server.
+  - Incoming calls survive a transient STOMP drop during the ring window,
+    another device answering via STOMP `CALL_ACCEPTED` stops the local ring, the
+    ringing and active-call screens stay awake, and the ringtone has a 6-second
+    playback watchdog with safe teardown.
+  - A cold/restored incoming-call activity dismisses the persisted notification
+    (single ringtone), incoming-call notifications carry their call identity so
+    a fresh process cannot clear a newer ring on an unrelated terminal push, and
+    the Android 14+ full-screen call prompt also runs for existing installs with
+    notifications already granted (tracked on view teardown).
+  - Stale-epoch admission no longer triggers sync/inbox hydration, and a stale
+    chat fragment pause no longer cancels the newer conversation's focus refresh.
 
 ## [1.2.102] - 2026-12-22
 

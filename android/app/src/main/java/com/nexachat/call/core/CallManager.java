@@ -799,6 +799,9 @@ public final class CallManager implements AutoCloseable {
                     cancelRingTimeout();
                     transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
                     beginMedia(currentSession.getCallId(), true);
+                } else if (isRinging(currentSession.getState())) {
+                    // Another device of this account answered; stop ringing here.
+                    finishFromServer(CallEndReason.COMPLETED, null);
                 }
                 break;
             case CALL_REJECTED:
@@ -1198,8 +1201,10 @@ public final class CallManager implements AutoCloseable {
                     finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
                 }
             }, graceMs);
-        } else if (isCallInProgress(currentSession.getState())
-                && currentSession.getState() != CallState.RECONNECTING_NETWORK) {
+        } else if (currentSession.getState() == CallState.OUTGOING_RINGING) {
+            // An outgoing ring needs signaling to carry the INVITE/answer; a push-backed
+            // incoming ring keeps its server-issued deadline and terminal pushes even
+            // while STOMP reconnects, so a transient socket drop must not silence it.
             finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
         }
     }

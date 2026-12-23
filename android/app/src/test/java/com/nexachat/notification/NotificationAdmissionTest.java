@@ -126,6 +126,16 @@ public final class NotificationAdmissionTest {
     }
 
     @Test
+    public void staleSessionDuringAdmissionSkipsSyncAndInboxHydration() {
+        when(tokenRefresher.isSessionCurrent(CURRENT_EPOCH)).thenReturn(true, true, true, false);
+
+        assertTrue(admission.admitPush("account-a", "conversation-1").isEmpty().blockingGet());
+
+        verify(syncEngine, never()).sync();
+        verify(conversationDao, never()).byId(any());
+    }
+
+    @Test
     public void ensureCurrentHydratesAMissingConversationThroughSync() {
         when(conversationDao.byId("conversation-1")).thenReturn(
                 Maybe.empty(), Maybe.empty(), Maybe.just(mock(ConversationEntity.class)));

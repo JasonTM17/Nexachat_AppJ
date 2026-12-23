@@ -1187,6 +1187,33 @@ public final class SyncEngineTest {
     }
 
     @Test
+    public void hydrateMessageForNotificationDoesNotDoubleCountUnreadCoveredByInboxWatermark()
+            throws Exception {
+        when(tokenStore.readTokens()).thenReturn(
+                Maybe.just(new Tokens(jwt("user-1"), 1800000000000L, "refresh")));
+        com.nexachat.core.database.SyncCursorDao cursorDao =
+                mock(com.nexachat.core.database.SyncCursorDao.class);
+        when(appDatabase.syncCursorDao()).thenReturn(cursorDao);
+        com.nexachat.core.database.ConversationEntity cached =
+                mock(com.nexachat.core.database.ConversationEntity.class);
+        when(cached.getLastMessageSeq()).thenReturn(9L);
+        when(conversationDao.byIdSync("new-conv")).thenReturn(cached);
+        MessageDto pointed = message("m-hydrate-cached", 9L, "new-conv", "already counted");
+        MessagePageDto page = new MessagePageDto(List.of(pointed), false);
+        @SuppressWarnings("unchecked")
+        Call<MessagePageDto> call = mock(Call.class);
+        when(call.clone()).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(page));
+        when(messageApi.getMessages("new-conv", null, 8L, 5)).thenReturn(call);
+
+        Boolean hydrated = syncEngine.hydrateMessageForNotification("new-conv", 9L).blockingGet();
+
+        assertTrue(hydrated);
+        verify(messageDao).upsertInTransaction(any(MessageEntity.class));
+        verify(conversationDao, never()).incrementUnreadInTransaction(anyString(), anyInt());
+    }
+
+    @Test
     public void hydrateMessageForNotificationPropagatesRetryableNetworkFailure() throws Exception {
         @SuppressWarnings("unchecked")
         Call<MessagePageDto> call = mock(Call.class);

@@ -13,11 +13,14 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 
 /** Revalidates account, session and conversation membership before following a notification link. */
 @AndroidEntryPoint
 public final class NotificationOpenActivity extends ComponentActivity {
+    /** Bound the online refresh so a cold or offline server never leaves a tapped notification dead. */
+    private static final long SYNC_TIMEOUT_SECONDS = 2L;
     @Inject NotificationAdmission admission;
     @Nullable private Disposable validation;
 
@@ -43,8 +46,8 @@ public final class NotificationOpenActivity extends ComponentActivity {
             finish();
             return;
         }
-        validation = admission.syncAndCheck(request.getRecipientId(),
-                        request.getSessionEpoch(), request.getConversationId())
+        validation = revalidate(request.getRecipientId(), request.getSessionEpoch(),
+                        request.getConversationId())
                 .flatMap(allowed -> allowed
                         ? Single.fromCallable(() -> admission.runIfCurrent(
                                 request.getRecipientId(), request.getSessionEpoch(),
@@ -106,7 +109,7 @@ public final class NotificationOpenActivity extends ComponentActivity {
             finish();
             return;
         }
-        validation = admission.syncAndCheck(recipientId, sessionEpoch, conversationId)
+        validation = revalidate(recipientId, sessionEpoch, conversationId)
                 .flatMap(allowed -> allowed
                         ? Single.fromCallable(() -> admission.runIfCurrent(
                                 recipientId, sessionEpoch, conversationId, conversation -> {
@@ -122,6 +125,17 @@ public final class NotificationOpenActivity extends ComponentActivity {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(ignored -> finish(), ignored -> finish());
+    }
+
+    /**
+     * Attempts an authoritative refresh first, then falls back to the cached
+     * account/epoch/membership check when offline or the server is still cold.
+     */
+    private Single<Boolean> revalidate(String recipientId, long sessionEpoch, String conversationId) {
+        return admission.syncAndCheck(recipientId, sessionEpoch, conversationId)
+                .timeout(SYNC_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+                .onErrorResumeNext(error -> admission.isCurrent(
+                        recipientId, sessionEpoch, conversationId));
     }
 
     private void openActivityCenter(@NonNull Intent launch) {

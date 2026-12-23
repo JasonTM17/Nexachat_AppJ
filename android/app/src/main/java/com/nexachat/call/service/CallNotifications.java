@@ -41,6 +41,8 @@ public final class CallNotifications {
     public static final int MISSED_NOTIFICATION_ID = 4703;
     /** Marks the launch that came from the missed-call alert's Call Back action. */
     public static final String EXTRA_FROM_MISSED_CALLBACK = "com.nexachat.call.FROM_MISSED_CALLBACK";
+    /** Identity persisted on the posted notification so a fresh process can tell whose ring it is. */
+    static final String EXTRA_INCOMING_CALL_ID = "com.nexachat.call.INCOMING_CALL_ID";
 
     private static final long[] VIBRATION_PATTERN = {0L, 700L, 500L, 700L, 1800L};
 
@@ -141,6 +143,9 @@ public final class CallNotifications {
         } else {
             builder.setPriority(NotificationCompat.PRIORITY_MAX);
         }
+        Bundle extras = new Bundle();
+        extras.putString(EXTRA_INCOMING_CALL_ID, session.getCallId());
+        builder.addExtras(extras);
         Notification notification = builder.build();
         // Keep ringing like the system dialer when full-screen intent is suppressed.
         notification.flags |= Notification.FLAG_INSISTENT;
@@ -191,7 +196,9 @@ public final class CallNotifications {
      * that a newer push has already posted.
      */
     public static boolean clearIncomingIfBelongsTo(Context context, @Nullable String callId) {
-        if (!shouldClearIncoming(postedIncomingCallId, callId)) {
+        if (context == null) return false;
+        String activeCallId = postedIncomingCallId == null ? activeIncomingCallId(context) : null;
+        if (!shouldClearIncoming(postedIncomingCallId, activeCallId, callId)) {
             return false;
         }
         clearIncoming(context);
@@ -201,6 +208,41 @@ public final class CallNotifications {
     static boolean shouldClearIncoming(@Nullable String postedCallId, @Nullable String requestedCallId) {
         return postedCallId == null || requestedCallId == null
                 || postedCallId.equals(requestedCallId);
+    }
+
+    /** Tracks the in-process ring id with the on-notification identity restored after process death. */
+    static boolean shouldClearIncoming(
+            @Nullable String trackedCallId,
+            @Nullable String activeNotificationCallId,
+            @Nullable String requestedCallId) {
+        String ownerCallId = trackedCallId != null ? trackedCallId : activeNotificationCallId;
+        return shouldClearIncoming(ownerCallId, requestedCallId);
+    }
+
+    /** Resolves the call id persisted on an active incoming notification after process death. */
+    @Nullable
+    private static String activeIncomingCallId(Context context) {
+        try {
+            Context appContext = context.getApplicationContext();
+            NotificationManager manager = (appContext == null ? context : appContext)
+                    .getSystemService(NotificationManager.class);
+            if (manager == null) return null;
+            StatusBarNotification[] active = manager.getActiveNotifications();
+            if (active == null) return null;
+            for (StatusBarNotification statusBarNotification : active) {
+                if (statusBarNotification == null
+                        || statusBarNotification.getId() != INCOMING_NOTIFICATION_ID) {
+                    continue;
+                }
+                Notification posted = statusBarNotification.getNotification();
+                if (posted == null || posted.extras == null) continue;
+                String callId = posted.extras.getString(EXTRA_INCOMING_CALL_ID);
+                if (callId != null && !callId.isBlank()) return callId;
+            }
+        } catch (RuntimeException ignored) {
+            // Missing notification side channel: fall back to the legacy clear behavior.
+        }
+        return null;
     }
 
     /** True while an incoming direct call is still waiting to be answered. */

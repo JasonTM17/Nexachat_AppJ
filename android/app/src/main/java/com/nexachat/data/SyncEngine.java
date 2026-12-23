@@ -315,11 +315,18 @@ public final class SyncEngine {
                         MessagePageDto page = (MessagePageDto) success.getBody();
                         List<MessageDto> items = page == null ? List.of() : page.getItems();
                         if (items == null || items.isEmpty()) return Single.just(false);
+                        // Inbox hydration already carries the server's unread count and
+                        // lastMessageSeq. Only messages newer than the cached watermark
+                        // are unread locally; otherwise applying history would double-count
+                        // or resurrect an already-read conversation.
+                        long cachedLastSeq = cachedLastSeq(conversationId);
                         Completable apply = Completable.complete();
                         for (MessageDto dto : items) {
                             if (dto == null) continue;
+                            long dtoSeq = dto.getSeq() == null ? 0L : dto.getSeq();
+                            boolean countUnread = dtoSeq > cachedLastSeq;
                             apply = apply.andThen(applyServerHistoryOrEvent(
-                                    dto, conversationId, true, false, expectedEpoch));
+                                    dto, conversationId, countUnread, false, expectedEpoch));
                         }
                         return apply.andThen(Single.just(true));
                     }
@@ -332,6 +339,15 @@ public final class SyncEngine {
                     }
                     return Single.error(new IOException("message hydration network failure"));
                 });
+    }
+
+    private long cachedLastSeq(@NonNull String conversationId) {
+        try {
+            ConversationEntity row = conversationDao.byIdSync(conversationId);
+            return row == null ? 0L : row.getLastMessageSeq();
+        } catch (RuntimeException unavailable) {
+            return 0L;
+        }
     }
 
     /** Lifecycle events share the same revision comparison, Room transaction and P01 write fence. */

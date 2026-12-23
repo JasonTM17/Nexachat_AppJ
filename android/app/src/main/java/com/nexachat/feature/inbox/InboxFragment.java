@@ -229,28 +229,28 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
      * re-asked on every resume or navigation pop.
      */
     private void maybePromptNotificationPermission() {
-        if (Build.VERSION.SDK_INT < 33) {
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(
+                        requireContext(), android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            if (!settingsRepository.shouldPromptNotificationPermission()) {
+                return;
+            }
+            settingsRepository.recordNotificationPermissionPrompt();
+            notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
             return;
         }
-        if (ContextCompat.checkSelfPermission(
-                requireContext(), android.Manifest.permission.POST_NOTIFICATIONS)
-                == PackageManager.PERMISSION_GRANTED) {
-            return;
-        }
-        if (!settingsRepository.shouldPromptNotificationPermission()) {
-            return;
-        }
-        settingsRepository.recordNotificationPermissionPrompt();
-        notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        maybePromptFullScreenIntent();
     }
 
     /**
      * Android 14+ denies full-screen call alerts by default unless the user grants
-     * the special access. Offer it once right after notification permission is
-     * granted so incoming calls can light up the lock screen while the app is closed.
+     * the special access. Offer it once after notification permission is granted
+     * (including existing installs that already granted it) so incoming calls can
+     * light up the lock screen while the app is closed.
      */
-    private void onNotificationPermissionResult(boolean granted) {
-        if (!granted || getContext() == null || !isAdded()) {
+    private void maybePromptFullScreenIntent() {
+        if (getContext() == null || !isAdded()) {
             return;
         }
         android.content.Context context = requireContext();
@@ -261,7 +261,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
             return;
         }
         settingsRepository.recordFullScreenIntentPrompt();
-        new MaterialAlertDialogBuilder(context)
+        dialogTracker.track(new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.notification_fullscreen_prompt_title)
                 .setMessage(R.string.notification_fullscreen_prompt_message)
                 .setPositiveButton(R.string.notification_fullscreen_prompt_open, (dialog, which) ->
@@ -269,7 +269,14 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                                 com.nexachat.notification.NotificationReliability
                                         .fullScreenIntentSettingsIntent(context)))
                 .setNegativeButton(R.string.notification_fullscreen_prompt_later, null)
-                .show();
+                .show());
+    }
+
+    private void onNotificationPermissionResult(boolean granted) {
+        if (!granted || getContext() == null || !isAdded()) {
+            return;
+        }
+        maybePromptFullScreenIntent();
     }
 
     private void openNotificationSettingsSafely(@NonNull Intent intent) {

@@ -50,13 +50,17 @@ public final class ForegroundConversationTrackerReportTest {
             throw new AssertionError("Fixed-rate refreshes can replay missed ticks after process suspension");
         }
 
+        final List<ScheduledFuture<?>> scheduledFutures = new CopyOnWriteArrayList<>();
+
         @Override
         public ScheduledFuture<?> scheduleWithFixedDelay(
                 Runnable command, long initialDelay, long delay, TimeUnit unit) {
             assertEquals(ForegroundConversationTracker.REFRESH_INTERVAL_MS, unit.toMillis(initialDelay));
             assertEquals(ForegroundConversationTracker.REFRESH_INTERVAL_MS, unit.toMillis(delay));
             periodic.add(command);
-            return mock(ScheduledFuture.class);
+            ScheduledFuture<?> future = mock(ScheduledFuture.class);
+            scheduledFutures.add(future);
+            return future;
         }
 
         @Override
@@ -146,8 +150,8 @@ public final class ForegroundConversationTrackerReportTest {
     @Test
     public void staleFragmentPauseNeverClearsANewerConversationFocus() {
         RecordingApi api = new RecordingApi();
-        ForegroundConversationTracker tracker =
-                new ForegroundConversationTracker(api, new ImmediateScheduler());
+        ImmediateScheduler scheduler = new ImmediateScheduler();
+        ForegroundConversationTracker tracker = new ForegroundConversationTracker(api, scheduler);
 
         tracker.onConversationResumed("conv-1");
         tracker.onConversationResumed("conv-2");
@@ -156,8 +160,10 @@ public final class ForegroundConversationTrackerReportTest {
 
         assertTrue(tracker.isForegroundConversation("conv-2"));
         assertEquals(0, api.cleared);
+        verify(scheduler.scheduledFutures.get(1), never()).cancel(false);
         tracker.onConversationPaused("conv-2");
         assertEquals(1, api.cleared);
+        verify(scheduler.scheduledFutures.get(1)).cancel(false);
     }
 
     @Test

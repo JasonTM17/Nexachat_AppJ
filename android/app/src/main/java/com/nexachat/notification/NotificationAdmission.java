@@ -183,15 +183,25 @@ public final class NotificationAdmission {
     @NonNull
     private Maybe<ConversationEntity> hydrateConversationRow(
             @NonNull String conversationId, long epoch) {
-        return conversationDao.byId(conversationId)
-                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))
-                .switchIfEmpty(syncEngine.sync()
-                        .andThen(Maybe.defer(() -> conversationDao.byId(conversationId)
-                                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch)))))
-                .switchIfEmpty(Maybe.defer(() -> hydrateFromInbox(conversationId, epoch)
-                        .flatMapMaybe(optional -> optional.isPresent()
-                                ? Maybe.just(optional.get())
-                                : Maybe.empty())));
+        return Maybe.defer(() -> {
+            if (!tokenRefresher.isSessionCurrent(epoch)) return Maybe.empty();
+            return conversationDao.byId(conversationId)
+                    .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))
+                    .switchIfEmpty(Maybe.defer(() -> {
+                        // A stale epoch must not trigger a sync/inbox read under a newer account.
+                        if (!tokenRefresher.isSessionCurrent(epoch)) return Maybe.empty();
+                        return syncEngine.sync()
+                                .andThen(Maybe.defer(() -> conversationDao.byId(conversationId)
+                                        .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))));
+                    }))
+                    .switchIfEmpty(Maybe.defer(() -> {
+                        if (!tokenRefresher.isSessionCurrent(epoch)) return Maybe.empty();
+                        return hydrateFromInbox(conversationId, epoch)
+                                .flatMapMaybe(optional -> optional.isPresent()
+                                        ? Maybe.just(optional.get())
+                                        : Maybe.empty());
+                    }));
+        });
     }
 
     /**

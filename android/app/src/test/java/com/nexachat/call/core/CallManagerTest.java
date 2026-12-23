@@ -172,6 +172,36 @@ public final class CallManagerTest {
     }
 
     @Test
+    public void incomingCallAnsweredOnAnotherDeviceStopsRingingWithoutEcho() {
+        signaling.emit(invite("call-in", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-in", null));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.COMPLETED, session().getEndReason());
+        assertTrue("server event must not echo a terminal signal", signaling.sent.isEmpty());
+    }
+
+    @Test
+    public void pushOnlyIncomingCallAnsweredOnAnotherDeviceClearsPendingRing() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-answered", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-push-answered", null));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.COMPLETED, session().getEndReason());
+        assertTrue("server event must not echo a terminal signal", signaling.sent.isEmpty());
+    }
+
+    @Test
     public void incomingCallCanBeAcceptedAndRemoteSdpAndIceAreDelivered() {
         signaling.emit(invite("call-in", "conversation-1", "peer-1"));
         scheduler.runCurrent();
@@ -886,6 +916,34 @@ public final class CallManagerTest {
         assertEquals(CallEndReason.FAILED, session().getEndReason());
         assertEquals(1, countSignals(CallSignal.Type.CANCEL));
         assertEquals(2, signaling.sent.size());
+    }
+
+    @Test
+    public void signalingDisconnectDuringIncomingRingKeepsRingingUntilItsDeadline() {
+        signaling.emit(invite("call-in", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+
+        signaling.disconnect();
+        scheduler.runCurrent();
+
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertNull(session().getEndReason());
+    }
+
+    @Test
+    public void signalingDisconnectDuringPushOnlyRingKeepsTheServerWindowOpen() {
+        TestObserver<CallSession> admission = admitPush(
+                "call-push-ring", nowMs + 20L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        signaling.disconnect();
+        scheduler.runCurrent();
+
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertNull(session().getEndReason());
     }
 
     @Test

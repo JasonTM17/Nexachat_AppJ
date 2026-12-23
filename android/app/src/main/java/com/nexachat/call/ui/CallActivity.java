@@ -201,6 +201,9 @@ public class CallActivity extends ComponentActivity {
                 }
             }
         });
+        // Keep an active call screen awake; voice earpiece calls still use the
+        // proximity wake lock to blank the display near the user's ear.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         WindowInsetsControllerCompat bars =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());

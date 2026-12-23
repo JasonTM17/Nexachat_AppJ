@@ -56,10 +56,11 @@ public final class ForegroundConversationTracker {
     }
 
     public void onConversationPaused(@NonNull String conversationId) {
-        cancelRefresh();
-        // Only the conversation that still owns the tracker may clear the
-        // server-side report; a stale fragment must not un-focus a newer chat.
+        // Only the conversation that still owns the tracker may cancel its refresh
+        // or clear the server-side report; a stale fragment must not un-focus a
+        // newer chat or stop that chat's focus refresh.
         if (currentConversation.compareAndSet(conversationId, null)) {
+            cancelRefresh();
             clearOnServer();
         }
     }

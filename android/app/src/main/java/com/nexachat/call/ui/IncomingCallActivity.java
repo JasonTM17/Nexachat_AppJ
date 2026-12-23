@@ -198,6 +198,9 @@ public class IncomingCallActivity extends ComponentActivity {
                         mainHandler.postDelayed(finishEndedScreen, ENDED_SCREEN_MS);
                     }
                 } else {
+                    // The ringing screen is replacing the notification; cancel any
+                    // notification re-posted by a session update so only one ring runs.
+                    CallNotifications.clearIncoming(IncomingCallActivity.this);
                     ringtone().start();
                 }
             }
@@ -266,6 +269,9 @@ public class IncomingCallActivity extends ComponentActivity {
                 && gate != IncomingCallGate.Decision.NOT_RINGING) {
             finishThroughGate(gate);
             return;
+        }
+        if (gate == IncomingCallGate.Decision.ALL_CLEAR) {
+            CallNotifications.clearIncoming(this);
         }
         render(currentSession);
         if (CallNotificationActionRouter.ACTION_ACCEPT.equals(intent.getAction())) {
@@ -702,13 +708,15 @@ public class IncomingCallActivity extends ComponentActivity {
     }
 
     private void setShowOnLockScreen() {
+        // Keep the ringing screen awake for the server ring window; setTurnScreenOn
+        // wakes a sleeping display once but does not hold it on by itself.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
         } else {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
-                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-                    | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                    | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON);
         }
     }
 
@@ -791,6 +799,9 @@ public class IncomingCallActivity extends ComponentActivity {
                         currentSession = session;
                         resolving = false;
                         render(session);
+                        // The activity is now the ringing surface; dismiss the
+                        // persisted notification so sound/insistent flags do not duplicate.
+                        CallNotifications.clearIncoming(IncomingCallActivity.this);
                         if (!isFinishing()) ringtone().start();
                         restored.set(true);
                     });
