@@ -2,10 +2,15 @@ package com.nexachat.feature.bot;
 
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
-/** Conversation catalog, confirmed installation flags and authoritative permissions. */
+/** Conversation catalog, complete installed metadata and authoritative permissions. */
 public final class ConversationBotsDto {
+    public static final int MAX_INSTALLED = 32;
+
     @Nullable private final List<BotDto> bots;
     @Nullable private final Boolean canManage;
     @Nullable private final Boolean available;
@@ -29,16 +34,38 @@ public final class ConversationBotsDto {
         }
         return null;
     }
+    @Nullable public BotDto findBotById(String id) {
+        for (BotDto bot : getBots()) {
+            if (bot != null && id != null && id.equals(bot.getId())) return bot;
+        }
+        return null;
+    }
+    public List<BotDto> installedBots() {
+        List<BotDto> installed = new ArrayList<>();
+        for (BotDto bot : getBots()) {
+            if (bot != null && bot.isInstalled()) installed.add(bot);
+        }
+        return List.copyOf(installed);
+    }
+    public int installedCount() { return installedBots().size(); }
 
     @Nullable
     ConversationBotsDto verifiedCopy() {
         if (bots == null || canManage == null || available == null) return null;
         List<BotDto> copy = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        Set<String> usernames = new HashSet<>();
+        int installed = 0;
         for (BotDto bot : bots) {
             BotDto verified = bot == null ? null : bot.verifiedCopy();
             if (verified == null) return null;
+            if (!ids.add(verified.getId()) || !usernames.add(verified.getUsername().toLowerCase(Locale.ROOT))) {
+                return null;
+            }
+            if (verified.isInstalled()) installed++;
             copy.add(verified);
         }
+        if (installed > MAX_INSTALLED) return null;
         return new ConversationBotsDto(copy, canManage, available, unavailableReason);
     }
 }

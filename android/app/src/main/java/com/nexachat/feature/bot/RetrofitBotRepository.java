@@ -5,14 +5,22 @@ import com.nexachat.core.network.dto.ErrorResponse;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import okhttp3.ResponseBody;
 import retrofit2.Call;
 import retrofit2.Response;
 
 /** Network failures are typed; raw server messages never become UI copy. */
 public final class RetrofitBotRepository implements BotRepository {
+    public static final int MAX_DISCOVERY_QUERY_LENGTH = 32;
+    public static final int MIN_DISCOVERY_LIMIT = 1;
+    public static final int MAX_DISCOVERY_LIMIT = 50;
+    private static final Pattern CURSOR = Pattern.compile("[A-Za-z0-9_-]{1,"
+            + BotPageDto.MAX_CURSOR_LENGTH + "}");
+
     private final BotApi api;
     public RetrofitBotRepository(BotApi api) { this.api = Objects.requireNonNull(api); }
 
@@ -38,10 +46,51 @@ public final class RetrofitBotRepository implements BotRepository {
         return conversation(() -> installed ? api.install(conversationId, username)
                 : api.remove(conversationId, username), callback);
     }
+    @Override public Cancellable discover(String query, int limit, @Nullable String cursor,
+                                          DiscoveryCallback callback) {
+        if (callback == null) return () -> { };
+        String normalized;
+        try { normalized = normalizeDiscoveryQuery(query); }
+        catch (IllegalArgumentException invalid) {
+            callback.onFailure(Failure.VALIDATION);
+            return () -> { };
+        }
+        if (limit < MIN_DISCOVERY_LIMIT || limit > MAX_DISCOVERY_LIMIT) {
+            callback.onFailure(Failure.VALIDATION);
+            return () -> { };
+        }
+        String boundCursor = cursor == null || cursor.isBlank() ? null : cursor;
+        if (boundCursor != null && !CURSOR.matcher(boundCursor).matches()) {
+            callback.onFailure(Failure.VALIDATION);
+            return () -> { };
+        }
+        final String queryValue = normalized;
+        return enqueue(() -> api.discover(queryValue, limit, boundCursor), new Result<BotPageDto>() {
+            public void success(BotPageDto body) {
+                BotPageDto verified = body == null ? null : body.verifiedCopy();
+                if (verified == null) callback.onFailure(Failure.UNKNOWN);
+                else callback.onSuccess(verified);
+            }
+            public void failure(Failure failure) { callback.onFailure(failure); }
+        });
+    }
+    /** Same normalization as discovery UI: trim, drop one leading @, lowercase, bounded. */
+    static String normalizeDiscoveryQuery(@Nullable String raw) {
+        String normalized = raw == null ? "" : raw.trim();
+        if (normalized.startsWith("@")) normalized = normalized.substring(1);
+        normalized = normalized.toLowerCase(Locale.ROOT);
+        if (normalized.length() > MAX_DISCOVERY_QUERY_LENGTH) {
+            throw new IllegalArgumentException("Discovery query is too long");
+        }
+        if (normalized.indexOf('\u0000') >= 0) {
+            throw new IllegalArgumentException("Discovery query contains an unsupported character");
+        }
+        return normalized;
+    }
     private Cancellable conversation(Supplier<Call<ConversationBotsDto>> factory, Callback callback) {
         return enqueue(factory, new Result<ConversationBotsDto>() {
             public void success(ConversationBotsDto body) {
-                ConversationBotsDto verified = body.verifiedCopy();
+                ConversationBotsDto verified = body == null ? null : body.verifiedCopy();
                 if (verified == null) callback.onFailure(Failure.UNKNOWN);
                 else callback.onSuccess(verified);
             }
@@ -52,7 +101,15 @@ public final class RetrofitBotRepository implements BotRepository {
         void success(T body);
         void failure(Failure failure);
     }
-    private static final class Gate { boolean cancelled; }
+
+    private static final class Gate<T> {
+        final Object lock = new Object();
+        boolean cancelled;
+        boolean terminal;
+        Call<T> call;
+        Result<T> result;
+        Gate(Result<T> result) { this.result = result; }
+    }
 
     private static <T> Cancellable enqueue(Supplier<Call<T>> factory, Result<T> result) {
         final Call<T> call;
@@ -61,30 +118,61 @@ public final class RetrofitBotRepository implements BotRepository {
             result.failure(Failure.UNKNOWN);
             return () -> { };
         }
-        Gate gate = new Gate();
+        Gate<T> gate = new Gate<>(result);
+        gate.call = call;
         try {
             call.enqueue(new retrofit2.Callback<T>() {
                 @Override public void onResponse(Call<T> ignored, Response<T> response) {
-                    synchronized (gate) {
-                        if (gate.cancelled) return;
+                    Result<T> deliver;
+                    Failure failure = null;
+                    synchronized (gate.lock) {
+                        if (gate.cancelled || gate.terminal) return;
+                        gate.terminal = true;
+                        gate.call = null;
                         if (!response.isSuccessful()) {
-                            result.failure(mapFailure(response.code(), response.errorBody()));
+                            failure = mapFailure(response.code(), response.errorBody());
                         } else if (response.body() == null) {
-                            result.failure(Failure.UNKNOWN);
-                        } else result.success(response.body());
+                            failure = Failure.UNKNOWN;
+                        }
+                        deliver = gate.result;
+                        gate.result = null;
                     }
+                    if (failure != null) deliver.failure(failure);
+                    else deliver.success(response.body());
                 }
                 @Override public void onFailure(Call<T> ignored, Throwable failure) {
-                    synchronized (gate) {
-                        if (!gate.cancelled) result.failure(failure instanceof IOException
-                                ? Failure.OFFLINE : Failure.UNKNOWN);
+                    Result<T> deliver;
+                    synchronized (gate.lock) {
+                        if (gate.cancelled || gate.terminal) return;
+                        gate.terminal = true;
+                        gate.call = null;
+                        deliver = gate.result;
+                        gate.result = null;
                     }
+                    deliver.failure(failure instanceof IOException ? Failure.OFFLINE : Failure.UNKNOWN);
                 }
             });
-        } catch (RuntimeException failure) { result.failure(Failure.UNKNOWN); }
+        } catch (RuntimeException failure) {
+            Result<T> deliver;
+            synchronized (gate.lock) {
+                if (gate.cancelled || gate.terminal) return () -> { };
+                gate.terminal = true;
+                gate.call = null;
+                deliver = gate.result;
+                gate.result = null;
+            }
+            deliver.failure(Failure.UNKNOWN);
+        }
         return () -> {
-            synchronized (gate) { gate.cancelled = true; }
-            call.cancel();
+            Call<T> toCancel;
+            synchronized (gate.lock) {
+                if (gate.terminal || gate.cancelled) return;
+                gate.cancelled = true;
+                toCancel = gate.call;
+                gate.call = null;
+                gate.result = null;
+            }
+            if (toCancel != null) toCancel.cancel();
         };
     }
 
