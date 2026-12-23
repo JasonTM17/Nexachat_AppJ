@@ -429,7 +429,7 @@ test.describe('feed moderation', () => {
     const image = row(page, 'Linh');
     await expect(image.getByRole('cell', { name: 'Post', exact: true })).toBeVisible();
     await expect(image.getByRole('cell', { name: '—', exact: true }).first()).toBeVisible();
-    await expect(image.getByText('SEXUAL', { exact: true })).toHaveCount(1);
+    await expect(image.getByText('Sexual content', { exact: true })).toHaveCount(1);
     await expect(image.getByRole('button', { name: 'Hide', exact: true })).toBeVisible();
     await expect(image.getByText(/null|undefined/)).toHaveCount(0);
   });
