@@ -11,7 +11,8 @@ import java.util.UUID;
  * Structured moderation notice content and language resolution.
  *
  * <p>Legacy rows store their rendered body and use category {@code LEGACY}:
- * that text is always returned verbatim. New warnings record their context
+ * that text is always returned verbatim and may contain historical audit
+ * reason text embedded by pre-V96 warnings. New warnings record their context
  * ({@code ACCOUNT} or {@code MESSAGE}) and an optional operator-authored
  * user-facing message. Standard notices are rendered from a neutral bilingual
  * template, so the internal audit reason is never disclosed to the recipient
