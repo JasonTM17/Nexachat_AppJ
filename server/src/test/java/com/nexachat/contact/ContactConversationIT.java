@@ -477,7 +477,80 @@ class ContactConversationIT {
         assertThat(conversations).isEqualTo(1);
     }
 
-    /** Mirrors {@code ConversationService.directKey} — LEAST:GREATEST on strings. */
+    /**
+     * The owner's private alias overrides member display names in the inbox,
+     * direct-conversation responses and friend lists, but never leaks to the
+     * other participant or the other user's read models.
+     */
+    @Test
+    @Order(8)
+    void ownerAliasAppliesToInboxAndDirectConversationForOwnerOnly() throws Exception {
+        postJson("/api/v1/contacts", alice.accessToken(), Map.of("userId", bob.id().toString()))
+                .andExpect(status().isCreated());
+        try {
+            mockMvc.perform(patch("/api/v1/contacts/" + bob.id())
+                            .header("Authorization", "Bearer " + alice.accessToken())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(Map.of("aliasName", "Anh Bob"))))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.aliasName").value("Anh Bob"));
+
+            MvcResult inboxResult = getJson("/api/v1/conversations", alice.accessToken())
+                    .andExpect(status().isOk())
+                    .andReturn();
+            JsonNode entries = objectMapper.readTree(inboxResult.getResponse().getContentAsString());
+            JsonNode direct = null;
+            for (JsonNode entry : entries) {
+                if (!"DIRECT".equals(entry.path("type").asText())) {
+                    continue;
+                }
+                for (JsonNode member : entry.path("members")) {
+                    if (bob.id().toString().equals(member.path("userId").asText())) {
+                        direct = entry;
+                        break;
+                    }
+                }
+                if (direct != null) {
+                    break;
+                }
+            }
+            assertThat(direct).isNotNull();
+            boolean aliceSeesAlias = false;
+            for (JsonNode member : direct.path("members")) {
+                if (bob.id().toString().equals(member.path("userId").asText())) {
+                    aliceSeesAlias = "Anh Bob".equals(member.path("displayName").asText());
+                }
+            }
+            assertThat(aliceSeesAlias).isTrue();
+
+            MvcResult opened = postJson("/api/v1/conversations/direct", alice.accessToken(),
+                    Map.of("userId", bob.id().toString()))
+                    .andExpect(status().isOk())
+                    .andReturn();
+            JsonNode members = objectMapper.readTree(opened.getResponse().getContentAsString())
+                    .path("members");
+            boolean directSeesAlias = false;
+            for (JsonNode member : members) {
+                if (bob.id().toString().equals(member.path("userId").asText())) {
+                    directSeesAlias = "Anh Bob".equals(member.path("displayName").asText());
+                }
+            }
+            assertThat(directSeesAlias).isTrue();
+
+            // Bob has not set an alias for Alice: his inbox must keep her real name.
+            MvcResult bobInbox = getJson("/api/v1/conversations", bob.accessToken())
+                    .andExpect(status().isOk())
+                    .andReturn();
+            String bobInboxBody = bobInbox.getResponse().getContentAsString();
+            assertThat(bobInboxBody).doesNotContain("Anh Bob");
+        } finally {
+            mockMvc.perform(delete("/api/v1/contacts/" + bob.id())
+                            .header("Authorization", "Bearer " + alice.accessToken()))
+                    .andExpect(status().isNoContent());
+        }
+    }
+
+    /** Mirrors {@code ConversationService.directKey} - LEAST:GREATEST on strings. */
     private static String directKey(UUID a, UUID b) {
         String first = a.toString();
         String second = b.toString();
