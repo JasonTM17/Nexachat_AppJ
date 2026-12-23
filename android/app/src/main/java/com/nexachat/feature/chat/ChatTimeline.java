@@ -63,7 +63,11 @@ final class ChatTimeline {
     private boolean unreadDividerWasVisible;
     private int cachedUnreadDividerAdapterPos = -1;
     private int cachedFirstUnreadAdapterPos = -1;
+    private static final long JUMP_COMMIT_TIMEOUT_MS = 3000L;
+    private static final long JUMP_PULSE_CLEAR_MS = 1200L;
     private String pulsingMessageId;
+    @Nullable private String pendingJumpMessageId;
+    private final Runnable jumpCommitTimeout = this::onJumpCommitTimeout;
     @Nullable private ChatViewModel.CitationJumpResult pendingCitationFocus;
     @Nullable private ViewTreeObserver citationFocusObserver;
     private final Runnable citationFocusDeadline = this::finishPendingCitationOrRetry;
@@ -97,6 +101,7 @@ final class ChatTimeline {
 
     void detach() {
         clearPendingCitationFocus();
+        cancelPendingJump();
         hideJumpProgress();
         hasUnreadScanCache = false;
         cachedScanMessages = null;
@@ -110,6 +115,7 @@ final class ChatTimeline {
     }
 
     void submitSearch(ChatSearchState searchState) {
+        cancelPendingJump();
         adapter.submitList(ChatSearchBinder.render(binding, searchState, viewModel::search));
         // Restoring the history after a search must resubmit rows even if the data didn't change.
         rowRenderInputs.invalidate();
@@ -264,6 +270,7 @@ final class ChatTimeline {
                 updateUnreadDividerReached(layoutManager);
             }
             scrollToPendingCitation();
+            resolvePendingJump();
         });
     }
 
@@ -398,33 +405,58 @@ final class ChatTimeline {
 
     private void jumpToLoadedMessage(String messageId) {
         if (binding == null || adapter == null) return;
-        // Submit once, then wait for the asynchronous diff to commit. Re-submitting on
-        // every retry bumped diffGeneration and cancelled the previous diff forever.
+        // Submit once and let the diff commit callback resolve the target row.
+        // Timer polling raced the asynchronous diff and could exhaust its
+        // attempts before a slow Room emission ever reached the adapter.
+        pendingJumpMessageId = messageId;
         pulsingMessageId = messageId;
+        binding.messageList.removeCallbacks(jumpCommitTimeout);
+        binding.messageList.postDelayed(jumpCommitTimeout, JUMP_COMMIT_TIMEOUT_MS);
         submitMessages(currentState.get().getMessages());
-        awaitLoadedMessage(messageId, 0);
+        // The rows may already be committed (e.g. the target arrived before the
+        // jump event); the commit callback is not invoked when submit is skipped.
+        resolvePendingJump();
     }
 
-    private void awaitLoadedMessage(String messageId, int attempt) {
-        if (binding == null || adapter == null) return;
-        if (attempt > 8) {
-            clearMessagePulse(messageId);
-            return;
+    /**
+     * Resolves a pending jump from the committed adapter rows. Called both from the
+     * submitList commit callback and after an immediate submit (which can be skipped
+     * when the render inputs are unchanged).
+     */
+    private void resolvePendingJump() {
+        String target = pendingJumpMessageId;
+        if (target == null || binding == null || adapter == null) return;
+        if (loadedMessageIndex(target) < 0) return;
+        pendingJumpMessageId = null;
+        binding.messageList.removeCallbacks(jumpCommitTimeout);
+        binding.messageList.post(() -> {
+            if (binding == null || adapter == null) return;
+            int committedIndex = loadedMessageIndex(target);
+            if (committedIndex >= 0) {
+                binding.messageList.stopScroll();
+                binding.messageList.smoothScrollToPosition(committedIndex);
+            }
+        });
+        binding.messageList.postDelayed(() -> clearMessagePulse(target), JUMP_PULSE_CLEAR_MS);
+    }
+
+    /** Bounded fallback: tell the user when the target never reaches the committed rows. */
+    private void onJumpCommitTimeout() {
+        String target = pendingJumpMessageId;
+        if (target == null) return;
+        pendingJumpMessageId = null;
+        clearMessagePulse(target);
+        if (binding != null) {
+            feedback.anchoredSnackbar(binding.getRoot(), R.string.reply_unavailable,
+                    Snackbar.LENGTH_LONG).show();
         }
-        int index = loadedMessageIndex(messageId);
-        if (index >= 0) {
-            binding.messageList.post(() -> {
-                if (binding == null || adapter == null) return;
-                int committedIndex = loadedMessageIndex(messageId);
-                if (committedIndex >= 0) {
-                    binding.messageList.smoothScrollToPosition(committedIndex);
-                }
-            });
-            binding.messageList.postDelayed(() -> clearMessagePulse(messageId), 1200L);
-            return;
+    }
+
+    private void cancelPendingJump() {
+        pendingJumpMessageId = null;
+        if (binding != null) {
+            binding.messageList.removeCallbacks(jumpCommitTimeout);
         }
-        binding.messageList.postDelayed(
-                () -> awaitLoadedMessage(messageId, attempt + 1), 60L);
     }
 
     private int loadedMessageIndex(@NonNull String messageId) {
@@ -440,6 +472,7 @@ final class ChatTimeline {
 
     void renderCitationJump(@NonNull ChatViewModel.CitationJumpResult jump) {
         if (binding == null) return;
+        cancelPendingJump();
         cancelPendingCitationFocus();
         if (jump.result() != MessageJump.Found.INSTANCE) {
             showCitationJumpFeedback(jump, jump.result() == MessageJump.NotFound.INSTANCE);

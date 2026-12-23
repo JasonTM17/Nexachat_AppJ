@@ -50,6 +50,10 @@ public interface MessageDao {
     @Query("SELECT * FROM messages WHERE id IN (:messageIds)")
     Single<List<MessageEntity>> byIds(List<String> messageIds);
 
+    /** Targeted observer for pinned previews, avoiding a full conversation query + remap. */
+    @Query("SELECT * FROM messages WHERE id IN (:messageIds)")
+    Flowable<List<MessageEntity>> observeByIds(List<String> messageIds);
+
     /** Clears embedded previews for replies that reference a tombstoned message. */
     @Query("UPDATE messages SET replyToSnippet = NULL WHERE replyToId = :messageId")
     Completable clearReplySnippets(String messageId);

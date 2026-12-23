@@ -1042,6 +1042,7 @@ public class NexaHostActivity extends AppCompatActivity {
         if (bottomNav == null) return;
         if (count <= 0) {
             bottomNav.removeBadge(R.id.inboxFragment);
+            updateUnreadBadgeAccessibility(0);
             return;
         }
         com.google.android.material.badge.BadgeDrawable badge = bottomNav.getOrCreateBadge(R.id.inboxFragment);
@@ -1051,6 +1052,39 @@ public class NexaHostActivity extends AppCompatActivity {
         badge.setMaxNumber(99);
         badge.setContentDescriptionQuantityStringsResource(R.plurals.inbox_unread_messages);
         badge.setNumber(count);
+        updateUnreadBadgeAccessibility(count);
+    }
+
+    @Nullable
+    private String unreadBadgeLabel(int count) {
+        if (count <= 0) {
+            return null;
+        }
+        return getResources().getQuantityString(R.plurals.inbox_unread_messages, count, count);
+    }
+
+    /**
+     * Material's NavigationBarItemView exposes only the tab title to TalkBack; the badge
+     * drawable is painted over the icon and ignored by accessibility services. Mirror the
+     * unread count into the Chats tab item's own content/state description so TalkBack reads
+     * "Chats, 3 unread messages" and hears the updated count on change.
+     */
+    private void updateUnreadBadgeAccessibility(int count) {
+        if (bottomNav == null) return;
+        View chatsItem = bottomNav.findViewById(R.id.inboxFragment);
+        if (chatsItem == null) return;
+        String title = getString(R.string.nav_tab_chats);
+        String unreadLabel = unreadBadgeLabel(count);
+        String description = DockBadgeRules.contentDescription(title, unreadLabel);
+        String state = DockBadgeRules.stateDescription(count, unreadLabel);
+        if (!description.contentEquals(
+                chatsItem.getContentDescription() == null ? "" : chatsItem.getContentDescription())) {
+            chatsItem.setContentDescription(description);
+        }
+        CharSequence currentState = androidx.core.view.ViewCompat.getStateDescription(chatsItem);
+        if (!java.util.Objects.equals(state, currentState == null ? null : currentState.toString())) {
+            ViewCompat.setStateDescription(chatsItem, state);
+        }
     }
 
     /**

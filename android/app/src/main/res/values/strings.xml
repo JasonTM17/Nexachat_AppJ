@@ -1207,6 +1207,7 @@
     <string name="feed_wallpaper_remove_info">This removes your private wallpaper from the account. Local backgrounds on other devices are kept.</string>
     <string name="feed_comment_parent">Replying to %1$s</string>
     <string name="feed_comment_reaction_error">Could not save reaction. Try again.</string>
+    <string name="feed_comment_sent">Comment posted.</string>
     <string name="a11y_state_on">On</string>
     <string name="a11y_state_off">Off</string>
     <string name="friend_request_notification_channel">Friend requests</string>

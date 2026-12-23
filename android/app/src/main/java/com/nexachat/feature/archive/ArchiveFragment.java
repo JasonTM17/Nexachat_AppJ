@@ -159,6 +159,12 @@ public final class ArchiveFragment extends Fragment {
         // Label-free list surface: archive rows are the focus targets (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.archiveList);
+        binding.archiveList.addOnLayoutChangeListener((view, left, top, right, bottom,
+                oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) {
+                updateMediaSpanCount(right - left);
+            }
+        });
         binding.archiveList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
@@ -335,12 +341,55 @@ public final class ArchiveFragment extends Fragment {
         }
         adapterType = type;
         if (type == ArchiveType.MEDIA) {
-            ui.archiveList.setLayoutManager(new GridLayoutManager(requireContext(), 2));
+            ui.archiveList.setLayoutManager(new GridLayoutManager(
+                    requireContext(), initialMediaSpanCount(ui)));
             ui.archiveList.setAdapter(mediaAdapter);
         } else {
             ui.archiveList.setLayoutManager(new LinearLayoutManager(requireContext()));
             ui.archiveList.setAdapter(type == ArchiveType.FILE ? fileAdapter : linkAdapter);
         }
+    }
+
+    private int initialMediaSpanCount(@NonNull FragmentArchiveBinding ui) {
+        int widthPx = ui.archiveList.getWidth();
+        if (widthPx > 0) {
+            return ArchiveGridRules.spanCountForWidthPx(
+                    widthPx, getResources().getDisplayMetrics().density);
+        }
+        return ArchiveGridRules.spanCount(getResources().getConfiguration().screenWidthDp);
+    }
+
+    /** Keeps the media grid width-aware across rotation, tablets and split-screen resizes. */
+    private void updateMediaSpanCount(int widthPx) {
+        FragmentArchiveBinding ui = binding;
+        if (ui == null || adapterType != ArchiveType.MEDIA || widthPx <= 0) {
+            return;
+        }
+        if (!(ui.archiveList.getLayoutManager() instanceof GridLayoutManager grid)) {
+            return;
+        }
+        int spans = ArchiveGridRules.spanCountForWidthPx(
+                widthPx, getResources().getDisplayMetrics().density);
+        if (grid.getSpanCount() != spans) {
+            grid.setSpanCount(spans);
+        }
+    }
+
+    @Override
+    public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (binding == null) {
+            return;
+        }
+        int widthDp = newConfig.screenWidthDp;
+        if (widthDp > 0 && adapterType == ArchiveType.MEDIA
+                && binding.archiveList.getLayoutManager() instanceof GridLayoutManager grid) {
+            int spans = ArchiveGridRules.spanCount(widthDp);
+            if (grid.getSpanCount() != spans) {
+                grid.setSpanCount(spans);
+            }
+        }
+        binding.archiveList.requestLayout();
     }
 
     private void showItemActions(@NonNull ArchivePage.Item item, @NonNull View anchor) {

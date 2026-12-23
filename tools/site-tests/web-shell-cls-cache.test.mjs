@@ -13,7 +13,7 @@ const APP_JS = read('social/social-app.js');
 const NAV_CSS = read('social/styles/navigation.css');
 const VERCEL = JSON.parse(read('vercel.json'));
 
-const SWR = 'public, max-age=0, stale-while-revalidate=604800';
+const REVALIDATE = 'public, max-age=0, must-revalidate';
 const STATIC_PATHS = [
   '/style.css', '/lang.js', '/download.js', '/delete-account.js', '/favicon.svg', '/favicon-32x32.png',
   '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/og-image.png', '/og-image.svg',
@@ -48,9 +48,9 @@ function cacheFor(path) {
   return value;
 }
 
-test('static JS/CSS/font/image assets use short SWR caching while HTML, API and admin immutable stay untouched', () => {
+test('unversioned static JS/CSS/font/image assets revalidate every use while HTML, API and admin immutable stay untouched', () => {
   for (const path of STATIC_PATHS) {
-    assert.equal(cacheFor(path), SWR, `${path} must use stale-while-revalidate without must-revalidate`);
+    assert.equal(cacheFor(path), REVALIDATE, `${path} must revalidate before reuse`);
   }
   for (const path of NON_TARGET_PATHS) {
     assert.equal(cacheFor(path), undefined, `${path} must keep platform default or origin-managed Cache-Control`);
@@ -60,12 +60,21 @@ test('static JS/CSS/font/image assets use short SWR caching while HTML, API and 
   assert.equal(cacheFor('/robots.txt'), 'public, max-age=3600');
   assert.equal(cacheFor('/admin/assets/index-Bwnh6PxJ.js'), 'public, max-age=31536000, immutable');
 
-  const swrRules = (VERCEL.headers || []).filter((entry) =>
-    (entry.headers || []).some(({ key, value }) => key.toLowerCase() === 'cache-control' && value === SWR));
-  assert.equal(swrRules.length, 3, 'root, /assets and /social static rules are the only SWR rules');
-  for (const rule of swrRules) {
+  const revalidateRules = (VERCEL.headers || []).filter((entry) =>
+    (entry.headers || []).some(({ key, value }) => key.toLowerCase() === 'cache-control' && value === REVALIDATE));
+  assert.equal(revalidateRules.length, 3, 'root, /assets and /social static rules are the only revalidate rules');
+  for (const rule of revalidateRules) {
     assert.doesNotMatch(rule.source, /admin|api|html/);
-    assert.doesNotMatch(rule.source, /\(\.\*\)$/, 'no catch-all SWR rule may match documents or HTML');
+    assert.doesNotMatch(rule.source, /\(\.\*\)$/, 'no catch-all cache rule may match documents or HTML');
+  }
+  for (const entry of VERCEL.headers || []) {
+    for (const header of entry.headers || []) {
+      assert.doesNotMatch(
+        header.value || '',
+        /stale-while-revalidate/,
+        `${entry.source} must not serve unversioned assets or cached 404s through stale-while-revalidate`,
+      );
+    }
   }
 
   const bySource = new Map((VERCEL.headers || []).map((entry) => [entry.source, entry]));
@@ -211,5 +220,5 @@ test('chat empty icon mask uses a same-origin SVG asset allowed by the /social C
   assert.ok(existsSync(svgPath), 'mask SVG asset must exist');
   const svg = readFileSync(svgPath, 'utf8');
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"/);
-  assert.equal(cacheFor('/social/assets/chat-empty-icon.svg'), SWR);
+  assert.equal(cacheFor('/social/assets/chat-empty-icon.svg'), REVALIDATE);
 });

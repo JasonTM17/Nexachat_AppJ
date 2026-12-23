@@ -45,6 +45,24 @@ public final class FeedComposerContinuityContractTest {
     }
 
     @Test
+    public void postedCommentScrollsToTheNewRowAfterCommitAndAnnouncesSuccess() throws Exception {
+        String fragment = readSource(
+                "com/nexachat/feature/feed/PostDetailFragment.java");
+
+        assertTrue(fragment.contains("pendingSentCommentScroll = true;"));
+        assertTrue(fragment.contains("sentCommentBaseline = before == null ? 0 : before.getComments().size();"));
+        assertTrue("adapter commit callback scrolls to the appended comment",
+                fragment.contains("scrollToSentComment ? this::showNewestComment : null"));
+        assertTrue(fragment.contains("binding.detailList.smoothScrollToPosition(postAdapter.getItemCount() + index)"));
+        assertTrue("success is announced to screen readers via the snackbar",
+                fragment.contains("snackbar(R.string.feed_comment_sent);"));
+        String stringsEn = readResource("values/strings.xml");
+        String stringsVi = readResource("values-vi/strings.xml");
+        assertTrue(stringsEn.contains("name=\"feed_comment_sent\""));
+        assertTrue(stringsVi.contains("name=\"feed_comment_sent\""));
+    }
+
+    @Test
     public void replyParentLinkMeetsThe48dpTouchTargetContract() throws Exception {
         String layout = readResource("layout/item_feed_comment.xml");
         int start = layout.indexOf("android:id=\"@+id/commentParent\"");

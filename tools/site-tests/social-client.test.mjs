@@ -580,14 +580,14 @@ test('safeAvatarFilePath and requestFile allow only safe relative /api/v1/files/
   await assert.rejects(() => client.requestFile('/api/v1/users/me'), TypeError);
 });
 
-test('authenticated blob GETs allow browser HTTP caching while JSON requests stay no-store', async () => {
+test('authenticated blob GETs force revalidation while JSON requests stay no-store', async () => {
   const calls = [];
   const client = await signedInClient(async (url, init) => {
     calls.push({ url, init });
     if (url === '/api/social/v1/session/login') {
       return jsonResponse(200, authPayload('access-cache', 'refresh-cache'));
     }
-    if (init.method === 'GET' && init.cache === 'default') {
+    if (init.method === 'GET' && init.cache === 'no-cache') {
       return new Response(new Blob(['media'], { type: 'image/png' }), { status: 200 });
     }
     return jsonResponse(200, { items: [] });
@@ -605,7 +605,8 @@ test('authenticated blob GETs allow browser HTTP caching while JSON requests sta
   assert.equal(login.init.cache, 'no-store');
   for (const call of [file, image, video, attachment]) {
     assert.equal(call.init.method, 'GET');
-    assert.equal(call.init.cache, 'default', `${call.url} must allow the browser HTTP cache`);
+    assert.equal(call.init.cache, 'no-cache', `${call.url} must revalidate cached authenticated media with the API`);
+    assert.notEqual(call.init.cache, 'default', 'long-lived private media must not be reused without revalidation');
     assert.notEqual(call.init.cache, 'no-store');
   }
   assert.equal(file.url, '/api/v1/files/avatars/cache-test.png');
@@ -1184,7 +1185,7 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   const attachmentRead = chatCalls[chatCalls.length - 1];
   assert.equal(attachmentRead.url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
   assert.equal(attachmentRead.init.method, 'GET');
-  assert.equal(attachmentRead.init.cache, 'default');
+  assert.equal(attachmentRead.init.cache, 'no-cache');
   assert.equal(client.getAccessToken(), 'access-chat');
   assert.deepEqual(JSON.parse(chatCalls[1].init.body), {
     userId: '22222222-2222-2222-2222-222222222222',

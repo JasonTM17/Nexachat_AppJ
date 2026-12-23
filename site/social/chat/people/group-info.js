@@ -17,7 +17,7 @@ const segment = value => {
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
   renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
-  onCallChange, isRealtimeConnected,
+  onCallChange, isRealtimeConnected, onCallBusy,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
@@ -181,12 +181,14 @@ export function createGroupInfo({
           && String(entry.type || '').toUpperCase() === 'GROUP')
       : group();
     const conversationId = conv?.id || (targetConversationId ? String(targetConversationId) : '');
-    if (!conversationId || !state.enabled || !state.account) return;
+    if (!conversationId || !state.enabled || !state.account) return false;
     if (callController.hasActiveCall()) {
       pins.setThreadActionStatus('groupCallBusy');
       if (status) status.textContent = t('busy');
-      if (state.activeView !== 'chat') onError?.(new Error(t('busy')));
-      return;
+      // Callers outside the open dialog/thread (e.g. the global group-call
+      // alert) need visible feedback instead of a silent dismissal.
+      onCallBusy?.(conversationId);
+      return false;
     }
     endCall?.();
     const callToken = ++callSequence;
@@ -224,6 +226,7 @@ export function createGroupInfo({
     }
     notifyCallChange();
     close();
+    return true;
   }
 
   function home() {

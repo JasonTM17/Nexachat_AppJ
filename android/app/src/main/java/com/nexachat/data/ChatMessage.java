@@ -218,6 +218,8 @@ public final class ChatMessage {
                 && Objects.equals(deletedAtEpochMs, that.deletedAtEpochMs)
                 && Objects.equals(mentions, that.mentions)
                 && mentionAll == that.mentionAll && pausedRefusal == that.pausedRefusal
+                && encrypted == that.encrypted && decryptFailed == that.decryptFailed
+                && replyToEncrypted == that.replyToEncrypted
                 && attachmentRejection == that.attachmentRejection
                 && Objects.equals(expiresAtEpochMs, that.expiresAtEpochMs);
     }
@@ -225,6 +227,7 @@ public final class ChatMessage {
         return Objects.hash(id, conversationId, seq, senderId, senderDisplayName, type, content,
                 replyToId, replyToSenderName, replyToSnippet, createdAtEpochMs, clientMessageId,
                 status, mine, attachments, reactions, editedAtEpochMs, deletedAtEpochMs,
-                mentions, mentionAll, pausedRefusal, expiresAtEpochMs, attachmentRejection);
+                mentions, mentionAll, encrypted, decryptFailed, replyToEncrypted, pausedRefusal,
+                expiresAtEpochMs, attachmentRejection);
     }
 }

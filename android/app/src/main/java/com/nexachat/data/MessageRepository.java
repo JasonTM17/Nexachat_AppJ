@@ -484,9 +484,14 @@ public final class MessageRepository {
                             .map(messageMapper::toChatMessage).forEach(result::add);
                     return result;
                 }))
-                // Drain observer counter (issue #266 phase 0): counting only,
-                // emission semantics untouched; no-op unless the SyncDrain
-                // logcat gate is enabled.
+                // Room re-runs the conversation query on every messages-table
+                // invalidation (including other conversations, outbox ticks and
+                // reaction edits). Drop value-equal snapshots off the main thread
+                // so ChatViewModel/ChatTimeline never remap or deep-compare them.
+                .distinctUntilChanged()
+                // Drain observer counter (issue #266 phase 0): counts emissions
+                // that reach consumers; no-op unless the SyncDrain logcat gate
+                // is enabled.
                 .doOnNext(messages -> {
                     if (syncEngine != null) syncEngine.drainProbe.onMessagesEmission();
                 })
@@ -562,15 +567,21 @@ public final class MessageRepository {
                         return Flowable.just(Collections.<ChatMessage>emptyList());
                     }
                     // Resolve the owner once per pin-set change, not on every
-                    // message/hidden-id/expiry emission.
+                    // message/hidden-id/expiry emission. Observe only the pinned
+                    // ids instead of remapping the whole conversation.
+                    List<String> pinIds = new ArrayList<>(pins.size());
+                    for (PinnedMessageEntity pin : pins) {
+                        pinIds.add(pin.getMessageId());
+                    }
                     return currentUserId().map(Optional::of).defaultIfEmpty(Optional.empty())
                             .toFlowable()
                             .switchMap(myId -> Flowable.combineLatest(
-                                    messageDao.messagesForConversation(conversationId),
+                                    messageDao.observeByIds(pinIds),
                                     tokenStore.observeLocallyHiddenMessageIds(),
                                     (messages, hiddenIds) -> new PinSnapshot(pins, messages, hiddenIds))
                                     .switchMap(this::withPinExpiryTicks)
-                                    .map(snapshot -> mapPinned(snapshot, myId)));
+                                    .map(snapshot -> mapPinned(snapshot, myId))
+                                    .distinctUntilChanged());
                 })
                 .subscribeOn(Schedulers.io());
     }

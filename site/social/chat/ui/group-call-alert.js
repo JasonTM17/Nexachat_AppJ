@@ -99,12 +99,23 @@ export function createGroupCallAlert({
     refs.video.classList?.toggle?.('is-primary', item.video);
     refs.video.classList?.toggle?.('is-secondary', !item.video);
     refs.close.setAttribute?.('aria-label', closeLabel);
+    if (refs.status) {
+      refs.status.textContent = item.busy ? tr('groupCallBusy') : '';
+      refs.status.hidden = !item.busy;
+    }
   }
 
   function join(item, video) {
     if (!item || current !== item) return;
+    const accepted = onJoin?.(item.conversationId, Boolean(video), item.groupName);
+    if (accepted === false) {
+      // Joining was refused (for example a direct call is already active):
+      // keep the card visible and explain why instead of dismissing silently.
+      item.busy = true;
+      syncButtons(item);
+      return;
+    }
     dismiss();
-    onJoin?.(item.conversationId, Boolean(video), item.groupName);
   }
 
   function bindCardEvents(cardEl, item) {
@@ -136,7 +147,11 @@ export function createGroupCallAlert({
 
     const copy = el('div', 'group-call-alert-copy');
     const textEl = el('p', 'group-call-alert-text', textFor(item));
-    copy.append(textEl);
+    const statusEl = el('p', 'group-call-alert-status', '');
+    statusEl.setAttribute?.('role', 'status');
+    statusEl.setAttribute?.('aria-live', 'polite');
+    statusEl.hidden = true;
+    copy.append(textEl, statusEl);
 
     const actions = el('div', 'group-call-alert-actions');
     const voiceBtn = el('button', 'chat-group-call-join', tr('groupCallJoinVoice'));
@@ -156,7 +171,8 @@ export function createGroupCallAlert({
 
     actions.append(voiceBtn, videoBtn, closeBtn);
     cardEl.append(dot, copy, actions);
-    refs = { text: textEl, voice: voiceBtn, video: videoBtn, close: closeBtn };
+    refs = { text: textEl, status: statusEl, voice: voiceBtn, video: videoBtn, close: closeBtn };
+    item.busy = false;
     syncButtons(item);
     return cardEl;
   }
@@ -191,6 +207,7 @@ export function createGroupCallAlert({
       starterName: payload.starterName || '',
       video: Boolean(payload.video),
       participants,
+      busy: false,
     };
     current = item;
     remainingMs = autoDismissMs;

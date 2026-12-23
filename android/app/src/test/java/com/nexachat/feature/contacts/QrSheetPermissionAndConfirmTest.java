@@ -56,6 +56,26 @@ public final class QrSheetPermissionAndConfirmTest {
                 source.contains("externalScanDialog.dismiss();"));
     }
 
+    @Test
+    public void galleryDecodeCapturesApplicationContextBeforeTheIoCallable() throws Exception {
+        String source = read("src/main/java/com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        int decode = source.indexOf("private void decodeGalleryImage(");
+        int end = source.indexOf("private static Bitmap decodeBoundedBitmap", decode);
+        assertTrue(decode >= 0 && end > decode);
+        String body = source.substring(decode, end);
+        assertTrue("context must be validated before touching binding/requireContext",
+                body.contains("if (binding == null || !isAdded()) return;"));
+        int fromCallable = body.indexOf("Single.fromCallable(");
+        int capture = body.indexOf("final Context decodeContext = requireContext().getApplicationContext();");
+        assertTrue("application context must be captured before the IO callable is built",
+                capture >= 0 && fromCallable > capture);
+        String callable = body.substring(fromCallable);
+        assertTrue("IO callable must use the captured context",
+                callable.contains("decodeBoundedBitmap(decodeContext, uri)"));
+        assertTrue("requireContext() must not be called inside the IO callable",
+                !callable.contains("requireContext()"));
+    }
+
     private static String read(String relative) throws Exception {
         for (String prefix : new String[] {"", "android/app/", "app/"}) {
             File candidate = new File(prefix + relative);

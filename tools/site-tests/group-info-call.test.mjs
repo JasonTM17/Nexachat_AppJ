@@ -161,7 +161,7 @@ function makeEnv({
       return {};
     },
   };
-  const calls = { started: [], closed: [], releaseEnded: [], changes: 0, busy: [], statuses: [] };
+  const calls = { started: [], closed: [], releaseEnded: [], changes: 0, busy: [], statuses: [], onCallBusy: [] };
   const startGroupCall = options => {
     calls.started.push(options);
     let closed = false;
@@ -203,6 +203,7 @@ function makeEnv({
     makeId: () => 'id-1',
     onLeave() {},
     onCallChange: () => { calls.changes += 1; },
+    onCallBusy: conversationId => calls.onCallBusy.push(conversationId),
     ...(realtimeCallback ? { isRealtimeConnected: () => realtimeConnected } : {}),
   });
   return {
@@ -391,15 +392,20 @@ test('an old server whose /active returns an empty object falls back to group-in
   env.groupInfo.close();
 });
 
-test('busy call conflict blocks joining and surfaces the busy status', async () => {
+test('busy call conflict blocks joining, returns false, and surfaces the busy status', async () => {
   const env = makeEnv({ active: { active: true, participants: 2, video: true }, callActive: true });
   await openInfo(env);
   byClass(env.dialog, 'gi-primary')[0].click();
   assert.equal(env.calls.started.length, 0);
   assert.deepEqual(env.calls.statuses, ['groupCallBusy']);
+  assert.deepEqual(env.calls.onCallBusy, ['g'], 'callers outside the dialog receive busy feedback');
   const status = byClass(env.dialog, 'gi-status')[0];
   assert.equal(status.textContent, 'Hãy kết thúc cuộc gọi hiện tại trước.');
   env.groupInfo.close();
+  env.setCallActive(true);
+  assert.equal(env.groupInfo.startCall(true, 'g', 'Nhóm cuối tuần'), false,
+    'a blocked join reports false so the alert can stay visible');
+  assert.equal(env.calls.onCallBusy.length, 2);
 });
 
 test('reopening group info while already in this room offers return instead of a second join', async () => {
@@ -745,4 +751,12 @@ test('social-chat wires group info to STOMP state and GROUP_CALL_UPDATED events'
   const onCallUpdated = source.slice(source.indexOf('onGroupCallUpdated:'), source.indexOf('const pages = createPageController'));
   assert.ok(onCallUpdated.includes('groupInfo?.applyRealtime?.(convId, payload)'),
     'GROUP_CALL_UPDATED is forwarded to the open group-info dialog');
+  assert.ok(groupInfoCall.includes('onCallBusy: showGroupCallBusy'), 'busy joins surface feedback in the active view');
+  const alertWiring = source.slice(source.indexOf('groupCallAlert = createGroupCallAlert({'), source.indexOf('const header = createThreadHeader('));
+  assert.ok(alertWiring.includes('onJoin: (conversationId, video, groupName) => groupInfo.startCall(video, conversationId, groupName)'),
+    'the alert keeps its card when startCall refuses the join');
+  const busyHelper = source.slice(source.indexOf('function showGroupCallBusy()'), source.indexOf('const groupInfo = createGroupInfo({'));
+  assert.ok(busyHelper.includes("state.activeView === 'chat'") && busyHelper.includes('els.feedStatus')
+    && busyHelper.includes('els.inboxStatus') && busyHelper.includes('showStatus(target, tr(\'groupCallBusy\'))'),
+    'busy feedback targets the visible Feed/Inbox status when the thread status is hidden');
 });

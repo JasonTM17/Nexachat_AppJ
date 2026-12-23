@@ -224,6 +224,19 @@
   overflow-wrap: anywhere;
 }
 
+.group-call-alert-status {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.group-call-alert-status[hidden] {
+  display: none;
+}
+
 .group-call-alert-actions {
   grid-area: actions;
   display: flex;

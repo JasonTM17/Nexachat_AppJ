@@ -1178,6 +1178,7 @@
     <string name="feed_wallpaper_remove_info">Ảnh nền riêng sẽ được gỡ khỏi tài khoản. Các nền lưu riêng trên thiết bị khác vẫn được giữ lại.</string>
     <string name="feed_comment_parent">Trả lời %1$s</string>
     <string name="feed_comment_reaction_error">Không lưu được cảm xúc. Hãy thử lại.</string>
+    <string name="feed_comment_sent">Đã đăng bình luận.</string>
     <string name="a11y_state_on">Bật</string>
     <string name="a11y_state_off">Tắt</string>
     <string name="friend_request_notification_channel">Lời mời kết bạn</string>

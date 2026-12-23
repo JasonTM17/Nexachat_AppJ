@@ -44,7 +44,7 @@ test('avatarVariantPath appends an allowlisted width only to server-generated av
   }
 });
 
-test('requestFile accepts an avatar variant query path and keeps browser HTTP caching', async () => {
+test('requestFile accepts an avatar variant query path and revalidates cached media', async () => {
   const calls = [];
   const client = createSocialClient(async (url, init) => {
     calls.push({ url, init });
@@ -68,7 +68,7 @@ test('requestFile accepts an avatar variant query path and keeps browser HTTP ca
   const fileCall = calls.find((call) => call.url.startsWith('/api/v1/files/'));
   assert.equal(fileCall.url, `${AVATAR_JPG}?w=160`);
   assert.equal(fileCall.init.method, 'GET');
-  assert.equal(fileCall.init.cache, 'default');
+  assert.equal(fileCall.init.cache, 'no-cache');
   assert.equal(fileCall.init.headers.Authorization, 'Bearer access-1');
   await assert.rejects(() => client.requestFile('/api/v1/users/me'), TypeError);
   await assert.rejects(() => client.requestFile('/api/v1/files/avatars/../secret.jpg?w=160'), TypeError);

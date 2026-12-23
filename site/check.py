@@ -543,11 +543,16 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
     return passes, failures
 
 
-# Unversioned static assets keep max-age=0 so deploys stay fresh, while
-# stale-while-revalidate lets repeat visits paint instantly and revalidate in
-# the background. HTML, documents, manifests and API routes must stay on the
-# platform default or origin-managed Cache-Control.
-STATIC_ASSET_SWR_CACHE_CONTROL = "public, max-age=0, stale-while-revalidate=604800"
+# Unversioned static assets keep max-age=0 with mandatory revalidation: a
+# stale-while-revalidate window can pair freshly deployed HTML with old JS/CSS
+# (or repeat a cached 404), and Vercel static header rules cannot be scoped to
+# successful responses only. HTML, documents, manifests and API routes must stay
+# on the platform default or origin-managed Cache-Control.
+STATIC_ASSET_REVALIDATE_CACHE_CONTROL = "public, max-age=0, must-revalidate"
+# /admin/assets/* filenames are content-hashed by the Vite build, so immutable is
+# safe for real files; Vercel applies path header rules to 404s too, which is a
+# platform limitation (a missing hashed asset name is never reused by a later
+# build).
 ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL = "public, max-age=31536000, immutable"
 STATIC_ASSET_SAMPLE_PATHS = (
     "/style.css",
@@ -624,14 +629,14 @@ def validate_static_asset_cache_headers(headers_by_source):
     asset_failures = []
     for path in STATIC_ASSET_SAMPLE_PATHS:
         value = cache_for(path)
-        if value != STATIC_ASSET_SWR_CACHE_CONTROL:
+        if value != STATIC_ASSET_REVALIDATE_CACHE_CONTROL:
             asset_failures.append(
-                f"{path} must use Cache-Control '{STATIC_ASSET_SWR_CACHE_CONTROL}' (got {value!r})"
+                f"{path} must use Cache-Control '{STATIC_ASSET_REVALIDATE_CACHE_CONTROL}' (got {value!r})"
             )
     if asset_failures:
         failures.extend(asset_failures)
     else:
-        passes.append(f"Static JS/CSS/font/image assets use Cache-Control: {STATIC_ASSET_SWR_CACHE_CONTROL}")
+        passes.append(f"Static JS/CSS/font/image assets use Cache-Control: {STATIC_ASSET_REVALIDATE_CACHE_CONTROL}")
 
     non_target_failures = []
     for path in STATIC_ASSET_NON_TARGET_PATHS:
@@ -1930,11 +1935,11 @@ def run_gate_self_tests():
     if not any("/api/v1/:path*" in err for err in catchall_v1_failures):
         failures.append("self-test: catch-all /api/v1/:path* rewrite must fail")
 
-    swr_headers = {"cache-control": STATIC_ASSET_SWR_CACHE_CONTROL}
+    revalidate_headers = {"cache-control": STATIC_ASSET_REVALIDATE_CACHE_CONTROL}
     valid_static_headers = {
-        "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)": swr_headers,
-        "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": swr_headers,
-        "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": swr_headers,
+        "/(lang\\.js|download\\.js|delete-account\\.js|style\\.css|favicon\\.svg|favicon-32x32\\.png|apple-touch-icon\\.png|icon-192\\.png|icon-512\\.png|og-image\\.png|og-image\\.svg)": revalidate_headers,
+        "/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
+        "/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)": revalidate_headers,
         "/admin/assets/(.*)": {"cache-control": ADMIN_ASSET_IMMUTABLE_CACHE_CONTROL},
         "/join/(.*)": {"cache-control": "no-store"},
         "/join": {"cache-control": "no-store"},
@@ -1943,13 +1948,12 @@ def run_gate_self_tests():
     _, valid_static_failures = validate_static_asset_cache_headers(valid_static_headers)
     if valid_static_failures:
         failures.append(f"self-test: valid static asset cache headers failed: {valid_static_failures}")
-    must_revalidate_headers = dict(valid_static_headers)
-    must_revalidate_headers["/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
-        "cache-control": "public, max-age=0, must-revalidate"
-    }
-    _, must_revalidate_failures = validate_static_asset_cache_headers(must_revalidate_headers)
-    if not must_revalidate_failures:
-        failures.append("self-test: static assets with must-revalidate instead of SWR must fail")
+    swr_headers = {"cache-control": "public, max-age=0, stale-while-revalidate=604800"}
+    swr_static_headers = dict(valid_static_headers)
+    swr_static_headers["/social/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = swr_headers
+    _, swr_static_failures = validate_static_asset_cache_headers(swr_static_headers)
+    if not swr_static_failures:
+        failures.append("self-test: unversioned static assets with stale-while-revalidate must fail")
     long_lived_headers = dict(valid_static_headers)
     long_lived_headers["/assets/(.*)\\.(js|css|woff2|woff|ttf|webp|png|svg|jpg|jpeg)"] = {
         "cache-control": "public, max-age=31536000, immutable"
@@ -1958,15 +1962,15 @@ def run_gate_self_tests():
     if not long_lived_failures:
         failures.append("self-test: unversioned static assets with long immutable max-age must fail")
     html_leak_headers = dict(valid_static_headers)
-    html_leak_headers["/(.*)"] = swr_headers
+    html_leak_headers["/(.*)"] = revalidate_headers
     _, html_leak_failures = validate_static_asset_cache_headers(html_leak_headers)
     if not any("/social/" in err or "/index.html" in err for err in html_leak_failures):
         failures.append("self-test: catch-all static Cache-Control leaking to HTML must fail")
     admin_override_headers = dict(valid_static_headers)
-    admin_override_headers["/admin/assets/(.*)"] = swr_headers
+    admin_override_headers["/admin/assets/(.*)"] = revalidate_headers
     _, admin_override_failures = validate_static_asset_cache_headers(admin_override_headers)
     if not admin_override_failures:
-        failures.append("self-test: /admin/assets immutable override must fail when replaced by SWR")
+        failures.append("self-test: /admin/assets immutable override must fail when replaced by must-revalidate")
 
     fixed_invite_join = (
         '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'

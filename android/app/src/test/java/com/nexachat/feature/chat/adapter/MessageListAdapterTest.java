@@ -53,6 +53,7 @@ public final class MessageListAdapterTest {
         final MessageBubbleBinder binder = mock(MessageBubbleBinder.class);
         final MessageListAdapter adapter;
         final List<Change> changes = new ArrayList<>();
+        int moves;
 
         Harness() {
             ListUpdateCallback callback = new ListUpdateCallback() {
@@ -68,6 +69,7 @@ public final class MessageListAdapterTest {
 
                 @Override
                 public void onMoved(int fromPosition, int toPosition) {
+                    moves += 1;
                     changes.add(new Change(fromPosition, 1, null));
                 }
 
@@ -89,7 +91,24 @@ public final class MessageListAdapterTest {
 
         void clear() {
             changes.clear();
+            moves = 0;
         }
+    }
+
+    @Test
+    public void reorderingRowsDiffsWithoutMoveDetectionAndKeepsTheNewOrder() {
+        Harness h = new Harness();
+        ChatMessage a = msg("m-1", "first", true, DeliveryStatus.SENT, null, List.of(), List.of());
+        ChatMessage b = msg("m-2", "second", true, DeliveryStatus.SENT, null, List.of(), List.of());
+        h.adapter.submitList(List.of(item(a), item(b)));
+        h.clear();
+
+        h.adapter.submitList(List.of(item(b), item(a)));
+        assertEquals(2, h.adapter.getItemCount());
+        assertEquals("m-2", h.adapter.getCurrentList().get(0).getMessage().getId());
+        assertEquals("m-1", h.adapter.getCurrentList().get(1).getMessage().getId());
+        assertEquals("chat diff must not pay for move detection", 0, h.moves);
+        assertTrue("structural changes still dispatch removal/insertion", h.changes.size() >= 2);
     }
 
     @Test

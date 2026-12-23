@@ -8,6 +8,7 @@ import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -178,6 +179,12 @@ public class MessageRepositoryTest {
                 .map(ignored -> messages.values().stream()
                         .filter(row -> call.getArgument(0).equals(row.getConversationId()))
                         .sorted(java.util.Comparator.comparingLong(MessageEntity::getSeq)).toList()));
+        when(messageDao.observeByIds(anyList())).thenAnswer(call -> {
+            List<String> ids = call.getArgument(0);
+            return messageChanges.map(ignored -> messages.values().stream()
+                    .filter(row -> ids.contains(row.getId()))
+                    .sorted(java.util.Comparator.comparingLong(MessageEntity::getSeq)).toList());
+        });
         when(messageDao.maxSeq(anyString())).thenAnswer(call -> Single.fromCallable(() -> messages.values().stream()
                 .filter(row -> call.getArgument(0).equals(row.getConversationId()))
                 .mapToLong(MessageEntity::getSeq).max().orElse(0L)));
@@ -2639,6 +2646,47 @@ public class MessageRepositoryTest {
         List<ChatMessage> last = subscriber.values().get(subscriber.values().size() - 1);
         assertEquals(List.of("m-1"), last.stream().map(ChatMessage::getId).toList());
         verify(tokenStore, times(1)).readTokens();
+        subscriber.cancel();
+    }
+
+    @Test public void messagesFlowDeduplicatesUnchangedSnapshotsFromUnrelatedInvalidations() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.messagesFlow(CONVERSATION_ID).test();
+        assertEquals(1, subscriber.values().size());
+        List<ChatMessage> first = subscriber.values().get(0);
+
+        // Another conversation's insert invalidates the shared messages table;
+        // this conversation's rendered snapshot is unchanged and must not re-emit.
+        messages.put("other-1", new MessageEntity("other-1", "other-conv", 1L, "u-other", "Lan",
+                "TEXT", "unrelated", null, null, null, null, 1L, null, null, null));
+        messageChanges.onNext(messageChanges.getValue() + 1);
+        assertEquals("unchanged snapshot must be dropped off the main thread",
+                1, subscriber.values().size());
+        assertEquals(first, subscriber.values().get(0));
+
+        // A real change in this conversation still emits.
+        await(messageDao.upsert(stored("m-2", 2L)));
+        assertEquals(2, subscriber.values().size());
+        assertEquals(List.of("m-1", "m-2"), subscriber.values().get(1).stream()
+                .map(ChatMessage::getId).toList());
+        subscriber.cancel();
+    }
+
+    @Test public void pinsFlowUsesTargetedMessageQueryForPinnedIds() {
+        await(messageDao.upsert(stored("m-1", 1L)));
+        await(messageDao.upsert(stored("m-2", 2L)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-1", 1L)));
+        TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
+        assertEquals(List.of("m-1"),
+                subscriber.values().get(0).stream().map(ChatMessage::getId).toList());
+        verify(messageDao, never()).messagesForConversation(CONVERSATION_ID);
+        verify(messageDao, times(1)).observeByIds(List.of("m-1"));
+
+        // A non-pinned message insert re-runs only the targeted observer and the
+        // deduplicated pin list is not re-emitted to the main thread.
+        await(messageDao.upsert(stored("m-2", 3L)));
+        assertEquals(1, subscriber.values().size());
+        verify(messageDao, times(1)).observeByIds(List.of("m-1"));
         subscriber.cancel();
     }
 

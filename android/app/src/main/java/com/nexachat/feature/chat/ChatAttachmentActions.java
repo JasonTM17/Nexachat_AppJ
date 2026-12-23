@@ -32,18 +32,26 @@ final class ChatAttachmentActions {
     private final ChatFeedback feedback;
     private final ContactsRepository contactsRepository;
     private final ActivityResultLauncher<Intent> contactPicker;
+    private final String conversationId;
+    private final boolean bubbleMode;
+    private final java.util.function.BiConsumer<String, String> openInFullApp;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private FragmentChatBinding binding;
 
     ChatAttachmentActions(Fragment fragment, FragmentChatBinding binding, ChatViewModel viewModel,
             ChatFeedback feedback, ContactsRepository contactsRepository,
-            ActivityResultLauncher<Intent> contactPicker) {
+            ActivityResultLauncher<Intent> contactPicker,
+            String conversationId, boolean bubbleMode,
+            java.util.function.BiConsumer<String, String> openInFullApp) {
         this.fragment = fragment;
         this.binding = binding;
         this.viewModel = viewModel;
         this.feedback = feedback;
         this.contactsRepository = contactsRepository;
         this.contactPicker = contactPicker;
+        this.conversationId = conversationId;
+        this.bubbleMode = bubbleMode;
+        this.openInFullApp = openInFullApp;
     }
 
     void detach() {
@@ -126,13 +134,19 @@ final class ChatAttachmentActions {
                         return;
                     }
                     if (result instanceof Result.Success<?> success) {
+                        String resolvedConversationId = (String) success.getValue();
+                        if (bubbleMode) {
+                            // Bubble hosts have no NavHost; open the resolved chat in the full app.
+                            openInFullApp.accept(resolvedConversationId, null);
+                            return;
+                        }
                         Bundle args = new Bundle();
-                        args.putString("conversationId", (String) success.getValue());
+                        args.putString("conversationId", resolvedConversationId);
                         try {
                             NavHostFragment.findNavController(fragment)
                                     .navigate(R.id.chatFragment, args);
                         } catch (RuntimeException ignored) {
-                            // Nav graph unavailable in this host; stay put.
+                            openInFullApp.accept(resolvedConversationId, null);
                         }
                     } else {
                         feedback.showComposerSnackbar(R.string.error_generic);
@@ -146,6 +160,12 @@ final class ChatAttachmentActions {
 
     void onOpenMedia(List<ChatMessage> messages, String messageId, AttachmentDto attachment) {
         if (attachment.getId() == null) return;
+        if (bubbleMode) {
+            // The bubble window has no NavHost for MediaViewerFragment; hand off to
+            // the full app chat instead of surfacing a generic error.
+            openInFullApp.accept(conversationId, null);
+            return;
+        }
         ArrayList<MediaViewerItem> mediaItems = new ArrayList<>();
         int initialIndex = 0;
         String senderName = null;

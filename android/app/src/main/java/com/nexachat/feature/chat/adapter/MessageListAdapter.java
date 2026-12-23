@@ -168,7 +168,7 @@ public final class MessageListAdapter
                         return diffCallback.getChangePayload(
                                 oldList.get(oldItemPosition), newList.get(newItemPosition));
                     }
-                }, true);
+                }, false);
                 mainExecutor.execute(() -> {
                     if (runGeneration != diffGeneration) return;
                     currentList = Collections.unmodifiableList(newList);

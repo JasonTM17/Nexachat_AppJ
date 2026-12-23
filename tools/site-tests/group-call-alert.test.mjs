@@ -103,6 +103,40 @@ test('shows alert on Feed with Join voice and Join video actions and handles cli
   assert.deepEqual(env.joined, [{ convId: 'g1', video: true }]);
 });
 
+test('keeps the alert visible with a busy status when joining is blocked by an active call', () => {
+  const host = makeNode('div');
+  const el = (tag, cls, text = '') => makeNode(tag, cls, text);
+  let joinResult = false;
+  const alert = createGroupCallAlert({
+    state: { lang: 'en', enabled: true, account: { id: 'me' }, conversations: [] },
+    els: { groupCallAlert: host },
+    el,
+    tr: (key, vars) => translate('en', key, vars),
+    onJoin: () => joinResult,
+    isInRoom: () => false,
+    isViewingConversation: () => false,
+  });
+  assert.equal(alert.handleUpdate('g1', {
+    active: true, participants: 1, video: true, started: true, ended: false,
+    starterUserId: 'alice', starterName: 'Alice', groupName: 'Design Team', startedAtMs: 1000,
+  }), true);
+  const card = host.children[0];
+  const videoBtn = card.children[2].children[1];
+  const statusEl = card.children[1].children[1];
+  assert.equal(statusEl.hidden, true);
+
+  videoBtn.click();
+  assert.equal(alert.isVisible(), true, 'blocked join must not dismiss the alert silently');
+  assert.equal(statusEl.hidden, false);
+  assert.equal(statusEl.textContent, 'End your current call first.');
+  assert.equal(statusEl.getAttribute('role'), 'status');
+
+  joinResult = true;
+  videoBtn.click();
+  assert.equal(alert.isVisible(), false, 'an accepted join still dismisses the alert');
+  assert.equal(host.children.length, 0);
+});
+
 test('suppresses alert for starter, active room, open target conversation, and duplicates', () => {
   const env = makeEnv();
   const base = {

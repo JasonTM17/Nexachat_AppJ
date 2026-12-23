@@ -324,12 +324,23 @@ export function initSocialChat({
 
   let groupCallBanner = null;
   let groupCallAlert = null;
+  function showGroupCallBusy() {
+    pins.setThreadActionStatus('groupCallBusy');
+    // The thread status row is only visible in the open thread; when the join
+    // came from Feed or the Inbox list, surface the reason in that view's
+    // status line as well instead of dismissing silently.
+    const target = state.activeView === 'chat'
+      ? (isThreadVisible() ? null : els.inboxStatus)
+      : els.feedStatus;
+    if (target) showStatus(target, tr('groupCallBusy'));
+  }
   const groupInfo = createGroupInfo({
     state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
     onCallChange: () => groupCallBanner?.refresh(),
     isRealtimeConnected: connection.connected,
+    onCallBusy: showGroupCallBusy,
   });
   groupCallBanner = createGroupCallBanner({
     state, doc, win, els, client, tr, isThreadVisible, onError: handleChatError,
@@ -337,7 +348,8 @@ export function initSocialChat({
     setTimer, clearTimer,
     onJoin: (conversationId, video) => {
       groupCallAlert?.dismissForConversation(conversationId);
-      if (state.activeConversationId === conversationId) groupInfo.startCall(video);
+      if (state.activeConversationId === conversationId) return groupInfo.startCall(video);
+      return false;
     },
     isInRoom: conversationId => groupInfo.isInCall(conversationId),
   });

@@ -64,6 +64,8 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     @Nullable private String lastEditingCommentId;
     @Nullable private String draftBeforeEdit;
     @Nullable private String pendingSubmissionText;
+    private boolean pendingSentCommentScroll;
+    private int sentCommentBaseline = -1;
     private boolean commentsErrorShown;
     private boolean placeNewPostAtTop = true;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
@@ -273,7 +275,14 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         PostAdapter adapter = postAdapter;
         adapter.submitList(post == null ? List.of() : List.of(post),
                 post != null && placeNewPostAtTop ? () -> showPostFromTop(adapter) : null);
-        commentAdapter.submitList(state.getComments());
+        boolean scrollToSentComment = pendingSentCommentScroll && sentCommentBaseline >= 0
+                && state.getComments().size() > sentCommentBaseline;
+        if (scrollToSentComment) {
+            pendingSentCommentScroll = false;
+            sentCommentBaseline = -1;
+        }
+        commentAdapter.submitList(state.getComments(),
+                scrollToSentComment ? this::showNewestComment : null);
         binding.detailLoading.setVisibility(
                 state.isLoading() && post == null ? View.VISIBLE : View.GONE);
         binding.detailError.setVisibility(state.isError() && post == null ? View.VISIBLE : View.GONE);
@@ -372,7 +381,25 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         PostDetailViewModel.UiState after = viewModel.getUiState().getValue();
         if ((before == null || !before.isSending()) && after != null && after.isSending()) {
             pendingSubmissionText = body;
+            pendingSentCommentScroll = true;
+            sentCommentBaseline = before == null ? 0 : before.getComments().size();
         }
+    }
+
+    /**
+     * Posted comments append to the end of the loaded list; scroll there once the
+     * adapter diff commits so the author sees the new row instead of an unchanged
+     * viewport (and the snackbar announces the success for TalkBack users).
+     */
+    private void showNewestComment() {
+        if (binding == null) {
+            return;
+        }
+        int index = commentAdapter.getItemCount() - 1;
+        if (index < 0) {
+            return;
+        }
+        binding.detailList.smoothScrollToPosition(postAdapter.getItemCount() + index);
     }
 
     private void beginEditComment(@NonNull FeedRepository.Comment comment) {
@@ -417,10 +444,13 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             return;
         }
         viewModel.onOutcomeShown();
+        pendingSentCommentScroll = false;
+        sentCommentBaseline = -1;
         switch (outcome) {
             case COMMENT_REACTION_FAILED -> snackbar(R.string.feed_comment_reaction_error);
             case COMMENT_SENT -> {
                 finishSubmission(false);
+                snackbar(R.string.feed_comment_sent);
             }
             case COMMENT_EDITED -> {
                 finishSubmission(true);

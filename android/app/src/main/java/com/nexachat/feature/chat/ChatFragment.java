@@ -320,7 +320,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.loadingState.setLabel(getString(R.string.chat_loading_messages));
         feedback = new ChatFeedback(this, binding);
         attachments = new ChatAttachmentActions(this, binding, viewModel, feedback,
-                contactsRepository, contactPicker);
+                contactsRepository, contactPicker, conversationId, bubbleMode, this::openInFullApp);
         location = new ChatLocationController(this, binding, viewModel, feedback, dialogTracker,
                 locationPermissionLauncher, liveLocationSender, liveLocationTracker, conversationId, () -> state);
         location.observeLiveLocationBanner();
@@ -1072,6 +1072,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /** In a group, tapping the header name or avatar opens the group details, as in most messengers. */
     private void bindGroupInfoShortcut(boolean group, @Nullable String peerTitle) {
+        if (bubbleMode && group) {
+            // Bubble windows have no NavHost for GroupDetailFragment. Do not
+            // advertise or wire a header tap that can only dead-end; the full
+            // app keeps the shortcut.
+            binding.chatToolbar.setOnClickListener(null);
+            binding.chatToolbar.setClickable(false);
+            binding.chatToolbar.setContentDescription(peerTitle);
+            if (binding.chatHeaderAvatar != null) {
+                binding.chatHeaderAvatarHit.setOnClickListener(null);
+                binding.chatHeaderAvatarHit.setClickable(false);
+            }
+            return;
+        }
         View.OnClickListener open = group ? v -> openGroupInfo() : v -> openPeerProfile();
         binding.chatToolbar.setOnClickListener(open);
         binding.chatToolbar.setClickable(true);
@@ -1474,6 +1487,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!e2eeSettingsUiAllowed() || conversationId.isBlank()) {
             return;
         }
+        if (bubbleMode) {
+            openInFullApp(null);
+            return;
+        }
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putString("peerName", state != null ? state.getPeerName() : null);
@@ -1650,6 +1667,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void openStarred() {
+        if (bubbleMode) {
+            openInFullApp(null);
+            return;
+        }
         if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
                 this, R.id.chatFragment, R.id.starredMessagesFragment)
                 && safeNavController() == null && binding != null) {
@@ -1719,6 +1740,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (conversationId.isBlank()) {
             return;
         }
+        if (bubbleMode) {
+            openInFullApp(null);
+            return;
+        }
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putBoolean("isGroup", state.isGroup());
@@ -1731,6 +1756,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void openArchive() {
         if (conversationId.isBlank()) {
+            return;
+        }
+        if (bubbleMode) {
+            openInFullApp(null);
             return;
         }
         Bundle args = new Bundle();
@@ -1995,6 +2024,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void onRetryTap(@NonNull String messageId) { viewModel.retryFailed(messageId); }
     @Override public void onReplyQuoteTap(@NonNull String replyToId) { viewModel.jumpToMessage(replyToId); }
     @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {
+        if (bubbleMode) {
+            openInFullApp(null);
+            return;
+        }
         if (attachments != null) attachments.onOpenMedia(state.getMessages(), messageId, attachment);
     }
 

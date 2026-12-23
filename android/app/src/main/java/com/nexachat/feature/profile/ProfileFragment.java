@@ -68,6 +68,8 @@ public final class ProfileFragment extends Fragment {
 
     @Inject
     AiConsentRepository consentRepository;
+    @Inject
+    com.nexachat.data.SettingsRepository settingsRepository;
 
     private FragmentProfileBinding binding;
     private ProfileViewModel viewModel;
@@ -533,19 +535,17 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void openNotificationSettings() {
+        // Share the same 3-day prompt ledger as the Inbox entry so a denial in
+        // either screen silences the runtime dialog in the other one; after a
+        // prompt (or an earlier denial) this row goes straight to settings.
         if (Build.VERSION.SDK_INT >= 33
                 && ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.POST_NOTIFICATIONS)
-                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            boolean requested = requireContext().getSharedPreferences(
-                    "notification_settings", android.content.Context.MODE_PRIVATE)
-                    .getBoolean("permission_requested", false);
-            if (!requested) {
-                requireContext().getSharedPreferences(
-                        "notification_settings", android.content.Context.MODE_PRIVATE)
-                        .edit().putBoolean("permission_requested", true).apply();
-                notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
-                return;
-            }
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED
+                && settingsRepository != null
+                && settingsRepository.shouldPromptNotificationPermission()) {
+            settingsRepository.recordNotificationPermissionPrompt();
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS);
+            return;
         }
         Intent settings = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, requireContext().getPackageName());

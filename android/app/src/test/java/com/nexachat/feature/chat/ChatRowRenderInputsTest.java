@@ -90,6 +90,34 @@ public final class ChatRowRenderInputsTest {
     }
 
     @Test
+    public void encryptionAndDecryptFlagFlipsAreValueChanges() {
+        long base = Instant.parse("2025-05-01T12:00:00Z").toEpochMilli();
+        ChatMessage plain = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, false, false);
+        ChatMessage failed = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, true, false);
+        ChatMessage replyEncrypted = new ChatMessage(
+                "m-1", "conversation", 1L, "sender", "Sender", "TEXT", "hello", null, null,
+                null, base, null, DeliveryStatus.SENT, false, Collections.emptyList(),
+                Collections.emptyList(), null, null, Collections.emptyList(), false,
+                true, false, true);
+        assertFalse("decryptFailed flip must differ", plain.equals(failed));
+        assertFalse("replyToEncrypted flip must differ", plain.equals(replyEncrypted));
+        ChatRowRenderInputs memo = new ChatRowRenderInputs();
+        assertTrue(memo.requiresRebuild(List.of(plain), false, 0L, 0L, null, -1, 0, Set.of(), base));
+        assertTrue("decryptFailed flip must rebuild rows",
+                memo.requiresRebuild(List.of(failed), false, 0L, 0L, null, -1, 0, Set.of(), base));
+        assertTrue("replyToEncrypted flip must rebuild rows",
+                memo.requiresRebuild(List.of(replyEncrypted), false, 0L, 0L, null, -1, 0, Set.of(), base));
+    }
+
+    @Test
     public void midnightRolloverRebuildsSeparatorLabels() {
         ChatRowRenderInputs memo = new ChatRowRenderInputs();
         List<ChatMessage> messages = messages("a");

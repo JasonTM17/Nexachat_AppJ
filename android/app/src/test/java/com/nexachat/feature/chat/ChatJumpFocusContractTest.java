@@ -72,16 +72,35 @@ public final class ChatJumpFocusContractTest {
     }
 
     @Test
-    public void pagedMessageJumpSubmitsOnceAndWaitsForTheAsyncDiffCommit() throws IOException {
+    public void pagedMessageJumpResolvesOnCommitWithBoundedTimeoutFeedback() throws IOException {
         String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
         int start = timeline.indexOf("private void jumpToLoadedMessage(String messageId)");
         int end = timeline.indexOf("void renderCitationJump");
         assertTrue(start >= 0 && end > start);
         String jump = timeline.substring(start, end);
         assertEquals(1, count(jump, "submitMessages("));
-        assertTrue(jump.contains("awaitLoadedMessage(messageId, attempt + 1)"));
-        assertTrue(jump.contains("loadedMessageIndex(messageId)"));
-        assertTrue(jump.indexOf("submitMessages(") < jump.indexOf("awaitLoadedMessage("));
+        assertTrue("jump must record the pending target for the commit callback",
+                jump.contains("pendingJumpMessageId = messageId;"));
+        assertTrue("jump must arm a bounded timeout instead of polling",
+                jump.contains("postDelayed(jumpCommitTimeout, JUMP_COMMIT_TIMEOUT_MS)"));
+        assertTrue("no retry-poll loop may remain", !jump.contains("awaitLoadedMessage"));
+        assertTrue("jump must also resolve targets already present in the adapter",
+                jump.contains("resolvePendingJump()"));
+        assertTrue(jump.contains("loadedMessageIndex(target)"));
+        assertTrue("timeout clears the pulse", jump.contains("clearMessagePulse(target);"));
+        assertTrue("timeout surfaces feedback to the user",
+                jump.contains("R.string.reply_unavailable"));
+
+        int submit = timeline.indexOf("void submitMessages(List<ChatMessage> messages)");
+        int commit = timeline.indexOf("scrollToPendingCitation();", submit);
+        int commitEnd = timeline.indexOf("});", commit);
+        assertTrue("submitList commit callback must resolve the pending jump after rows commit",
+                commit > submit && commitEnd > commit
+                        && timeline.substring(commit, commitEnd).contains("resolvePendingJump();"));
+        assertTrue("detach must cancel the pending jump timeout",
+                timeline.substring(timeline.indexOf("void detach()"),
+                        timeline.indexOf("@Nullable ChatViewModel.CitationJumpResult pendingCitation()"))
+                        .contains("cancelPendingJump();"));
     }
 
     private static int count(String text, String needle) {

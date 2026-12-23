@@ -412,10 +412,14 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void decodeGalleryImage(@NonNull Uri uri) {
-        if (binding == null) return;
+        if (binding == null || !isAdded()) return;
         showStatus(getString(R.string.qr_adding_friend), false, true);
+        // Resolve the context on the main thread before the IO callable: a
+        // detached fragment must not throw from requireContext() on a worker
+        // thread, and the ContentResolver only needs the application context.
+        final Context decodeContext = requireContext().getApplicationContext();
         disposables.add(Single.fromCallable(() -> {
-                    Bitmap bitmap = decodeBoundedBitmap(requireContext(), uri);
+                    Bitmap bitmap = decodeBoundedBitmap(decodeContext, uri);
                     if (bitmap == null) {
                         return "";
                     }
