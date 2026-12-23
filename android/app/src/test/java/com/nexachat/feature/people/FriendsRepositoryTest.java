@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -215,7 +216,9 @@ public final class FriendsRepositoryTest {
         observer.awaitDone(5, TimeUnit.SECONDS).assertValue(result ->
                 result instanceof Result.Failure<?> failure
                         && failure.getError().equals(ApiError.SessionExpired.INSTANCE));
-        verify(pending).cancel();
+        // Disposal crosses the Rx IO scheduler, so cancellation may land just
+        // after awaitDone observes the session-expired result.
+        verify(pending, timeout(2000)).cancel();
         verify(mockApi).overview(any(SessionBoundRequest.class));
     }
 }
