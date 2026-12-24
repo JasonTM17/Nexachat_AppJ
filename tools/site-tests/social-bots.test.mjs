@@ -167,3 +167,14 @@ test('call presenter reports ended, busy, failed, missed, declined, and cancelle
   assert.equal(vi.formatCallSystemText('CALL|BUSY|0|me|VIDEO'), 'Cuộc gọi video bận');
   assert.equal(vi.formatCallSystemText('CALL|FAILED|0|me|VIDEO'), 'Cuộc gọi video thất bại');
 });
+
+test('Social HTML keeps every id unique and defines exactly one bots dialog', () => {
+  const html = read('site/social/index.html');
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
+  const duplicates = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+  assert.deepEqual(duplicates, [], 'duplicate ids break dialog lookup and ARIA relationships');
+  assert.equal(ids.filter((id) => id === 'bots-dialog').length, 1);
+  assert.equal(ids.filter((id) => id === 'bots-dialog-content').length, 1);
+  assert.match(html, /id="home-bots"[^>]*aria-controls="bots-dialog"/);
+  assert.match(html, /id="account-bots-open"[^>]*aria-controls="bots-dialog"/);
+});
