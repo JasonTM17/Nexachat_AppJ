@@ -12,7 +12,9 @@ import com.nexachat.ws.support.StompRevocationFence;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -147,6 +149,45 @@ class AdminBulkUserServiceTest {
         assertThat(service.requiresSuspendStepUp(List.of(), actor)).isFalse();
         assertThat(service.requiresSuspendStepUp(null, actor)).isFalse();
         verify(jdbc, never()).queryForObject(contains("role <> 'USER'"), eq(Boolean.class), eq(actor));
+    }
+
+    @Test
+    void resuspendingAnAlreadySuspendedAdminDoesNotConsumeTheActiveAdminBudget() {
+        UUID suspendedAdminId = UUID.randomUUID();
+        UUID activeAdminId = UUID.randomUUID();
+        User actorUser = mock(User.class);
+        when(actorUser.getId()).thenReturn(actor);
+        when(actorUser.getRole()).thenReturn(User.Role.ADMIN);
+        when(actorUser.isSuspended()).thenReturn(false);
+        User suspendedAdmin = mock(User.class);
+        when(suspendedAdmin.getId()).thenReturn(suspendedAdminId);
+        when(suspendedAdmin.getRole()).thenReturn(User.Role.ADMIN);
+        when(suspendedAdmin.isSuspended()).thenReturn(true);
+        when(suspendedAdmin.getSuspendedAt()).thenReturn(Instant.now().minusSeconds(60));
+        User activeAdmin = mock(User.class);
+        when(activeAdmin.getId()).thenReturn(activeAdminId);
+        when(activeAdmin.getRole()).thenReturn(User.Role.ADMIN);
+        when(activeAdmin.isSuspended()).thenReturn(false);
+
+        when(limits.tryConsume(eq("user-bulk:" + actor), eq(AdminBulkUserService.BULK_PER_MINUTE),
+                any(Duration.class))).thenReturn(new RateLimitService.Consumption(true, 0));
+        when(jdbc.queryForList(contains("role = 'ADMIN' AND deleted_at IS NULL"),
+                eq(UUID.class), any(Object[].class)))
+                .thenReturn(List.of(suspendedAdminId, activeAdminId));
+        when(jdbc.query(contains("active_admin"), any(RowMapper.class), any(Object[].class)))
+                .thenReturn(List.of(true, true));
+        when(users.findActiveUsersByIdsForUpdate(any()))
+                .thenReturn(List.of(actorUser, suspendedAdmin, activeAdmin));
+
+        AdminBulkUserService.BulkResult result = service.bulk("SUSPEND",
+                List.of(suspendedAdminId, activeAdminId), "bulk suspend", actor,
+                User.Role.ADMIN, "127.0.0.1");
+
+        assertThat(result.succeeded()).isEqualTo(2);
+        assertThat(result.failed()).isZero();
+        assertThat(result.results()).allMatch(AdminBulkUserService.BulkItemResult::success);
+        verify(audit).record(eq(actor), eq(User.Role.ADMIN), eq("USER_SUSPEND"), eq("user"),
+                eq(activeAdminId.toString()), eq("bulk suspend"), any(), eq("127.0.0.1"));
     }
 
     @Test

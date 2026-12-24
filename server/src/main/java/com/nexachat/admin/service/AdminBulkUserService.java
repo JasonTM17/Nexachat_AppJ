@@ -219,9 +219,13 @@ public class AdminBulkUserService {
                 continue;
             }
 
+            boolean wasSuspended = target.isSuspended();
             UUID noticeId = applyTarget(action, target, reason, actorId, bulkId, actionName,
                     effectiveActorRole, targets.size(), ip, category, userMessage);
-            if (action == BulkAction.SUSPEND && target.getRole() == User.Role.ADMIN) {
+            // activeAdmins counts only non-suspended admins; re-suspending an
+            // already-suspended admin must not consume another active slot.
+            if (action == BulkAction.SUSPEND && target.getRole() == User.Role.ADMIN
+                    && !wasSuspended) {
                 remainingAdmins--;
             }
             results.add(new BulkItemResult(targetId, true, null, null, noticeId));

@@ -158,6 +158,60 @@ class AlertTriageWorkflowTest {
     }
 
     @Test
+    void assigneeFilterAppliesServerSideToPagesAndTotals() throws Exception {
+        Instant now = Instant.now();
+        UUID mineFirst = seedAlert("OPEN", now.minusSeconds(50), "mine 1", adminId);
+        UUID mineSecond = seedAlert("OPEN", now.minusSeconds(40), "mine 2", adminId);
+        UUID mineThird = seedAlert("OPEN", now.minusSeconds(30), "mine 3", adminId);
+        UUID moderatorAlert = seedAlert("OPEN", now.minusSeconds(20), "mod", moderatorId);
+        UUID unassignedAlert = seedAlert("OPEN", now.minusSeconds(10), "open", null);
+        signIn(adminId, "ADMIN");
+
+        // ME resolves to the signed-in actor and only counts matching rows.
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .param("assignee", "ME").param("size", "2").param("page", "0"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.hasMore").value(true))
+                .andExpect(jsonPath("$.items.length()").value(2))
+                .andExpect(jsonPath("$.items[0].id").value(mineThird.toString()))
+                .andExpect(jsonPath("$.items[1].id").value(mineSecond.toString()));
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .param("assignee", "ME").param("size", "2").param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3))
+                .andExpect(jsonPath("$.hasMore").value(false))
+                .andExpect(jsonPath("$.items.length()").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(mineFirst.toString()));
+        mockMvc.perform(get("/api/v1/admin/alerts").param("assignee", "me"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3));
+
+        // UNASSIGNED is trimmed and case-insensitive like the moderation queue.
+        mockMvc.perform(get("/api/v1/admin/alerts").param("assignee", " unassigned "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(unassignedAlert.toString()));
+
+        // A canonical staff UUID filters to that assignee.
+        mockMvc.perform(get("/api/v1/admin/alerts").param("assignee", moderatorId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(moderatorAlert.toString()));
+
+        // Blank means no filter; malformed or non-canonical values are rejected.
+        mockMvc.perform(get("/api/v1/admin/alerts").param("assignee", " "))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(5));
+        for (String invalid : List.of("nobody", "{" + adminId + "}",
+                adminId.toString().replace("-", ""))) {
+            mockMvc.perform(get("/api/v1/admin/alerts").param("assignee", invalid))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
+    }
+
+    @Test
     void assigneePickerAssignmentRevisionGuardUnassignAndAudit() throws Exception {
         UUID alertId = seedAlert("OPEN", Instant.now(), "snippet");
         signIn(adminId, "ADMIN");
@@ -360,6 +414,11 @@ class AlertTriageWorkflowTest {
     }
 
     private static UUID seedAlert(String status, Instant createdAt, String snippet) {
+        return seedAlert(status, createdAt, snippet, null);
+    }
+
+    private static UUID seedAlert(String status, Instant createdAt, String snippet,
+                                  UUID assigneeId) {
         UUID messageId = jdbc.queryForObject("""
                 INSERT INTO messages (conversation_id, sender_id, client_message_id, type, content)
                 VALUES (?, ?, ?, 'TEXT', 'fixture message') RETURNING id
@@ -367,11 +426,13 @@ class AlertTriageWorkflowTest {
         return jdbc.queryForObject("""
                 INSERT INTO message_alerts
                     (message_id, conversation_id, sender_id, message_seq, category, severity,
-                     matched_rule_ids, snippet, status, created_at, updated_at)
-                VALUES (?, ?, ?, 1, 'CREDENTIAL_SHARING', 'HIGH', '{}'::uuid[], ?, ?, ?, ?)
+                     matched_rule_ids, snippet, status, created_at, updated_at, assignee_id,
+                     assigned_at)
+                VALUES (?, ?, ?, 1, 'CREDENTIAL_SHARING', 'HIGH', '{}'::uuid[], ?, ?, ?, ?, ?,
+                        CASE WHEN ?::uuid IS NULL THEN NULL ELSE now() END)
                 RETURNING id
                 """, UUID.class, messageId, conversationId, regularId, snippet, status,
-                Timestamp.from(createdAt), Timestamp.from(createdAt));
+                Timestamp.from(createdAt), Timestamp.from(createdAt), assigneeId, assigneeId);
     }
 
     private static String json(Object value) throws Exception {

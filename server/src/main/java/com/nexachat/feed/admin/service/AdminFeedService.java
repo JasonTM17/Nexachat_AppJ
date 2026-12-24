@@ -754,7 +754,7 @@ public class AdminFeedService {
         if (liveActor == null) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
         }
-        if (liveActor == User.Role.USER) {
+        if (liveActor != User.Role.ADMIN && liveActor != User.Role.MODERATOR) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
         }
         if (claimedRole == User.Role.ADMIN && liveActor != User.Role.ADMIN) {

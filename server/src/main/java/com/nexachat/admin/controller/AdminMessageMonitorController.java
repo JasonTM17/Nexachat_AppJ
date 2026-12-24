@@ -12,10 +12,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -63,16 +67,26 @@ public class AdminMessageMonitorController {
     private final QuotaStore quotaStore;
     private final AdminStepUpService stepUpService;
     private final AdminProperties properties;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public AdminMessageMonitorController(JdbcTemplate jdbc, AdminAuditService audit,
             ClientIpResolver resolver, QuotaStore quotaStore, AdminStepUpService stepUpService,
             AdminProperties properties) {
+        this(jdbc, audit, resolver, quotaStore, stepUpService, properties, null);
+    }
+
+    @Autowired
+    public AdminMessageMonitorController(JdbcTemplate jdbc, AdminAuditService audit,
+            ClientIpResolver resolver, QuotaStore quotaStore, AdminStepUpService stepUpService,
+            AdminProperties properties,
+            ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.jdbc = jdbc;
         this.audit = audit;
         this.resolver = resolver;
         this.quotaStore = quotaStore;
         this.stepUpService = stepUpService;
         this.properties = properties;
+        this.transactionManagerProvider = transactionManagerProvider;
     }
 
     public record Query(@NotBlank @Pattern(regexp = PURPOSE) String purpose, @Positive Long before) {}
@@ -109,15 +123,32 @@ public class AdminMessageMonitorController {
     }
 
     @PostMapping("/{messageId}/reveal")
-    @Transactional
     public ResponseEntity<Body> reveal(@PathVariable UUID userId, @PathVariable UUID messageId,
                                         @Valid @RequestBody Reveal input, HttpServletRequest request) {
-        JwtPrincipal principal = requireLiveAdmin();
-        UUID actor = principal.userId();
+        // Step-up token consumption must commit on its own: if it ran inside
+        // the per-request transaction, any later refusal (unavailable message,
+        // rate limit) would roll it back and leave the token replayable.
+        JwtPrincipal principal = AdminGuard.requireAdmin();
         stepUpService.require(request, principal, AdminStepUpService.PURPOSE_CONTENT_REVEAL);
+        UUID actor = principal.userId();
         String ip = resolver.loginClientIp(request);
         String reason = input.reason().strip();
         AdminText.rejectNul(reason, "reason");
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return revealInTransaction(principal, actor, userId, messageId, input, request, ip, reason);
+        }
+        return new TransactionTemplate(txManager).execute(status ->
+                revealInTransaction(principal, actor, userId, messageId, input, request, ip, reason));
+    }
+
+    private ResponseEntity<Body> revealInTransaction(JwtPrincipal principal, UUID actor,
+            UUID userId, UUID messageId, Reveal input, HttpServletRequest request, String ip,
+            String reason) {
+        if (!AdminMessageDisclosure.isLiveAdmin(jdbc, principal)) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Active administrator required");
+        }
         // Same durable per-actor bucket as AlertService.reveal: both plaintext
         // disclosure surfaces share one configurable per-minute reveal budget.
         RateLimitService.Consumption revealBudget = quotaStore.tryConsume(

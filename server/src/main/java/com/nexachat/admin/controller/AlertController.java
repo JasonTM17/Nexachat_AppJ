@@ -94,12 +94,17 @@ public class AlertController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String severity,
             @RequestParam(required = false) String category,
+            @RequestParam(required = false) String assignee,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) Instant to,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "25") int size) {
-        AdminGuard.requireStaff();
-        var history = alertService.list(status, severity, category, from, to, page, size);
+        JwtPrincipal actor = AdminGuard.requireStaff();
+        String cleanAssignee = assignee == null ? null : assignee.trim();
+        boolean unassigned = "UNASSIGNED".equalsIgnoreCase(cleanAssignee);
+        UUID assigneeId = ModerationQueueController.parseAssignee(assignee, actor.userId());
+        var history = alertService.list(status, severity, category, assigneeId, unassigned,
+                from, to, page, size);
         boolean admin = AdminGuard.role() == com.nexachat.user.entity.User.Role.ADMIN;
         return new AlertPage(history.items(), history.page(), history.size(), history.total(),
                 history.hasMore(), admin ? signals.recent() : List.of(),
