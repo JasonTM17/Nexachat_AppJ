@@ -252,14 +252,17 @@ generations and fence leases; revoke preserves pending.
 | `PUT /api/v1/bots/me/{id}/webhook` | owner JWT | `{url, secretAction: KEEP\|REPLACE\|CLEAR, secretToken?, dropPendingUpdates=false}` | `200` `DeliveryDto` | 400 · 401 · 404 · `503 BOT_WEBHOOK_KEY_MISSING` |
 | `DELETE /api/v1/bots/me/{id}/webhook` | owner JWT | Query `dropPendingUpdates?` | `200` `DeliveryDto` (`mode=POLLING`) | 401 · 404 |
 | `GET /api/v1/bots/me/{id}/delivery` | owner JWT | — | `200` `DeliveryDto` (real READY/CLAIMED counts; safe error code) | 401 · 404 |
+| `POST /api/v1/bots/me/{id}/webhook/test` | owner JWT | — | `200` `WebhookTestResultDto{reachable,statusCode,errorCode,durationMs,testedAt}` (signed `ping`; no queue/status mutation; 10/min per bot) | 400 · 401 · `403 BOT_UNAVAILABLE` · 404 · 429 · `503 BOT_WEBHOOK_KEY_MISSING` |
 
 `OwnerBotDto = {id, username, displayName, description, enabled, commands,
-metadataVersion, credentialActive, credentialGeneration, createdAt, delivery}`;
+metadataVersion, credentialActive, credentialGeneration, createdAt, delivery,
+adminDisabled, adminDisabledReason}`;
 `DeliveryDto = {mode, url, secretConfigured, pendingUpdateCount,
 inFlightCount, lastSuccessAt, lastErrorAt, lastErrorCode, nextRetryAt,
-generation}`. `OwnerBotPage = {items, nextCursor}`. Owner quota is 20
+generation}`. `WebhookTestResultDto = {reachable, statusCode, errorCode,
+durationMs, testedAt}`. `OwnerBotPage = {items, nextCursor}`. Owner quota is 20
 non-deleted bots; username `^[a-z][a-z0-9_]{4,31}$` ending `bot`, immutable and
-unique including tombstones; `displayName` 1–60; `description` 0–512; command
+unique including tombstones; `displayName` 1–60 (non-blank); `description` 0–512; command
 `^[a-z0-9_]{1,32}$`, description 1–256, `usageSuffix` ≤128, ≤100 unique rows.
 
 ## Bot API — `/api/v1/bot-api`
@@ -858,7 +861,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q`; `phone`/`avatarUrl` omitted on a block edge | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
 | `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless the contact relationship is mutual and no block edge exists; a block edge hides `phone` and `avatarUrl`) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
-| `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts on visible screens. Other platforms retain same-chat suppression | `204` empty | `UNAUTHORIZED` 401 |
+| `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks account chat focus. Android receives data-only message pushes and suppresses system alerts only for the open foreground conversation, matching the same-chat suppression on other platforms | `204` empty | `UNAUTHORIZED` 401 |
 | `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/cover` | Bearer | One multipart `file`, JPEG up to 2 MiB and 1600 × 640 px. The server re-encodes it without source metadata. | `200` `{coverUrl}` | `400`, `401`, `413`, `415`, `429` |
 | `DELETE /users/me/cover` | Bearer | Remove the caller's cover only | `204` | `401`, `429` |

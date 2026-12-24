@@ -804,6 +804,7 @@ public final class BotManageFragment extends Fragment {
                         : R.string.bot_owner_save_error;
             }
             if ("BOT_USERNAME_TAKEN".equals(code)) return R.string.bot_owner_username_taken;
+            if ("BOT_UNAVAILABLE".equals(code)) return R.string.bot_owner_bot_unavailable;
             if (kind == MyBotsRepository.Failure.Kind.VALIDATION) {
                 if (delivery && "url".equals(failure.getField())) {
                     return R.string.bot_delivery_url_error;
@@ -863,6 +864,31 @@ public final class BotManageFragment extends Fragment {
 
         public static int safeLastErrorRes(@Nullable String code) {
             if (code == null || code.isBlank()) return 0;
+            String normalized = code.trim().toUpperCase(Locale.ROOT);
+            if ("DNS_FAILED".equals(normalized) || "DNS_TIMEOUT".equals(normalized)
+                    || "DNS_CAPACITY".equals(normalized)
+                    || "DNS_ANSWER_LIMIT".equals(normalized)) {
+                return R.string.bot_delivery_error_dns;
+            }
+            if ("TLS_FAILED".equals(normalized)) return R.string.bot_delivery_error_tls;
+            if ("TIMEOUT".equals(normalized)) return R.string.bot_delivery_error_timeout;
+            if ("REDIRECT_BLOCKED".equals(normalized)) return R.string.bot_delivery_error_redirect;
+            if ("RATE_LIMITED".equals(normalized)) return R.string.bot_delivery_error_rate_limited;
+            if ("NON_PUBLIC_ADDRESS".equals(normalized)
+                    || "IP_NOT_ALLOWED".equals(normalized)
+                    || "LOCAL_HOST_NOT_ALLOWED".equals(normalized)) {
+                return R.string.bot_delivery_error_non_public;
+            }
+            if ("HTTP_ERROR".equals(normalized) || normalized.startsWith("HTTP_")) {
+                return R.string.bot_delivery_error_http;
+            }
+            if ("SECRET_UNAVAILABLE".equals(normalized)) {
+                return R.string.bot_delivery_error_secret_unavailable;
+            }
+            if ("CONNECT_FAILED".equals(normalized) || "CONNECTION_FAILED".equals(normalized)
+                    || "NETWORK_ERROR".equals(normalized)) {
+                return R.string.bot_delivery_error_connect;
+            }
             return R.string.bot_delivery_error;
         }
 
@@ -1045,6 +1071,11 @@ public final class BotManageFragment extends Fragment {
     private long lastReceiptSessionEpoch = Long.MIN_VALUE;
     @Nullable private List<Row> lastSubmittedRows;
     @Nullable private List<FieldError> lastSubmittedErrors;
+    @Nullable private MyBotsRepository.Cancellable webhookTestHandle;
+    private boolean webhookTesting;
+    @Nullable private OwnerBotDtos.WebhookTestResultDto webhookTestResult;
+    @Nullable private MyBotsRepository.Failure webhookTestError;
+    @Nullable private String webhookTestBotId;
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater,
                                                  @Nullable ViewGroup container,
@@ -1153,10 +1184,12 @@ public final class BotManageFragment extends Fragment {
             }
         }
         if (receipt != null) receipt.onBackground();
+        cancelWebhookTest(true);
         super.onStop();
     }
 
     @Override public void onDestroyView() {
+        cancelWebhookTest(true);
         if (receipt != null) {
             receipt.onDestroy();
             receipt = null;
@@ -1366,10 +1399,56 @@ public final class BotManageFragment extends Fragment {
             if (controller == null) return;
             controller.refreshDelivery();
         });
+        view.findViewById(R.id.botDeliveryTestButton).setOnClickListener(v -> startWebhookTest());
         view.findViewById(R.id.botDeliveryRetryButton).setOnClickListener(v -> {
             if (controller == null) return;
             controller.refreshDelivery();
         });
+    }
+
+    private void cancelWebhookTest(boolean clearResult) {
+        if (webhookTestHandle != null) {
+            webhookTestHandle.cancel();
+            webhookTestHandle = null;
+        }
+        webhookTesting = false;
+        if (clearResult) {
+            webhookTestResult = null;
+            webhookTestError = null;
+            webhookTestBotId = null;
+        }
+    }
+
+    private void startWebhookTest() {
+        if (viewModel == null || webhookTesting) return;
+        MyBotsViewModel.State state = viewModel.getCurrentState();
+        OwnerBotDto confirmed = state == null ? null : state.getConfirmed();
+        if (confirmed == null || confirmed.isAdminDisabled()) return;
+        cancelWebhookTest(true);
+        webhookTesting = true;
+        webhookTestBotId = confirmed.getId();
+        if (root != null) renderDelivery(state);
+        webhookTestHandle = viewModel.testWebhook(
+                new MyBotsRepository.Callback<OwnerBotDtos.WebhookTestResultDto>() {
+                    @Override public void onSuccess(
+                            @NonNull OwnerBotDtos.WebhookTestResultDto value) {
+                        if (!isAdded() || root == null) return;
+                        webhookTestHandle = null;
+                        webhookTesting = false;
+                        webhookTestResult = value;
+                        webhookTestError = null;
+                        if (viewModel != null) renderDelivery(viewModel.getCurrentState());
+                    }
+
+                    @Override public void onFailure(@NonNull MyBotsRepository.Failure failure) {
+                        if (!isAdded() || root == null) return;
+                        webhookTestHandle = null;
+                        webhookTesting = false;
+                        webhookTestResult = null;
+                        webhookTestError = failure;
+                        if (viewModel != null) renderDelivery(viewModel.getCurrentState());
+                    }
+                });
     }
 
     private void onSaveClicked() {
@@ -1626,6 +1705,21 @@ public final class BotManageFragment extends Fragment {
         setText(name, draftName);
         setText(description, draftDescription);
         if (enabled.isChecked() != draftEnabled) enabled.setChecked(draftEnabled);
+        TextView adminBanner = root.findViewById(R.id.botProfileAdminDisabledBanner);
+        if (confirmed.isAdminDisabled()) {
+            String base = getString(R.string.bot_owner_admin_disabled);
+            String reason = confirmed.getAdminDisabledReason();
+            adminBanner.setText(reason != null && !reason.isBlank()
+                    ? base + "\n" + getString(R.string.bot_owner_admin_disabled_reason, reason)
+                    : base);
+            adminBanner.setVisibility(View.VISIBLE);
+            enabled.setEnabled(false);
+        } else {
+            adminBanner.setText("");
+            adminBanner.setVisibility(View.GONE);
+            enabled.setEnabled(state.getPendingMutation() == null
+                    && !controller.recoveryRequired() && state.isSessionActive());
+        }
 
         ((TextView) root.findViewById(R.id.botProfileTokenStatus)).setText(
                 confirmed.isCredentialActive() ? R.string.bot_token_active
@@ -1707,6 +1801,13 @@ public final class BotManageFragment extends Fragment {
         ((TextView) root.findViewById(R.id.botDeliverySecretStatus)).setText(
                 configured ? R.string.bot_delivery_secret_configured
                         : R.string.bot_delivery_secret_not_configured);
+        boolean confirmedWebhook = delivery != null
+                && MyBotsViewModel.MODE_WEBHOOK.equals(delivery.getMode());
+        root.findViewById(R.id.botDeliveryPausedWarning).setVisibility(
+                confirmedWebhook && !configured ? View.VISIBLE : View.GONE);
+        if (webhookTestBotId != null && !webhookTestBotId.equals(confirmed.getId())) {
+            cancelWebhookTest(true);
+        }
 
         String action = draft.getSecretAction() == null ? MyBotsViewModel.SECRET_ACTION_REPLACE
                 : draft.getSecretAction();
@@ -1772,6 +1873,44 @@ public final class BotManageFragment extends Fragment {
         }
         MaterialButton refresh = root.findViewById(R.id.botDeliveryRefreshButton);
         refresh.setEnabled(!pending && !state.isLoadingDelivery());
+        MaterialButton testBtn = root.findViewById(R.id.botDeliveryTestButton);
+        boolean canTest = confirmedWebhook && configured && !confirmed.isAdminDisabled();
+        testBtn.setVisibility(canTest ? View.VISIBLE : View.GONE);
+        testBtn.setEnabled(canTest && !pending && !webhookTesting);
+        testBtn.setText(webhookTesting
+                ? R.string.bot_delivery_testing : R.string.bot_delivery_test_webhook);
+        TextView testResultView = root.findViewById(R.id.botDeliveryTestResult);
+        if (webhookTestResult != null) {
+            boolean ok = webhookTestResult.isReachable();
+            int colorAttr = ok
+                    ? androidx.appcompat.R.attr.colorPrimary
+                    : androidx.appcompat.R.attr.colorError;
+            testResultView.setTextColor(MaterialColors.getColor(testResultView, colorAttr));
+            if (ok) {
+                testResultView.setText(getString(R.string.bot_delivery_test_ok,
+                        String.valueOf(webhookTestResult.getStatusCode()),
+                        String.valueOf(webhookTestResult.getDurationMs())));
+            } else {
+                int detailRes = Controller.safeLastErrorRes(webhookTestResult.getErrorCode());
+                String detail = getString(detailRes == 0 ? R.string.bot_delivery_error : detailRes);
+                testResultView.setText(webhookTestResult.getStatusCode() > 0
+                        ? getString(R.string.bot_delivery_test_fail_status,
+                                String.valueOf(webhookTestResult.getStatusCode()),
+                                detail,
+                                String.valueOf(webhookTestResult.getDurationMs()))
+                        : getString(R.string.bot_delivery_test_fail, detail));
+            }
+            testResultView.setVisibility(View.VISIBLE);
+        } else if (webhookTestError != null) {
+            int errRes = Controller.failureMessageRes(webhookTestError, Mutation.PUT_WEBHOOK);
+            testResultView.setTextColor(MaterialColors.getColor(
+                    testResultView, androidx.appcompat.R.attr.colorError));
+            testResultView.setText(errRes);
+            testResultView.setVisibility(View.VISIBLE);
+        } else {
+            testResultView.setText("");
+            testResultView.setVisibility(View.GONE);
+        }
         MaterialButton retry = root.findViewById(R.id.botDeliveryRetryButton);
         retry.setVisibility(state.getDeliveryError() != null ? View.VISIBLE : View.GONE);
         retry.setEnabled(!pending && !state.isLoadingDelivery());

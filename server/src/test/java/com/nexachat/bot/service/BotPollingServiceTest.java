@@ -478,4 +478,72 @@ class BotPollingServiceTest {
                     assertThat(exception.getDetails()).containsKey("retryAfterSeconds");
                 });
     }
+
+    @Test
+    void permanentlyIneligibleUpdatesAreDroppedWhileTransientErrorsStayPending() {
+        when(delivery.acquirePollLease(botId, 4L, null, 0))
+                .thenReturn(new BotDeliveryRepository.PollLease(
+                        botId, UUID.randomUUID(), 4L, 9L, 0L, 0L));
+        BotDeliveryRepository.PollCandidate deadSource = new BotDeliveryRepository.PollCandidate(
+                10L, UUID.randomUUID(), UUID.randomUUID(), "GROUP", null);
+        BotDeliveryRepository.PollCandidate deadChat = new BotDeliveryRepository.PollCandidate(
+                11L, UUID.randomUUID(), UUID.randomUUID(), "GROUP", null);
+        BotDeliveryRepository.PollCandidate transientUnavailable = new BotDeliveryRepository.PollCandidate(
+                12L, UUID.randomUUID(), UUID.randomUUID(), "GROUP", null);
+        BotDeliveryRepository.PollCandidate live = new BotDeliveryRepository.PollCandidate(
+                13L, UUID.randomUUID(), UUID.randomUUID(), "GROUP", null);
+        when(delivery.captureCandidates(eq(botId), anyLong(), anyInt()))
+                .thenReturn(List.of(deadSource, deadChat, transientUnavailable, live));
+        when(materializer.materialize(botId, 10L))
+                .thenReturn(new BotUpdateMaterializer.MaterializeResult(
+                        null, ApiErrorCode.BOT_SOURCE_NOT_FOUND, "missing"));
+        when(materializer.materialize(botId, 11L))
+                .thenReturn(new BotUpdateMaterializer.MaterializeResult(
+                        null, ApiErrorCode.BOT_CHAT_UNAVAILABLE, "gone"));
+        when(materializer.materialize(botId, 12L))
+                .thenReturn(new BotUpdateMaterializer.MaterializeResult(
+                        null, ApiErrorCode.BOT_UNAVAILABLE, "paused"));
+        when(materializer.materialize(botId, 13L))
+                .thenReturn(new BotUpdateMaterializer.MaterializeResult(
+                        update(13L), null, null));
+
+        BotPollingService.PollResponse.Immediate response =
+                immediate(service.startPoll(principal, null, 10, 0));
+        assertThat(response.response().getStatusCode().value()).isEqualTo(200);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> result = (List<Map<String, Object>>) body(response.response()).get("result");
+        assertThat(result).hasSize(1);
+        assertThat(result.getFirst()).containsEntry("update_id", 13L);
+
+        verify(updates).dropReady(botId, 10L, "source_ineligible");
+        verify(updates).dropReady(botId, 11L, "chat_unavailable");
+        verify(updates, never()).dropReady(eq(botId), eq(12L), any());
+        verify(updates, never()).dropReady(eq(botId), eq(13L), any());
+    }
+
+    @Test
+    void deferredResultSetsExplicitTimeoutAndCompletesWithEmptyList() {
+        when(delivery.acquirePollLease(botId, 4L, null, 10))
+                .thenReturn(new BotDeliveryRepository.PollLease(
+                        botId, UUID.randomUUID(), 4L, 9L, 0L, 0L));
+        when(delivery.captureCandidates(eq(botId), anyLong(), anyInt())).thenReturn(List.of());
+        DeferredResult<ResponseEntity<Map<String, Object>>> deferred =
+                pending(service.startPoll(principal, null, null, 10));
+
+        assertThat(deferred.getResult()).isNull();
+        // Trigger Spring's registered timeout callback directly.
+        Object timeoutHandler = org.springframework.test.util.ReflectionTestUtils.getField(
+                deferred, "timeoutCallback");
+        assertThat(timeoutHandler).isInstanceOf(Runnable.class);
+        ((Runnable) timeoutHandler).run();
+
+        assertThat(deferred.hasResult()).isTrue();
+        @SuppressWarnings("unchecked")
+        ResponseEntity<Map<String, Object>> empty =
+                (ResponseEntity<Map<String, Object>>) deferred.getResult();
+        assertThat(empty.getStatusCode().value()).isEqualTo(200);
+        assertThat(body(empty)).containsEntry("ok", true);
+        assertThat((List<?>) body(empty).get("result")).isEmpty();
+        verify(delivery).releasePollLease(eq(botId), any());
+    }
 }

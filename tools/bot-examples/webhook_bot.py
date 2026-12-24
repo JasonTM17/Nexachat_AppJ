@@ -41,11 +41,39 @@ from bot_client import (
 from polling_bot import bound_reply, default_reply_handler, validate_update
 
 SECRET_HEADER = "X-NexaChat-Bot-Api-Secret-Token"
+EVENT_HEADER = "X-NexaChat-Webhook-Event"
+TIMESTAMP_HEADER = "X-NexaChat-Webhook-Timestamp"
+SIGNATURE_HEADER = "X-NexaChat-Webhook-Signature-256"
+SIGNATURE_PREFIX = "sha256="
+DEFAULT_MAX_CLOCK_SKEW_SECONDS = 300
 SECRET_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,256}$")
 MAX_BODY_BYTES = 64 * 1024
 MAX_HEADER_VALUE_BYTES = 256
 MAX_CONTENT_TYPE_LENGTH = 128
 LOG = logging.getLogger("bot_examples.webhook")
+
+
+def compute_webhook_signature(secret: str, timestamp: str, raw_body: bytes) -> str:
+    """Compute the NexaChat HMAC-SHA256 webhook signature (sha256=<hex>)."""
+    mac = hmac.new(secret.encode("utf-8"), digestmod=hashlib.sha256)
+    mac.update(f"{timestamp}.".encode("utf-8"))
+    mac.update(raw_body)
+    return SIGNATURE_PREFIX + mac.hexdigest()
+
+
+def validate_ping_payload(document) -> dict:
+    """Validate the authenticated synthetic webhook ping body."""
+    if not isinstance(document, dict):
+        raise ValueError("ping must be a JSON object")
+    if set(document) != {"event", "bot_id", "timestamp"}:
+        raise ValueError("ping must contain exactly event, bot_id and timestamp")
+    if document.get("event") != "ping":
+        raise ValueError("ping event must equal 'ping'")
+    _uuid_field(document.get("bot_id"), "bot_id")
+    ts = document.get("timestamp")
+    if isinstance(ts, bool) or not isinstance(ts, int) or ts < 0:
+        raise ValueError("ping timestamp must be a non-negative integer")
+    return document
 
 
 def _now() -> str:
@@ -257,16 +285,20 @@ def _make_handler(bot: "WebhookBot"):
         def log_message(self, fmt, *args):  # suppress default request-line logging
             return
 
-        def _respond(self, status: int, payload: dict | None = None) -> None:
+        def _respond(self, status: int, payload: dict | None = None,
+                     extra_headers: list[tuple[str, str]] | None = None) -> None:
             body = json.dumps(payload or {"ok": False}, separators=(",", ":")).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Connection", "close")
+            for header_name, header_value in extra_headers or ():
+                self.send_header(header_name, header_value)
             self.end_headers()
             try:
-                self.wfile.write(body)
+                if self.command != "HEAD":
+                    self.wfile.write(body)
             except (BrokenPipeError, ConnectionResetError):
                 pass
             self.close_connection = True
@@ -289,6 +321,26 @@ def _make_handler(bot: "WebhookBot"):
             if not encoded or len(encoded) > bot.max_header_value_bytes:
                 return False
             return hmac.compare_digest(hashlib.sha256(encoded).digest(), bot.expected_secret_digest)
+
+        def _verify_signature(self, raw: bytes) -> bool:
+            """Verify HMAC-SHA256 signature headers when present (fail closed on partial/stale/bad)."""
+            timestamps = self.headers.get_all(TIMESTAMP_HEADER)
+            signatures = self.headers.get_all(SIGNATURE_HEADER)
+            if timestamps is None and signatures is None:
+                return True
+            if timestamps is None or signatures is None or len(timestamps) != 1 or len(signatures) != 1:
+                return False
+            ts_raw = timestamps[0].strip()
+            sig_raw = signatures[0].strip()
+            if not ts_raw or len(ts_raw) > 20 or not ts_raw.isdigit():
+                return False
+            ts = int(ts_raw)
+            if abs(int(time.time()) - ts) > bot.max_clock_skew_seconds:
+                return False
+            if not sig_raw.startswith(SIGNATURE_PREFIX) or len(sig_raw) > 128:
+                return False
+            expected = compute_webhook_signature(bot.secret, ts_raw, raw)
+            return hmac.compare_digest(expected.encode("ascii"), sig_raw.encode("ascii", "ignore"))
 
         def do_POST(self):  # noqa: N802
             path = urlsplit(self.path).path
@@ -333,6 +385,28 @@ def _make_handler(bot: "WebhookBot"):
             if len(raw) != length:
                 self._respond(400, {"ok": False, "code": "VALIDATION_FAILED"})
                 return
+            if not self._verify_signature(raw):
+                bot._log("webhook_signature_rejected")
+                self._respond(401, {"ok": False, "code": "INVALID_SIGNATURE"})
+                return
+            event_values = self.headers.get_all(EVENT_HEADER)
+            event_type = event_values[0].strip().lower() if event_values and len(event_values) == 1 else "update"
+            if event_values is not None and len(event_values) != 1:
+                self._respond(400, {"ok": False, "code": "VALIDATION_FAILED"})
+                return
+            if event_type == "ping":
+                try:
+                    ping = validate_ping_payload(_strict_json_loads(raw))
+                except (ValueError, UnicodeDecodeError, RecursionError):
+                    bot._log("webhook_ping_invalid")
+                    self._respond(400, {"ok": False, "code": "VALIDATION_FAILED"})
+                    return
+                bot._log("webhook_ping_accepted", bot_id=ping["bot_id"])
+                self._respond(200, {"ok": True, "event": "ping"})
+                return
+            if event_type != "update":
+                self._respond(400, {"ok": False, "code": "UNSUPPORTED_EVENT"})
+                return
             try:
                 document = _strict_json_loads(raw)
                 update = validate_webhook_update(document)
@@ -354,17 +428,27 @@ def _make_handler(bot: "WebhookBot"):
                 bot.wake_worker()
             self._respond(200, {"ok": True})
 
+        def _reject_method(self):
+            self._respond(405, {"ok": False, "code": "METHOD_NOT_ALLOWED"},
+                          extra_headers=[("Allow", "POST")])
+
         def do_GET(self):  # noqa: N802
-            self._respond(405, {"ok": False, "code": "METHOD_NOT_ALLOWED"})
+            self._reject_method()
+
+        def do_HEAD(self):  # noqa: N802
+            self._reject_method()
+
+        def do_OPTIONS(self):  # noqa: N802
+            self._reject_method()
 
         def do_PUT(self):  # noqa: N802
-            self._respond(405, {"ok": False, "code": "METHOD_NOT_ALLOWED"})
+            self._reject_method()
 
         def do_DELETE(self):  # noqa: N802
-            self._respond(405, {"ok": False, "code": "METHOD_NOT_ALLOWED"})
+            self._reject_method()
 
         def do_PATCH(self):  # noqa: N802
-            self._respond(405, {"ok": False, "code": "METHOD_NOT_ALLOWED"})
+            self._reject_method()
 
     return WebhookHandler
 
@@ -386,7 +470,9 @@ class WebhookBot:
                  host: str = "127.0.0.1", port: int = 8080, path: str = "/webhook",
                  max_body_bytes: int = MAX_BODY_BYTES,
                  max_header_value_bytes: int = MAX_HEADER_VALUE_BYTES,
-                 idle_wait: float = 0.5, retry_wait: float = 0.5, logger=None) -> None:
+                 max_clock_skew_seconds: int = DEFAULT_MAX_CLOCK_SKEW_SECONDS,
+                 idle_wait: float = 0.5, retry_wait: float = 0.5,
+                 max_retry_wait: float = 30.0, logger=None) -> None:
         if not isinstance(secret, str) or not SECRET_PATTERN.match(secret):
             raise ValueError("webhook secret must match [A-Za-z0-9_-]{1,256}")
         if not path.startswith("/") or "?" in path or "#" in path:
@@ -401,8 +487,10 @@ class WebhookBot:
         self.path = path
         self.max_body_bytes = int(max_body_bytes)
         self.max_header_value_bytes = int(max_header_value_bytes)
+        self.max_clock_skew_seconds = max(1, int(max_clock_skew_seconds))
         self.idle_wait = float(idle_wait)
         self.retry_wait = float(retry_wait)
+        self.max_retry_wait = max(self.retry_wait, float(max_retry_wait))
         self.log = logger or LOG
         self.bot_id: str | None = None
         self.username: str | None = None
@@ -487,18 +575,24 @@ class WebhookBot:
         return "sent"
 
     def _worker_loop(self) -> None:
+        backoff = self.retry_wait
         while not self._stop.is_set():
             try:
                 outcome = self.process_pending_once()
             except Exception as unexpected:
                 self._log("worker_error", code=type(unexpected).__name__)
-                self._stop.wait(self.retry_wait)
+                self._stop.wait(backoff)
+                backoff = min(self.max_retry_wait, backoff * 2)
                 continue
             if outcome == "idle":
+                backoff = self.retry_wait
                 self._wake.wait(self.idle_wait)
                 self._wake.clear()
             elif outcome == "failed":
-                self._stop.wait(self.retry_wait)
+                self._stop.wait(backoff)
+                backoff = min(self.max_retry_wait, backoff * 2)
+            else:
+                backoff = self.retry_wait
 
     def start(self, *, worker: bool = True) -> None:
         if self.bot_id is None:

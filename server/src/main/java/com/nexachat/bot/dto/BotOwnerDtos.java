@@ -71,11 +71,27 @@ public final class BotOwnerDtos {
                               String lastErrorCode, Instant nextRetryAt, long generation) {
     }
 
+    /** Safe outcome of an explicit owner webhook ping test (never leaks body or secret). */
+    public record WebhookTestResultDto(boolean reachable, int statusCode, String errorCode,
+                                       long durationMs, Instant testedAt) {
+    }
+
     public record OwnerBotDto(UUID id, String username, String displayName, String description,
                               boolean enabled, List<BotCatalog.BotCommandDto> commands,
                               long metadataVersion, boolean credentialActive,
                               long credentialGeneration, Instant createdAt,
-                              DeliveryDto delivery) {
+                              DeliveryDto delivery, boolean adminDisabled,
+                              String adminDisabledReason) {
+        /** Legacy 11-arg constructor kept for compatible callers. */
+        public OwnerBotDto(UUID id, String username, String displayName, String description,
+                           boolean enabled, List<BotCatalog.BotCommandDto> commands,
+                           long metadataVersion, boolean credentialActive,
+                           long credentialGeneration, Instant createdAt,
+                           DeliveryDto delivery) {
+            this(id, username, displayName, description, enabled, commands,
+                    metadataVersion, credentialActive, credentialGeneration, createdAt,
+                    delivery, false, null);
+        }
     }
 
     public record OwnerBotPage(List<OwnerBotDto> items, String nextCursor) {

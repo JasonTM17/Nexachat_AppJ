@@ -225,7 +225,16 @@ public abstract class BotTestSupport extends FeatureItSupport {
 
         public record CapturedWebhook(String method, String path, String secretHeader,
                                       String contentType, String hostHeader, String sni,
-                                      byte[] body) {
+                                      byte[] body, String eventHeader, String botIdHeader,
+                                      String deliveryHeader, String attemptHeader,
+                                      String timestampHeader, String signatureHeader) {
+            public CapturedWebhook(String method, String path, String secretHeader,
+                                   String contentType, String hostHeader, String sni,
+                                   byte[] body) {
+                this(method, path, secretHeader, contentType, hostHeader, sni, body,
+                        null, null, null, null, null, null);
+            }
+
             public String bodyText() {
                 return new String(body, StandardCharsets.UTF_8);
             }
@@ -430,7 +439,13 @@ public abstract class BotTestSupport extends FeatureItSupport {
                         exchange.getRequestHeaders().getFirst("Content-Type"),
                         exchange.getRequestHeaders().getFirst("Host"),
                         requestedSni(exchange.getSSLSession()),
-                        body));
+                        body,
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.EVENT_HEADER),
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.BOT_ID_HEADER),
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.DELIVERY_HEADER),
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.ATTEMPT_HEADER),
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.TIMESTAMP_HEADER),
+                        exchange.getRequestHeaders().getFirst(PinnedWebhookTransport.SIGNATURE_HEADER)));
                 if ("/hold".equals(path) || "/hang".equals(path)) {
                     httpHoldStarted.countDown();
                     awaitUninterruptibly(httpHoldRelease);

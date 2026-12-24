@@ -3693,7 +3693,22 @@ export function initSocialApp(overrides = {}) {
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
   });
-  preferences = initPreferences({ $, client, expireSession });
+  preferences = initPreferences({ $, client, expireSession, win: env.window });
+  try {
+    const serviceWorker = env.navigator?.serviceWorker;
+    if (serviceWorker && typeof serviceWorker.register === 'function') {
+      serviceWorker.register('/social/sw.js', { scope: '/social/' }).catch(() => {});
+    }
+    if (serviceWorker && typeof serviceWorker.addEventListener === 'function') {
+      serviceWorker.addEventListener('message', (event) => {
+        const data = event?.data;
+        if (data?.type !== 'nexachat-notification-click' || !data.convId || !account) return;
+        void requestChatView('chat', { initialConversationId: String(data.convId) });
+      });
+    }
+  } catch {
+    // Service workers are optional outside secure browser contexts.
+  }
   appearance = initAppearance({
     $, document: env.document, client, expire: expireSession,
     updateProfile: patch => socialAccount?.updatePhotos?.(patch),

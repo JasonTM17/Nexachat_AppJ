@@ -1,5 +1,6 @@
 import { conversationPreferences } from './chat/data/preferences.js';
 import { createConversationSettings } from './chat/ui/conversation-settings.js';
+import { createConversationBots } from './chat/ui/bots.js';
 import { createArchive } from './chat/ui/archive.js';
 import { bindChatControls } from './chat/ui/controls.js';
 import { createGroupInfo } from './chat/people/group-info.js';
@@ -41,6 +42,7 @@ import { createThreadView } from './chat/ui/thread.js';
 import { createInboxView } from './chat/ui/inbox.js';
 import { createPresenter, formatCallDurationLabel, parseCallSystemMessage } from './chat/ui/presenter.js';
 import { translate } from './chat/ui/labels.js';
+import { showChatToast, hideChatToast } from './chat/ui/toast.js';
 
 export { parseCallSystemMessage };
 
@@ -177,13 +179,14 @@ export function initSocialChat({
     preferences,
     state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange, setActiveView,
   });
-  const { computeTotalUnread, notifyUnreadCount, announceNewMessage, requestNotificationPermission, getActiveAvatarPaths } = notifications;
+  const { computeTotalUnread, notifyUnreadCount, announceNewMessage, requestNotificationPermission, promptNotificationPermissionOnce, getActiveAvatarPaths } = notifications;
 
   const media = createMediaView({
     doc, win, client, URLImpl, setTimer, els, el, tr, getEpoch, showStatus, handleChatError,
   });
   const isEnabled = () => state.enabled;
   let settings;
+  let convBots;
   const editor = createEditor({
     storage,
     onSendingChange: sending => settings?.syncSending?.(sending),
@@ -192,6 +195,7 @@ export function initSocialChat({
     onTyping: (id) => connection.sendTyping(id),
     handleSubmitComposer: (...args) => actions.handleSubmitComposer(...args),
     startLocationShare: () => locationShare.startLocationShare(),
+    getInstalledCommands: () => convBots?.commandsFor?.(getActiveId()) || [],
   });
   const {
     startReply, startEdit, applyComposerAvailability,
@@ -233,12 +237,14 @@ export function initSocialChat({
     messagesByConv, submitting, tr, handleChatError, applyIncomingMessage, applyDeletedMessage,
     applyComposerAvailability, renderMessages, setComposerStatus, setThreadStatus,
     setComposeActionsDisabled, getDraft, setDraft,
+    promptNotificationPermission: promptNotificationPermissionOnce,
   });
   const sync = createDeltaSync({
     client, messagesByConv, getEpoch, getAccount, getConversations, getActiveId, canRead,
     canSync: () => state.enabled && state.account && state.inboxLoaded,
     mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
     handleChatError, acknowledgeRead, notifyUnreadCount, refreshInbox, renderMessages,
+    announceNewMessage,
     reorderInbox() {
       archive.sync();
       settings.sync();
@@ -304,36 +310,18 @@ export function initSocialChat({
   });
 
   let callEndRefreshTimer = null;
-  let callToastTimer = null;
   function clearCallEndTimers() {
     if (callEndRefreshTimer !== null) {
       clearTimer(callEndRefreshTimer);
       callEndRefreshTimer = null;
     }
-    if (callToastTimer !== null) {
-      clearTimer(callToastTimer);
-      callToastTimer = null;
-    }
-    const toast = doc?.getElementById?.('chat-call-toast');
-    if (toast) {
-      toast.textContent = '';
-      toast.hidden = true;
-    }
+    hideChatToast(doc?.getElementById?.('chat-call-toast'), clearTimer);
   }
   function showGroupCallToast(message) {
+    if (!message) return;
     const toast = doc?.getElementById?.('chat-call-toast');
-    if (!toast || !message) return;
-    if (callToastTimer !== null) {
-      clearTimer(callToastTimer);
-      callToastTimer = null;
-    }
-    toast.textContent = message;
-    toast.hidden = false;
-    callToastTimer = setTimer(() => {
-      callToastTimer = null;
-      toast.textContent = '';
-      toast.hidden = true;
-    }, 3500);
+    if (!toast) return;
+    showChatToast(toast, message, { durationMs: 3500, setTimer, clearTimer });
   }
   function refreshAfterCallEnd(convId) {
     const epoch = state.sessionEpoch;
@@ -446,9 +434,14 @@ export function initSocialChat({
     state, client, tr, els, notifyUnreadCount, renderInbox, renderThreadHeader,
     refreshInbox, handleChatError, setThreadActionStatus: pins.setThreadActionStatus,
   });
+  convBots = createConversationBots({
+    $, el, doc, state, client, handleChatError,
+    onInsertCommand: (text) => editor.insertDraftText(text),
+  });
   settings = createConversationSettings({
     $, el, state, client, preferences, submitting, handleChatError,
     onGroupInfo: () => groupInfo.open(),
+    onBots: () => convBots.open(),
     onAvatar(id, avatarUrl) {
       state.conversations = state.conversations.map(c => c.id === id ? { ...c, avatarUrl } : c);
       renderInbox();
@@ -483,6 +476,7 @@ export function initSocialChat({
     archive.sync();
     groupInfo.sync();
     settings.sync();
+    convBots.sync();
     groupCallBanner?.sync();
     if (state.activeView === 'chat' && state.activeConversationId) {
       groupCallAlert?.dismissForConversation(state.activeConversationId);
@@ -620,6 +614,7 @@ export function initSocialChat({
     requestNotificationPermission,
     clear() {
       clearCallEndTimers();
+      convBots.clear();
       clear();
     },
   };

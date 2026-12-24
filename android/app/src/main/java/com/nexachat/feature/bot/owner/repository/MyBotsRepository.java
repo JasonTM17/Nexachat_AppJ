@@ -12,6 +12,7 @@ import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookTestResultDto;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -58,6 +59,12 @@ public interface MyBotsRepository {
                               @NonNull Callback<DeliveryDto> callback);
 
     Cancellable getDelivery(@NonNull String botId, @NonNull Callback<DeliveryDto> callback);
+
+    default Cancellable testWebhook(@NonNull String botId,
+                                    @NonNull Callback<WebhookTestResultDto> callback) {
+        callback.onFailure(Failure.unknown(false));
+        return () -> { };
+    }
 
     /** Safe typed failure; server exception text is never carried into UI state. */
     final class Failure {

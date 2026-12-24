@@ -575,6 +575,37 @@ nexachat:
     database-url: ${FIREBASE_DATABASE_URL:}
     connect-timeout-seconds: ${FIREBASE_CONNECT_TIMEOUT_SECONDS:5}
     read-timeout-seconds: ${FIREBASE_READ_TIMEOUT_SECONDS:10}
+  bot:
+    poll:
+      refresh-ms: ${NEXACHAT_BOT_POLL_REFRESH_MS:500}
+      cleanup-ms: ${NEXACHAT_BOT_POLL_CLEANUP_MS:60000}
+    delivery:
+      dns:
+        threads: ${NEXACHAT_BOT_DELIVERY_DNS_THREADS:2}
+        queue-capacity: ${NEXACHAT_BOT_DELIVERY_DNS_QUEUE_CAPACITY:16}
+        timeout-ms: ${NEXACHAT_BOT_DELIVERY_DNS_TIMEOUT_MS:2000}
+        max-answers: ${NEXACHAT_BOT_DELIVERY_DNS_MAX_ANSWERS:8}
+      http:
+        pool-timeout-ms: ${NEXACHAT_BOT_DELIVERY_HTTP_POOL_TIMEOUT_MS:1000}
+        connect-timeout-ms: ${NEXACHAT_BOT_DELIVERY_HTTP_CONNECT_TIMEOUT_MS:2000}
+        tls-handshake-timeout-ms: ${NEXACHAT_BOT_DELIVERY_HTTP_TLS_HANDSHAKE_TIMEOUT_MS:2000}
+        read-timeout-ms: ${NEXACHAT_BOT_DELIVERY_HTTP_READ_TIMEOUT_MS:4000}
+        total-timeout-ms: ${NEXACHAT_BOT_DELIVERY_HTTP_TOTAL_TIMEOUT_MS:10000}
+        global-concurrency: ${NEXACHAT_BOT_DELIVERY_HTTP_GLOBAL_CONCURRENCY:4}
+        request-max-bytes: ${NEXACHAT_BOT_DELIVERY_HTTP_REQUEST_MAX_BYTES:65536}
+        response-max-bytes: ${NEXACHAT_BOT_DELIVERY_HTTP_RESPONSE_MAX_BYTES:4096}
+        max-header-bytes: ${NEXACHAT_BOT_DELIVERY_HTTP_MAX_HEADER_BYTES:16384}
+        max-header-count: ${NEXACHAT_BOT_DELIVERY_HTTP_MAX_HEADER_COUNT:64}
+        max-header-line-bytes: ${NEXACHAT_BOT_DELIVERY_HTTP_MAX_HEADER_LINE_BYTES:8192}
+      worker:
+        enabled: ${NEXACHAT_BOT_DELIVERY_WORKER_ENABLED:true}
+        tick-ms: ${NEXACHAT_BOT_DELIVERY_WORKER_TICK_MS:250}
+        lease-seconds: ${NEXACHAT_BOT_DELIVERY_WORKER_LEASE_SECONDS:30}
+        retry-max-seconds: ${NEXACHAT_BOT_DELIVERY_WORKER_RETRY_MAX_SECONDS:300}
+        ttl-hours: ${NEXACHAT_BOT_DELIVERY_WORKER_TTL_HOURS:24}
+        cleanup-limit: ${NEXACHAT_BOT_DELIVERY_WORKER_CLEANUP_LIMIT:200}
+      encryption:
+        key-version: ${NEXACHAT_BOT_DELIVERY_ENCRYPTION_KEY_VERSION:1}
   swagger:
     enabled: ${NEXACHAT_SWAGGER_ENABLED:true}
 

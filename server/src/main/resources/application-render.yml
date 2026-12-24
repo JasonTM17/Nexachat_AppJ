@@ -82,6 +82,16 @@ nexachat:
     poll-ms: 1800000
   group-call:
     cleanup-interval-ms: 1800000
+  bot:
+    poll:
+      # Coarser idle refresh protects the 0.1 CPU / 5-connection Render Free tier.
+      refresh-ms: 1000
+      cleanup-ms: 300000
+    delivery:
+      http:
+        global-concurrency: 2
+      worker:
+        tick-ms: 1500
   # Each in-flight upload buffers up to 25 MB on a heap already near 380 MB
   # after boot; two at a time keeps a burst under the 512 MB limit.
   uploads:

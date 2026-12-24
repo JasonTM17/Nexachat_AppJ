@@ -149,39 +149,39 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
-    public void visibleInboxSyncsMessagesSilentlyEvenIfAppClosesDuringAdmission() {
+    public void visibleInboxStillSchedulesMessageAlertForAnotherConversation() {
         Activity inbox = mock(Activity.class);
         appVisibility.onActivityStarted(inbox);
-        when(notificationAdmission.syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other"))
-                .thenReturn(Single.just(true));
+        when(notificationAdmission.admitAudience(RECIPIENT_ID)).thenReturn(
+                Maybe.just(new NotificationAdmission.NotificationSession(
+                        RECIPIENT_ID, SESSION_EPOCH)));
 
-        var pending = processor.processDataPayloadCompletable(message());
-        appVisibility.onActivityStopped(inbox);
-        pending.test().assertComplete();
+        processor.processDataPayload(message());
 
-        verify(notificationAdmission).syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other");
-        verify(notificationWorkScheduler, never()).enqueue(any());
+        verify(notificationWorkScheduler).enqueue(any());
+        verify(notificationAdmission, never()).admitPush(anyString(), anyString());
     }
 
     @Test
-    public void movingBetweenScreensKeepsBothAlertTypesQuietUntilLastScreenStops() {
+    public void movingBetweenScreensKeepsSocialQuietButMessagesStillAlert() {
         Activity inbox = mock(Activity.class);
         Activity profile = mock(Activity.class);
         appVisibility.onActivityStarted(inbox);
         appVisibility.onActivityStarted(profile);
         appVisibility.onActivityStopped(inbox);
-        when(notificationAdmission.syncAndCheck(RECIPIENT_ID, SESSION_EPOCH, "other"))
-                .thenReturn(Single.just(true));
+        when(notificationAdmission.admitAudience(RECIPIENT_ID)).thenReturn(
+                Maybe.just(new NotificationAdmission.NotificationSession(
+                        RECIPIENT_ID, SESSION_EPOCH)));
 
         processor.processDataPayload(message());
         processor.processDataPayload(socialActivity("USER_FOLLOWED", "notification-follow-1"));
-        verify(notificationWorkScheduler, never()).enqueue(any());
+        verify(notificationWorkScheduler).enqueue(any());
         verify(social, never()).show(any(), any(), any(), any(), any(), anyLong());
 
         appVisibility.onActivityStopped(profile);
         processor.processDataPayload(message());
         processor.processDataPayload(socialActivity("USER_FOLLOWED", "notification-follow-1"));
-        verify(notificationWorkScheduler).enqueue(any());
+        verify(notificationWorkScheduler, org.mockito.Mockito.times(2)).enqueue(any());
         verify(social).show("notification-follow-1", "USER_FOLLOWED", "An",
                 "post-123", "actor-1", SESSION_EPOCH);
     }

@@ -11,7 +11,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import android.app.Activity;
 import android.content.Context;
 import androidx.work.ListenableWorker;
 import androidx.work.WorkerParameters;
@@ -38,7 +37,6 @@ import org.junit.Before;
 import org.junit.Test;
 import com.nexachat.notification.policy.ForegroundConversationTracker;
 import com.nexachat.notification.policy.NotificationAdmission;
-import com.nexachat.notification.policy.NotificationAppVisibility;
 import com.nexachat.notification.policy.NotificationOccurrenceLedger;
 import com.nexachat.notification.policy.NotificationWorkRequest;
 public final class NotificationWorkExecutorTest {
@@ -53,7 +51,6 @@ public final class NotificationWorkExecutorTest {
     private final ConversationEntity conversation = mock(ConversationEntity.class);
     private final ForegroundConversationTracker foreground =
             new ForegroundConversationTracker(fakePresenceApi(), directScheduler());
-    private final NotificationAppVisibility appVisibility = new NotificationAppVisibility();
     private final FakeOccurrenceLedger occurrenceLedger = new FakeOccurrenceLedger();
     private final MessageNotifications messageNotifications = mock(MessageNotifications.class);
     private final ReminderNotifications reminderNotifications = mock(ReminderNotifications.class);
@@ -406,32 +403,50 @@ public final class NotificationWorkExecutorTest {
     }
 
     @Test
-    public void delayedWorkerStartingInForegroundKeepsSyncSilentIfUserLeaves() {
-        Activity screen = mock(Activity.class);
-        appVisibility.onActivityStarted(screen);
+    public void foregroundConversationSetDuringSyncSuppressesOnlyThatConversation() {
         when(syncEngine.sync()).thenReturn(Completable.fromAction(() ->
-                appVisibility.onActivityStopped(screen)));
+                foreground.onConversationResumed(CONVERSATION)), Completable.complete());
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
                 executor.execute(messageRequest()).blockingGet());
-        verify(syncEngine).sync();
         verify(messageNotifications, never()).show(any());
         assertTrue(occurrenceLedger.seen.isEmpty());
     }
 
     @Test
-    public void enteringAnotherScreenDuringSyncSuppressesMessageButKeepsReminders() {
-        when(syncEngine.sync()).thenReturn(Completable.fromAction(() ->
-                appVisibility.onActivityStarted(mock(Activity.class))), Completable.complete());
+    public void anotherForegroundConversationDoesNotSuppressThisAlert() {
+        foreground.onConversationResumed("another-conversation");
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
                 executor.execute(messageRequest()).blockingGet());
-        verify(messageNotifications, never()).show(any());
+        verify(messageNotifications).show(any());
+        assertTrue(occurrenceLedger.seen.contains(messageRequest().occurrenceKey()));
+    }
+
+    @Test
+    public void failedShowRetriesWithoutRecordingOccurrenceThenSucceeds() {
+        when(messageNotifications.show(any())).thenReturn(false, true);
+        NotificationWorkRequest request = messageRequest();
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(request).blockingGet());
         assertTrue(occurrenceLedger.seen.isEmpty());
 
         assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
-                executor.execute(reminderRequest("0123456789abcdef0123456789abcdef")).blockingGet());
-        verify(reminderNotifications).show(any());
+                executor.execute(request).blockingGet());
+        verify(messageNotifications, times(2)).show(request);
+        assertTrue(occurrenceLedger.seen.contains(request.occurrenceKey()));
+    }
+
+    @Test
+    public void failedShowForReminderRetriesWithoutRecordingOccurrence() {
+        when(reminderNotifications.show(any())).thenReturn(false);
+        NotificationWorkRequest request = reminderRequest("0123456789abcdef0123456789abcdef");
+
+        assertEquals(NotificationWorkExecutor.Outcome.RETRY,
+                executor.execute(request).blockingGet());
+        verify(reminderNotifications).show(request);
+        assertTrue(occurrenceLedger.seen.isEmpty());
     }
 
     @Test
@@ -454,7 +469,7 @@ public final class NotificationWorkExecutorTest {
 
     private NotificationWorkExecutor newExecutor() {
         return new NotificationWorkExecutor(admission, syncEngine, messageDao, foreground,
-                appVisibility, occurrenceLedger, messageNotifications, reminderNotifications);
+                occurrenceLedger, messageNotifications, reminderNotifications);
     }
 
     private static MessageNotificationWorker worker(

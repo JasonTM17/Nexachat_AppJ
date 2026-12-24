@@ -73,10 +73,23 @@ function createEmojiShortcutBar(doc, form) {
   return { bar, chip, glyph, shortcutText, emojiText, label };
 }
 
+function createSlashCommandBar(doc, form) {
+  if (!doc || typeof doc.createElement !== 'function' || !form) return null;
+  const bar = doc.createElement('div');
+  bar.className = 'chat-slash-bar';
+  bar.setAttribute('role', 'listbox');
+  bar.setAttribute('aria-label', 'Bot commands');
+  bar.hidden = true;
+  if (typeof form.insertBefore === 'function') form.insertBefore(bar, form.firstChild || null);
+  else form.append?.(bar);
+  return bar;
+}
+
 export function createEditor({
   storage, onSendingChange,
   els, doc, win, tr, showStatus, clearStatus, maxAttachmentBytes, submitting,
   getActiveId, isEnabled, getAccount, getConversations, onTyping, handleSubmitComposer, startLocationShare,
+  getInstalledCommands,
 }) {
   let lastTypingSentAt = 0;
 
@@ -87,11 +100,15 @@ export function createEditor({
   let composing = false;
   let dismissedShortcut = null;
   let activeShortcut = null;
+  let slashMatches = [];
+  let slashIndex = 0;
+  let dismissedSlash = null;
   let composerState = null;
   let pendingBeforeInput = null;
   let pendingCompositionEdit = null;
   const drafts = new Map();
   const shortcutBar = createEmojiShortcutBar(doc, els.composerForm);
+  const slashBar = createSlashCommandBar(doc, els.composerForm);
   const stickers = createStickerPicker({
     doc, button: els.stickerBtn, tr, input: els.messageInput,
     send: (wire) => {
@@ -522,7 +539,94 @@ export function createEditor({
     return inserted;
   }
 
+  function hideSlashSuggestions({ resetDismissed = false } = {}) {
+    slashMatches = [];
+    slashIndex = 0;
+    if (slashBar) {
+      slashBar.hidden = true;
+      slashBar.replaceChildren?.();
+    }
+    if (resetDismissed) dismissedSlash = null;
+  }
+
+  function applySlashItem(item) {
+    if (!item || !els.messageInput) return false;
+    const text = `/${item.command}@${item.botUsername} `;
+    return replaceComposerRange(0, String(els.messageInput.value ?? '').length, text, text.length);
+  }
+
+  function renderSlashSuggestions() {
+    if (!slashBar || slashMatches.length === 0) {
+      hideSlashSuggestions();
+      return;
+    }
+    slashBar.replaceChildren();
+    slashMatches.forEach((item, idx) => {
+      const btn = doc.createElement('button');
+      btn.type = 'button';
+      btn.className = `chat-slash-option ${idx === slashIndex ? 'is-active' : ''}`;
+      btn.setAttribute('role', 'option');
+      btn.setAttribute('aria-selected', String(idx === slashIndex));
+      const cmd = doc.createElement('span');
+      cmd.className = 'chat-slash-cmd';
+      cmd.textContent = `/${item.command}@${item.botUsername}${item.usageSuffix ? ` ${item.usageSuffix}` : ''}`;
+      const desc = doc.createElement('span');
+      desc.className = 'chat-slash-desc';
+      desc.textContent = item.description || item.botName || '';
+      btn.append(cmd, desc);
+      btn.addEventListener('pointerdown', (e) => { e.preventDefault?.(); });
+      btn.addEventListener('mousedown', (e) => { e.preventDefault?.(); });
+      btn.addEventListener('click', (e) => {
+        e.preventDefault?.();
+        hideSlashSuggestions({ resetDismissed: true });
+        applySlashItem(item);
+        els.messageInput?.focus?.({ preventScroll: true });
+      });
+      slashBar.append(btn);
+    });
+    slashBar.hidden = false;
+  }
+
+  function refreshSlashSuggestions() {
+    const input = els.messageInput;
+    if (!slashBar || !input || composing || typeof getInstalledCommands !== 'function'
+        || contextMode?.kind === 'edit' || pendingFile || !composerAllowsShortcuts()) {
+      hideSlashSuggestions();
+      return;
+    }
+    const value = String(input.value ?? '');
+    if (!value.startsWith('/') || /\s/.test(value)) {
+      dismissedSlash = null;
+      hideSlashSuggestions();
+      return;
+    }
+    const selection = composerSelection(input, value);
+    if (selection.start !== selection.end || selection.start !== value.length) {
+      hideSlashSuggestions();
+      return;
+    }
+    if (dismissedSlash === value) {
+      hideSlashSuggestions();
+      return;
+    }
+    const needle = value.slice(1).toLowerCase();
+    const all = getInstalledCommands() || [];
+    const matches = all.filter((item) => {
+      const cmd = String(item.command || '').toLowerCase();
+      const full = `${cmd}@${String(item.botUsername || '').toLowerCase()}`;
+      return !needle || cmd.startsWith(needle) || full.startsWith(needle);
+    }).slice(0, 8);
+    if (matches.length === 0) {
+      hideSlashSuggestions();
+      return;
+    }
+    slashMatches = matches;
+    slashIndex = Math.min(slashIndex, matches.length - 1);
+    renderSlashSuggestions();
+  }
+
   function refreshShortcutSuggestion() {
+    refreshSlashSuggestions();
     const input = els.messageInput;
     if (!shortcutBar?.bar || !input || composing || !composerAllowsShortcuts()) {
       if (input?.disabled) dismissedShortcut = null;
@@ -788,6 +892,29 @@ export function createEditor({
   });
   els.messageInput?.addEventListener('keydown', (e) => {
     pendingBeforeInput = null;
+    if (slashMatches.length > 0 && slashBar && !slashBar.hidden && !e.isComposing && !composing) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault?.();
+        const delta = e.key === 'ArrowDown' ? 1 : -1;
+        slashIndex = (slashIndex + delta + slashMatches.length) % slashMatches.length;
+        renderSlashSuggestions();
+        return;
+      }
+      if ((e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey))
+          && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault?.();
+        const picked = slashMatches[slashIndex];
+        hideSlashSuggestions({ resetDismissed: true });
+        if (picked) applySlashItem(picked);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault?.();
+        dismissedSlash = String(els.messageInput.value ?? '');
+        hideSlashSuggestions();
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) {
       e.preventDefault?.();
       void submitComposerFromEditor(e);
@@ -857,6 +984,22 @@ export function createEditor({
     pendingBeforeInput = null;
     pendingCompositionEdit = null;
     hideShortcutSuggestion({ resetDismissed: true });
+    hideSlashSuggestions({ resetDismissed: true });
+  }
+
+  function insertDraftText(text) {
+    const input = els.messageInput;
+    if (!input || input.disabled || input.readOnly) return false;
+    const value = String(text ?? '');
+    if (value.length > maxComposerLength(input)) return false;
+    input.value = value;
+    setComposerCaret(input, value.length);
+    resetShortcutInputTracking();
+    hideShortcutSuggestion({ resetDismissed: true });
+    hideSlashSuggestions({ resetDismissed: true });
+    dispatchComposerInput();
+    input.focus?.({ preventScroll: true });
+    return true;
   }
 
   function translate() {
@@ -887,6 +1030,7 @@ export function createEditor({
     closeStickers: closeComposerPopovers,
     clearStoredDrafts, flushDraft: flushScheduledDraft, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
+    insertDraftText,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,
   };
 }

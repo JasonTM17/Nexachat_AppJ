@@ -8,6 +8,7 @@ export function createMessageActions({
   messagesByConv, submitting, tr, handleChatError, applyIncomingMessage, applyDeletedMessage,
   applyComposerAvailability, renderMessages, setComposerStatus, setThreadStatus,
   setComposeActionsDisabled, getDraft, setDraft,
+  promptNotificationPermission = () => {},
 }) {
   async function toggleReaction(msg, emoji, currentlyByMe) {
     const convId = getActiveId();
@@ -86,6 +87,7 @@ export function createMessageActions({
       setComposerStatus('emptyDraftError');
       return;
     }
+    promptNotificationPermission();
 
     submitting.add(convId);
     applyComposerAvailability();

@@ -9,6 +9,12 @@ const copy = {
     push: 'Thông báo trên điện thoại', social: 'Hoạt động trên Social',
     activity: 'Nhận thông báo về lượt thích và bình luận.',
     streak: 'Nhắc giữ chuỗi', reminders: 'Nhắc bạn nhắn tin trước khi chuỗi trò chuyện kết thúc.',
+    browser: 'Thông báo trên trình duyệt', browserEnable: 'Bật thông báo',
+    browserDefault: 'Chưa bật trên trình duyệt này.',
+    browserGranted: 'Đã bật trên trình duyệt này.',
+    browserDenied: 'Trình duyệt đang chặn. Hãy cho phép trong cài đặt trang web.',
+    browserUnsupported: 'Trình duyệt này không hỗ trợ thông báo.',
+    browserRequesting: 'Đang xin quyền…',
     close: 'Đóng', cancel: 'Hủy', save: 'Lưu thay đổi', loading: 'Đang tải cài đặt…',
     saving: 'Đang lưu…', saved: 'Đã lưu thay đổi.', retry: 'Tải lại',
     failed: 'Chưa tải được cài đặt.', uncertain: 'Chưa xác nhận được thay đổi. Tải lại để kiểm tra.',
@@ -19,19 +25,35 @@ const copy = {
     seen: 'Read receipts', receipts: 'Turn this off to hide read receipts in both directions.',
     push: 'Mobile notifications', social: 'Social activity', activity: 'Get notified about likes and comments.',
     streak: 'Streak reminders', reminders: 'Get a reminder to send a message before a chat streak ends.',
+    browser: 'Browser notifications', browserEnable: 'Enable notifications',
+    browserDefault: 'Not enabled on this browser.',
+    browserGranted: 'Enabled on this browser.',
+    browserDenied: 'Blocked by the browser. Allow notifications in site settings.',
+    browserUnsupported: 'This browser does not support notifications.',
+    browserRequesting: 'Requesting permission…',
     close: 'Close', cancel: 'Cancel', save: 'Save changes', loading: 'Loading settings…',
     saving: 'Saving…', saved: 'Changes saved.', retry: 'Reload',
     failed: 'Could not load settings.', uncertain: 'Changes unconfirmed. Reload to check your settings.',
   },
 };
 
-export function initPreferences({ $, client, expireSession }) {
+export function initPreferences({ $, client, expireSession, win = globalThis.window }) {
   const get = key => $('prefs-' + key);
+  const maybeGet = key => {
+    try {
+      return $('prefs-' + key);
+    } catch {
+      return null;
+    }
+  };
   const dialog = get('dialog');
   if (!dialog?.showModal) return null;
   const open = get('open');
   const close = get('close');
   const save = get('save');
+  const browserLabel = maybeGet('browser');
+  const browserState = maybeGet('browser-state');
+  const browserEnable = maybeGet('browser-enable');
   const fields = ['showPresence', 'showSeen', 'socialNotifications', 'streakReminders'];
   let text = copy.vi;
   let statusKey = '';
@@ -39,12 +61,66 @@ export function initPreferences({ $, client, expireSession }) {
   let snapshot;
   let values;
   let saving = false;
+  let browserBusy = false;
+  let browserPermissionOverride = null;
+
+  const browserPermissions = ['default', 'granted', 'denied'];
+
+  function browserApi() {
+    const Impl = win?.Notification;
+    return typeof Impl === 'function' || (Impl && typeof Impl === 'object') ? Impl : null;
+  }
+
+  function browserPermission() {
+    const Impl = browserApi();
+    if (!Impl) return 'unsupported';
+    const live = Impl.permission;
+    if (browserPermissions.includes(live)) return live;
+    const permission = browserPermissionOverride || live || 'default';
+    return browserPermissions.includes(permission) ? permission : 'default';
+  }
+
+  function browserStatusKey(permission) {
+    if (permission === 'unsupported') return 'browserUnsupported';
+    if (permission === 'granted') return 'browserGranted';
+    if (permission === 'denied') return 'browserDenied';
+    return 'browserDefault';
+  }
+
+  function updateBrowser() {
+    const permission = browserPermission();
+    if (browserState) browserState.textContent = text[browserStatusKey(permission)];
+    if (!browserEnable) return;
+    const canRequest = permission === 'default'
+      && typeof browserApi()?.requestPermission === 'function';
+    browserEnable.hidden = !canRequest;
+    browserEnable.disabled = !canRequest || browserBusy;
+    browserEnable.textContent = browserBusy ? text.browserRequesting : text.browserEnable;
+  }
+
+  async function requestBrowserPermission() {
+    const Impl = browserApi();
+    if (browserBusy || !Impl || typeof Impl.requestPermission !== 'function') return;
+    if (browserPermission() !== 'default') return;
+    browserBusy = true;
+    updateBrowser();
+    try {
+      const result = await Impl.requestPermission();
+      browserPermissionOverride = browserPermissions.includes(result) ? result : null;
+    } catch {
+      browserPermissionOverride = null;
+    }
+    browserBusy = false;
+    updateBrowser();
+  }
 
   function translate(lang) {
     text = copy[lang] || copy.vi;
     get('label').textContent = text.title;
     for (const key of ['title', 'scope', 'privacy', 'presence', 'online', 'seen', 'receipts',
       'push', 'social', 'activity', 'streak', 'reminders']) get(key).textContent = text[key];
+    if (browserLabel) browserLabel.textContent = text.browser;
+    updateBrowser();
     if (dialog.open) update(statusKey);
   }
 
@@ -116,8 +192,10 @@ export function initPreferences({ $, client, expireSession }) {
     $('settings-trigger').focus();
     reset();
     dialog.showModal();
+    updateBrowser();
     void request();
   });
+  browserEnable?.addEventListener('click', () => { void requestBrowserPermission(); });
   for (const key of fields) get(key).addEventListener('change', () => update());
   save.addEventListener('click', request);
   close.addEventListener('click', () => dialog.close());

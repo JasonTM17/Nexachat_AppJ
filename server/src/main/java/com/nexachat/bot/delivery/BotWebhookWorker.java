@@ -6,7 +6,6 @@ import com.nexachat.bot.repository.BotDeliveryRepository;
 import com.nexachat.bot.service.BotSourceAdmission;
 import com.nexachat.bot.service.BotUpdateMaterializer;
 import com.nexachat.bot.repository.BotUpdateRepository;
-import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.context.annotation.Profile;
@@ -61,9 +62,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 public class BotWebhookWorker {
 
     private static final Logger log = LoggerFactory.getLogger(BotWebhookWorker.class);
-    private static final int GLOBAL_CONCURRENCY = 4;
     private static final long CLEANUP_INTERVAL_NANOS = TimeUnit.SECONDS.toNanos(60);
 
+    private final int globalConcurrency;
     private final BotDeliveryProperties properties;
     private final BotDeliveryRepository deliveries;
     private final BotUpdateRepository updates;
@@ -76,7 +77,7 @@ public class BotWebhookWorker {
     private final TransactionTemplate transactions;
     private final ScheduledExecutorService scheduler;
     private final ExecutorService deliveryPool;
-    private final Semaphore slots = new Semaphore(GLOBAL_CONCURRENCY, true);
+    private final Semaphore slots;
     private final ConcurrentHashMap<UUID, Long> inFlightBots = new ConcurrentHashMap<>();
     private final Object tickLock = new Object();
     private final AtomicBoolean stopped = new AtomicBoolean(false);
@@ -104,6 +105,8 @@ public class BotWebhookWorker {
                             @Value("${nexachat.bot.delivery.worker.tick-ms:250}")
                             long tickMs) {
         this.properties = properties.validate();
+        this.globalConcurrency = this.properties.getHttp().getGlobalConcurrency();
+        this.slots = new Semaphore(this.globalConcurrency, true);
         this.deliveries = deliveries;
         this.updates = updates;
         this.materializer = materializer;
@@ -120,7 +123,7 @@ public class BotWebhookWorker {
         this.scheduleEnabled = autoSchedule && scheduler != null
                 && !environment.acceptsProfiles(Profiles.of("it"));
         AtomicInteger counter = new AtomicInteger();
-        this.deliveryPool = Executors.newFixedThreadPool(GLOBAL_CONCURRENCY, runnable -> {
+        this.deliveryPool = Executors.newFixedThreadPool(this.globalConcurrency, runnable -> {
             Thread thread = new Thread(runnable,
                     "bot-webhook-delivery-" + counter.incrementAndGet());
             thread.setDaemon(true);
@@ -129,13 +132,17 @@ public class BotWebhookWorker {
         this.lastCleanupNanos = System.nanoTime();
     }
 
-    @PostConstruct
+    @EventListener(ApplicationReadyEvent.class)
     void startScheduling() {
-        if (!scheduleEnabled) {
+        if (!scheduleEnabled || stopped.get()) {
             return;
         }
-        tickFuture = scheduler.scheduleWithFixedDelay(this::scheduledTick,
-                tickMs, tickMs, TimeUnit.MILLISECONDS);
+        synchronized (tickLock) {
+            if (tickFuture == null) {
+                tickFuture = scheduler.scheduleWithFixedDelay(this::scheduledTick,
+                        tickMs, tickMs, TimeUnit.MILLISECONDS);
+            }
+        }
     }
 
     @PreDestroy
@@ -155,16 +162,19 @@ public class BotWebhookWorker {
      */
     public int runOnce() {
         synchronized (tickLock) {
-            if (stopped.get() || !cipher.isKeyAvailable()) {
-                // Missing deployment key fails closed; pending updates stay untouched.
+            if (stopped.get()) {
                 return 0;
             }
             maybeCleanup();
+            if (!cipher.isKeyAvailable()) {
+                // Missing deployment key fails closed; pending updates stay untouched.
+                return 0;
+            }
             if (slots.availablePermits() == 0) {
                 return 0;
             }
             List<BotDeliveryRepository.WebhookHead> heads =
-                    deliveries.captureDueWebhookHeads(GLOBAL_CONCURRENCY * 4);
+                    deliveries.captureDueWebhookHeads(globalConcurrency * 4);
             int submitted = 0;
             for (BotDeliveryRepository.WebhookHead head : heads) {
                 if (!slots.tryAcquire()) {
@@ -293,10 +303,20 @@ public class BotWebhookWorker {
             return;
         }
 
+        String timestamp = Long.toString(Instant.now().getEpochSecond());
+        String signature = PinnedWebhookTransport.computeSignature(secret.get(), timestamp, body);
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put(PinnedWebhookTransport.EVENT_HEADER, "update");
+        headers.put(PinnedWebhookTransport.BOT_ID_HEADER, claimed.botId().toString());
+        headers.put(PinnedWebhookTransport.DELIVERY_HEADER, UUID.randomUUID().toString());
+        headers.put(PinnedWebhookTransport.ATTEMPT_HEADER, Integer.toString(Math.max(1, claimed.attempts())));
+        headers.put(PinnedWebhookTransport.TIMESTAMP_HEADER, timestamp);
+        headers.put(PinnedWebhookTransport.SIGNATURE_HEADER, signature);
+
         PinnedWebhookTransport.DeliveryOutcome outcome;
         try {
             outcome = transport.deliver(admissionResult.url(), secret.get(), body,
-                    stopped::get);
+                    headers, stopped::get);
         } catch (RuntimeException failure) {
             retryFenced(claimed, "TRANSPORT_ERROR",
                     backoffSeconds(claimed.attempts(), null));

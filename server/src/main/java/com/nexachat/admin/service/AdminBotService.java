@@ -135,7 +135,8 @@ public class AdminBotService {
             """;
 
     private static final String DELIVERY_ERROR_PREDICATE = """
-            b.deleted_at IS NULL AND d.last_error_at IS NOT NULL
+            b.deleted_at IS NULL AND COALESCE(d.mode, 'POLLING') = 'WEBHOOK'
+            AND d.last_error_at IS NOT NULL
             AND (d.last_success_at IS NULL OR d.last_error_at > d.last_success_at)
             """;
 

@@ -245,7 +245,8 @@ public class BotPollingService {
 
     private PollResponse registerWaiter(BotDeliveryRepository.PollLease lease, int limit,
                                         int timeoutSeconds) {
-        DeferredResult<ResponseEntity<Map<String, Object>>> deferred = new DeferredResult<>();
+        DeferredResult<ResponseEntity<Map<String, Object>>> deferred =
+                new DeferredResult<>((timeoutSeconds + 5L) * 1000L);
         Waiter waiter = new Waiter(lease, limit, deferred,
                 System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSeconds));
         synchronized (waiterLock) {
@@ -256,6 +257,7 @@ public class BotPollingService {
             }
             waiters.put(lease.botId(), waiter);
         }
+        deferred.onTimeout(() -> finishWaiter(waiter, BotApiDtos.success(List.of())));
         deferred.onCompletion(() -> closeWaiter(waiter));
         deferred.onError(error -> closeWaiter(waiter));
         waiter.timeoutFuture = scheduler.schedule(() -> refreshWaiter(waiter, true),
@@ -368,6 +370,10 @@ public class BotPollingService {
                     materializer.materialize(botId, candidate.updateId());
             if (result.valid()) {
                 selected.add(result.update());
+            } else if (result.error() == ApiErrorCode.BOT_SOURCE_NOT_FOUND) {
+                updates.dropReady(botId, candidate.updateId(), "source_ineligible");
+            } else if (result.error() == ApiErrorCode.BOT_CHAT_UNAVAILABLE) {
+                updates.dropReady(botId, candidate.updateId(), "chat_unavailable");
             }
         }
         return selected.isEmpty() ? PollOutcome.empty() : new PollOutcome(List.copyOf(selected));

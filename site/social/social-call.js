@@ -1,6 +1,7 @@
 const CALL_RING_TIMEOUT_MS = 45_000;
 const CALL_SETUP_TIMEOUT_MS = 25_000;
 const STATUS_TOAST_MS = 4_000;
+import { showChatToast, hideChatToast } from './chat/ui/toast.js';
 
 const CALL_LABELS = {
   vi: {
@@ -203,7 +204,6 @@ export function initSocialCall({
   let ringTimeoutId = null;
   let durationTimerId = null;
   let setupTimeoutId = null;
-  let toastTimerId = null;
   let ringToneTimerId = null;
   let audioCtx = null;
   let wasOverlayVisible = false;
@@ -231,23 +231,10 @@ export function initSocialCall({
   }
 
   function showToast(text) {
-    if (toastTimerId !== null) {
-      clearTimer(toastTimerId);
-      toastTimerId = null;
-    }
     onStatusToast(text);
     if (!els.toast) return;
-    els.toast.textContent = text || '';
-    els.toast.hidden = !text;
-    if (text) {
-      toastTimerId = setTimer(() => {
-        toastTimerId = null;
-        if (els.toast) {
-          els.toast.textContent = '';
-          els.toast.hidden = true;
-        }
-      }, STATUS_TOAST_MS);
-    }
+    if (text) showChatToast(els.toast, text, { durationMs: STATUS_TOAST_MS, setTimer, clearTimer });
+    else hideChatToast(els.toast, clearTimer);
   }
 
   function stopRingAudio() {
@@ -1600,6 +1587,7 @@ export function initSocialCall({
   }
 
   function clear() {
+    hideChatToast(els.toast, clearTimer);
     cleanupCall();
   }
 

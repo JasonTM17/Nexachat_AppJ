@@ -278,6 +278,41 @@ public final class OwnerBotDtos {
         }
     }
 
+    /** Safe outcome of an explicit owner webhook ping test (never leaks body or secret). */
+    public static final class WebhookTestResultDto {
+        @Nullable private final Boolean reachable;
+        @Nullable private final Integer statusCode;
+        @Nullable private final String errorCode;
+        @Nullable private final Long durationMs;
+        @Nullable private final String testedAt;
+
+        public WebhookTestResultDto() { this(null, null, null, null, null); }
+
+        public WebhookTestResultDto(@Nullable Boolean reachable, @Nullable Integer statusCode,
+                                    @Nullable String errorCode, @Nullable Long durationMs,
+                                    @Nullable String testedAt) {
+            this.reachable = reachable;
+            this.statusCode = statusCode;
+            this.errorCode = errorCode;
+            this.durationMs = durationMs;
+            this.testedAt = testedAt;
+        }
+
+        public boolean isReachable() { return Boolean.TRUE.equals(reachable); }
+        @Nullable public Boolean getReachable() { return reachable; }
+        public int getStatusCode() { return statusCode == null ? 0 : statusCode; }
+        @Nullable public String getErrorCode() { return errorCode; }
+        public long getDurationMs() { return durationMs == null ? 0L : Math.max(0L, durationMs); }
+        @Nullable public String getTestedAt() { return testedAt; }
+
+        @Nullable public WebhookTestResultDto verifiedCopy() {
+            if (reachable == null || statusCode == null || durationMs == null || durationMs < 0) {
+                return null;
+            }
+            return new WebhookTestResultDto(reachable, statusCode, errorCode, durationMs, testedAt);
+        }
+    }
+
     public static final class OwnerBotDto {
         @Nullable private final String id;
         @Nullable private final String username;
@@ -290,15 +325,26 @@ public final class OwnerBotDtos {
         @Nullable private final Long credentialGeneration;
         @Nullable private final String createdAt;
         @Nullable private final DeliveryDto delivery;
+        @Nullable private final Boolean adminDisabled;
+        @Nullable private final String adminDisabledReason;
 
         public OwnerBotDto() {
-            this(null, null, null, null, null, null, null, null, null, null, null);
+            this(null, null, null, null, null, null, null, null, null, null, null, null, null);
         }
 
         public OwnerBotDto(String id, String username, String displayName, String description,
                            Boolean enabled, List<CommandDto> commands, Long metadataVersion,
                            Boolean credentialActive, Long credentialGeneration, String createdAt,
                            DeliveryDto delivery) {
+            this(id, username, displayName, description, enabled, commands, metadataVersion,
+                    credentialActive, credentialGeneration, createdAt, delivery, false, null);
+        }
+
+        public OwnerBotDto(String id, String username, String displayName, String description,
+                           Boolean enabled, List<CommandDto> commands, Long metadataVersion,
+                           Boolean credentialActive, Long credentialGeneration, String createdAt,
+                           DeliveryDto delivery, @Nullable Boolean adminDisabled,
+                           @Nullable String adminDisabledReason) {
             this.id = id;
             this.username = username;
             this.displayName = displayName;
@@ -310,6 +356,8 @@ public final class OwnerBotDtos {
             this.credentialGeneration = credentialGeneration;
             this.createdAt = createdAt;
             this.delivery = delivery;
+            this.adminDisabled = adminDisabled;
+            this.adminDisabledReason = adminDisabledReason;
         }
 
         @Nullable public String getId() { return id; }
@@ -325,6 +373,9 @@ public final class OwnerBotDtos {
         @Nullable public Long getCredentialGeneration() { return credentialGeneration; }
         @Nullable public String getCreatedAt() { return createdAt; }
         @Nullable public DeliveryDto getDelivery() { return delivery; }
+        @Nullable public Boolean getAdminDisabled() { return adminDisabled; }
+        public boolean isAdminDisabled() { return Boolean.TRUE.equals(adminDisabled); }
+        @Nullable public String getAdminDisabledReason() { return adminDisabledReason; }
 
         @Nullable public OwnerBotDto verifiedCopy() {
             if (blank(id) || blank(username) || blank(displayName)
@@ -343,7 +394,7 @@ public final class OwnerBotDtos {
             }
             return new OwnerBotDto(id, username, displayName, description, enabled, copy,
                     metadataVersion, credentialActive, credentialGeneration, createdAt,
-                    verifiedDelivery);
+                    verifiedDelivery, Boolean.TRUE.equals(adminDisabled), adminDisabledReason);
         }
     }
 

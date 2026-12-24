@@ -1,22 +1,32 @@
 package com.nexachat.bot.delivery;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.bot.dto.BotOwnerDtos;
 import com.nexachat.bot.repository.BotDeliveryRepository;
 import com.nexachat.bot.repository.BotRegistryRepository;
 import com.nexachat.bot.service.BotTokenService;
 import com.nexachat.bot.repository.BotUpdateRepository;
 import com.nexachat.bot.dto.BotOwnerDtos.DeliveryDto;
+import com.nexachat.bot.dto.BotOwnerDtos.WebhookTestResultDto;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -40,6 +50,7 @@ public class BotWebhookService {
     private static final String SECRET_FIELD_BOT = "secret_token";
     private static final String DROP_REASON_CONFIG = "webhook_config";
     private static final String DROP_REASON_DELETED = "webhook_deleted";
+    private static final long WEBHOOK_TEST_RATE_CAPACITY = 10;
 
     public enum SecretAction {
         KEEP,
@@ -80,6 +91,9 @@ public class BotWebhookService {
                              boolean ownerDeleted, boolean ownerSuspended) {
     }
 
+    private record TestTarget(String url, byte[] ciphertext, byte[] nonce, int keyVersion) {
+    }
+
     private final JdbcTemplate jdbc;
     private final WebhookDestinationPolicy destinationPolicy;
     private final WebhookSecretCipher cipher;
@@ -87,11 +101,16 @@ public class BotWebhookService {
     private final BotUpdateRepository updates;
     private final BotRegistryRepository registry;
     private final BotTokenService tokens;
+    private final PinnedWebhookTransport transport;
+    private final RateLimitService rateLimitService;
+    private final TransactionTemplate transactions;
 
     public BotWebhookService(JdbcTemplate jdbc, WebhookDestinationPolicy destinationPolicy,
                              WebhookSecretCipher cipher, BotDeliveryRepository deliveries,
                              BotUpdateRepository updates, BotRegistryRepository registry,
-                             BotTokenService tokens) {
+                             BotTokenService tokens, PinnedWebhookTransport transport,
+                             RateLimitService rateLimitService,
+                             PlatformTransactionManager transactionManager) {
         this.jdbc = jdbc;
         this.destinationPolicy = destinationPolicy;
         this.cipher = cipher;
@@ -99,6 +118,9 @@ public class BotWebhookService {
         this.updates = updates;
         this.registry = registry;
         this.tokens = tokens;
+        this.transport = transport;
+        this.rateLimitService = rateLimitService;
+        this.transactions = new TransactionTemplate(transactionManager);
     }
 
     // ------------------------------------------------------------ owner API
@@ -142,6 +164,91 @@ public class BotWebhookService {
         BotRegistryRepository.BotProfile profile = registry.findOwned(ownerId, botId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.BOT_NOT_FOUND, "Bot not found"));
         return currentDeliveryDto(botId, profile.deliveryGeneration());
+    }
+
+    /**
+     * Sends a signed {@code ping} event to the bot's configured webhook without
+     * holding any database transaction during DNS/HTTPS and without mutating
+     * {@code bot_updates} or {@code bot_dispatch_config}.
+     */
+    public WebhookTestResultDto testOwnerWebhook(UUID ownerId, UUID botId) {
+        requireEncryptionKey();
+        TestTarget target = transactions.execute(status -> {
+            lockUsers(List.of(ownerId), false);
+            requireActiveHumanOwner(ownerId);
+            BotRegistryRepository.BotProfile profile = registry.findOwned(ownerId, botId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.BOT_NOT_FOUND, "Bot not found"));
+            if (profile.adminDisabled()) {
+                throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE,
+                        "Bot is disabled by an administrator");
+            }
+            if (!profile.enabled()) {
+                throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE, "Bot is disabled");
+            }
+            RateLimitService.Consumption consumption = rateLimitService.tryConsume(
+                    "bot-owner:webhook-test:" + ownerId + ":" + botId,
+                    WEBHOOK_TEST_RATE_CAPACITY, Duration.ofMinutes(1));
+            if (!consumption.allowed()) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many webhook test requests",
+                        Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
+            }
+            List<Map<String, Object>> rows = jdbc.queryForList("""
+                    SELECT mode, webhook_url, webhook_secret_ciphertext,
+                           webhook_secret_nonce, webhook_key_version
+                    FROM bot_dispatch_config
+                    WHERE bot_id = ?
+                    """, botId);
+            if (rows.isEmpty() || !"WEBHOOK".equals(rows.getFirst().get("mode"))
+                    || rows.getFirst().get("webhook_url") == null) {
+                throw validation("Webhook is not configured", "webhook");
+            }
+            Map<String, Object> row = rows.getFirst();
+            byte[] ciphertext = (byte[]) row.get("webhook_secret_ciphertext");
+            byte[] nonce = (byte[]) row.get("webhook_secret_nonce");
+            Integer keyVersion = (Integer) row.get("webhook_key_version");
+            if (ciphertext == null || nonce == null || keyVersion == null) {
+                throw validation("Webhook secret must be configured before testing",
+                        SECRET_FIELD_OWNER);
+            }
+            return new TestTarget((String) row.get("webhook_url"), ciphertext, nonce, keyVersion);
+        });
+        if (target == null) {
+            throw validation("Webhook is not configured", "webhook");
+        }
+        Optional<String> secret = cipher.decrypt(botId, target.keyVersion(),
+                target.ciphertext(), target.nonce());
+        if (secret.isEmpty()) {
+            return new WebhookTestResultDto(false, 0, "SECRET_UNAVAILABLE", 0L, Instant.now());
+        }
+        long epochSeconds = Instant.now().getEpochSecond();
+        String timestamp = Long.toString(epochSeconds);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("event", "ping");
+        payload.put("bot_id", botId.toString());
+        payload.put("timestamp", epochSeconds);
+        byte[] body;
+        try {
+            body = BotOwnerDtos.strictMapper().writeValueAsBytes(payload);
+        } catch (JsonProcessingException ex) {
+            throw new IllegalStateException("Failed to serialize webhook ping payload", ex);
+        }
+        String signature = PinnedWebhookTransport.computeSignature(secret.get(), timestamp, body);
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put(PinnedWebhookTransport.EVENT_HEADER, "ping");
+        headers.put(PinnedWebhookTransport.BOT_ID_HEADER, botId.toString());
+        headers.put(PinnedWebhookTransport.DELIVERY_HEADER, UUID.randomUUID().toString());
+        headers.put(PinnedWebhookTransport.ATTEMPT_HEADER, "1");
+        headers.put(PinnedWebhookTransport.TIMESTAMP_HEADER, timestamp);
+        headers.put(PinnedWebhookTransport.SIGNATURE_HEADER, signature);
+        PinnedWebhookTransport.DeliveryOutcome outcome =
+                transport.deliver(target.url(), secret.get(), body, headers, () -> false);
+        return new WebhookTestResultDto(
+                outcome.success(),
+                outcome.statusCode(),
+                outcome.success() ? null : outcome.errorCode(),
+                outcome.durationMs(),
+                Instant.now());
     }
 
     // -------------------------------------------------------------- Bot API
@@ -220,6 +327,7 @@ public class BotWebhookService {
         }
         deliveries.bumpDeliveryGeneration(botId);
         tokens.fenceDeliveryLeases(botId);
+        updates.resetBackoff(botId);
         if (dropPendingUpdates) {
             updates.dropPending(botId, DROP_REASON_CONFIG);
         }
@@ -230,6 +338,7 @@ public class BotWebhookService {
         deliveries.clearWebhookConfig(botId);
         deliveries.bumpDeliveryGeneration(botId);
         tokens.fenceDeliveryLeases(botId);
+        updates.resetBackoff(botId);
         if (dropPendingUpdates) {
             updates.dropPending(botId, DROP_REASON_DELETED);
         }

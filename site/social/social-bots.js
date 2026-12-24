@@ -124,22 +124,34 @@ const COPY = {
     deliverySecretActionLabel: 'Thao tác với webhook secret',
     deliverySecretKeep: 'Giữ secret hiện tại',
     deliverySecretReplace: 'Đặt secret mới',
-    deliverySecretClear: 'Xóa secret',
+    deliverySecretClear: 'Xóa secret (tạm dừng)',
     deliverySecretInputLabel: 'Webhook secret mới',
     deliverySecretInputPlaceholder: '1–256 ký tự: chữ, số, _ hoặc -',
     deliveryDropPending: 'Bỏ qua các cập nhật đang chờ',
     deliverySaveWebhook: 'Lưu webhook',
     deliveryRemoveWebhook: 'Gỡ webhook (về Polling)',
+    deliveryTestWebhook: 'Kiểm tra webhook',
+    deliveryTestingWebhook: 'Đang kiểm tra…',
+    deliveryTestOk: 'Kết nối thành công (HTTP {status} · {ms} ms)',
+    deliveryTestFail: 'Không thể kết nối tới webhook ({detail})',
+    deliveryTestFailStatus: 'HTTP {status} · {detail} · {ms} ms',
+    deliveryTestNote: 'Gửi sự kiện ping có chữ ký HMAC-SHA256 mà không ảnh hưởng hàng đợi hay trạng thái giao tin.',
+    deliveryGeneration: 'Thế hệ cấu hình',
+    deliveryPausedNoSecret: 'Webhook đang tạm dừng vì chưa có secret. Hãy đặt secret mới để tiếp tục nhận cập nhật, hoặc chuyển về Polling. Các cập nhật đang chờ vẫn được giữ lại.',
     deliverySaved: 'Đã lưu cấu hình nhận lệnh.',
-    deliveryClearSecretConfirmTitle: 'Xóa webhook secret?',
-    deliveryClearSecretConfirmBody: 'Máy chủ nhận webhook của bạn sẽ không còn nhận được header xác thực secret nữa.',
+    deliveryClearSecretConfirmTitle: 'Xóa webhook secret và tạm dừng?',
+    deliveryClearSecretConfirmBody: 'Bot vẫn ở chế độ Webhook nhưng hệ thống sẽ ngừng gửi yêu cầu (fail-closed) và giữ nguyên các cập nhật đang chờ cho đến khi bạn đặt secret mới hoặc chuyển về Polling.',
     deliveryDropPendingConfirmTitle: 'Bỏ qua cập nhật đang chờ?',
     deliveryDropPendingConfirmBody: 'Các cập nhật chưa giao sẽ bị xóa và không thể khôi phục.',
     deliveryRemoveWebhookConfirmTitle: 'Gỡ webhook và quay về Polling?',
     deliveryRemoveWebhookConfirmBody: 'Bot sẽ chuyển sang chế độ Polling và ngừng nhận yêu cầu đẩy qua HTTPS.',
+    deliveryRemoveWebhookDropConfirmBody: 'Bot sẽ chuyển sang chế độ Polling, ngừng nhận yêu cầu đẩy qua HTTPS và XÓA toàn bộ cập nhật đang chờ.',
+    botDeletedSuccess: 'Đã xóa bot thành công.',
+    adminDisabledBanner: 'Bot đã bị quản trị viên tạm khóa và không thể tự bật lại.',
+    adminDisabledReason: 'Lý do: {reason}',
     errValidation: 'Vui lòng kiểm tra lại các trường được đánh dấu.',
     errUsername: 'Tên người dùng phải dài 5–32 ký tự, chỉ gồm a–z, 0–9, _, bắt đầu bằng chữ cái và kết thúc bằng "bot".',
-    errName: 'Tên bot phải từ 1 đến 60 ký tự.',
+    errName: 'Tên bot phải từ 1 đến 60 ký tự và không chỉ gồm khoảng trắng.',
     errDescription: 'Mô tả tối đa 512 ký tự.',
     errUsernameTaken: 'Tên người dùng này đã được dùng. Hãy chọn tên khác.',
     errQuota: 'Bạn đã đạt giới hạn tối đa 20 bot cho mỗi tài khoản.',
@@ -148,15 +160,37 @@ const COPY = {
     errCommandDesc: 'Mô tả lệnh phải từ 1 đến 256 ký tự.',
     errCommandSuffix: 'Tham số gợi ý tối đa 128 ký tự.',
     errCommandLimit: 'Tối đa 100 lệnh cho mỗi bot.',
-    errWebhookUrl: 'Webhook URL phải là địa chỉ HTTPS công khai hợp lệ.',
+    errWebhookUrl: 'Webhook URL phải là địa chỉ HTTPS công khai hợp lệ (cổng 443/8443, không query/fragment/IP).',
+    errWebhookUrlTooLong: 'Webhook URL tối đa 2048 ký tự.',
+    errWebhookUrlScheme: 'Webhook URL bắt buộc dùng giao thức HTTPS.',
+    errWebhookUrlUserinfo: 'Webhook URL không được chứa tên đăng nhập hoặc mật khẩu.',
+    errWebhookUrlQuery: 'Webhook URL không được chứa tham số query (?...).',
+    errWebhookUrlFragment: 'Webhook URL không được chứa dấu #fragment.',
+    errWebhookUrlPort: 'Chỉ cho phép cổng 443 hoặc 8443 cho webhook URL.',
+    errWebhookUrlPrivate: 'Webhook URL phải trỏ tới tên miền công khai (không dùng IP, localhost hoặc mạng nội bộ).',
+    errWebhookDns: 'Không phân giải được DNS cho tên miền webhook.',
     errWebhookSecret: 'Secret chỉ gồm 1–256 ký tự: chữ cái, số, "_" hoặc "-".',
     errWebhookConflict: 'Cấu hình nhận lệnh đã thay đổi. Hãy làm mới trạng thái rồi thử lại.',
+    errWebhookKeyMissing: 'Máy chủ chưa cấu hình khóa mã hóa webhook. Bạn vẫn có thể dùng chế độ Polling.',
     errWebhookUnavailable: 'Dịch vụ cấu hình webhook tạm thời không khả dụng. Vui lòng thử lại sau.',
+    errRateLimited: 'Bạn thao tác quá nhanh. Vui lòng chờ một lát rồi thử lại.',
+    errPayloadTooLarge: 'Dữ liệu gửi lên vượt quá dung lượng cho phép.',
+    errIdempotencyConflict: 'Khóa yêu cầu bị xung đột. Hãy làm mới trang và thử lại.',
+    errTokenAlreadyIssued: 'Token cho yêu cầu này đã được cấp trước đó và không thể hiển thị lại. Hãy vào Hồ sơ để đổi token mới.',
     errBotUnavailable: 'Bot này hiện không khả dụng hoặc đã bị tạm khóa bởi quản trị viên.',
     errSaveFailed: 'Không lưu được thay đổi. Kiểm tra kết nối rồi thử lại.',
     errCreateUncertain: 'Yêu cầu có thể đã hoàn tất nhưng chưa nhận được phản hồi token. Hãy làm mới danh sách để kiểm tra — nếu bot đã được tạo, hãy vào Hồ sơ để đổi token mới.',
     errRotateUncertain: 'Yêu cầu đổi token có thể đã hoàn tất nhưng chưa nhận được token mới. Hãy làm mới thông tin bot rồi thử lại nếu cần.',
     errTokenLost: 'Token này không thể hiển thị lại. Hãy đổi token để tạo mã mới.',
+    lastErrDns: 'Không phân giải được tên miền (DNS)',
+    lastErrTls: 'Lỗi xác thực chứng chỉ TLS/SSL',
+    lastErrTimeout: 'Hết thời gian phản hồi từ máy chủ bot',
+    lastErrRedirect: 'Máy chủ bot chuyển hướng (redirect không được phép)',
+    lastErrRateLimit: 'Máy chủ bot trả về 429 (giới hạn tốc độ)',
+    lastErrNonPublic: 'Tên miền trỏ về địa chỉ IP không công khai',
+    lastErrHttp: 'Máy chủ bot trả về lỗi HTTP không phải 2xx',
+    lastErrSecret: 'Không giải mã được webhook secret trên máy chủ',
+    lastErrConnect: 'Không thể kết nối TCP tới máy chủ bot',
   },
   en: {
     dialogTitle: 'My bots',
@@ -268,22 +302,34 @@ const COPY = {
     deliverySecretActionLabel: 'Webhook secret action',
     deliverySecretKeep: 'Keep current secret',
     deliverySecretReplace: 'Set new secret',
-    deliverySecretClear: 'Clear secret',
+    deliverySecretClear: 'Clear secret (pause)',
     deliverySecretInputLabel: 'New webhook secret',
     deliverySecretInputPlaceholder: '1–256 chars: letters, digits, _ or -',
     deliveryDropPending: 'Drop pending updates',
     deliverySaveWebhook: 'Save webhook',
     deliveryRemoveWebhook: 'Remove webhook (use Polling)',
+    deliveryTestWebhook: 'Test webhook',
+    deliveryTestingWebhook: 'Testing…',
+    deliveryTestOk: 'Reachable (HTTP {status} · {ms} ms)',
+    deliveryTestFail: 'Webhook could not be reached ({detail})',
+    deliveryTestFailStatus: 'HTTP {status} · {detail} · {ms} ms',
+    deliveryTestNote: 'Sends a signed HMAC-SHA256 ping event without changing the queue or delivery status.',
+    deliveryGeneration: 'Config generation',
+    deliveryPausedNoSecret: 'Webhook delivery is paused because no secret is configured. Set a new secret to resume, or switch back to Polling. Pending updates remain queued.',
     deliverySaved: 'Delivery settings saved.',
-    deliveryClearSecretConfirmTitle: 'Clear webhook secret?',
-    deliveryClearSecretConfirmBody: 'Your webhook receiver will no longer receive the authentication secret header.',
+    deliveryClearSecretConfirmTitle: 'Clear webhook secret and pause?',
+    deliveryClearSecretConfirmBody: 'The bot stays in Webhook mode, but delivery pauses (fail-closed) and pending updates remain queued until you set a new secret or switch back to Polling.',
     deliveryDropPendingConfirmTitle: 'Drop pending updates?',
     deliveryDropPendingConfirmBody: 'Queued updates will be deleted and cannot be recovered.',
     deliveryRemoveWebhookConfirmTitle: 'Remove webhook and switch to Polling?',
     deliveryRemoveWebhookConfirmBody: 'The bot will switch to Polling and stop receiving HTTPS push deliveries.',
+    deliveryRemoveWebhookDropConfirmBody: 'The bot will switch to Polling, stop receiving HTTPS push deliveries, and DELETE all pending updates.',
+    botDeletedSuccess: 'Bot deleted.',
+    adminDisabledBanner: 'This bot was disabled by an administrator and cannot be re-enabled by the owner.',
+    adminDisabledReason: 'Reason: {reason}',
     errValidation: 'Please check the highlighted fields and try again.',
     errUsername: 'Username must be 5–32 chars (a–z, 0–9, _), start with a letter, and end with "bot".',
-    errName: 'Bot name must be 1 to 60 characters.',
+    errName: 'Bot name must be 1 to 60 characters and cannot be blank.',
     errDescription: 'Description must be at most 512 characters.',
     errUsernameTaken: 'This username is already taken. Choose another one.',
     errQuota: 'You can own up to 20 bots per account.',
@@ -292,15 +338,37 @@ const COPY = {
     errCommandDesc: 'Command description must be 1 to 256 characters.',
     errCommandSuffix: 'Usage hint must be at most 128 characters.',
     errCommandLimit: 'Up to 100 commands per bot.',
-    errWebhookUrl: 'Webhook URL must be a valid public HTTPS address.',
+    errWebhookUrl: 'Webhook URL must be a valid public HTTPS address (port 443/8443, no query/fragment/IP).',
+    errWebhookUrlTooLong: 'Webhook URL must be at most 2048 characters.',
+    errWebhookUrlScheme: 'Webhook URL must use HTTPS.',
+    errWebhookUrlUserinfo: 'Webhook URL must not include embedded credentials.',
+    errWebhookUrlQuery: 'Webhook URL must not contain a query string (?...).',
+    errWebhookUrlFragment: 'Webhook URL must not contain a #fragment.',
+    errWebhookUrlPort: 'Only ports 443 and 8443 are allowed for webhooks.',
+    errWebhookUrlPrivate: 'Webhook URL must use a public domain (IP literals, localhost, and private domains are blocked).',
+    errWebhookDns: 'Could not resolve DNS for the webhook hostname.',
     errWebhookSecret: 'Secret must be 1–256 chars: letters, digits, "_" or "-".',
     errWebhookConflict: 'Delivery settings changed. Refresh status and try again.',
+    errWebhookKeyMissing: 'Webhook encryption is not configured on this server. You can continue using Polling.',
     errWebhookUnavailable: 'Webhook setup is temporarily unavailable. Please try again later.',
+    errRateLimited: 'Too many requests. Please wait a moment and try again.',
+    errPayloadTooLarge: 'Request payload is too large.',
+    errIdempotencyConflict: 'Idempotency key conflict. Refresh and try again.',
+    errTokenAlreadyIssued: 'A token was already issued for this request and cannot be shown again. Rotate the token in Profile.',
     errBotUnavailable: 'This bot is unavailable or disabled by an administrator.',
     errSaveFailed: 'Could not save changes. Check your connection and try again.',
     errCreateUncertain: 'The request may have completed without returning the token. Refresh the list to check — if the bot appears, open Profile to rotate its token.',
     errRotateUncertain: 'Token rotation may have completed without returning the new token. Refresh the bot details and rotate again if needed.',
     errTokenLost: 'This token cannot be shown again. Rotate the token to issue a new one.',
+    lastErrDns: 'DNS lookup failed',
+    lastErrTls: 'TLS/SSL certificate verification failed',
+    lastErrTimeout: 'Bot receiver timed out',
+    lastErrRedirect: 'Receiver redirected (redirects are blocked)',
+    lastErrRateLimit: 'Receiver returned HTTP 429 (rate limited)',
+    lastErrNonPublic: 'Hostname resolved to a non-public address',
+    lastErrHttp: 'Receiver returned a non-2xx HTTP status',
+    lastErrSecret: 'Could not decrypt webhook secret on server',
+    lastErrConnect: 'Could not establish TCP connection to receiver',
   },
 };
 
@@ -319,8 +387,14 @@ export function isValidBotUsername(username) {
     && USERNAME_PATTERN.test(username);
 }
 
+const RESERVED_WEBHOOK_SUFFIXES = [
+  'localhost', 'local', 'internal', 'invalid', 'test', 'example', 'home.arpa', 'onion',
+];
+const NUMERIC_WEBHOOK_HOST = /^[0-9.]+$/;
+const HEX_WEBHOOK_LABEL = /^0x[0-9a-f]+$/i;
+
 export function isValidBotDisplayName(displayName) {
-  if (typeof displayName !== 'string' || containsNul(displayName)) return false;
+  if (typeof displayName !== 'string' || containsNul(displayName) || !displayName.trim()) return false;
   const len = codePointCount(displayName);
   return len >= 1 && len <= MAX_DISPLAY_NAME_LENGTH;
 }
@@ -338,7 +412,8 @@ export function isValidWebhookSecret(secret) {
 export function isValidWebhookUrl(raw) {
   if (typeof raw !== 'string') return false;
   const trimmed = raw.trim();
-  if (!trimmed || /\s/.test(trimmed)) return false;
+  if (!trimmed || trimmed.length > 2048 || /[\s\x00-\x1f\x7f]/.test(trimmed)) return false;
+  if (trimmed.includes('?') || trimmed.includes('#')) return false;
   let parsed;
   try {
     parsed = new URL(trimmed);
@@ -346,7 +421,16 @@ export function isValidWebhookUrl(raw) {
     return false;
   }
   if (parsed.protocol !== 'https:' || !parsed.hostname) return false;
-  if (parsed.username || parsed.password) return false;
+  if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+  if (parsed.port && parsed.port !== '443' && parsed.port !== '8443') return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.$/, '');
+  if (!host || !host.includes('.') || host.includes('[') || host.includes(':')) return false;
+  if (NUMERIC_WEBHOOK_HOST.test(host)) return false;
+  const labels = host.split('.');
+  if (labels.some((label) => !label || HEX_WEBHOOK_LABEL.test(label))) return false;
+  if (RESERVED_WEBHOOK_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) {
+    return false;
+  }
   return true;
 }
 
@@ -490,6 +574,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   let nextCursor = null;
   let listLoading = false;
   let listError = '';
+  let listMessage = { key: '', kind: '', vars: {} };
 
   // Create state
   let createForm = { username: '', displayName: '', description: '' };
@@ -510,6 +595,9 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   let commandsLimitError = false;
   let deliveryData = null;
   let deliveryLoading = false;
+  let webhookTesting = false;
+  let webhookTestResult = null;
+  let deliverySecretRevealed = false;
   let deliveryDraft = { url: '', secretAction: 'KEEP', secretToken: '', dropPendingUpdates: false };
   let deliveryErrors = {};
   let manageMessage = { key: '', kind: '', vars: {} };
@@ -540,6 +628,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   function clearSecrets() {
     tokenReceipt = null;
     deliveryDraft.secretToken = '';
+    deliverySecretRevealed = false;
     const secretInputs = root.querySelectorAll?.('input[data-secret-input="true"]') || [];
     for (const input of secretInputs) input.value = '';
     const tokenInputs = root.querySelectorAll?.('input[data-token-input="true"]') || [];
@@ -555,6 +644,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     nextCursor = null;
     listLoading = false;
     listError = '';
+    listMessage = { key: '', kind: '', vars: {} };
     createForm = { username: '', displayName: '', description: '' };
     createErrors = {};
     createMessage = { key: '', kind: '' };
@@ -571,6 +661,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     commandsLimitError = false;
     deliveryData = null;
     deliveryLoading = false;
+    webhookTesting = false;
+    webhookTestResult = null;
     deliveryDraft = { url: '', secretAction: 'KEEP', secretToken: '', dropPendingUpdates: false };
     deliveryErrors = {};
     manageMessage = { key: '', kind: '', vars: {} };
@@ -594,6 +686,49 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     return false;
   }
 
+  function mapDestinationReasonKey(reason) {
+    switch (reason) {
+      case 'URL_TOO_LONG': return 'errWebhookUrlTooLong';
+      case 'INVALID_SCHEME': return 'errWebhookUrlScheme';
+      case 'USERINFO_NOT_ALLOWED': return 'errWebhookUrlUserinfo';
+      case 'QUERY_NOT_ALLOWED': return 'errWebhookUrlQuery';
+      case 'FRAGMENT_NOT_ALLOWED': return 'errWebhookUrlFragment';
+      case 'INVALID_PORT': return 'errWebhookUrlPort';
+      case 'IP_NOT_ALLOWED':
+      case 'LOCAL_HOST_NOT_ALLOWED':
+      case 'NON_PUBLIC_ADDRESS':
+        return 'errWebhookUrlPrivate';
+      case 'DNS_FAILED':
+      case 'DNS_TIMEOUT':
+      case 'DNS_CAPACITY':
+      case 'DNS_ANSWER_LIMIT':
+        return 'errWebhookDns';
+      default:
+        return 'errWebhookUrl';
+    }
+  }
+
+  function describeDeliveryErrorCode(code) {
+    const raw = String(code || '').toUpperCase();
+    if (!raw) return '';
+    if (raw === 'DNS_FAILED' || raw === 'DNS_TIMEOUT' || raw === 'DNS_CAPACITY' || raw === 'DNS_ANSWER_LIMIT') {
+      return t('lastErrDns');
+    }
+    if (raw === 'TLS_FAILED') return t('lastErrTls');
+    if (raw === 'TIMEOUT') return t('lastErrTimeout');
+    if (raw === 'REDIRECT_BLOCKED') return t('lastErrRedirect');
+    if (raw === 'RATE_LIMITED') return t('lastErrRateLimit');
+    if (raw === 'NON_PUBLIC_ADDRESS' || raw === 'IP_NOT_ALLOWED' || raw === 'LOCAL_HOST_NOT_ALLOWED') {
+      return t('lastErrNonPublic');
+    }
+    if (raw === 'HTTP_ERROR' || raw.startsWith('HTTP_')) return t('lastErrHttp');
+    if (raw === 'SECRET_UNAVAILABLE') return t('lastErrSecret');
+    if (raw === 'CONNECT_FAILED' || raw === 'CONNECTION_FAILED' || raw === 'NETWORK_ERROR') {
+      return t('lastErrConnect');
+    }
+    return raw;
+  }
+
   function mapOwnerError(error, fallbackKey = 'errSaveFailed') {
     const code = errorCodeOf(error);
     const field = errorFieldOf(error);
@@ -601,8 +736,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (code === 'BOT_USERNAME_TAKEN') return { key: 'errUsernameTaken', field: 'username' };
     if (code === 'BOT_UNAVAILABLE') return { key: 'errBotUnavailable' };
     if (code === 'BOT_NOT_FOUND') return { key: 'detailError' };
-    if (code === 'WEBHOOK_DELIVERY_CONFLICT' || error?.status === 409) {
-      return { key: code === 'BOT_USERNAME_TAKEN' ? 'errUsernameTaken' : 'errWebhookConflict' };
+    if (code === 'BOT_WEBHOOK_KEY_MISSING') return { key: 'errWebhookKeyMissing' };
+    if (code === 'BOT_IDEMPOTENCY_CONFLICT') return { key: 'errIdempotencyConflict' };
+    if (code === 'TOKEN_ALREADY_ISSUED') return { key: 'errTokenAlreadyIssued' };
+    if (code === 'RATE_LIMITED' || error?.status === 429) return { key: 'errRateLimited' };
+    if (code === 'PAYLOAD_TOO_LARGE' || error?.status === 413) return { key: 'errPayloadTooLarge' };
+    if (code === 'BOT_DELIVERY_CHANGED' || code === 'BOT_WEBHOOK_ACTIVE' || code === 'BOT_POLL_CONFLICT' || error?.status === 409) {
+      return { key: 'errWebhookConflict' };
     }
     if (error?.status === 503) return { key: 'errWebhookUnavailable' };
     if (reason === 'quota') return { key: 'errQuota' };
@@ -610,7 +750,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       if (field === 'username') return { key: 'errUsername', field: 'username' };
       if (field === 'displayName') return { key: 'errName', field: 'displayName' };
       if (field === 'description') return { key: 'errDescription', field: 'description' };
-      if (field === 'url') return { key: 'errWebhookUrl', field: 'url' };
+      if (field === 'url') return { key: mapDestinationReasonKey(reason), field: 'url' };
       if (field === 'secretToken') return { key: 'errWebhookSecret', field: 'secretToken' };
       return { key: 'errValidation', field };
     }
@@ -661,9 +801,21 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     syncDeliveryFromDto(bot?.delivery || null);
   }
 
-  function syncDeliveryFromDto(delivery) {
+  function syncDeliveryFromDto(delivery, { preserveDraft = false } = {}) {
     deliveryData = delivery;
     const configured = Boolean(delivery?.secretConfigured);
+    const hasUrl = Boolean(delivery?.url);
+    if (preserveDraft) {
+      const nextAction = !configured && deliveryDraft.secretAction !== 'REPLACE'
+        ? 'REPLACE'
+        : (deliveryDraft.secretAction || (hasUrl && configured ? 'KEEP' : 'REPLACE'));
+      deliveryDraft = {
+        ...deliveryDraft,
+        url: deliveryDraft.url || delivery?.url || '',
+        secretAction: nextAction,
+      };
+      return;
+    }
     deliveryDraft = {
       url: delivery?.url || '',
       secretAction: configured ? 'KEEP' : 'REPLACE',
@@ -672,6 +824,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     };
     deliveryErrors = {};
     deliveryDirty = false;
+    webhookTestResult = null;
   }
 
   async function loadList(reset = true) {
@@ -691,7 +844,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       const items = Array.isArray(page?.items) ? page.items : [];
       bots = reset ? items : [...bots, ...items.filter((b) => !bots.some((prev) => prev.id === b.id))];
       nextCursor = page?.nextCursor || null;
-      if (createUncertain && !reset) createUncertain = false;
+      if (createUncertain && reset) createUncertain = false;
     } catch (error) {
       if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
       if (handleSessionError(error, epoch)) return;
@@ -760,8 +913,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       selectedBot = { ...selectedBot, delivery: dto };
       upsertBotInList(selectedBot);
-      if (deliveryDirty) deliveryData = dto;
-      else syncDeliveryFromDto(dto);
+      syncDeliveryFromDto(dto, { preserveDraft: deliveryDirty });
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
@@ -1005,6 +1157,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       commandsDirty = false;
       deliveryDirty = false;
       manageMessage = { key: '', kind: '', vars: {} };
+      listMessage = { key: 'botDeletedSuccess', kind: 'success', vars: {} };
       pendingFocusKey = 'create-open';
     } catch (error) {
       if (epoch !== sessionEpoch) return;
@@ -1183,6 +1336,30 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     }
   }
 
+  async function executeTestWebhook() {
+    if (!user || !selectedBot || webhookTesting || mutationPending) return;
+    const epoch = sessionEpoch;
+    const botId = selectedBot.id;
+    webhookTesting = true;
+    webhookTestResult = null;
+    manageMessage = { key: '', kind: '', vars: {} };
+    render();
+    try {
+      const result = await client.testMyBotWebhook(botId);
+      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      webhookTestResult = result;
+    } catch (error) {
+      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      if (handleSessionError(error, epoch)) return;
+      manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
+    } finally {
+      if (epoch === sessionEpoch && selectedBot?.id === botId) {
+        webhookTesting = false;
+        render();
+      }
+    }
+  }
+
   async function copyTokenReceipt() {
     if (!tokenReceipt?.token) return;
     const receipt = tokenReceipt;
@@ -1334,7 +1511,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         },
       },
       dropPending: { title: 'deliveryDropPendingConfirmTitle', body: 'deliveryDropPendingConfirmBody', danger: true, run: () => void saveWebhookNow() },
-      removeWebhook: { title: 'deliveryRemoveWebhookConfirmTitle', body: 'deliveryRemoveWebhookConfirmBody', danger: true, run: () => void executeRemoveWebhook() },
+      removeWebhook: {
+        title: 'deliveryRemoveWebhookConfirmTitle',
+        body: deliveryDraft.dropPendingUpdates
+          ? 'deliveryRemoveWebhookDropConfirmBody'
+          : 'deliveryRemoveWebhookConfirmBody',
+        danger: true,
+        run: () => void executeRemoveWebhook(),
+      },
     };
     const cfg = map[pendingConfirm.type];
     if (!cfg) return null;
@@ -1392,6 +1576,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     ));
 
     const body = h('div', 'bots-body');
+    const listBanner = renderStatusBanner(listMessage);
+    if (listBanner) body.append(listBanner);
     const metaRow = h('div', 'bots-list-meta');
     metaRow.append(renderBotBadge(t('quota', { count: bots.length, limit: MAX_BOTS_PER_OWNER }), 'accent'));
     const refreshBtn = h('button', 'bots-link-btn');
@@ -1650,6 +1836,16 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     form.noValidate = true;
     form.addEventListener('submit', (event) => void submitProfile(event));
 
+    if (bot.adminDisabled) {
+      const warn = h('div', 'bots-banner is-warn');
+      warn.setAttribute('role', 'alert');
+      warn.append(h('strong', '', t('adminDisabledBanner')));
+      if (bot.adminDisabledReason) {
+        warn.append(h('p', 'bots-banner-detail', t('adminDisabledReason', { reason: bot.adminDisabledReason })));
+      }
+      container.append(warn);
+    }
+
     // Name
     const nGroup = h('div', 'bots-field');
     const nLabelRow = h('div', 'bots-label-row');
@@ -1663,13 +1859,20 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     nInput.maxLength = 80;
     nInput.value = profileDraft.displayName;
     nInput.disabled = mutationPending;
+    if (profileErrors.displayName) nInput.setAttribute('aria-invalid', 'true');
+    const nErr = profileErrors.displayName ? h('p', 'bots-field-error', t(profileErrors.displayName)) : null;
     nInput.addEventListener('input', () => {
       profileDraft.displayName = nInput.value;
       profileDirty = true;
       nCount.textContent = `${codePointCount(profileDraft.displayName)}/${MAX_DISPLAY_NAME_LENGTH}`;
+      if (profileErrors.displayName) {
+        delete profileErrors.displayName;
+        nInput.removeAttribute('aria-invalid');
+        nErr?.remove?.();
+      }
     });
     nGroup.append(nLabelRow, nInput);
-    if (profileErrors.displayName) nGroup.append(h('p', 'bots-field-error', t(profileErrors.displayName)));
+    if (nErr) nGroup.append(nErr);
     form.append(nGroup);
 
     // Description
@@ -1685,13 +1888,20 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     dInput.maxLength = 600;
     dInput.value = profileDraft.description;
     dInput.disabled = mutationPending;
+    if (profileErrors.description) dInput.setAttribute('aria-invalid', 'true');
+    const dErr = profileErrors.description ? h('p', 'bots-field-error', t(profileErrors.description)) : null;
     dInput.addEventListener('input', () => {
       profileDraft.description = dInput.value;
       profileDirty = true;
       dCount.textContent = `${codePointCount(profileDraft.description)}/${MAX_DESCRIPTION_LENGTH}`;
+      if (profileErrors.description) {
+        delete profileErrors.description;
+        dInput.removeAttribute('aria-invalid');
+        dErr?.remove?.();
+      }
     });
     dGroup.append(dLabelRow, dInput);
-    if (profileErrors.description) dGroup.append(h('p', 'bots-field-error', t(profileErrors.description)));
+    if (dErr) dGroup.append(dErr);
     form.append(dGroup);
 
     // Enabled switch
@@ -1701,7 +1911,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const toggle = h('input', 'bots-switch');
     toggle.type = 'checkbox';
     toggle.checked = Boolean(profileDraft.enabled);
-    toggle.disabled = mutationPending;
+    toggle.disabled = mutationPending || Boolean(bot.adminDisabled);
     toggle.addEventListener('change', () => {
       profileDraft.enabled = toggle.checked;
       profileDirty = true;
@@ -1842,9 +2052,15 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         cmdInput.disabled = mutationPending;
         cmdInput.setAttribute('aria-label', `${t('commandFieldName')} ${idx + 1}`);
         if (rowErr.command) cmdInput.setAttribute('aria-invalid', 'true');
+        const cmdErrEl = rowErr.command ? h('p', 'bots-field-error', t(rowErr.command)) : null;
         cmdInput.addEventListener('input', () => {
           row.command = cmdInput.value;
           commandsDirty = true;
+          if (rowErr.command) {
+            delete rowErr.command;
+            cmdInput.removeAttribute('aria-invalid');
+            cmdErrEl?.remove?.();
+          }
         });
         cmdWrap.append(cmdInput);
 
@@ -1863,7 +2079,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         });
         head.append(cmdWrap, removeBtn);
         card.append(head);
-        if (rowErr.command) card.append(h('p', 'bots-field-error', t(rowErr.command)));
+        if (cmdErrEl) card.append(cmdErrEl);
 
         const descInput = h('input', 'text-input');
         descInput.type = 'text';
@@ -1873,12 +2089,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         descInput.disabled = mutationPending;
         descInput.setAttribute('aria-label', `${t('commandFieldDesc')} ${idx + 1}`);
         if (rowErr.description) descInput.setAttribute('aria-invalid', 'true');
+        const descErrEl = rowErr.description ? h('p', 'bots-field-error', t(rowErr.description)) : null;
         descInput.addEventListener('input', () => {
           row.description = descInput.value;
           commandsDirty = true;
+          if (rowErr.description) {
+            delete rowErr.description;
+            descInput.removeAttribute('aria-invalid');
+            descErrEl?.remove?.();
+          }
         });
         card.append(descInput);
-        if (rowErr.description) card.append(h('p', 'bots-field-error', t(rowErr.description)));
+        if (descErrEl) card.append(descErrEl);
 
         const suffixInput = h('input', 'text-input');
         suffixInput.type = 'text';
@@ -1888,12 +2110,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         suffixInput.disabled = mutationPending;
         suffixInput.setAttribute('aria-label', `${t('commandFieldSuffix')} ${idx + 1}`);
         if (rowErr.usageSuffix) suffixInput.setAttribute('aria-invalid', 'true');
+        const suffixErrEl = rowErr.usageSuffix ? h('p', 'bots-field-error', t(rowErr.usageSuffix)) : null;
         suffixInput.addEventListener('input', () => {
           row.usageSuffix = suffixInput.value;
           commandsDirty = true;
+          if (rowErr.usageSuffix) {
+            delete rowErr.usageSuffix;
+            suffixInput.removeAttribute('aria-invalid');
+            suffixErrEl?.remove?.();
+          }
         });
         card.append(suffixInput);
-        if (rowErr.usageSuffix) card.append(h('p', 'bots-field-error', t(rowErr.usageSuffix)));
+        if (suffixErrEl) card.append(suffixErrEl);
 
         list.append(card);
       });
@@ -1918,6 +2146,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     // First-time webhook setup requires a secret, so KEEP/CLEAR are only offered
     // when one is already configured (the server rejects them otherwise).
     const secretAction = secretConfigured ? deliveryDraft.secretAction : 'REPLACE';
+    const isPausedNoSecret = isWebhook && !secretConfigured;
+
+    if (isPausedNoSecret) {
+      const warn = h('p', 'bots-banner is-warn', t('deliveryPausedNoSecret'));
+      warn.setAttribute('role', 'alert');
+      container.append(warn);
+    }
 
     const statusCard = h('section', 'bots-section-card');
     const statusHead = h('div', 'bots-section-head');
@@ -1934,14 +2169,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     statusHead.append(refreshBtn);
     statusCard.append(statusHead);
 
+    const lastErrText = info.lastErrorAt
+      ? `${formatTimestamp(info.lastErrorAt)}${info.lastErrorCode ? ` — ${describeDeliveryErrorCode(info.lastErrorCode)} (${info.lastErrorCode})` : ''}`
+      : t('deliveryNotYet');
     const grid = h('dl', 'bots-stat-grid');
     const stats = [
       ['deliveryMode', t(isWebhook ? 'modeWebhook' : 'modePolling')],
       ['deliveryPending', String(info.pendingUpdateCount ?? 0)],
       ['deliveryInFlight', String(info.inFlightCount ?? 0)],
       ['deliverySecret', t(info.secretConfigured ? 'deliverySecretConfigured' : 'deliverySecretNone')],
+      ['deliveryGeneration', `#${info.generation ?? 0}`],
       ['deliveryLastSuccess', formatTimestamp(info.lastSuccessAt)],
-      ['deliveryLastError', info.lastErrorAt ? `${formatTimestamp(info.lastErrorAt)}${info.lastErrorCode ? ` (${info.lastErrorCode})` : ''}` : t('deliveryNotYet')],
+      ['deliveryLastError', lastErrText],
       ['deliveryNextRetry', formatTimestamp(info.nextRetryAt)],
     ];
     for (const [labelKey, val] of stats) {
@@ -1950,6 +2189,31 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       grid.append(item);
     }
     statusCard.append(grid);
+
+    if (isWebhook && info.secretConfigured && !selectedBot?.adminDisabled) {
+      const testRow = h('div', 'bots-test-row');
+      const testBtn = h('button', 'button button-secondary bots-btn-sm', t(webhookTesting ? 'deliveryTestingWebhook' : 'deliveryTestWebhook'));
+      testBtn.type = 'button';
+      testBtn.id = 'bots-webhook-test-btn';
+      testBtn.disabled = webhookTesting || mutationPending;
+      testBtn.addEventListener('click', () => void executeTestWebhook());
+      testRow.append(testBtn, h('span', 'bots-helper', t('deliveryTestNote')));
+      statusCard.append(testRow);
+    }
+
+    if (webhookTestResult) {
+      const ok = Boolean(webhookTestResult.reachable);
+      const ms = webhookTestResult.durationMs ?? 0;
+      const detail = describeDeliveryErrorCode(webhookTestResult.errorCode) || 'ERROR';
+      const label = ok
+        ? t('deliveryTestOk', { status: webhookTestResult.statusCode, ms })
+        : (webhookTestResult.statusCode
+            ? t('deliveryTestFailStatus', { status: webhookTestResult.statusCode, detail, ms })
+            : t('deliveryTestFail', { detail }));
+      const card = h('p', `bots-test-result ${ok ? 'is-ok' : 'is-fail'}`, label);
+      card.setAttribute('role', ok ? 'status' : 'alert');
+      statusCard.append(card);
+    }
     container.append(statusCard);
 
     const form = h('form', 'bots-form');
@@ -1968,12 +2232,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     urlInput.value = deliveryDraft.url;
     urlInput.disabled = mutationPending;
     if (deliveryErrors.url) urlInput.setAttribute('aria-invalid', 'true');
+    const urlErrEl = deliveryErrors.url ? h('p', 'bots-field-error', t(deliveryErrors.url)) : null;
     urlInput.addEventListener('input', () => {
       deliveryDraft.url = urlInput.value;
       deliveryDirty = true;
+      if (deliveryErrors.url) {
+        delete deliveryErrors.url;
+        urlInput.removeAttribute('aria-invalid');
+        urlErrEl?.remove?.();
+      }
     });
     urlGroup.append(urlLabel, urlInput, h('p', 'bots-helper', t('deliveryWebhookUrlHelper')));
-    if (deliveryErrors.url) urlGroup.append(h('p', 'bots-field-error', t(deliveryErrors.url)));
+    if (urlErrEl) urlGroup.append(urlErrEl);
     form.append(urlGroup);
 
     const fs = h('fieldset', 'bots-fieldset');
@@ -1995,7 +2265,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         if (!radio.checked) return;
         deliveryDraft.secretAction = value;
         deliveryDirty = true;
-        if (value !== 'REPLACE') deliveryDraft.secretToken = '';
+        if (value !== 'REPLACE') {
+          deliveryDraft.secretToken = '';
+          deliverySecretRevealed = false;
+        }
         render();
       });
       lbl.append(radio, h('span', '', t(key)));
@@ -2008,10 +2281,11 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       const sGroup = h('div', 'bots-field');
       const sLabel = h('label', 'bots-label', t('deliverySecretInputLabel'));
       sLabel.htmlFor = 'bots-webhook-secret';
+      const sRow = h('div', 'bots-secret-row');
       const sInput = h('input', 'text-input');
       sInput.id = 'bots-webhook-secret';
       sInput.setAttribute('data-focus-key', 'webhook-secret');
-      sInput.type = 'password';
+      sInput.type = deliverySecretRevealed ? 'text' : 'password';
       sInput.autocomplete = 'new-password';
       sInput.spellcheck = false;
       sInput.maxLength = 256;
@@ -2020,12 +2294,27 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       sInput.value = deliveryDraft.secretToken;
       sInput.disabled = mutationPending;
       if (deliveryErrors.secretToken) sInput.setAttribute('aria-invalid', 'true');
+      const sErrEl = deliveryErrors.secretToken ? h('p', 'bots-field-error', t(deliveryErrors.secretToken)) : null;
       sInput.addEventListener('input', () => {
         deliveryDraft.secretToken = sInput.value;
         deliveryDirty = true;
+        if (deliveryErrors.secretToken) {
+          delete deliveryErrors.secretToken;
+          sInput.removeAttribute('aria-invalid');
+          sErrEl?.remove?.();
+        }
       });
-      sGroup.append(sLabel, sInput);
-      if (deliveryErrors.secretToken) sGroup.append(h('p', 'bots-field-error', t(deliveryErrors.secretToken)));
+      const toggleBtn = h('button', 'button button-secondary bots-btn-sm');
+      toggleBtn.type = 'button';
+      toggleBtn.setAttribute('aria-label', t(deliverySecretRevealed ? 'tokenHide' : 'tokenShow'));
+      toggleBtn.append(svgIcon(doc, deliverySecretRevealed ? ICONS.eyeOff : ICONS.eye, 'bots-btn-icon'), h('span', '', t(deliverySecretRevealed ? 'tokenHide' : 'tokenShow')));
+      toggleBtn.addEventListener('click', () => {
+        deliverySecretRevealed = !deliverySecretRevealed;
+        render();
+      });
+      sRow.append(sInput, toggleBtn);
+      sGroup.append(sLabel, sRow);
+      if (sErrEl) sGroup.append(sErrEl);
       form.append(sGroup);
     }
 
@@ -2232,6 +2521,16 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     lang = nextLang === 'en' ? 'en' : 'vi';
     if (dialog.open) render();
   }
+
+  doc.addEventListener?.('visibilitychange', () => {
+    if (doc.hidden) {
+      const hadSecret = Boolean(tokenReceipt || deliveryDraft.secretToken);
+      if (hadSecret) {
+        clearSecrets();
+        if (dialog.open) render();
+      }
+    }
+  });
 
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();

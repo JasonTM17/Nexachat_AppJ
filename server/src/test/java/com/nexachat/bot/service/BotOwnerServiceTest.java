@@ -138,6 +138,8 @@ class BotOwnerServiceTest {
 
         assertThat(BotOwnerService.validateDescription(null)).isNull();
         assertThat(BotOwnerService.validateDescription("")).isEmpty();
+        assertThat(apiFailure(() -> BotOwnerService.validateDisplayName("   ")).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         assertThat(BotOwnerService.validateDescription("😀".repeat(512))).hasSize(1024);
         assertThat(apiFailure(() -> BotOwnerService.validateDescription("😀".repeat(513))).getCode())
                 .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -249,6 +251,14 @@ class BotOwnerServiceTest {
         assertThat(tree.get("delivery").has("secretToken")).isFalse();
         assertThat(tree.get("delivery").get("secretConfigured").asBoolean()).isFalse();
         assertThat(tree.get("delivery").get("pendingUpdateCount").asLong()).isEqualTo(2);
+        assertThat(tree.get("adminDisabled").asBoolean()).isFalse();
+        assertThat(tree.get("adminDisabledReason").isNull()).isTrue();
+
+        OwnerBotDto quarantined = new OwnerBotDto(botId, "alice_bot", "Alice", null, false,
+                List.of(), 3, true, 1, null, delivery, true, "spam");
+        JsonNode quarantinedTree = json.readTree(json.writeValueAsBytes(quarantined));
+        assertThat(quarantinedTree.get("adminDisabled").asBoolean()).isTrue();
+        assertThat(quarantinedTree.get("adminDisabledReason").asText()).isEqualTo("spam");
 
         FreshBotCredential fresh = new FreshBotCredential(dto, "nxb_secret", 1);
         assertThat(fresh.toString()).doesNotContain("nxb_secret");

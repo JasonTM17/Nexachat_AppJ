@@ -11,6 +11,7 @@ import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookTestResultDto;
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
@@ -63,4 +64,7 @@ public interface MyBotsApi {
 
     @GET("api/v1/bots/me/{id}/delivery")
     Call<DeliveryDto> delivery(@Path("id") String botId);
+
+    @POST("api/v1/bots/me/{id}/webhook/test")
+    Call<WebhookTestResultDto> testWebhook(@Path("id") String botId);
 }

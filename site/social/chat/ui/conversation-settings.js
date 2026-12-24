@@ -10,6 +10,7 @@ export const settingsCopy = {
     invalid: 'Chọn ảnh JPG, PNG hoặc WebP tối đa 25 MB.', failed: 'Không thể đổi ảnh nhóm. Hãy thử lại.',
     remove: 'Xóa khỏi danh sách', cancel: 'Hủy', accept: 'Xóa',
     groupInfo: 'Thông tin & thành viên nhóm',
+    bots: 'Bot & lệnh',
     confirm: 'Xóa khỏi danh sách trên trình duyệt này? Lịch sử trò chuyện vẫn được giữ. Bạn có thể tìm lại cuộc trò chuyện hoặc chờ tin nhắn mới.',
     blocked: 'Trình duyệt chưa cho phép lưu tùy chọn này.',
   },
@@ -21,13 +22,14 @@ export const settingsCopy = {
     invalid: 'Choose a JPG, PNG or WebP up to 25 MB.', failed: 'Could not change the group photo. Try again.',
     remove: 'Remove from chat list', cancel: 'Cancel', accept: 'Remove',
     groupInfo: 'Group info & members',
+    bots: 'Bots & commands',
     confirm: 'Remove from the list on this browser? Your history stays intact. Search for the chat to reopen it, or it will return on the next message.',
     blocked: 'This browser could not save the setting.',
   },
 };
 
 export function createConversationSettings({
-  $, el, state, client, preferences, onAvatar, onRemove, onGroupInfo, handleChatError, submitting,
+  $, el, state, client, preferences, onAvatar, onRemove, onGroupInfo, onBots, handleChatError, submitting,
 }) {
   const dialog = $('chat-settings');
   const open = $('chat-settings-open');
@@ -37,6 +39,8 @@ export function createConversationSettings({
   const labels = () => settingsCopy[state.lang] || settingsCopy.vi;
   const groupInfoBtn = $('chat-settings-group-info');
   const groupInfoLabel = $('chat-settings-group-info-label');
+  const botsBtn = $('chat-bots-btn');
+  const botsLabel = $('chat-bots-btn-label');
   const avatar = $('chat-avatar-change');
   const picker = $('chat-avatar-file');
   const status = $('chat-settings-status');
@@ -112,6 +116,12 @@ export function createConversationSettings({
       groupInfoBtn.hidden = String(conv.type || '').toUpperCase() !== 'GROUP';
       if (groupInfoLabel) groupInfoLabel.textContent = text.groupInfo;
     }
+    if (botsBtn) {
+      botsBtn.hidden = false;
+      botsBtn.title = text.bots;
+      botsBtn.setAttribute('aria-label', text.bots);
+      if (botsLabel) botsLabel.textContent = text.bots;
+    }
     syncSending(submitting.has(conv.id));
     const wallpaper = $('chat-wallpaper-btn');
     wallpaper.querySelector('.chat-setting-label').textContent = wallpaper.title;
@@ -145,6 +155,10 @@ export function createConversationSettings({
   groupInfoBtn?.addEventListener('click', () => {
     close();
     onGroupInfo?.();
+  });
+  botsBtn?.addEventListener('click', () => {
+    close();
+    onBots?.();
   });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   remove.addEventListener('click', () => { askRemoval(true); cancel.focus(); });

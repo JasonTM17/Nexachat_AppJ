@@ -141,7 +141,8 @@ Validation and limits:
   in `bot`; uniqueness includes tombstones. `displayName` 1–60; `description`
   0–512. Owner quota: 20 non-deleted owned bots under the owner write lock.
 - `OwnerBotDto = {id, username, displayName, description, enabled, commands,
-  metadataVersion, credentialActive, credentialGeneration, createdAt, delivery}`.
+  metadataVersion, credentialActive, credentialGeneration, createdAt, delivery,
+  adminDisabled, adminDisabledReason}`.
   Commands are `{command, description, usage}` (owner camelCase DTO);
   storage limits are command `^[a-z0-9_]{1,32}$`, description 1–256,
   `usageSuffix` ≤128 codepoints, ≤100 unique commands. Replacing commands is
@@ -334,10 +335,16 @@ The `TOKEN_ALREADY_ISSUED` detail carries `botId`; quota errors carry
 
 `POST /api/v1/bot-api/getUpdates` is bounded long polling:
 
-- Timeout 0–30 seconds, limit 1–100, up to 100 waiting pollers per instance
+- Timeout 0–30 seconds (`DeferredResult` carries explicit `(timeout + 5s)` timeout
+  with an empty `200` fallback so Spring async timeout never returns `503`),
+  limit 1–100, up to 100 waiting pollers per instance
   (`503 BOT_DELIVERY_CAPACITY` beyond that), rate 120 admissions per minute per
   bot. Waiting uses a bounded single daemon scheduler with **no** database
   connection, transaction or row lock held while waiting.
+- Permanently ineligible `READY` rows (`BOT_SOURCE_NOT_FOUND` /
+  `BOT_CHAT_UNAVAILABLE`) are dropped during selection (`source_ineligible` /
+  `chat_unavailable`) so they never head-of-line starve newer updates, while
+  transient `BOT_TOKEN_INVALID` / `BOT_UNAVAILABLE` errors remain pending.
 - Exclusive durable poll lease: UUID plus generation in `bot_dispatch_config`, held for
   `timeout + 10s` even when timeout is 0. A second poller gets
   `409 BOT_POLL_CONFLICT`; the lease is released conditionally on that UUID on
@@ -378,12 +385,26 @@ configuration requires a secret. Owner `PUT` uses `secretAction`
 `KEEP`/`REPLACE`/`CLEAR`: `REPLACE` requires a valid `secretToken`, `KEEP`/
 `CLEAR` must omit it. Bot API `setWebhook` omits `secret_token` to keep, supplies
 a valid value to replace, or sends an empty `url` to delete the webhook and
-return to POLLING. Secret format: `[A-Za-z0-9_-]{1,256}`, sent outbound in the
-`X-NexaChat-Bot-Api-Secret-Token` header.
+return to POLLING. Secret format: `[A-Za-z0-9_-]{1,256}`. Outbound deliveries send:
+- `X-NexaChat-Bot-Api-Secret-Token` (raw secret for backwards compatibility)
+- `X-NexaChat-Webhook-Event` (`update` or `ping`)
+- `X-NexaChat-Bot-Id` (bot UUID)
+- `X-NexaChat-Webhook-Delivery` (fresh delivery UUID per attempt)
+- `X-NexaChat-Webhook-Attempt` (1-indexed attempt count)
+- `X-NexaChat-Webhook-Timestamp` (Unix seconds)
+- `X-NexaChat-Webhook-Signature-256` (`sha256=<hex>` HMAC-SHA256 over `"<timestamp>.<rawBody>"`)
+
+Using `secretAction: "CLEAR"` keeps the bot in `WEBHOOK` mode, **pauses delivery
+(fail-closed)**, and retains pending updates until a new secret is set or the
+bot switches back to `POLLING`. Owners can trigger a signed `ping` check with
+`POST /api/v1/bots/me/{id}/webhook/test` (10/min per owner+bot, no DB
+transaction during HTTPS, no queue or status mutation).
 
 Every configuration/delete mutation bumps the authoritative
 `bots.delivery_generation`, clears poll leases, resets unacknowledged `CLAIMED`
-rows to `READY`, and fences in-flight leases/generations. Pending rows are
+rows to `READY`, clears stale error status columns (and clears `last_success_at`
+when returning to `POLLING`), resets retry backoff on pending `READY` rows so a
+repaired webhook retries immediately, and fences in-flight leases/generations. Pending rows are
 preserved unless `drop_pending_updates`/`dropPendingUpdates=true`, which drops
 them with the safe reason. `409 BOT_DELIVERY_CHANGED` reports a stale
 generation/config; `409 BOT_WEBHOOK_ACTIVE` blocks polling while webhook mode is
@@ -447,8 +468,11 @@ active. `getWebhookInfo` returns the URL (empty in polling), real pending count,
 
 ### Worker semantics, retries and at-least-once
 
-- One in-flight update per bot, global 4 workers, oldest `READY` head only
-  (never skip a younger row past a backoff head). Claim is bot-level
+- One in-flight update per bot, global concurrency `nexachat.bot.delivery.http.global-concurrency`
+  (default 4; Render Free uses 2), fair head ordering by
+  `COALESCE(lease_until, next_attempt_at), update_id, bot_id`, oldest `READY`
+  head only (never skip a younger row past a backoff head). Expired TTL cleanup
+  still executes even when `NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY` is blank. Claim is bot-level
   `FOR NO KEY UPDATE SKIP LOCKED` plus head `FOR UPDATE`; lease 30 seconds.
   Active leases are respected; an expired `CLAIMED` lease is reclaimed with a
   new lease UUID and incremented claim generation.
@@ -487,10 +511,16 @@ active. `getWebhookInfo` returns the URL (empty in polling), real pending count,
 | `nexachat.bot.poll.refresh-ms` / `cleanup-ms` | `500` / `60000` | Poll refresh and bounded TTL cleanup cadence. |
 
 `NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY` is documented with a blank value in
-`.env.example` and injected into the `app` service in `docker-compose.yml`
+`.env.example`, configured with `sync: false` in `render.yaml` (never
+`generateValue: true`, because Render shares PostgreSQL with the primary Azure
+API and all replicas must share one identical key), and injected into the `app`
+service in `docker-compose.yml`
 (`NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY: ${NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY:-}`);
 the shared compose/env files are staged selectively by the root workflow. Do
 not place real keys in documentation, examples, images or git history.
+`application-render.yml` tunes Render Free with `nexachat.bot.poll.refresh-ms: 1000`,
+`cleanup-ms: 300000`, `nexachat.bot.delivery.http.global-concurrency: 2`, and
+`nexachat.bot.delivery.worker.tick-ms: 1500`.
 
 ## Android consumption contract
 

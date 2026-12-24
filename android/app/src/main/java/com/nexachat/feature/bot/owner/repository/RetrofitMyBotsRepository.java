@@ -16,6 +16,7 @@ import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookTestResultDto;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import java.io.IOException;
@@ -174,6 +175,19 @@ public final class RetrofitMyBotsRepository implements MyBotsRepository {
         Objects.requireNonNull(callback, "callback");
         return enqueue(() -> api.delivery(botId), deliveryResult(callback),
                 () -> { }, false, false);
+    }
+
+    @Override public Cancellable testWebhook(@NonNull String botId,
+                                             @NonNull Callback<WebhookTestResultDto> callback) {
+        Objects.requireNonNull(callback, "callback");
+        return enqueue(() -> api.testWebhook(botId), new Result<WebhookTestResultDto>() {
+            @Override public void success(@Nullable WebhookTestResultDto body) {
+                WebhookTestResultDto verified = body == null ? null : body.verifiedCopy();
+                if (verified == null) callback.onFailure(Failure.unknown(false));
+                else callback.onSuccess(verified);
+            }
+            @Override public void failure(Failure failure) { callback.onFailure(failure); }
+        }, () -> { }, false, false);
     }
 
     // ------------------------------------------------------------- results

@@ -124,6 +124,40 @@ test('concurrent foreground requests share a promise and a signed-out result can
   assert.deepEqual(writes, []);
 });
 
+test('delta sync announces only newly inserted peer messages once', async () => {
+  const announced = [];
+  const seen = new Set();
+  const sync = createDeltaSync({
+    getEpoch: () => 1, getActiveId: () => null, getAccount: () => ({ id: 'me' }),
+    canSync: () => true, canRead: () => false, getConversations: () => [{ id: 'c' }],
+    messagesByConv: new Map(),
+    client: {
+      syncChatDelta: async () => ({
+        serverTime: '2026-12-24T00:00:00Z',
+        deltas: [{
+          conversationId: 'c',
+          newMessages: [
+            { ...row(1), senderId: 'peer' },
+            { ...row(2), senderId: 'me' },
+            { ...row(1), senderId: 'peer' },
+          ],
+          changes: [{ ...row(3), senderId: 'peer' }],
+        }],
+      }),
+    },
+    mergeMessageIntoList: (_cid, msg) => {
+      const inserted = !seen.has(msg.id);
+      seen.add(msg.id);
+      return { inserted };
+    },
+    renderMessages: () => {}, refreshInbox: async () => {}, acknowledgeRead: async () => {},
+    notifyUnreadCount: () => {}, reorderInbox: () => {}, handleChatError: error => { throw error; },
+    announceNewMessage: (cid, msg) => announced.push([cid, msg.id]),
+  });
+  await sync.runDeltaSync();
+  assert.deepEqual(announced, [['c', '1']]);
+});
+
 test('only authenticated attachment routes and bare UUIDs can be resolved', () => {
   const id = '11111111-1111-4111-8111-111111111111';
   assert.equal(resolveAttachmentPath(id), '/api/social/v1/chat/attachments/' + id);

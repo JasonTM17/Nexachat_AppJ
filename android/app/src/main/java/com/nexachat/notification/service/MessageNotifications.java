@@ -33,7 +33,6 @@ import java.util.Collections;
 import java.util.List;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import com.nexachat.notification.policy.NotificationAppVisibility;
 import com.nexachat.notification.policy.NotificationChannelLabels;
 import com.nexachat.notification.policy.NotificationWorkRequest;
 import com.nexachat.notification.receiver.QuickReplyReceiver;
@@ -51,14 +50,13 @@ public final class MessageNotifications {
     private static final int MAX_MESSAGING_STYLE_TURNS = 8;
 
     private final Context context;
-    private final NotificationAppVisibility appVisibility;
     @Nullable private final ConversationDao conversationDao;
     @Nullable private final MessageDao messageDao;
     @Nullable private final ConversationShortcuts shortcuts;
 
     @VisibleForTesting
     public MessageNotifications(@NonNull Context context) {
-        this(context, null, null, null, new NotificationAppVisibility());
+        this(context, null, null, null);
     }
 
     @Inject
@@ -66,10 +64,8 @@ public final class MessageNotifications {
             @ApplicationContext @NonNull Context context,
             @Nullable ConversationDao conversationDao,
             @Nullable MessageDao messageDao,
-            @Nullable ConversationShortcuts shortcuts,
-            @NonNull NotificationAppVisibility appVisibility) {
+            @Nullable ConversationShortcuts shortcuts) {
         this.context = context.getApplicationContext();
-        this.appVisibility = appVisibility;
         this.conversationDao = conversationDao;
         this.messageDao = messageDao;
         this.shortcuts = shortcuts;
@@ -149,7 +145,6 @@ public final class MessageNotifications {
                 HardeningFlags.bubblesEnabled());
         // Shortcut avatar loading can block while an activity starts. Keep inline
         // reply acknowledgement working on the notification the user acted on.
-        if (appendedSelfReply == null && appVisibility.isVisible()) return false;
         try {
             NotificationManagerCompat.from(localized).notify(notificationId, notification);
             return true;
@@ -489,7 +484,9 @@ public final class MessageNotifications {
                 v2.enableVibration(true);
             }
             manager.createNotificationChannel(v2);
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !existingV2.canBubble()) {
+        } else if (Build.VERSION.SDK_INT == Build.VERSION_CODES.Q && !existingV2.canBubble()) {
+            // Android 10 honours the app-set bubble flag; API 30+ governs bubbles
+            // from system settings and ignores re-setting allowBubbles.
             existingV2.setAllowBubbles(true);
             manager.createNotificationChannel(existingV2);
         }

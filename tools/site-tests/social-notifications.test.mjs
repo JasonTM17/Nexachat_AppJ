@@ -35,3 +35,109 @@ test('notification click focuses existing window and rejects stale sessions or r
   shown[3].onclick();
   assert.equal(actions.length, 4);
 });
+
+test('notifications re-alert repeat messages and report/request browser permission', async () => {
+  const state = {
+    enabled: true, sessionEpoch: 3, account: { id: 'me' }, conversations: [{ id: 'one' }],
+    activeView: 'feed', pageForeground: false,
+  };
+  const shown = [];
+  class Notification {
+    static permission = 'default';
+    static async requestPermission() {
+      Notification.permission = 'granted';
+      return 'granted';
+    }
+    constructor(title, options) { shown.push({ title, options }); }
+  }
+  const notifications = createNotifications({
+    state, win: { Notification, focus: () => {} }, doc: {}, els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+  });
+  assert.equal(notifications.notificationPermission(), 'default');
+  assert.equal(await notifications.requestNotificationPermission(), 'granted');
+  assert.equal(notifications.notificationPermission(), 'granted');
+  notifications.announceNewMessage('one', { senderId: 'peer', content: 'again' });
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].options.tag, 'nexachat-one');
+  assert.equal(shown[0].options.renotify, true, 'repeat messages in one chat must re-alert');
+});
+
+test('first send asks for browser notification permission at most once per browser', async () => {
+  const state = {
+    enabled: true, sessionEpoch: 1, account: { id: 'me' }, conversations: [{ id: 'one' }],
+    activeView: 'chat', pageForeground: true,
+  };
+  let asks = 0;
+  const store = new Map();
+  class Notification {
+    static permission = 'default';
+    static requestPermission() {
+      asks += 1;
+      return Promise.resolve('default');
+    }
+  }
+  const notifications = createNotifications({
+    state,
+    win: {
+      Notification,
+      localStorage: {
+        getItem: key => store.get(key) ?? null,
+        setItem: (key, value) => store.set(key, value),
+      },
+    },
+    doc: {}, els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+  });
+  notifications.promptNotificationPermissionOnce();
+  notifications.promptNotificationPermissionOnce();
+  assert.equal(asks, 1);
+  assert.equal(store.get('nexachat-notify-prompted'), '1');
+
+  // A fresh page load with the stored flag does not prompt again.
+  const second = createNotifications({
+    state,
+    win: { Notification, localStorage: { getItem: key => store.get(key) ?? null, setItem: () => {} } },
+    doc: {}, els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+  });
+  second.promptNotificationPermissionOnce();
+  assert.equal(asks, 1);
+});
+
+test('notifications fall back to the service worker when the constructor is unavailable', async () => {
+  const state = {
+    enabled: true, sessionEpoch: 4, account: { id: 'me' }, conversations: [{ id: 'one' }],
+    activeView: 'feed', pageForeground: false,
+  };
+  const shown = [];
+  class Notification {
+    static permission = 'granted';
+    constructor() { throw new TypeError('Illegal constructor'); }
+  }
+  const notifications = createNotifications({
+    state,
+    win: {
+      Notification,
+      navigator: {
+        serviceWorker: {
+          ready: Promise.resolve({
+            showNotification: (title, options) => { shown.push({ title, options }); },
+          }),
+        },
+      },
+    },
+    doc: {}, els: {},
+    presenter: { conversationTitle: () => 'Chat', humanizeSharedText: text => text },
+    setActiveView: () => {},
+  });
+  notifications.announceNewMessage('one', { senderId: 'peer', content: 'hai' });
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0].options.renotify, true);
+  assert.deepEqual(shown[0].options.data, { convId: 'one', epoch: 4 });
+});

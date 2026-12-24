@@ -5,6 +5,26 @@ export function createNotifications({
 }) {
   const { conversationTitle, humanizeSharedText, peerMemberFor } = presenter;
 
+  function openConversationFromNotification(convId, epoch = state.sessionEpoch) {
+    if (state.sessionEpoch !== epoch || !state.account || !state.enabled
+        || !state.conversations.some((item) => item.id === convId)) return;
+    win.focus?.();
+    // Reuse the feed-to-chat resume path when the thread is already painted.
+    const resume = state.activeView === 'feed' && state.mobileView === 'thread'
+      && state.activeConversationId === convId;
+    setActiveView('chat', resume ? {} : { initialConversationId: convId });
+  }
+
+  function notificationOptions(convId, rawBody) {
+    return {
+      body: rawBody,
+      tag: `nexachat-${convId}`,
+      renotify: true,
+      icon: '/icon-192.png',
+      badge: '/icon-192.png',
+    };
+  }
+
   function computeTotalUnread() {
     let total = 0;
     for (const conv of state.conversations) {
@@ -42,17 +62,32 @@ export function createNotifications({
         ? tr('e2eeSnippet')
         : (message?.content ? humanizeSharedText(message.content) : tr('newMessage'));
       const epoch = state.sessionEpoch;
-      const notification = new NotificationImpl(title, { body: rawBody, tag: `nexachat-${convId}` });
-      notification.onclick = () => {
-        notification.close?.();
-        if (state.sessionEpoch !== epoch || !state.account || !state.enabled
-            || !state.conversations.some((item) => item.id === convId)) return;
-        win.focus?.();
-        // Reuse the feed-to-chat resume path when the thread is already painted.
-        const resume = state.activeView === 'feed' && state.mobileView === 'thread'
-          && state.activeConversationId === convId;
-        setActiveView('chat', resume ? {} : { initialConversationId: convId });
-      };
+      const options = notificationOptions(convId, rawBody);
+      try {
+        const notification = new NotificationImpl(title, options);
+        notification.onclick = () => {
+          notification.close?.();
+          openConversationFromNotification(convId, epoch);
+        };
+      } catch {
+        // Mobile browsers reject the Notification constructor. Fall back to a
+        // page service worker when one is available.
+        try {
+          const ready = win?.navigator?.serviceWorker?.ready;
+          if (ready && typeof ready.then === 'function') {
+            ready.then((registration) => {
+              if (typeof registration?.showNotification !== 'function') return;
+              const shown = registration.showNotification(title, {
+                ...options,
+                data: { convId, epoch },
+              });
+              if (shown && typeof shown.catch === 'function') shown.catch(() => {});
+            }).catch?.(() => {});
+          }
+        } catch {
+          // Constrained environments without notifications stay silent.
+        }
+      }
     } catch {
       // Ignore Notification constructor failures in constrained environments.
     }
@@ -86,6 +121,30 @@ export function createNotifications({
     }
   }
 
+  function notificationPermission() {
+    const NotificationImpl = win?.Notification;
+    if (!NotificationImpl) return 'unsupported';
+    return NotificationImpl.permission || 'default';
+  }
+
+  let promptAttempted = false;
+
+  /** Asks once from a user gesture (first send) so background tabs can alert. */
+  function promptNotificationPermissionOnce() {
+    if (promptAttempted) return;
+    const NotificationImpl = win?.Notification;
+    if (!NotificationImpl || NotificationImpl.permission !== 'default'
+        || typeof NotificationImpl.requestPermission !== 'function') return;
+    promptAttempted = true;
+    try {
+      if (win?.localStorage?.getItem('nexachat-notify-prompted') === '1') return;
+      win.localStorage.setItem('nexachat-notify-prompted', '1');
+    } catch {
+      // Without storage the prompt may be offered once per page load.
+    }
+    void requestNotificationPermission();
+  }
+
   function getActiveAvatarPaths() {
     const paths = new Set();
     for (const conv of state.conversations) {
@@ -107,5 +166,8 @@ export function createNotifications({
     return [...paths];
   }
 
-  return { computeTotalUnread, notifyUnreadCount, announceNewMessage, requestNotificationPermission, getActiveAvatarPaths };
+  return {
+    computeTotalUnread, notifyUnreadCount, announceNewMessage, requestNotificationPermission,
+    notificationPermission, promptNotificationPermissionOnce, getActiveAvatarPaths,
+  };
 }
