@@ -418,6 +418,11 @@ public final class GroupCallChannelTest {
         assertEquals(1, closeRequests);
         assertEquals(1, server.getRequestCount());
         channel.close();
+        // Drain the close() leave before the fresh channel shares this MockWebServer,
+        // so its queued response cannot be consumed by the new channel's join.
+        RecordedRequest closeLeave = takeRequest();
+        assertEquals("/api/v1/conversations/" + CONVERSATION + "/group-call/leave",
+                closeLeave.getPath());
 
         // A fresh channel: leave clears the joined session, so a later probe is rejected.
         closeRequests = 0;
