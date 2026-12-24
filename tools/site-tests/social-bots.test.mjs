@@ -190,3 +190,11 @@ test('mobile bots create/manage header keeps Close on the top row', () => {
     /\.bots-dialog-head:has\(\.bots-head-actions > \.bots-icon-btn:only-child\) \.bots-head-actions\s*\{[^}]*width:\s*auto;[^}]*flex:\s*0 0 auto;/,
   );
 });
+
+test('Account bots card button can wrap its label instead of clipping at 200% text', () => {
+  const css = read('site/social/styles/dialogs.css');
+  assert.match(
+    css,
+    /@media \(max-width: 34rem\)\s*\{[\s\S]*?\.account-dialog \.account-bots-btn\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;/,
+  );
+});
