@@ -102,12 +102,13 @@ public class AlertService {
 
     @Transactional(readOnly = true)
     public AdminAuditService.Page<AlertSummary> list(String status, String severity,
-                                                     String category, Instant from, Instant to,
+                                                     String category, UUID assigneeId,
+                                                     boolean unassigned, Instant from, Instant to,
                                                      int page, int size) {
         int safeSize = size <= 0 ? 25 : Math.min(size, 100);
         int safePage = Math.max(0, page);
         AdminAuditService.Page<AlertRepository.AlertRow> rows = alertRepository.search(
-                status, severity, category, from, to, safePage, safeSize);
+                status, severity, category, assigneeId, unassigned, from, to, safePage, safeSize);
         Map<UUID, String> ruleNames = ruleNamesFor(rows.items());
         return new AdminAuditService.Page<>(
                 rows.items().stream().map(row -> toSummary(row, ruleNames)).toList(),

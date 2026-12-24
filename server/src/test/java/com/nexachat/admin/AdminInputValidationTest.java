@@ -16,6 +16,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -110,5 +111,26 @@ class AdminInputValidationTest {
         assertThat(unsuspend.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         assertThat(revoke.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         verifyNoInteractions(jdbc);
+    }
+
+    @Test
+    void userListRejectsNulSearchAndReversedCreatedRangeBeforeQuerying() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        UserRepository users = mock(UserRepository.class);
+        AdminUserService service = new AdminUserService(
+                jdbc, users, mock(TokenService.class),
+                mock(AccessTokenRevocationService.class), mock(StompRevocationFence.class),
+                mock(AdminAuditService.class), mock(ApplicationEventPublisher.class));
+        ApiException nul = catchThrowableOfType(
+                () -> service.list("bad\0search", null, null, null, null, 0, 25),
+                ApiException.class);
+        ApiException reversed = catchThrowableOfType(
+                () -> service.list(null, null, null,
+                        Instant.parse("2026-12-31T00:00:00Z"),
+                        Instant.parse("2026-12-01T00:00:00Z"), 0, 25),
+                ApiException.class);
+        assertThat(nul.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(reversed.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(jdbc, users);
     }
 }

@@ -34,7 +34,7 @@ public final class AdminLiveRole {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
         List<UUID> active = jdbc.queryForList("""
-                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
+                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR', 'AUDITOR', 'SUPPORT')
                     AND suspended_at IS NULL AND deleted_at IS NULL
                 """, UUID.class, actorId);
         if (active.isEmpty()) {

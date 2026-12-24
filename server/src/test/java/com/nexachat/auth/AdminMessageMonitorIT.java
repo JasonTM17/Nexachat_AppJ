@@ -181,6 +181,27 @@ public class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
+    public void failedRevealStillBurnsTheStepUpToken() throws Exception {
+        Registered admin = registerAdmin(ADMIN_PHONE);
+        Registered user = register(ItPhoneRanges.nextPhone(getClass()));
+        UUID chat = chat(user);
+        UUID removed = send(user, chat);
+        UUID eligible = send(user, chat);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now(), content = NULL WHERE id = ?", removed);
+        String stepUpToken = adminStepUp(admin, "CONTENT_REVEAL");
+
+        postJson(url(user) + "/" + removed + "/reveal", REVEAL, admin.accessToken(),
+                withStepUp(stepUpToken))
+                .andExpect(status().isForbidden());
+        // The refusal must not roll back the token consumption: replaying the
+        // same step-up token against an eligible message is rejected with 428.
+        postJson(url(user) + "/" + eligible + "/reveal", REVEAL, admin.accessToken(),
+                withStepUp(stepUpToken))
+                .andExpect(status().isPreconditionRequired())
+                .andExpect(jsonPath("$.error.code").value("STEP_UP_REQUIRED"));
+    }
+
+    @Test
     public void olderPagesStayStableWhileNewMessagesArrive() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));

@@ -166,6 +166,7 @@ public class AlertRepository {
 
     /** Filtered queue page: worst severity first, then newest. */
     public AdminAuditService.Page<AlertRow> search(String status, String severity, String category,
+                                                 UUID assigneeId, boolean unassigned,
                                                  Instant from, Instant to, int page, int size) {
         StringBuilder where = new StringBuilder(" WHERE TRUE");
         List<Object> params = new ArrayList<>();
@@ -181,6 +182,12 @@ public class AlertRepository {
         if (category != null && !category.isBlank()) {
             where.append(" AND a.category = ?");
             params.add(AlertCategory.parse(category).name());
+        }
+        if (unassigned) {
+            where.append(" AND a.assignee_id IS NULL");
+        } else if (assigneeId != null) {
+            where.append(" AND a.assignee_id = ?");
+            params.add(assigneeId);
         }
         if (from != null) {
             where.append(" AND a.created_at >= ?");

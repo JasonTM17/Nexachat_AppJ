@@ -147,6 +147,10 @@ public class AdminAuditController {
             HttpServletRequest request) {
         UUID actor = requireLiveAdmin();
         String cleanPurpose = AdminAuditRequests.requirePurpose(purpose);
+        // Apply the same filter validation as the audit list (NUL bytes,
+        // bounded strings, from <= to) before consuming rate-limit budget.
+        AdminAuditFilters filters = AdminAuditFilters.of(actorId, action, targetType,
+                targetId, ip, from, to);
         RateLimitService.Consumption consumption = limits.tryConsume(
                 "audit-export:" + actor, EXPORT_PER_MINUTE, Duration.ofMinutes(1));
         if (!consumption.allowed()) {
@@ -154,16 +158,17 @@ public class AdminAuditController {
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
         List<AdminAuditService.Entry> entries = auditService.newest(
-                actorId, action, targetType, targetId, ip, from, to,
+                filters.actorId(), filters.action(), filters.targetType(), filters.targetId(),
+                filters.ip(), filters.from(), filters.to(),
                 AdminAuditService.EXPORT_MAX_ROWS);
         Map<String, Object> detail = new LinkedHashMap<>();
-        if (actorId != null) detail.put("actorId", actorId.toString());
-        if (action != null && !action.isBlank()) detail.put("action", action.trim());
-        if (targetType != null && !targetType.isBlank()) detail.put("targetType", targetType.trim());
-        if (targetId != null && !targetId.isBlank()) detail.put("targetId", targetId.trim());
-        if (ip != null && !ip.isBlank()) detail.put("ip", ip.trim());
-        if (from != null) detail.put("from", from.toString());
-        if (to != null) detail.put("to", to.toString());
+        if (filters.actorId() != null) detail.put("actorId", filters.actorId().toString());
+        if (filters.action() != null) detail.put("action", filters.action());
+        if (filters.targetType() != null) detail.put("targetType", filters.targetType());
+        if (filters.targetId() != null) detail.put("targetId", filters.targetId());
+        if (filters.ip() != null) detail.put("ip", filters.ip());
+        if (filters.from() != null) detail.put("from", filters.from().toString());
+        if (filters.to() != null) detail.put("to", filters.to().toString());
         detail.put("purpose", cleanPurpose);
         detail.put("rowCount", entries.size());
         detail.put("limit", AdminAuditService.EXPORT_MAX_ROWS);

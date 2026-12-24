@@ -129,6 +129,11 @@ public class AdminUserService {
     public AdminAuditService.Page<UserSummary> list(String search, String status, String role,
                                                     Instant createdFrom, Instant createdTo,
                                                     int page, int size) {
+        AdminText.rejectNul(search, "search");
+        if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "createdFrom must not be after createdTo");
+        }
         int safeSize = size <= 0 ? 25 : Math.min(size, MAX_PAGE_SIZE);
         int safePage = Math.max(0, page);
         StringBuilder where = new StringBuilder(" WHERE TRUE");

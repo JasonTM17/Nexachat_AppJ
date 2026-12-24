@@ -17,10 +17,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.contains;
@@ -28,6 +32,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import com.nexachat.admin.service.AdminAuditService;
 /** Regression coverage for audit export IP attribution. */
@@ -77,5 +82,32 @@ class AdminAuditControllerExportTest {
         verify(resolver, never()).loginClientIp(request);
         verify(auditService).record(eq(actor), eq(User.Role.ADMIN), eq("AUDIT_EXPORT"),
                 eq("AUDIT"), isNull(), eq("compliance review"), anyMap(), eq("203.0.113.5"));
+    }
+
+    @Test
+    void exportRejectsMalformedFiltersBeforeConsumingQuotaOrQuerying() {
+        UUID actor = UUID.randomUUID();
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(actor), null,
+                        List.of(() -> "ROLE_ADMIN")));
+        when(jdbc.queryForList(contains("role = 'ADMIN'"), eq(UUID.class), eq(actor)))
+                .thenReturn(List.of(actor));
+        MockHttpServletRequest request = new MockHttpServletRequest(
+                "GET", "/api/v1/admin/audit/export");
+        AdminAuditController controller = new AdminAuditController(
+                auditService, jdbc, limits, resolver, new ObjectMapper());
+
+        ApiException nulAction = catchThrowableOfType(ApiException.class,
+                () -> controller.export(null, "bad\0action", null, null, null, null, null,
+                        "compliance review", request));
+        ApiException reversedRange = catchThrowableOfType(ApiException.class,
+                () -> controller.export(null, null, null, null, null,
+                        Instant.parse("2026-12-31T00:00:00Z"),
+                        Instant.parse("2026-12-01T00:00:00Z"),
+                        "compliance review", request));
+
+        assertThat(nulAction.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(reversedRange.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verifyNoInteractions(limits, auditService);
     }
 }
