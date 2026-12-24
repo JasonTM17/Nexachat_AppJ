@@ -103,6 +103,28 @@ function overlapArea(a, b) {
   return width > 0 && height > 0 ? width * height : 0;
 }
 
+function boundsFittedToWorkArea(bounds, target) {
+  const width = Math.min(bounds.width, target.width);
+  const height = Math.min(bounds.height, target.height);
+  return {
+    x: Math.round(target.x + (target.width - width) / 2),
+    y: Math.round(target.y + (target.height - height) / 2),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
+// First launch (or corrupt state) uses the default 1220x820 window, but small
+// or heavily scaled laptop displays may have a work area below that size.
+// Fit and center the default on the primary display so no edge starts off-screen.
+function defaultWindowBounds(displays, primaryDisplay = null) {
+  const areas = (Array.isArray(displays) ? displays : []).map(workAreaOf).filter(Boolean);
+  if (areas.length === 0) return { ...DEFAULT_BOUNDS };
+  const target = workAreaOf(primaryDisplay) || areas[0];
+  if (!target) return { ...DEFAULT_BOUNDS };
+  return boundsFittedToWorkArea(DEFAULT_BOUNDS, target);
+}
+
 function clampWindowBounds(bounds, displays, primaryDisplay = null) {
   const safe = sanitizeWindowBounds(bounds);
   if (!safe) return null;
@@ -119,14 +141,11 @@ function clampWindowBounds(bounds, displays, primaryDisplay = null) {
   }
   const visible = Boolean(target);
   if (!target) target = workAreaOf(primaryDisplay) || areas[0];
+  if (!visible) return boundsFittedToWorkArea(safe, target);
   const width = Math.min(safe.width, target.width);
   const height = Math.min(safe.height, target.height);
-  const x = visible
-    ? Math.min(Math.max(safe.x, target.x), target.x + target.width - width)
-    : target.x + Math.round((target.width - width) / 2);
-  const y = visible
-    ? Math.min(Math.max(safe.y, target.y), target.y + target.height - height)
-    : target.y + Math.round((target.height - height) / 2);
+  const x = Math.min(Math.max(safe.x, target.x), target.x + target.width - width);
+  const y = Math.min(Math.max(safe.y, target.y), target.y + target.height - height);
   return { x: Math.round(x), y: Math.round(y), width, height };
 }
 
@@ -146,6 +165,7 @@ module.exports = {
   WINDOW_STATE_FILE,
   clampWindowBounds,
   clampWindowStateToDisplays,
+  defaultWindowBounds,
   loadWindowState,
   sanitizeWindowBounds,
   sanitizeWindowState,

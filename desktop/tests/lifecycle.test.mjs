@@ -19,6 +19,8 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
   const dialogCalls = [];
   const ipcListeners = new Map();
   const menuPopups = [];
+  const applicationMenus = [];
+  const clipboardWrites = [];
   let dialogHandler = () => Promise.resolve({ response: 2 });
   let whenReadyPromise = null;
 
@@ -28,6 +30,7 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
       this._win = win;
       this._url = 'https://nexachat.io.vn/social/';
       this.reloadCount = 0;
+      this.hardReloadCount = 0;
       this.session = {
         setPermissionRequestHandler() {},
         setPermissionCheckHandler() {},
@@ -40,6 +43,9 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
     setWindowOpenHandler() {}
     reload() {
       this.reloadCount += 1;
+    }
+    reloadIgnoringCache() {
+      this.hardReloadCount += 1;
     }
   }
 
@@ -179,9 +185,16 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
           menuPopups.push({ template: t, options });
         },
       }),
-      setApplicationMenu() {},
+      setApplicationMenu: (menu) => {
+        applicationMenus.push(menu);
+      },
     },
     Tray: FakeTray,
+    clipboard: {
+      writeText: (text) => {
+        clipboardWrites.push(text);
+      },
+    },
     dialog: {
       showMessageBox: (...args) => {
         dialogCalls.push(args);
@@ -235,6 +248,8 @@ function createElectronHarness({ userDataDir = null, displays = null, nativeThem
     },
     ipcListeners,
     menuPopups,
+    applicationMenus,
+    clipboardWrites,
     waitReady: () => whenReadyPromise.then(() => new Promise((r) => setImmediate(r))),
   };
 }
@@ -645,5 +660,215 @@ test('unread badge updates remain independent when one platform badge API fails'
   assert.equal(tray.tooltips.at(-1), 'NexaChat');
   if (process.platform === 'win32') {
     assert.equal(win.overlayCalls.at(-1)[1], '');
+  }
+});
+
+function offlinePageUrl(query = 'reason=offline') {
+  return `${pathToFileURL(path.join(path.dirname(MAIN_PATH), 'offline.html')).href}?${query}`;
+}
+
+function findMenuItem(menu, label) {
+  for (const item of Array.isArray(menu) ? menu : []) {
+    if (item.label === label) return item;
+    if (Array.isArray(item.submenu)) {
+      const found = findMenuItem(item.submenu, label);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+test('a newer retry supersedes a still-pending retry without a stale retryFailed page', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const offlineUrl = offlinePageUrl();
+  win.webContents._url = offlineUrl;
+  win.loadUrlCalls.length = 0;
+  const attempts = [];
+  win.loadURL = (url) => {
+    win.loadUrlCalls.push(url);
+    return new Promise((resolve, reject) => attempts.push({ resolve, reject }));
+  };
+  const retryHandler = harness.ipcListeners.get('nexachat:retry-online');
+
+  // First click, then the 8s watchdog re-enables Retry and the user clicks again.
+  retryHandler({ senderFrame: { url: offlineUrl } });
+  retryHandler({ senderFrame: { url: offlineUrl } });
+  assert.equal(attempts.length, 2);
+
+  // The superseded first navigation rejects with ERR_ABORTED; it must not
+  // abort the second attempt or show the retryFailed page.
+  attempts[0].reject(new Error('ERR_ABORTED'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(win.loadFileCalls.length, 0, 'superseded attempt must not load the offline page');
+  assert.equal(win.loadUrlCalls.length, 2);
+
+  // The second attempt succeeds.
+  win.webContents._url = 'https://nexachat.io.vn/social/';
+  attempts[1].resolve();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(win.loadFileCalls.length, 0);
+
+  // A later genuine failure of the newest attempt still reports retryFailed.
+  win.webContents._url = offlineUrl;
+  win.loadURL = (url) => {
+    win.loadUrlCalls.push(url);
+    return Promise.reject(new Error('ERR_INTERNET_DISCONNECTED'));
+  };
+  retryHandler({ senderFrame: { url: offlineUrl } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(win.loadFileCalls.length, 1);
+  assert.deepEqual(win.loadFileCalls[0].options, { query: { reason: 'offline', retryFailed: '1' } });
+});
+
+test('a retry rejection from a closed window cannot send a replacement window to the offline page', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const offlineUrl = offlinePageUrl();
+  const first = harness.createdWindows[0];
+  first.webContents._url = offlineUrl;
+  let rejectFirst;
+  first.loadURL = (url) => {
+    first.loadUrlCalls.push(url);
+    return new Promise((_resolve, reject) => {
+      rejectFirst = reject;
+    });
+  };
+  harness.ipcListeners.get('nexachat:retry-online')({ senderFrame: { url: offlineUrl } });
+  first._destroyed = true;
+  first.emit('closed');
+  harness.app.emit('activate');
+  assert.equal(harness.createdWindows.length, 2);
+  const second = harness.createdWindows[1];
+
+  rejectFirst(new Error('ERR_INTERNET_DISCONNECTED'));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(second.loadFileCalls.length, 0, 'stale retry must not replace the new window with the offline page');
+});
+
+test('default window bounds fit and center inside small or scaled primary work areas', async () => {
+  // 1366x768 at 125% scaling exposes a ~1093x614 DIP work area.
+  const displays = [{ workArea: { x: 0, y: 0, width: 1093, height: 614 } }];
+  const harness = createElectronHarness({ displays });
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  assert.deepEqual(
+    { x: win.options.x, y: win.options.y, width: win.options.width, height: win.options.height },
+    { x: 0, y: 0, width: 1093, height: 614 },
+  );
+});
+
+test('Reload and Force Reload retry the app from the recovery page instead of reloading the error page', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  const menu = harness.applicationMenus.at(-1);
+  const reload = findMenuItem(menu, 'Reload');
+  const forceReload = findMenuItem(menu, 'Force Reload');
+  assert.ok(reload, 'Reload menu item exists');
+  assert.ok(forceReload, 'Force Reload menu item exists');
+  assert.equal(reload.accelerator, 'CmdOrCtrl+R');
+  assert.equal(forceReload.accelerator, 'CmdOrCtrl+Shift+R');
+
+  reload.click(reload, win);
+  assert.equal(win.webContents.reloadCount, 1);
+  forceReload.click(forceReload, win);
+  assert.equal(win.webContents.hardReloadCount, 1);
+
+  const offlineUrl = offlinePageUrl('reason=crash');
+  win.webContents._url = offlineUrl;
+  win.loadUrlCalls.length = 0;
+  reload.click(reload, win);
+  assert.equal(win.webContents.reloadCount, 1, 'the recovery page itself is not simply reloaded');
+  assert.deepEqual(win.loadUrlCalls, ['https://nexachat.io.vn/social/']);
+
+  // Force Reload on the recovery page also retries; the item works without a window argument.
+  win.webContents._url = offlineUrl;
+  win.loadUrlCalls.length = 0;
+  forceReload.click(forceReload);
+  assert.deepEqual(win.loadUrlCalls, ['https://nexachat.io.vn/social/']);
+  assert.equal(win.webContents.hardReloadCount, 1);
+});
+
+test('context menu opens and copies safe links and ignores unsafe link targets', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  win.webContents.emit('context-menu', {}, {
+    isEditable: false,
+    selectionText: '',
+    linkURL: 'https://example.org/docs?q=1',
+  });
+  assert.equal(harness.menuPopups.length, 1);
+  const items = harness.menuPopups[0].template;
+  assert.deepEqual(items.map((item) => item.label || item.type), ['Open Link', 'Copy Link Address']);
+  items[0].click();
+  items[1].click();
+  assert.deepEqual(harness.externalOpened, ['https://example.org/docs?q=1']);
+  assert.deepEqual(harness.clipboardWrites, ['https://example.org/docs?q=1']);
+
+  // Selected link text keeps the copy action after the link actions.
+  win.webContents.emit('context-menu', {}, {
+    isEditable: false,
+    selectionText: 'docs',
+    linkURL: 'https://example.org/docs',
+    editFlags: {},
+  });
+  assert.equal(harness.menuPopups.length, 2);
+  assert.deepEqual(
+    harness.menuPopups[1].template.map((item) => item.label || item.type),
+    ['Open Link', 'Copy Link Address', 'separator', 'Copy'],
+  );
+
+  // Unsafe, insecure or credential-bearing links never produce actions or pop a menu.
+  for (const linkURL of [
+    'javascript:alert(1)',
+    'http://example.org/',
+    'https://user:pass@example.org/',
+    'file:///etc/passwd',
+  ]) {
+    win.webContents.emit('context-menu', {}, { isEditable: false, selectionText: '', linkURL });
+  }
+  assert.equal(harness.menuPopups.length, 2);
+});
+
+test('main-frame load failures without a validated URL still recover instead of leaving a blank window', async () => {
+  const harness = createElectronHarness();
+  await harness.waitReady();
+  const win = harness.createdWindows[0];
+  win.webContents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', '', true);
+  assert.equal(win.loadFileCalls.length, 1);
+  assert.deepEqual(win.loadFileCalls[0].options, { query: { reason: 'offline' } });
+  await new Promise((resolve) => setImmediate(resolve));
+
+  // Once the offline page is committed, a URL-less failure must not reload it in a loop.
+  win.webContents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', '', true);
+  assert.equal(win.loadFileCalls.length, 1);
+});
+
+test('language changes relabel the application menu and tray together', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nexachat-lifecycle-'));
+  try {
+    const harness = createElectronHarness({ userDataDir: dir });
+    await harness.waitReady();
+    const tray = harness.createdTrays[0];
+    assert.equal(findMenuItem(harness.applicationMenus.at(-1), 'Reload').label, 'Reload');
+
+    const languageHandler = harness.ipcListeners.get('nexachat:language');
+    languageHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'vi');
+    const menu = harness.applicationMenus.at(-1);
+    assert.equal(menu[0].label, 'Chỉnh sửa');
+    const view = menu.find((entry) => entry.label === 'Xem');
+    assert.ok(view, 'View menu is localized');
+    const reload = findMenuItem(menu, 'Tải lại');
+    assert.ok(reload, 'Reload item is localized');
+    assert.equal(reload.accelerator, 'CmdOrCtrl+R');
+    assert.deepEqual(
+      tray.contextMenus.at(-1).map((item) => item.label || item.type),
+      ['Mở NexaChat', 'separator', 'Thoát'],
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

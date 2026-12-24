@@ -298,6 +298,26 @@ test('successful 200 OK completion is fully readable and announces Connection: c
   assert.equal(manager.hasActive(), false);
 });
 
+test('a synchronous browser-launch failure rejects the flow instead of escaping as an uncaught exception', async () => {
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: () => {
+      throw new Error('shell.openExternal failed synchronously');
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  await assert.rejects(
+    manager.acquireGoogleOidcToken({
+      clientId: '12345.apps.googleusercontent.com',
+      nonce: 'g'.repeat(64),
+      redirectUri: 'https://nexachat.io.vn/social/',
+    }),
+    /GOOGLE_UNAVAILABLE/,
+  );
+  assert.equal(manager.hasActive(), false);
+});
+
 test('callback page handoff reports a cancelled Google consent instead of success', async () => {
   let openedUrl = '';
   const manager = createDesktopGoogleOAuthManager({
@@ -328,5 +348,38 @@ test('callback page handoff reports a cancelled Google consent instead of succes
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), { ok: true, accepted: false, error: 'cancelled' });
   await rejected;
+  assert.equal(manager.hasActive(), false);
+});
+
+test('callback handoff reports non-cancel Google errors as failures rather than user cancellation', async () => {
+  let openedUrl = '';
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'h'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  const failed = assert.rejects(flow, /GOOGLE_FAILED/);
+  for (let i = 0; i < 40 && !openedUrl; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const state = openedGoogleAuthUrl(openedUrl).searchParams.get('state');
+  const port = Number(STATE_PATTERN.exec(state)[1]);
+  const origin = `http://127.0.0.1:${port}`;
+  const res = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ state, idToken: '', error: 'temporarily_unavailable' }),
+  });
+  assert.equal(res.status, 200);
+  assert.deepEqual(JSON.parse(res.body), { ok: true, accepted: false, error: 'failed' });
+  await failed;
   assert.equal(manager.hasActive(), false);
 });
