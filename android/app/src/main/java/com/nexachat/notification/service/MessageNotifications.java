@@ -155,6 +155,26 @@ public final class MessageNotifications {
             return true;
         } catch (SecurityException permissionRevoked) {
             return false;
+        } catch (IllegalArgumentException bubbleRejected) {
+            if (!HardeningFlags.bubblesEnabled()) {
+                return false;
+            }
+            Notification fallback = buildMessageNotification(
+                    localized,
+                    request,
+                    conversation,
+                    recentTurns,
+                    peerIcon,
+                    notificationId,
+                    appendedSelfReply,
+                    Build.VERSION.SDK_INT,
+                    false);
+            try {
+                NotificationManagerCompat.from(localized).notify(notificationId, fallback);
+                return true;
+            } catch (SecurityException | IllegalArgumentException failed) {
+                return false;
+            }
         }
     }
 
@@ -365,10 +385,14 @@ public final class MessageNotifications {
         return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     }
 
-    /** Bubbles only launch ChatBubbleActivity; their fixed intent needs no mutability. */
+    /**
+     * Android 12+ rejects BubbleMetadata PendingIntents marked FLAG_IMMUTABLE with
+     * IllegalArgumentException ("PendingIntents attached to bubbles must be mutable").
+     * The wrapped Intent targets the non-exported ChatBubbleActivity explicitly.
+     */
     @VisibleForTesting
     public static int bubblePendingIntentFlags(int sdkInt) {
-        return PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
+        return interactivePendingIntentFlags(sdkInt);
     }
 
     @VisibleForTesting

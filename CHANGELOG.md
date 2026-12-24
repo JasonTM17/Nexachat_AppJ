@@ -6,6 +6,19 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.115] - 2026-12-24
+
+- **Android message notifications & Chat Bubbles fix**: restored `FLAG_MUTABLE`
+  for `BubbleMetadata` `PendingIntent` on API 31+ (explicit, non-exported
+  `ChatBubbleActivity` target) — fixes Android 12–16 rejecting every message
+  notification with `IllegalArgumentException: PendingIntents attached to
+  bubbles must be mutable` (regression from `#618` / `08839834e`) and keeps a
+  non-bubble fallback if the OS ever rejects bubble metadata. Also added an
+  Android 15 instrumented regression test verifying live notification posting
+  with bubbles enabled.
+- **Repository architecture**: completed the layered-subpackage refactor across
+  all server and Android modules (`3bd8c8acb`, `274e48814`; CI 10/10 green).
+
 ## [1.2.114] - 2026-12-24
 
 - **Android UI/UX & map polish**: refined map zoom controls, pan lock, viewer

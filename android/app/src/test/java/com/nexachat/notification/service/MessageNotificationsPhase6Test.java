@@ -42,11 +42,14 @@ public final class MessageNotificationsPhase6Test {
     }
 
     @Test
-    public void bubblePendingIntentIsImmutableWhileQuickReplyStaysMutable() {
+    public void bubbleAndQuickReplyPendingIntentsRequireMutableOnApi31Plus() {
         int bubbleFlags = MessageNotifications.bubblePendingIntentFlags(Build.VERSION_CODES.S);
-        assertTrue((bubbleFlags & PendingIntent.FLAG_IMMUTABLE) != 0);
+        assertTrue((bubbleFlags & PendingIntent.FLAG_MUTABLE) != 0);
         assertTrue((bubbleFlags & PendingIntent.FLAG_UPDATE_CURRENT) != 0);
-        assertEquals(0, bubbleFlags & PendingIntent.FLAG_MUTABLE);
+        assertEquals(0, bubbleFlags & PendingIntent.FLAG_IMMUTABLE);
+
+        int api30BubbleFlags = MessageNotifications.bubblePendingIntentFlags(Build.VERSION_CODES.R);
+        assertEquals(PendingIntent.FLAG_UPDATE_CURRENT, api30BubbleFlags);
 
         int quickReplyFlags = MessageNotifications.interactivePendingIntentFlags(
                 Build.VERSION_CODES.S);

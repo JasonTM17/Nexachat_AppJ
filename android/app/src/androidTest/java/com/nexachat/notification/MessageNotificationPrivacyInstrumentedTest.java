@@ -3,6 +3,7 @@ package com.nexachat.notification;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import android.Manifest;
 import android.app.Notification;
 import android.content.Context;
 import android.os.Build;
@@ -10,6 +11,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.graphics.drawable.IconCompat;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.database.entity.MessageEntity;
@@ -44,5 +46,45 @@ public final class MessageNotificationPrivacyInstrumentedTest {
         assertNull(generic.extras.getParcelableArray(Notification.EXTRA_MESSAGES));
         assertNull(generic.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
         assertNull(generic.actions);
+    }
+
+    @Test
+    public void bubbleEnabledMessageNotificationPostsToSystemOnCurrentApi() {
+        Context context = ApplicationProvider.getApplicationContext();
+        if (Build.VERSION.SDK_INT >= 33) {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .grantRuntimePermission(context.getPackageName(),
+                            Manifest.permission.POST_NOTIFICATIONS);
+        }
+        android.app.NotificationManager nm = context.getSystemService(android.app.NotificationManager.class);
+        if (nm.getNotificationChannel(MessageNotifications.CHANNEL_MESSAGES_V2) == null) {
+            android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    MessageNotifications.CHANNEL_MESSAGES_V2, "Messages",
+                    android.app.NotificationManager.IMPORTANCE_HIGH);
+            ch.setAllowBubbles(true);
+            nm.createNotificationChannel(ch);
+        }
+        String convId = "00000000-0000-0000-0000-000000000099";
+        int notifId = 990011;
+        MessageEntity turn = new MessageEntity("m99", convId, 1, "peer", "Peer", "TEXT", "hello",
+                null, null, null, null, System.currentTimeMillis(), null, null, null);
+        IconCompat icon = IconCompat.createWithResource(context, R.drawable.ic_person_outline);
+        Notification notification = new MessageNotifications(context).buildMessageNotification(
+                NotificationWorkRequest.message("me", 1, convId, "m99", 1), null, List.of(turn),
+                icon, notifId, null, Build.VERSION.SDK_INT, true);
+        nm.notify(notifId, notification);
+        try {
+            boolean found = false;
+            long deadline = android.os.SystemClock.uptimeMillis() + 3_000L;
+            while (!found && android.os.SystemClock.uptimeMillis() < deadline) {
+                for (android.service.notification.StatusBarNotification sbn : nm.getActiveNotifications()) {
+                    if (sbn.getId() == notifId) { found = true; break; }
+                }
+                if (!found) android.os.SystemClock.sleep(50L);
+            }
+            org.junit.Assert.assertTrue("Notification must be accepted and active", found);
+        } finally {
+            nm.cancel(notifId);
+        }
     }
 }
