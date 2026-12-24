@@ -6,6 +6,18 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.112] - 2026-12-24
+
+- **Create Bot sheet keyboard fix (Android)**: replaced `applySheetInsets`
+  (which double-padded the keyboard height on top of `SOFT_INPUT_ADJUST_RESIZE`
+  and collapsed the form fields off-screen) with
+  `ImeInsets.applySystemBarBottomPadding`, matching every other form bottom
+  sheet. Added `BotCreateBottomSheetFragment` to
+  `FormSheetKeyboardContractTest`.
+- Includes all **v1.2.111** changes (visual 4×2 app-color picker and dynamic
+  accent theming across logo, empty chat illustration, controls, and call
+  activities).
+
 ## [1.2.111] - 2026-12-24
 
 - **Android app-wide color picker (web parity)**: upgraded **Profile → App color**
