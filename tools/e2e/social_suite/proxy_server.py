@@ -96,6 +96,7 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/chat/users/search": "/api/v1/users/search",
         "/api/social/v1/chat/friends": "/api/v1/friends",
         "/api/social/v1/chat/contacts": "/api/v1/contacts",
+        "/api/social/v1/bots/me": "/api/v1/bots/me",
     }
     if path in exact_map:
         return exact_map[path] + query
@@ -108,6 +109,10 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         if rest.startswith(("conversations/", "messages/", "attachments/", "maps/", "calls/", "friends/",
                 "contacts/")):
             return "/api/v1/" + rest + query
+
+    bots_prefix = "/api/social/v1/bots/me/"
+    if path.startswith(bots_prefix):
+        return "/api/v1/bots/me/" + path[len(bots_prefix):] + query
 
     social_subtrees = (
         "/api/social/v1/activity/",
