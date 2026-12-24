@@ -87,6 +87,9 @@ test('feed, header and dock reserve touch size, safe areas and scroll locking', 
   const feed = read('site/social/styles/feed.css');
   assert.match(feed, /@media \(pointer: coarse\) \{[\s\S]*?\.reaction-pill \{ min-height: 44px; min-width: 44px; \}/);
   assert.match(feed, /\.post-caption-toggle\s*\{[^}]*min-height:\s*44px;/);
+  // Comment actions also clear the floating dock when focus/click scrolls them into view.
+  assert.match(feed, /@media \(max-width: 860px\)\s*\{\s*\.post-actions-row \.action-pill\s*\{\s*scroll-margin-block:\s*var\(--header-clearance\) calc\(92px \+ env\(safe-area-inset-bottom, 0px\)\);/);
+  assert.match(feed, /@media \(max-width: 860px\)\s*\{\s*\.comment-actions \.action-pill\s*\{\s*scroll-margin-block:\s*var\(--header-clearance\) calc\(92px \+ env\(safe-area-inset-bottom, 0px\)\);/);
   const compact = read('site/social/styles/compact.css');
   assert.match(compact, /\.social-header:has\(\.settings-disclosure\[open\]\)\s*\{\s*z-index:\s*45;\s*\}/);
   assert.match(compact, /\.social-header:has\(\.activity-disclosure\[open\]\)\s*\{\s*z-index:\s*45;\s*\}/);

@@ -1281,3 +1281,10 @@
 .companion-actions .button-primary {
   margin-top: 0;
 }
+
+/* Focus/scroll from comment links must clear the fixed mobile dock too. */
+@media (max-width: 860px) {
+  .comment-actions .action-pill {
+    scroll-margin-block: var(--header-clearance) calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+}
