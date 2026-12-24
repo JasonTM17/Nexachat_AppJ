@@ -6,6 +6,7 @@ export function createDeltaSync({
   client, messagesByConv, getEpoch, getAccount, getConversations, getActiveId,
   canSync, canRead, mergeMessageIntoList, applyDeletedMessage, applyReactionUpdate,
   handleChatError, acknowledgeRead, notifyUnreadCount, reorderInbox, refreshInbox, renderMessages,
+  announceNewMessage = () => {},
 }) {
   let lastSyncIso = null;
   let deltaSyncPromise = null;
@@ -77,14 +78,18 @@ export function createDeltaSync({
           prefDirty ||= orderChanged;
         }
         if (Array.isArray(delta.newMessages)) {
+          const myId = getAccount()?.id;
           for (const msg of delta.newMessages) {
             const { inserted } = mergeMessageIntoList(cid, msg);
             if (cid === activeId) {
-              if (msg?.senderId !== getAccount().id && Number.isFinite(msg?.seq) && msg.seq > maxNewActiveSeq) {
+              if (msg?.senderId !== myId && Number.isFinite(msg?.seq) && msg.seq > maxNewActiveSeq) {
                 maxNewActiveSeq = msg.seq;
               }
             }
-            if (inserted) inboxDirty = true;
+            if (inserted) {
+              inboxDirty = true;
+              if (msg?.senderId !== myId) announceNewMessage(cid, msg);
+            }
           }
         }
         if (Array.isArray(delta.editedMessages)) {

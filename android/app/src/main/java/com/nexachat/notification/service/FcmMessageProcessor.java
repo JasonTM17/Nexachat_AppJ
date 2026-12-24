@@ -899,25 +899,10 @@ public final class FcmMessageProcessor {
         if (foregroundConversationTracker.isForegroundConversation(conversationId)) {
             return Completable.complete();
         }
-        boolean visibleAtReceipt = appVisibility.isVisible();
-        if (visibleAtReceipt || appVisibility.isVisible()) {
-            // Realtime may be reconnecting. Refresh Room without scheduling an
-            // alert that could surface later after the user leaves the app.
-            return notificationAdmission.admitPush(recipientId, conversationId)
-                    .subscribeOn(ioScheduler)
-                    .flatMapCompletable(session -> {
-                        if (!recipientId.equals(session.recipientId())
-                                || foregroundConversationTracker.isForegroundConversation(conversationId)) {
-                            return Completable.complete();
-                        }
-                        return notificationAdmission.syncAndCheck(
-                                recipientId, session.sessionEpoch(), conversationId).ignoreElement();
-                    });
-        }
-        // Background/closed app: capture only the signed-in audience/epoch and
-        // hand membership hydration + message fetch to durable WorkManager, so
-        // a cold/non-cached conversation or slow network cannot drop the push
-        // inside the FCM service timeout.
+        // Closed app, visible app on another screen, or background: capture only
+        // the signed-in audience/epoch and hand membership hydration + message
+        // fetch to durable WorkManager, so a cold/non-cached conversation or slow
+        // network cannot drop the push inside the FCM service timeout.
         return notificationAdmission.admitAudience(recipientId)
                 .subscribeOn(ioScheduler)
                 .flatMapCompletable(session -> {

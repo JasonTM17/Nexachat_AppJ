@@ -114,6 +114,7 @@ function statusTone(status: AdminBotStatusFilter): string {
 }
 
 function hasDeliveryError(delivery: AdminBotItem['delivery']): boolean {
+  if (delivery.mode !== 'WEBHOOK') return false;
   if (!delivery.lastErrorAt) return false;
   if (!delivery.lastSuccessAt) return true;
   return new Date(delivery.lastErrorAt).getTime() > new Date(delivery.lastSuccessAt).getTime();
@@ -692,6 +693,11 @@ export default function BotsPage() {
                           ? t('bots.detail.secretConfigured')
                           : t('bots.detail.secretMissing')}
                       </DetailRow>
+                      {!selectedBot.delivery.secretConfigured && (
+                        <div className="form-error" role="status">
+                          {t('bots.detail.pausedNoSecret')}
+                        </div>
+                      )}
                     </>
                   )}
                   {selectedBot.delivery.mode === 'POLLING' && (

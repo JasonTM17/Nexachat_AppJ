@@ -959,6 +959,45 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
+  async function testMyBotWebhook(botId, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/webhook/test`, {
+      method: 'POST',
+      signal,
+    });
+  }
+
+  async function listBots({ signal } = {}) {
+    return request('/bots', { method: 'GET', signal });
+  }
+
+  async function discoverBots({ q = '', limit = 20, cursor = null, signal } = {}) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (q && String(q).trim()) params.set('q', String(q).trim());
+    if (cursor) params.set('cursor', String(cursor));
+    return request(`/bots/discover?${params.toString()}`, { method: 'GET', signal });
+  }
+
+  async function getConversationBots(conversationId, { signal } = {}) {
+    return request(`/chat/conversations/${safeSegment(conversationId, 'conversationId')}/bots`, {
+      method: 'GET',
+      signal,
+    });
+  }
+
+  async function installConversationBot(conversationId, username, { signal } = {}) {
+    return request(`/chat/conversations/${safeSegment(conversationId, 'conversationId')}/bots/${safeSegment(username, 'username')}`, {
+      method: 'PUT',
+      signal,
+    });
+  }
+
+  async function removeConversationBot(conversationId, username, { signal } = {}) {
+    return request(`/chat/conversations/${safeSegment(conversationId, 'conversationId')}/bots/${safeSegment(username, 'username')}`, {
+      method: 'DELETE',
+      signal,
+    });
+  }
+
   async function refreshAccess(capturedAccessToken, activeGeneration) {
     assertFresh(activeGeneration);
     if (session.accessToken !== capturedAccessToken) {
@@ -1231,6 +1270,12 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getMyBotDelivery,
     putMyBotWebhook,
     deleteMyBotWebhook,
+    testMyBotWebhook,
+    listBots,
+    discoverBots,
+    getConversationBots,
+    installConversationBot,
+    removeConversationBot,
     setActiveConversationPresence,
     clearActiveConversationPresence,
   };

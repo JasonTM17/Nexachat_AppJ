@@ -45,9 +45,9 @@ const externalBot: AdminBotPage['items'][number] = {
   credentialActive: true,
   credentialGeneration: 1,
   delivery: {
-    mode: 'POLLING',
-    webhookEndpoint: null,
-    secretConfigured: false,
+    mode: 'WEBHOOK',
+    webhookEndpoint: 'https://bot.example.test/hook',
+    secretConfigured: true,
     pendingUpdateCount: 2,
     inFlightUpdateCount: 0,
     lastSuccessAt: '2026-12-23T09:55:00Z',
@@ -74,6 +74,9 @@ const blockedBot: AdminBotPage['items'][number] = {
   credentialGeneration: 3,
   delivery: {
     ...externalBot.delivery,
+    mode: 'POLLING',
+    webhookEndpoint: null,
+    secretConfigured: false,
     pendingUpdateCount: 0,
     lastErrorAt: null,
     lastErrorCode: null,
@@ -216,7 +219,7 @@ describe('BotsPage', () => {
     expect(within(kpis).getByText('Admin blocked').closest('.bot-kpi')).toHaveTextContent('1');
     expect(within(kpis).getByText('Delivery errors').closest('.bot-kpi')).toHaveTextContent('1');
     expect(within(kpis).getByText('Pending updates').closest('.bot-kpi')).toHaveTextContent('2');
-    expect(screen.getAllByText('Polling · 2 pending').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('Webhook · 2 pending').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Last error: RECEIVER_TIMEOUT')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Owner One' })).toHaveAttribute(
       'href',
@@ -233,11 +236,61 @@ describe('BotsPage', () => {
     expect(within(drawer).getByText('owner@example.test')).toBeInTheDocument();
     expect(within(drawer).getByText('/ping <text>')).toBeInTheDocument();
     expect(within(drawer).getByText('Ping the bot')).toBeInTheDocument();
-    expect(within(drawer).getByText('Polling (no public endpoint)')).toBeInTheDocument();
+    expect(within(drawer).getByText('https://bot.example.test/hook')).toBeInTheDocument();
     expect(within(drawer).getAllByText(/RECEIVER_TIMEOUT/).length).toBeGreaterThanOrEqual(1);
     expect(within(drawer).getByRole('button', { name: 'Disable bot' })).toBeInTheDocument();
     expect(within(drawer).getByRole('button', { name: 'Revoke credentials' })).toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent(`/bots?bot=${BOT_ID}`);
+  });
+
+  it('ignores stale delivery errors on polling bots and warns on secretless webhooks', async () => {
+    const pollingWithStaleError: AdminBotPage['items'][number] = {
+      ...externalBot,
+      id: '33333333-3333-4333-8333-333333333333',
+      username: 'polling_stale_bot',
+      displayName: 'Polling Stale Bot',
+      delivery: {
+        ...externalBot.delivery,
+        mode: 'POLLING',
+        webhookEndpoint: null,
+        secretConfigured: false,
+      },
+    };
+    const secretlessWebhook: AdminBotPage['items'][number] = {
+      ...externalBot,
+      id: '44444444-4444-4444-8444-444444444444',
+      username: 'paused_hook_bot',
+      displayName: 'Paused Hook Bot',
+      delivery: {
+        ...externalBot.delivery,
+        mode: 'WEBHOOK',
+        webhookEndpoint: 'https://paused.example.test/hook',
+        secretConfigured: false,
+        lastErrorAt: null,
+        lastErrorCode: null,
+      },
+    };
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === '/api/v1/admin/me') return adminMe;
+      if (path.startsWith('/api/v1/admin/bots?')) {
+        return { ...listPage, items: [pollingWithStaleError, secretlessWebhook], total: 2 };
+      }
+      if (path === `/api/v1/admin/bots/${secretlessWebhook.id}`) {
+        return { ...externalDetail, bot: secretlessWebhook };
+      }
+      throw new Error(`Unexpected ${path}`);
+    });
+
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText('Polling Stale Bot')).toBeInTheDocument();
+    const pollingRow = screen.getByText('Polling Stale Bot').closest('tr') as HTMLElement;
+    expect(within(pollingRow).queryByText(/Last error:/)).not.toBeInTheDocument();
+
+    const pausedRow = screen.getByText('Paused Hook Bot').closest('tr') as HTMLElement;
+    await user.click(within(pausedRow).getByRole('button', { name: 'Inspect' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Paused Hook Bot' });
+    expect(within(drawer).getByText('Webhook delivery is paused (fail-closed) until a signing secret is set.')).toBeInTheDocument();
   });
 
   it('filters by admin-blocked status and applies an audited, reasoned disable action', async () => {

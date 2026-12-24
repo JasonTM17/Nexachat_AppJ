@@ -40,7 +40,8 @@ public class BotRegistryRepository {
             b.id, b.owner_id, b.kind, b.username, u.display_name, b.description,
             b.enabled, (b.deleted_at IS NOT NULL) AS deleted, b.metadata_version,
             (b.token_hash IS NOT NULL) AS credential_active, b.credential_generation,
-            b.delivery_generation, b.next_update_id, b.poll_ack_offset, b.created_at
+            b.delivery_generation, b.next_update_id, b.poll_ack_offset, b.created_at,
+            (b.admin_disabled_at IS NOT NULL) AS admin_disabled, b.admin_disabled_reason
             """;
 
     private static final String AVAILABLE_PREDICATE = """
@@ -64,7 +65,8 @@ public class BotRegistryRepository {
                              String displayName, String description, boolean enabled,
                              boolean deleted, long metadataVersion, boolean credentialActive,
                              long credentialGeneration, long deliveryGeneration,
-                             long nextUpdateId, long pollAckOffset, Instant createdAt) {
+                             long nextUpdateId, long pollAckOffset, Instant createdAt,
+                             boolean adminDisabled, String adminDisabledReason) {
     }
 
     public record StoredCommand(String command, String description, String usageSuffix, int position) {
@@ -374,7 +376,9 @@ public class BotRegistryRepository {
                 rs.getLong("delivery_generation"),
                 rs.getLong("next_update_id"),
                 rs.getLong("poll_ack_offset"),
-                instant(rs, "created_at"));
+                instant(rs, "created_at"),
+                rs.getBoolean("admin_disabled"),
+                rs.getString("admin_disabled_reason"));
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

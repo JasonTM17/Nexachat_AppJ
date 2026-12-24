@@ -8,14 +8,18 @@ import com.nexachat.data.support.MessageMentionCodec;
 import com.nexachat.data.sync.SyncEngine;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import com.nexachat.notification.policy.ForegroundConversationTracker;
 import com.nexachat.notification.policy.NotificationAdmission;
-import com.nexachat.notification.policy.NotificationAppVisibility;
 import com.nexachat.notification.policy.NotificationOccurrenceLedger;
 import com.nexachat.notification.policy.NotificationWorkRequest;
-/** Fetches the pointed event, rechecks access and publishes only a generic notification. */
+/**
+ * Fetches the pointed event, rechecks access and publishes only a generic
+ * notification. Alert suppression is scoped to the conversation the user is
+ * actively viewing; other visible screens still receive heads-up alerts.
+ */
 @Singleton
 public final class NotificationWorkExecutor {
     public enum Outcome { SUCCESS, RETRY, FAILURE }
@@ -24,7 +28,6 @@ public final class NotificationWorkExecutor {
     private final SyncEngine syncEngine;
     private final MessageDao messageDao;
     private final ForegroundConversationTracker foreground;
-    private final NotificationAppVisibility appVisibility;
     private final NotificationOccurrenceLedger occurrenceLedger;
     private final MessageNotifications messageNotifications;
     private final ReminderNotifications reminderNotifications;
@@ -35,7 +38,6 @@ public final class NotificationWorkExecutor {
             @NonNull SyncEngine syncEngine,
             @NonNull MessageDao messageDao,
             @NonNull ForegroundConversationTracker foreground,
-            @NonNull NotificationAppVisibility appVisibility,
             @NonNull NotificationOccurrenceLedger occurrenceLedger,
             @NonNull MessageNotifications messageNotifications,
             @NonNull ReminderNotifications reminderNotifications) {
@@ -43,7 +45,6 @@ public final class NotificationWorkExecutor {
         this.syncEngine = syncEngine;
         this.messageDao = messageDao;
         this.foreground = foreground;
-        this.appVisibility = appVisibility;
         this.occurrenceLedger = occurrenceLedger;
         this.messageNotifications = messageNotifications;
         this.reminderNotifications = reminderNotifications;
@@ -67,9 +68,8 @@ public final class NotificationWorkExecutor {
         }
 
         // A background push may be picked up after the user enters another screen.
-        // Still perform the queued sync, even if the alert is no longer needed.
-        boolean silent = NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
-                && appVisibility.isVisible();
+        // Still perform the queued sync, then alert unless this exact conversation
+        // is open (the foreground tracker is rechecked before publishing).
         return admission.ensureCurrent(request.getRecipientId(), request.getSessionEpoch(),
                         request.getConversationId())
                 .subscribeOn(Schedulers.io())
@@ -79,7 +79,7 @@ public final class NotificationWorkExecutor {
                             .andThen(admission.isCurrent(request.getRecipientId(),
                                     request.getSessionEpoch(), request.getConversationId()))
                             .flatMap(stillCurrent -> {
-                                if (!stillCurrent || silent) return Single.just(Outcome.SUCCESS);
+                                if (!stillCurrent) return Single.just(Outcome.SUCCESS);
                                 return hasFetchedEvent(request).flatMap(found -> found
                                         ? publish(request)
                                         : Single.just(Outcome.SUCCESS));
@@ -127,26 +127,31 @@ public final class NotificationWorkExecutor {
                             : reminderNotifications.isEnabled();
                     if (!enabled) return Outcome.SUCCESS;
 
-                    admission.runIfCurrent(request.getRecipientId(), request.getSessionEpoch(),
+                    final boolean isMessage = message;
+                    AtomicReference<Outcome> outcome = new AtomicReference<>(Outcome.SUCCESS);
+                    boolean applied = admission.runIfCurrent(
+                            request.getRecipientId(), request.getSessionEpoch(),
                             request.getConversationId(), conversation -> {
                                 if (suppressAlert(request)) return;
                                 // A delayed FCM pointer may arrive after leaving a chat
                                 // already read here. A lagging inbox cannot prove that.
-                                if (message && conversation.getLastMessageSeq() >= request.getSequence()
+                                if (isMessage && conversation.getLastMessageSeq() >= request.getSequence()
                                         && conversation.getUnreadCount() == 0) return;
-                                if (message && suppressedByMute(request, conversation)) return;
-                                occurrenceLedger.deliverOnce(request.occurrenceKey(), () -> message
-                                        ? messageNotifications.show(request)
-                                        : reminderNotifications.show(request));
+                                if (isMessage && suppressedByMute(request, conversation)) return;
+                                boolean delivered = occurrenceLedger.deliverOnce(
+                                        request.occurrenceKey(), () -> isMessage
+                                                ? messageNotifications.show(request)
+                                                : reminderNotifications.show(request));
+                                if (!delivered) outcome.set(Outcome.RETRY);
                             });
-                    return Outcome.SUCCESS;
+                    return applied ? outcome.get() : Outcome.SUCCESS;
                 });
     }
 
     private boolean suppressAlert(NotificationWorkRequest request) {
-        return foreground.isForegroundConversation(request.getConversationId())
-                || (NotificationWorkRequest.TYPE_MESSAGE.equals(request.getType())
-                        && appVisibility.isVisible());
+        // Only the conversation the user is actively viewing suppresses its own
+        // alert; other visible screens still receive heads-up/bubble notifications.
+        return foreground.isForegroundConversation(request.getConversationId());
     }
 
     private boolean suppressedByMute(NotificationWorkRequest request, ConversationEntity conversation) {

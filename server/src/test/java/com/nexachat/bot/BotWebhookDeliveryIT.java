@@ -98,6 +98,14 @@ class BotWebhookDeliveryIT extends BotTestSupport {
         assertThat(request.contentType()).startsWith("application/json");
         assertThat(request.hostHeader()).startsWith(SyntheticWebhook.HOST);
         assertThat(request.sni()).isEqualTo(SyntheticWebhook.HOST);
+        assertThat(request.eventHeader()).isEqualTo("update");
+        assertThat(request.botIdHeader()).isEqualTo(bot.id().toString());
+        assertThat(UUID.fromString(request.deliveryHeader())).isNotNull();
+        assertThat(request.attemptHeader()).isEqualTo("1");
+        assertThat(Long.parseLong(request.timestampHeader())).isPositive();
+        assertThat(request.signatureHeader()).isEqualTo(
+                com.nexachat.bot.delivery.PinnedWebhookTransport.computeSignature(
+                        SECRET, request.timestampHeader(), request.body()));
 
         JsonNode body = objectMapper.readTree(request.bodyText());
         assertThat(body.get("update_id").asLong()).isEqualTo(updateId);
@@ -482,6 +490,156 @@ class BotWebhookDeliveryIT extends BotTestSupport {
         worker.runOnce();
         awaitRequest(1);
         awaitUpdateState(bot.id(), updateId, "ACKED");
+    }
+
+    @Test
+    void testWebhookEndpointSendsSignedPingWithoutMutatingQueueOrStatus() throws Exception {
+        Actor owner = newUser("PingOwner");
+        Actor alice = newUser("PingAlice");
+        Actor bob = newUser("PingBob");
+        IssuedBot bot = createOwnedExternalBot(owner, "ping_test_bot", "Ping Test Bot");
+        setPingCommand(bot);
+        UUID chat = openDirect(alice, bob);
+        installExternalBot(alice, chat, bot.username());
+        UUID source = sendPingCommand(chat, alice, bot.username(), "keep-pending");
+        long updateId = updateIdFor(bot.id(), source);
+
+        // Polling mode cannot be tested.
+        mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isBadRequest())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        // Configure webhook with secret and script 200 OK ping.
+        setOwnerWebhook(owner, bot, SyntheticWebhook.url("/ping"), SECRET);
+        SyntheticWebhook.script("/ping",
+                SyntheticWebhook.ScriptedResponse.status(200),
+                SyntheticWebhook.ScriptedResponse.status(500));
+
+        mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.reachable").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.statusCode").value(200))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.errorCode").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.testedAt").isNotEmpty());
+
+        SyntheticWebhook.CapturedWebhook ping = awaitRequest(1);
+        assertThat(ping.path()).isEqualTo("/ping");
+        assertThat(ping.secretHeader()).isEqualTo(SECRET);
+        assertThat(ping.eventHeader()).isEqualTo("ping");
+        assertThat(ping.botIdHeader()).isEqualTo(bot.id().toString());
+        assertThat(ping.attemptHeader()).isEqualTo("1");
+        assertThat(ping.signatureHeader()).isEqualTo(
+                com.nexachat.bot.delivery.PinnedWebhookTransport.computeSignature(
+                        SECRET, ping.timestampHeader(), ping.body()));
+        JsonNode pingJson = objectMapper.readTree(ping.bodyText());
+        assertThat(pingJson.get("event").asText()).isEqualTo("ping");
+        assertThat(pingJson.get("bot_id").asText()).isEqualTo(bot.id().toString());
+        assertThat(pingJson.get("timestamp").asLong()).isPositive();
+
+        // Failing test returns reachable=false without mutating queue or delivery status.
+        mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.reachable").value(false))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.statusCode").value(500))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.errorCode").value("HTTP_ERROR"));
+
+        assertThat(botUpdateState(bot.id(), updateId)).isEqualTo("READY");
+        Map<String, Object> status = deliveryStatus(bot.id());
+        assertThat(status.get("last_success_at")).isNull();
+        assertThat(status.get("last_error_at")).isNull();
+        assertThat(status.get("last_error_code")).isNull();
+
+        // Missing encryption key fails closed with 503.
+        String savedKey = deliveryProperties.getEncryption().getKey();
+        deliveryProperties.getEncryption().setKey("");
+        try {
+            mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                    .andExpect(status().isServiceUnavailable())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .jsonPath("$.error.code").value("BOT_WEBHOOK_KEY_MISSING"));
+        } finally {
+            deliveryProperties.getEncryption().setKey(savedKey);
+        }
+
+        // Admin-disabled bot is rejected with 403 and exposed on OwnerBotDto.
+        Actor admin = newUser("PingAdmin");
+        jdbcTemplate.update("""
+                UPDATE bots SET enabled = FALSE, admin_disabled_at = now(),
+                    admin_disabled_by = ?, admin_disabled_reason = 'policy violation'
+                WHERE id = ?
+                """, admin.id(), bot.id());
+        mockMvc.perform(get("/api/v1/bots/me/" + bot.id())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.adminDisabled").value(true))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.adminDisabledReason").value("policy violation"));
+        mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.error.code").value("BOT_UNAVAILABLE"));
+    }
+
+    @Test
+    void configChangeResetsBackoffAndSwitchToPollingClearsStaleStatus() throws Exception {
+        Actor owner = newUser("ResetOwner");
+        Actor alice = newUser("ResetAlice");
+        Actor bob = newUser("ResetBob");
+        IssuedBot bot = createOwnedExternalBot(owner, "reset_hook_bot", "Reset Hook Bot");
+        setPingCommand(bot);
+        UUID chat = openDirect(alice, bob);
+        installExternalBot(alice, chat, bot.username());
+        UUID source = sendPingCommand(chat, alice, bot.username(), "retry-me");
+        long updateId = updateIdFor(bot.id(), source);
+
+        setOwnerWebhook(owner, bot, SyntheticWebhook.url("/hook"), SECRET);
+        jdbcTemplate.update("""
+                UPDATE bot_updates SET next_attempt_at = now() + interval '300 seconds'
+                WHERE bot_id = ? AND update_id = ?
+                """, bot.id(), updateId);
+        jdbcTemplate.update("""
+                UPDATE bot_dispatch_config
+                SET last_error_at = now(), last_error_code = 'HTTP_ERROR',
+                    next_retry_at = now() + interval '300 seconds'
+                WHERE bot_id = ?
+                """, bot.id());
+
+        // Replacing webhook clears stale error columns and resets backoff immediately.
+        setOwnerWebhook(owner, bot, SyntheticWebhook.url("/hook"), SECRET);
+        Map<String, Object> afterRepair = deliveryStatus(bot.id());
+        assertThat(afterRepair.get("last_error_at")).isNull();
+        assertThat(afterRepair.get("last_error_code")).isNull();
+        assertThat(afterRepair.get("next_retry_at")).isNull();
+        assertThat(worker.runOnce()).isEqualTo(1);
+        awaitUpdateState(bot.id(), updateId, "ACKED");
+
+        // Deleting webhook clears stale last_success_at / error status on POLLING switch.
+        mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                        .delete("/api/v1/bots/me/" + bot.id() + "/webhook")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.mode").value("POLLING"))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.lastSuccessAt").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.lastErrorAt").doesNotExist())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.lastErrorCode").doesNotExist());
     }
 
     // ------------------------------------------------------------------ helpers

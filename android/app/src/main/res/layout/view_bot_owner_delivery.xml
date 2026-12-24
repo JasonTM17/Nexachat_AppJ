@@ -61,6 +61,16 @@
         android:textAppearance="@style/TextAppearance.NexaChat.BodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
 
+    <TextView
+        android:id="@+id/botDeliveryPausedWarning"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:text="@string/bot_delivery_paused_no_secret"
+        android:textAppearance="@style/TextAppearance.NexaChat.BodyMedium"
+        android:textColor="?attr/colorError"
+        android:visibility="gone" />
+
     <RadioGroup
         android:id="@+id/botDeliverySecretGroup"
         android:layout_width="match_parent"
@@ -276,6 +286,15 @@
         android:textColor="?attr/colorError"
         android:visibility="gone" />
 
+    <TextView
+        android:id="@+id/botDeliveryTestResult"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:accessibilityLiveRegion="polite"
+        android:textAppearance="@style/TextAppearance.NexaChat.BodyMedium"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -289,6 +308,16 @@
             android:layout_height="wrap_content"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/bot_delivery_refresh" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/botDeliveryTestButton"
+            style="@style/Widget.NexaChat.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/bot_delivery_test_webhook"
+            android:visibility="gone" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/botDeliveryRetryButton"

@@ -85,6 +85,14 @@ services:
         generateValue: true
       - key: NEXACHAT_REFRESH_REPLAY_KEY
         generateValue: true
+      # Base64 of 32 cryptographically random bytes (`openssl rand -base64 32`)
+      # for AES-256-GCM encryption of external bot webhook secrets. Because
+      # Render shares PostgreSQL with the primary Azure API, set the EXACT SAME
+      # key on both services (do NOT use generateValue: true, or each host
+      # cannot decrypt the other's webhook secrets). Blank keeps polling/replies
+      # usable while webhook config returns 503 BOT_WEBHOOK_KEY_MISSING.
+      - key: NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY
+        sync: false
 
       # ---- HTTP surface ----------------------------------------------------
       # The web account-deletion page (site/delete-account.html) calls the API

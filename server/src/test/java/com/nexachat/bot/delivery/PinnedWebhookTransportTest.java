@@ -80,7 +80,8 @@ class PinnedWebhookTransportTest {
     private final List<AutoCloseable> closeables = new ArrayList<>();
 
     private record Captured(String method, String path, String secretHeader, String contentType,
-                            String hostHeader, String sni, byte[] body) {
+                            String hostHeader, String sni, byte[] body,
+                            java.util.Map<String, List<String>> headers) {
     }
 
     private static InetAddress address(String literal) {
@@ -227,7 +228,8 @@ class PinnedWebhookTransportTest {
                     exchange.getRequestHeaders().getFirst("Content-Type"),
                     exchange.getRequestHeaders().getFirst("Host"),
                     sni,
-                    requestBody));
+                    requestBody,
+                    caseInsensitiveHeaders(exchange.getRequestHeaders())));
             String path = exchange.getRequestURI().getPath();
             switch (path) {
                 case "/redirect" -> {
@@ -271,6 +273,12 @@ class PinnedWebhookTransportTest {
                     exchange.getResponseHeaders().add("Retry-After", "9999");
                     sendBody(exchange, 429, "busy".getBytes(StandardCharsets.UTF_8));
                 }
+                case "/status429-http-date" -> {
+                    String date = java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME
+                            .format(java.time.ZonedDateTime.now(java.time.ZoneOffset.UTC).plusSeconds(45));
+                    exchange.getResponseHeaders().add("Retry-After", date);
+                    sendBody(exchange, 429, "busy-date".getBytes(StandardCharsets.UTF_8));
+                }
                 case "/status500" ->
                         sendBody(exchange, 500, "RECEIVER_SECRET_BODY_500".getBytes(StandardCharsets.UTF_8));
                 case "/status204" -> sendEmpty(exchange, 204);
@@ -282,6 +290,14 @@ class PinnedWebhookTransportTest {
             Thread.currentThread().interrupt();
             exchange.close();
         }
+    }
+
+    private static java.util.Map<String, List<String>> caseInsensitiveHeaders(
+            com.sun.net.httpserver.Headers headers) {
+        java.util.TreeMap<String, List<String>> copy =
+                new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        copy.putAll(headers);
+        return copy;
     }
 
     private static void awaitUninterruptibly(CountDownLatch latch) {
@@ -633,5 +649,44 @@ class PinnedWebhookTransportTest {
         assertThat(joined).doesNotContain("RECEIVER_SECRET_BODY_500");
         assertThat(joined).doesNotContain("RECEIVER_SECRET_BODY_429");
         assertThat(messages).allMatch(message -> message.length() < 200);
+    }
+
+    @Test
+    void deliversAllowlistedSignedHeadersAndParsesHttpDateRetryAfter() {
+        PinnedWebhookTransport transport = transport();
+        byte[] payload = "{\"event\":\"ping\"}".getBytes(StandardCharsets.UTF_8);
+        String ts = "1700000000";
+        String sig = PinnedWebhookTransport.computeSignature(SECRET, ts, payload);
+        java.util.Map<String, String> extra = new java.util.LinkedHashMap<>();
+        extra.put(PinnedWebhookTransport.EVENT_HEADER, "ping");
+        extra.put(PinnedWebhookTransport.BOT_ID_HEADER, "11111111-1111-4111-8111-111111111111");
+        extra.put(PinnedWebhookTransport.DELIVERY_HEADER, "22222222-2222-4222-8222-222222222222");
+        extra.put(PinnedWebhookTransport.ATTEMPT_HEADER, "1");
+        extra.put(PinnedWebhookTransport.TIMESTAMP_HEADER, ts);
+        extra.put(PinnedWebhookTransport.SIGNATURE_HEADER, sig);
+        extra.put("X-Forbidden-Header", "must-not-send");
+        extra.put("Authorization", "Bearer nope");
+
+        PinnedWebhookTransport.DeliveryOutcome ok =
+                transport.deliver(BASE + "/capture", SECRET, payload, extra, () -> false);
+        assertThat(ok.success()).isTrue();
+        Captured captured = LAST.get();
+        assertThat(captured.headers().get(PinnedWebhookTransport.EVENT_HEADER)).containsExactly("ping");
+        assertThat(captured.headers().get(PinnedWebhookTransport.BOT_ID_HEADER))
+                .containsExactly("11111111-1111-4111-8111-111111111111");
+        assertThat(captured.headers().get(PinnedWebhookTransport.DELIVERY_HEADER))
+                .containsExactly("22222222-2222-4222-8222-222222222222");
+        assertThat(captured.headers().get(PinnedWebhookTransport.ATTEMPT_HEADER)).containsExactly("1");
+        assertThat(captured.headers().get(PinnedWebhookTransport.TIMESTAMP_HEADER)).containsExactly(ts);
+        assertThat(captured.headers().get(PinnedWebhookTransport.SIGNATURE_HEADER)).containsExactly(sig);
+        assertThat(captured.headers()).doesNotContainKey("X-Forbidden-Header");
+        assertThat(captured.headers()).doesNotContainKey("Authorization");
+
+        PinnedWebhookTransport.DeliveryOutcome httpDate =
+                transport.deliver(BASE + "/status429-http-date", SECRET, payload, () -> false);
+        assertThat(httpDate.success()).isFalse();
+        assertThat(httpDate.statusCode()).isEqualTo(429);
+        assertThat(httpDate.errorCode()).isEqualTo("RATE_LIMITED");
+        assertThat(httpDate.retryAfterSeconds()).isBetween(30, 50);
     }
 }

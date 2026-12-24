@@ -266,6 +266,7 @@ public class BotDeliveryRepository {
                 UPDATE bot_dispatch_config
                 SET mode = 'WEBHOOK', webhook_url = ?, webhook_secret_ciphertext = ?,
                     webhook_secret_nonce = ?, webhook_key_version = ?,
+                    last_error_at = NULL, last_error_code = NULL, next_retry_at = NULL,
                     poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
                 WHERE bot_id = ?
                 """, url, ciphertext, nonce, keyVersion, botId);
@@ -277,6 +278,7 @@ public class BotDeliveryRepository {
         jdbc.update("""
                 UPDATE bot_dispatch_config
                 SET mode = 'WEBHOOK', webhook_url = ?,
+                    last_error_at = NULL, last_error_code = NULL, next_retry_at = NULL,
                     poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
                 WHERE bot_id = ?
                 """, url, botId);
@@ -290,12 +292,13 @@ public class BotDeliveryRepository {
                 SET mode = 'WEBHOOK', webhook_url = ?,
                     webhook_secret_ciphertext = NULL, webhook_secret_nonce = NULL,
                     webhook_key_version = NULL,
+                    last_error_at = NULL, last_error_code = NULL, next_retry_at = NULL,
                     poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
                 WHERE bot_id = ?
                 """, url, botId);
     }
 
-    /** Returns a bot to POLLING and clears URL, secret material and any poll lease. */
+    /** Returns a bot to POLLING and clears URL, secret material, stale webhook status and any poll lease. */
     @Transactional
     public void clearWebhookConfig(UUID botId) {
         jdbc.update("""
@@ -303,6 +306,8 @@ public class BotDeliveryRepository {
                 SET mode = 'POLLING', webhook_url = NULL,
                     webhook_secret_ciphertext = NULL, webhook_secret_nonce = NULL,
                     webhook_key_version = NULL,
+                    last_success_at = NULL, last_error_at = NULL,
+                    last_error_code = NULL, next_retry_at = NULL,
                     poll_lease_id = NULL, poll_lease_until = NULL, updated_at = now()
                 WHERE bot_id = ?
                 """, botId);
@@ -341,7 +346,7 @@ public class BotDeliveryRepository {
                   AND ((head.state = 'READY' AND head.next_attempt_at <= now())
                        OR (head.state = 'CLAIMED' AND head.lease_until IS NOT NULL
                            AND head.lease_until <= now()))
-                ORDER BY head.update_id, b.id
+                ORDER BY COALESCE(head.lease_until, head.next_attempt_at), head.update_id, b.id
                 LIMIT ?
                 """, (rs, rowNum) -> new WebhookHead(
                 rs.getObject("bot_id", UUID.class), rs.getLong("update_id")), bounded);

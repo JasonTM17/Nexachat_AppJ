@@ -224,6 +224,14 @@
       "destination": "https://api.nexachat.io.vn/api/v1/bots/me/:path*"
     },
     {
+      "source": "/api/social/v1/bots",
+      "destination": "https://api.nexachat.io.vn/api/v1/bots"
+    },
+    {
+      "source": "/api/social/v1/bots/discover",
+      "destination": "https://api.nexachat.io.vn/api/v1/bots/discover"
+    },
+    {
       "source": "/api/social/v1/chat/users/:id/block",
       "destination": "https://api.nexachat.io.vn/api/v1/users/:id/block"
     },

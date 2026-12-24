@@ -17,7 +17,8 @@ import retrofit2.Response;
 /**
  * Tracks the visible chat so its own push cannot interrupt the active
  * conversation, and reports that account focus to the server. Android
- * suppresses message alerts locally across all visible screens.
+ * suppresses message alerts only for that foreground conversation; other
+ * visible screens still receive heads-up/bubble notifications.
  *
  * <p>Reports are fire-and-forget. While a conversation stays open, a repeating refresh keeps
  * the report fresh past the TTL; leaving the chat clears it immediately.

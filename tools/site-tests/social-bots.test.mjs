@@ -32,6 +32,7 @@ test('bot validation rules match server BotOwnerService constraints', () => {
 
   assert.equal(isValidBotDisplayName('Trợ lý nhóm'), true);
   assert.equal(isValidBotDisplayName(''), false);
+  assert.equal(isValidBotDisplayName('   '), false);
   assert.equal(isValidBotDisplayName('a'.repeat(61)), false);
   assert.equal(isValidBotDisplayName('bad\0name'), false);
   assert.equal(codePointCount('🤖'), 1);
@@ -42,8 +43,18 @@ test('bot validation rules match server BotOwnerService constraints', () => {
   assert.equal(isValidBotDescription('bad\0desc'), false);
 
   assert.equal(isValidWebhookUrl('https://example.com/hook'), true);
+  assert.equal(isValidWebhookUrl('https://bot.nexachat.io.vn:8443/hook'), true);
   assert.equal(isValidWebhookUrl('http://example.com/hook'), false);
   assert.equal(isValidWebhookUrl('https://user:pass@example.com/hook'), false);
+  assert.equal(isValidWebhookUrl('https://localhost/hook'), false);
+  assert.equal(isValidWebhookUrl('https://127.0.0.1/hook'), false);
+  assert.equal(isValidWebhookUrl('https://8.8.8.8/hook'), false);
+  assert.equal(isValidWebhookUrl('https://example.local/hook'), false);
+  assert.equal(isValidWebhookUrl('https://example.internal/hook'), false);
+  assert.equal(isValidWebhookUrl('https://example.com:9000/hook'), false);
+  assert.equal(isValidWebhookUrl('https://example.com/hook?a=1'), false);
+  assert.equal(isValidWebhookUrl('https://example.com/hook#frag'), false);
+  assert.equal(isValidWebhookUrl(`https://example.com/${'a'.repeat(2040)}`), false);
   assert.equal(isValidWebhookUrl('not a url'), false);
 
   assert.equal(isValidWebhookSecret('abc_DEF-123'), true);
@@ -113,6 +124,19 @@ test('social-client exposes owner bot CRUD with Idempotency-Key forwarding', asy
   assert.ok(postCall);
   assert.equal(postCall.headers['Idempotency-Key'], key);
   assert.equal(postCall.headers.Authorization, 'Bearer tok-1');
+
+  await client.testMyBotWebhook('bot-1');
+  assert.ok(seen.some((req) => req.url.endsWith('/bots/me/bot-1/webhook/test') && req.method === 'POST'));
+  await client.listBots();
+  assert.ok(seen.some((req) => req.url.endsWith('/bots') && req.method === 'GET'));
+  await client.discoverBots({ q: 'help', limit: 10 });
+  assert.ok(seen.some((req) => req.url.includes('/bots/discover?limit=10&q=help') && req.method === 'GET'));
+  await client.getConversationBots('conv-1');
+  assert.ok(seen.some((req) => req.url.endsWith('/chat/conversations/conv-1/bots') && req.method === 'GET'));
+  await client.installConversationBot('conv-1', 'my_bot');
+  assert.ok(seen.some((req) => req.url.endsWith('/chat/conversations/conv-1/bots/my_bot') && req.method === 'PUT'));
+  await client.removeConversationBot('conv-1', 'my_bot');
+  assert.ok(seen.some((req) => req.url.endsWith('/chat/conversations/conv-1/bots/my_bot') && req.method === 'DELETE'));
 });
 
 test('web bot entry points, dialog shell, and Vercel rewrites are wired cleanly', () => {
@@ -125,6 +149,8 @@ test('web bot entry points, dialog shell, and Vercel rewrites are wired cleanly'
   const pairs = new Set((vercel.rewrites || []).map((r) => `${r.source} -> ${r.destination}`));
   assert.ok(pairs.has('/api/social/v1/bots/me -> https://api.nexachat.io.vn/api/v1/bots/me'));
   assert.ok(pairs.has('/api/social/v1/bots/me/:path* -> https://api.nexachat.io.vn/api/v1/bots/me/:path*'));
+  assert.ok(pairs.has('/api/social/v1/bots -> https://api.nexachat.io.vn/api/v1/bots'));
+  assert.ok(pairs.has('/api/social/v1/bots/discover -> https://api.nexachat.io.vn/api/v1/bots/discover'));
 });
 
 test('no stray bare scrollbar-width: thin rules disable custom WebKit pill scrollbars', () => {

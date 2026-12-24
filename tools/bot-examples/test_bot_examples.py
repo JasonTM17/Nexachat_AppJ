@@ -30,10 +30,14 @@ from bot_client import (  # noqa: E402
 )
 from polling_bot import PollingBot, PollingState, validate_update  # noqa: E402
 from webhook_bot import (  # noqa: E402
+    EVENT_HEADER,
     MAX_BODY_BYTES,
     SECRET_HEADER,
+    SIGNATURE_HEADER,
+    TIMESTAMP_HEADER,
     WebhookBot,
     WebhookStore,
+    compute_webhook_signature,
     validate_webhook_update,
 )
 
@@ -864,6 +868,70 @@ class WebhookBotContractTests(unittest.TestCase):
             validate_webhook_update([])
         with self.assertRaises(ValueError):
             validate_webhook_update({"update_id": 1})
+
+    def test_ping_event_and_hmac_signature_verification(self):
+        port = self.start()
+        now_ts = str(int(time.time()))
+        ping_body = json.dumps({"event": "ping", "bot_id": BOT_ID, "timestamp": int(now_ts)},
+                               separators=(",", ":")).encode("utf-8")
+        good_sig = compute_webhook_signature(SECRET, now_ts, ping_body)
+        status, payload = raw_post(port, json_headers(SECRET, len(ping_body)) + [
+            (EVENT_HEADER, "ping"),
+            (TIMESTAMP_HEADER, now_ts),
+            (SIGNATURE_HEADER, good_sig),
+        ], ping_body)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(payload), {"ok": True, "event": "ping"})
+        self.assertIsNone(self.store.get_update(self.fake.bot_id, 0))
+
+        # Tampered HMAC, stale timestamp, and partial signature headers fail closed.
+        bad_cases = [
+            ("tampered", now_ts, compute_webhook_signature("other-secret", now_ts, ping_body)),
+            ("stale", str(int(time.time()) - 600),
+             compute_webhook_signature(SECRET, str(int(time.time()) - 600), ping_body)),
+            ("malformed", now_ts, "md5=deadbeef"),
+        ]
+        for label, ts_val, sig_val in bad_cases:
+            with self.subTest(label=label):
+                st, _ = raw_post(port, json_headers(SECRET, len(ping_body)) + [
+                    (EVENT_HEADER, "ping"),
+                    (TIMESTAMP_HEADER, ts_val),
+                    (SIGNATURE_HEADER, sig_val),
+                ], ping_body)
+                self.assertEqual(st, 401)
+        st, _ = raw_post(port, json_headers(SECRET, len(ping_body)) + [
+            (EVENT_HEADER, "ping"),
+            (SIGNATURE_HEADER, good_sig),
+        ], ping_body)
+        self.assertEqual(st, 401)
+
+        # Unsupported event type fails with 400.
+        st, _ = raw_post(port, json_headers(SECRET, len(ping_body)) + [
+            (EVENT_HEADER, "unknown"),
+        ], ping_body)
+        self.assertEqual(st, 400)
+
+        # HEAD and OPTIONS return 405 with Allow: POST.
+        for method in ("HEAD", "OPTIONS"):
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request(method, "/webhook")
+            resp = conn.getresponse()
+            self.assertEqual(resp.status, 405)
+            self.assertEqual(resp.getheader("Allow"), "POST")
+            resp.read()
+            conn.close()
+
+        # Signed real update succeeds and commits normally.
+        update = make_update(42, text="signed")
+        u_body = json.dumps(update, separators=(",", ":")).encode("utf-8")
+        u_sig = compute_webhook_signature(SECRET, now_ts, u_body)
+        st, _ = raw_post(port, json_headers(SECRET, len(u_body)) + [
+            (EVENT_HEADER, "update"),
+            (TIMESTAMP_HEADER, now_ts),
+            (SIGNATURE_HEADER, u_sig),
+        ], u_body)
+        self.assertEqual(st, 200)
+        self.assertIsNotNone(self.store.get_update(self.fake.bot_id, 42))
 
 
 if __name__ == "__main__":

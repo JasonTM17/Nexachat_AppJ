@@ -107,7 +107,19 @@ BOT_OFFSET_INVALID` are fatal and stop the loop; rate limits (`429` with
 ## 3. Webhook example
 
 The server sends one JSON update per POST to your configured public HTTPS URL
-with the `X-NexaChat-Bot-Api-Secret-Token` header. First configure a server-side
+with `X-NexaChat-Bot-Api-Secret-Token` plus HMAC-SHA256 signing and tracing headers:
+
+| Header | Value |
+|---|---|
+| `X-NexaChat-Bot-Api-Secret-Token` | Configured webhook secret (constant-time verify). |
+| `X-NexaChat-Webhook-Event` | `update` for real bot updates, `ping` for owner webhook tests. |
+| `X-NexaChat-Bot-Id` | UUID of the bot receiving the delivery. |
+| `X-NexaChat-Webhook-Delivery` | Unique UUID per delivery attempt (useful for logs/tracing). |
+| `X-NexaChat-Webhook-Attempt` | 1-based attempt count (real updates only). |
+| `X-NexaChat-Webhook-Timestamp` | Unix seconds when signed (verify clock skew, e.g. ±300s). |
+| `X-NexaChat-Webhook-Signature-256` | `sha256=<hex>` HMAC-SHA256 over `"<timestamp>.<raw-body>"` keyed with the webhook secret. |
+
+First configure a server-side
 encryption key so the server can store the webhook secret (32 random bytes,
 base64; stable across replicas, never commit a real value):
 

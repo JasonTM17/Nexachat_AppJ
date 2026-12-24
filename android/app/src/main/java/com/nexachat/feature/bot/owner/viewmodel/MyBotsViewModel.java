@@ -1205,7 +1205,8 @@ public final class MyBotsViewModel extends ViewModel {
                                 old.getDisplayName(), old.getDescription(), old.getEnabled(),
                                 verified.getCommands(), verified.getMetadataVersion(),
                                 old.getCredentialActive(), old.getCredentialGeneration(),
-                                old.getCreatedAt(), old.getDelivery());
+                                old.getCreatedAt(), old.getDelivery(),
+                                old.getAdminDisabled(), old.getAdminDisabledReason());
                         confirmed = updated;
                         upsertListLocked(updated);
                         commandsDraft = rowsFrom(updated.getUsername(), updated.getCommands());
@@ -1253,7 +1254,8 @@ public final class MyBotsViewModel extends ViewModel {
                                 old.getDisplayName(), old.getDescription(), old.getEnabled(),
                                 old.getCommands(), old.getMetadataVersion(),
                                 old.getCredentialActive(), old.getCredentialGeneration(),
-                                old.getCreatedAt(), verified);
+                                old.getCreatedAt(), verified,
+                                old.getAdminDisabled(), old.getAdminDisabledReason());
                         confirmed = updated;
                         upsertListLocked(updated);
                         deliveryDraft = deliveryDraftFrom(verified);
@@ -1555,7 +1557,8 @@ public final class MyBotsViewModel extends ViewModel {
                                 old.getDisplayName(), old.getDescription(), old.getEnabled(),
                                 old.getCommands(), old.getMetadataVersion(),
                                 old.getCredentialActive(), old.getCredentialGeneration(),
-                                old.getCreatedAt(), verified);
+                                old.getCreatedAt(), verified,
+                                old.getAdminDisabled(), old.getAdminDisabledReason());
                         confirmed = updated;
                         upsertListLocked(updated);
                         deliveryError = null;
@@ -1569,6 +1572,44 @@ public final class MyBotsViewModel extends ViewModel {
             for (MyBotsRepository.Cancellable handle : lateCancel) cancel(handle);
             if (changed) publishSnapshot();
         }));
+    }
+
+    /**
+     * Sends a signed ping probe to the bot's configured webhook without
+     * mutating delivery state, pending updates, or mutation reconciliation flags.
+     */
+    public MyBotsRepository.Cancellable testWebhook(
+            @NonNull MyBotsRepository.Callback<OwnerBotDtos.WebhookTestResultDto> callback) {
+        Objects.requireNonNull(callback, "callback");
+        SessionStamp expected;
+        String botId;
+        synchronized (lock) {
+            if (cleared || !stamp.active() || selectedBotId == null || confirmed == null) {
+                callback.onFailure(MyBotsRepository.Failure.unknown(false));
+                return () -> { };
+            }
+            expected = stamp;
+            botId = selectedBotId;
+        }
+        return repository.testWebhook(botId, new MyBotsRepository.Callback<>() {
+            @Override public void onSuccess(@NonNull OwnerBotDtos.WebhookTestResultDto value) {
+                mainExecutor.execute(() -> sessions.runIfCurrent(expected, () -> {
+                    synchronized (lock) {
+                        if (cleared || !Objects.equals(selectedBotId, botId)) return;
+                    }
+                    callback.onSuccess(value);
+                }));
+            }
+
+            @Override public void onFailure(@NonNull MyBotsRepository.Failure failure) {
+                mainExecutor.execute(() -> sessions.runIfCurrent(expected, () -> {
+                    synchronized (lock) {
+                        if (cleared || !Objects.equals(selectedBotId, botId)) return;
+                    }
+                    callback.onFailure(failure);
+                }));
+            }
+        });
     }
 
     // --------------------------------------------------------- scope helpers

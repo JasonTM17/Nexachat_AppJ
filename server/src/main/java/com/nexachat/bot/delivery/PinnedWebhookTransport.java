@@ -37,6 +37,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLException;
 import java.io.IOException;
@@ -49,8 +51,18 @@ import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.UnknownHostException;
 import java.net.http.HttpTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
@@ -80,7 +92,18 @@ import java.util.regex.Pattern;
 public class PinnedWebhookTransport implements AutoCloseable {
 
     public static final String SECRET_HEADER = "X-NexaChat-Bot-Api-Secret-Token";
+    public static final String EVENT_HEADER = "X-NexaChat-Webhook-Event";
+    public static final String BOT_ID_HEADER = "X-NexaChat-Bot-Id";
+    public static final String DELIVERY_HEADER = "X-NexaChat-Webhook-Delivery";
+    public static final String ATTEMPT_HEADER = "X-NexaChat-Webhook-Attempt";
+    public static final String TIMESTAMP_HEADER = "X-NexaChat-Webhook-Timestamp";
+    public static final String SIGNATURE_HEADER = "X-NexaChat-Webhook-Signature-256";
+    public static final String SIGNATURE_PREFIX = "sha256=";
     public static final Pattern SECRET_PATTERN = Pattern.compile("[A-Za-z0-9_-]{1,256}");
+    private static final Set<String> ALLOWED_EXTRA_HEADERS = Set.of(
+            EVENT_HEADER, BOT_ID_HEADER, DELIVERY_HEADER, ATTEMPT_HEADER,
+            TIMESTAMP_HEADER, SIGNATURE_HEADER);
+    private static final int MAX_EXTRA_HEADER_VALUE_LEN = 128;
     private static final Logger log = LoggerFactory.getLogger(PinnedWebhookTransport.class);
     private static final ProxySelector NO_PROXY_SELECTOR = new ProxySelector() {
         @Override
@@ -177,11 +200,36 @@ public class PinnedWebhookTransport implements AutoCloseable {
     }
 
     /**
+     * Computes {@code sha256=<hex>} HMAC-SHA256 over {@code "<timestamp>.<rawBody>"}
+     * using the webhook secret, matching {@code AppUpdateWebhookController}.
+     */
+    public static String computeSignature(String secretToken, String timestamp, byte[] rawBody) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(secretToken.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            mac.update((timestamp + ".").getBytes(StandardCharsets.UTF_8));
+            byte[] digest = mac.doFinal(rawBody == null ? new byte[0] : rawBody);
+            return SIGNATURE_PREFIX + HexFormat.of().formatHex(digest);
+        } catch (GeneralSecurityException ex) {
+            throw new IllegalStateException("Unable to compute HMAC-SHA256 webhook signature", ex);
+        }
+    }
+
+    /**
      * Validates and delivers one JSON webhook payload. The body is bounded to
      * the configured request cap, the secret to the allowed header alphabet,
      * and every network step to the configured deadlines.
      */
     public DeliveryOutcome deliver(String url, String secretToken, byte[] body, BooleanSupplier cancelled) {
+        return deliver(url, secretToken, body, Map.of(), cancelled);
+    }
+
+    /**
+     * Validates and delivers one JSON webhook payload with optional allowlisted
+     * {@code X-NexaChat-*} tracing and HMAC-SHA256 signature headers.
+     */
+    public DeliveryOutcome deliver(String url, String secretToken, byte[] body,
+                                   Map<String, String> extraHeaders, BooleanSupplier cancelled) {
         long startNanos = System.nanoTime();
         BooleanSupplier cancelCheck = cancelled == null ? () -> false : cancelled;
         if (cancelCheck.getAsBoolean()) {
@@ -204,11 +252,13 @@ public class PinnedWebhookTransport implements AutoCloseable {
         } catch (RuntimeException ex) {
             return failure("DESTINATION_REJECTED", startNanos);
         }
-        return deliverPinned(destination, secretToken, body, cancelCheck, startNanos);
+        return deliverPinned(destination, secretToken, body,
+                extraHeaders == null ? Map.of() : extraHeaders, cancelCheck, startNanos);
     }
 
     private DeliveryOutcome deliverPinned(WebhookDestinationPolicy.PinnedDestination destination,
                                           String secretToken, byte[] body,
+                                          Map<String, String> extraHeaders,
                                           BooleanSupplier cancelCheck, long startNanos) {
         long totalNanos = TimeUnit.MILLISECONDS.toNanos(properties.getHttp().getTotalTimeoutMs());
         long deadlineNanos = startNanos + totalNanos;
@@ -228,14 +278,17 @@ public class PinnedWebhookTransport implements AutoCloseable {
             if (cancelCheck.getAsBoolean()) {
                 return failure("CANCELLED", startNanos);
             }
-            return attempt(destination, secretToken, body, cancelCheck, startNanos, deadlineNanos);
+            return attempt(destination, secretToken, body, extraHeaders,
+                    cancelCheck, startNanos, deadlineNanos);
         } finally {
             concurrency.release();
         }
     }
 
     private DeliveryOutcome attempt(WebhookDestinationPolicy.PinnedDestination destination,
-                                    String secretToken, byte[] body, BooleanSupplier cancelCheck,
+                                    String secretToken, byte[] body,
+                                    Map<String, String> extraHeaders,
+                                    BooleanSupplier cancelCheck,
                                     long startNanos, long deadlineNanos) {
         BotDeliveryProperties.Http limits = properties.getHttp();
         long remainingMs = Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime()));
@@ -301,6 +354,14 @@ public class PinnedWebhookTransport implements AutoCloseable {
         post.setConfig(requestConfig);
         post.setEntity(new ByteArrayEntity(body, ContentType.APPLICATION_JSON));
         post.setHeader(new BasicHeader(SECRET_HEADER, secretToken, true));
+        for (Map.Entry<String, String> entry : extraHeaders.entrySet()) {
+            String name = entry.getKey();
+            String value = entry.getValue();
+            if (name != null && ALLOWED_EXTRA_HEADERS.contains(name)
+                    && value != null && isSafeHeaderValue(value)) {
+                post.setHeader(new BasicHeader(name, value));
+            }
+        }
 
         AtomicBoolean finished = new AtomicBoolean(false);
         AtomicBoolean cancelledFlag = new AtomicBoolean(false);
@@ -396,7 +457,8 @@ public class PinnedWebhookTransport implements AutoCloseable {
         for (Header header : headers) {
             String name = header.getName() == null ? "" : header.getName();
             String value = header.getValue() == null ? "" : header.getValue();
-            headerBytes += name.length() + value.length() + 4L;
+            headerBytes += name.getBytes(StandardCharsets.UTF_8).length
+                    + value.getBytes(StandardCharsets.UTF_8).length + 4L;
             if (headerBytes > limits.getMaxHeaderBytes()) {
                 return failure(status, "HEADER_LIMIT", startNanos, null);
             }
@@ -455,25 +517,49 @@ public class PinnedWebhookTransport implements AutoCloseable {
             return null;
         }
         String value = header.getValue().trim();
-        if (value.isEmpty() || value.length() > 9) {
-            return null;
-        }
-        for (int i = 0; i < value.length(); i++) {
-            if (value.charAt(i) < '0' || value.charAt(i) > '9') {
-                return null;
-            }
-        }
-        long seconds;
-        try {
-            seconds = Long.parseLong(value);
-        } catch (NumberFormatException ex) {
+        if (value.isEmpty() || value.length() > 64) {
             return null;
         }
         int cap = Math.min(300, properties.getWorker().getRetryMaxSeconds());
-        if (seconds < 0) {
-            return 0;
+        boolean digitsOnly = value.length() <= 9;
+        if (digitsOnly) {
+            for (int i = 0; i < value.length(); i++) {
+                if (value.charAt(i) < '0' || value.charAt(i) > '9') {
+                    digitsOnly = false;
+                    break;
+                }
+            }
         }
-        return (int) Math.min(seconds, cap);
+        if (digitsOnly) {
+            try {
+                long seconds = Long.parseLong(value);
+                return (int) Math.min(Math.max(0, seconds), cap);
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
+        // RFC 9110 HTTP-date form (e.g. "Wed, 21 Oct 2015 07:28:00 GMT").
+        try {
+            Instant target = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME)
+                    .toInstant();
+            long seconds = Duration.between(Instant.now(), target).getSeconds();
+            return (int) Math.min(Math.max(0, seconds), cap);
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    private static boolean isSafeHeaderValue(String value) {
+        if (value.isEmpty() || value.length() > MAX_EXTRA_HEADER_VALUE_LEN) {
+            return false;
+        }
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c >= 0x7f) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static DeliveryOutcome mapIOException(IOException ex, long startNanos) {

@@ -401,7 +401,16 @@ public final class BotOwnerUiActionsTest {
         assertEquals(R.string.bot_delivery_error,
                 Controller.deliveryStatusErrorRes(MyBotsRepository.Failure.offline(false)));
         assertEquals(0, Controller.safeLastErrorRes(null));
-        assertEquals(R.string.bot_delivery_error, Controller.safeLastErrorRes("TIMEOUT"));
+        assertEquals(R.string.bot_delivery_error_timeout, Controller.safeLastErrorRes("TIMEOUT"));
+        assertEquals(R.string.bot_delivery_error_dns, Controller.safeLastErrorRes("DNS_FAILED"));
+        assertEquals(R.string.bot_delivery_error_tls, Controller.safeLastErrorRes("TLS_FAILED"));
+        assertEquals(R.string.bot_delivery_error_redirect, Controller.safeLastErrorRes("REDIRECT_BLOCKED"));
+        assertEquals(R.string.bot_delivery_error_rate_limited, Controller.safeLastErrorRes("RATE_LIMITED"));
+        assertEquals(R.string.bot_delivery_error_non_public, Controller.safeLastErrorRes("NON_PUBLIC_ADDRESS"));
+        assertEquals(R.string.bot_delivery_error_http, Controller.safeLastErrorRes("HTTP_502"));
+        assertEquals(R.string.bot_delivery_error_secret_unavailable, Controller.safeLastErrorRes("SECRET_UNAVAILABLE"));
+        assertEquals(R.string.bot_delivery_error_connect, Controller.safeLastErrorRes("CONNECT_FAILED"));
+        assertEquals(R.string.bot_delivery_error, Controller.safeLastErrorRes("RAW_UNKNOWN_DETAIL"));
         assertEquals(R.string.bot_delivery_mode_polling,
                 Controller.confirmedModeRes(MyBotsViewModel.MODE_POLLING));
         assertEquals(R.string.bot_delivery_mode_webhook,

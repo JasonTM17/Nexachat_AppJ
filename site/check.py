@@ -519,6 +519,8 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/chat/calls/:path*", "https://api.nexachat.io.vn/api/v1/calls/:path*"),
         ("/api/social/v1/bots/me", "https://api.nexachat.io.vn/api/v1/bots/me"),
         ("/api/social/v1/bots/me/:path*", "https://api.nexachat.io.vn/api/v1/bots/me/:path*"),
+        ("/api/social/v1/bots", "https://api.nexachat.io.vn/api/v1/bots"),
+        ("/api/social/v1/bots/discover", "https://api.nexachat.io.vn/api/v1/bots/discover"),
         ("/api/social/v1/presence/active-conversation", "https://api.nexachat.io.vn/api/v1/presence/active-conversation"),
         ("/api/social/v1/activity", "https://api.nexachat.io.vn/api/social/v1/activity"),
         ("/api/social/v1/activity/:path*", "https://api.nexachat.io.vn/api/social/v1/activity/:path*"),

@@ -465,6 +465,30 @@ public class BotUpdateRepository {
                 """, botId);
     }
 
+    /**
+     * Clears retry backoff on READY updates after a webhook URL/secret change
+     * so a repaired endpoint is retried on the next worker tick instead of
+     * waiting up to 300 seconds in the previous endpoint's backoff window.
+     */
+    @Transactional
+    public int resetBackoff(UUID botId) {
+        return jdbc.update("""
+                UPDATE bot_updates
+                SET next_attempt_at = now()
+                WHERE bot_id = ? AND state = 'READY' AND next_attempt_at > now()
+                """, botId);
+    }
+
+    /** Drops one READY update that is no longer eligible (e.g. deleted source or disabled chat). */
+    @Transactional
+    public int dropReady(UUID botId, long updateId, String reason) {
+        return jdbc.update("""
+                UPDATE bot_updates
+                SET state = 'DROPPED', drop_reason = ?, lease_id = NULL, lease_until = NULL
+                WHERE bot_id = ? AND update_id = ? AND state = 'READY'
+                """, boundedReason(reason), botId, updateId);
+    }
+
     /** Drops one non-terminal update (terminal ACKED rows stay until TTL). */
     @Transactional
     public int drop(UUID botId, long updateId, String reason) {

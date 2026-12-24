@@ -12,6 +12,7 @@ import com.nexachat.bot.dto.BotOwnerDtos.OwnerBotDto;
 import com.nexachat.bot.dto.BotOwnerDtos.OwnerBotPage;
 import com.nexachat.bot.dto.BotOwnerDtos.PatchBotRequest;
 import com.nexachat.bot.dto.BotOwnerDtos.WebhookRequest;
+import com.nexachat.bot.dto.BotOwnerDtos.WebhookTestResultDto;
 import com.nexachat.bot.delivery.BotWebhookService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -147,6 +148,12 @@ public class BotOwnerController {
     public DeliveryDto delivery(@AuthenticationPrincipal JwtPrincipal principal,
                                 @PathVariable UUID id) {
         return webhookService.getOwnerDelivery(user(principal), id);
+    }
+
+    @PostMapping("/{id}/webhook/test")
+    public WebhookTestResultDto testWebhook(@AuthenticationPrincipal JwtPrincipal principal,
+                                            @PathVariable UUID id) {
+        return webhookService.testOwnerWebhook(user(principal), id);
     }
 
     private static UUID user(JwtPrincipal principal) {

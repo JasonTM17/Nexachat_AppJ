@@ -559,7 +559,8 @@ public class BotOwnerService {
         return new OwnerBotDto(profile.id(), profile.username(), profile.displayName(),
                 profile.description(), profile.enabled(), commands, profile.metadataVersion(),
                 profile.credentialActive(), profile.credentialGeneration(),
-                profile.createdAt(), delivery);
+                profile.createdAt(), delivery, profile.adminDisabled(),
+                profile.adminDisabledReason());
     }
 
     // --------------------------------------------------------- validation
@@ -579,7 +580,7 @@ public class BotOwnerService {
     }
 
     static String validateDisplayName(String raw) {
-        if (raw == null) {
+        if (raw == null || raw.isBlank()) {
             throw validation("displayName is required", "displayName");
         }
         rejectNul(raw, "displayName");
@@ -663,6 +664,9 @@ public class BotOwnerService {
     private static CursorValue decodeCursor(String cursor) {
         if (cursor == null || cursor.isBlank()) {
             return null;
+        }
+        if (cursor.length() > 512) {
+            throw validation("Invalid cursor", "cursor");
         }
         try {
             String raw = new String(Base64.getUrlDecoder().decode(cursor), StandardCharsets.UTF_8);
