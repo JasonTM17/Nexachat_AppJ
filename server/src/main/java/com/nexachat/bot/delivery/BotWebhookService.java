@@ -176,7 +176,6 @@ public class BotWebhookService {
      * {@code bot_updates} or {@code bot_dispatch_config}.
      */
     public WebhookTestResultDto testOwnerWebhook(UUID ownerId, UUID botId) {
-        requireEncryptionKey();
         Supplier<TestTarget> readTarget = () -> {
             lockUsers(List.of(ownerId), false);
             requireActiveHumanOwner(ownerId);
@@ -224,6 +223,7 @@ public class BotWebhookService {
         if (target == null) {
             throw validation("Webhook is not configured", "webhook");
         }
+        requireEncryptionKey();
         Optional<String> secret = cipher.decrypt(botId, target.keyVersion(),
                 target.ciphertext(), target.nonce());
         if (secret.isEmpty()) {
