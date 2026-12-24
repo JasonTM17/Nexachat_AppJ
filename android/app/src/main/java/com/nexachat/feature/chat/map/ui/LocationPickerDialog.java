@@ -16,6 +16,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 import androidx.fragment.app.Fragment;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.nexachat.R;
@@ -29,7 +30,7 @@ import com.nexachat.feature.ui.model.ImeInsets;
 import com.nexachat.feature.ui.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
-import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import java.util.List;
 import java.util.Locale;
 import javax.inject.Inject;
@@ -74,7 +75,9 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     @Inject
     public MapsRepository mapsRepository;
 
-    private final CompositeDisposable disposables = new CompositeDisposable();
+    /** Latest search / reverse-geocode request only; a newer one cancels the stale reply. */
+    private final SerialDisposable searchRequest = new SerialDisposable();
+    private final SerialDisposable reverseRequest = new SerialDisposable();
     private final Handler handler = new Handler(Looper.getMainLooper());
     @Nullable private Runnable pendingAddress;
     @Nullable private String resolvedAddress;
@@ -291,7 +294,10 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
-        disposables.clear();
+        // Cancel in-flight geocoder replies without permanently disposing the holders,
+        // so a recreated view can reuse them.
+        searchRequest.set(null);
+        reverseRequest.set(null);
         if (binding != null) {
             binding.pickerMap.onDetach();
         }
@@ -304,6 +310,8 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             return;
         }
         // A hand-moved map is no longer the place that was searched or resolved.
+        // Drop any reply still in flight for the previous position.
+        reverseRequest.set(null);
         chosenPlaceLabel = null;
         resolvedAddress = null;
         if (binding == null) {
@@ -332,7 +340,7 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         double latitude = LocationPickerRules.roundCoordinate(center.getLatitude());
         double longitude = LocationPickerRules.roundCoordinate(center.getLongitude());
         binding.pickerAddress.setText(R.string.picker_address_resolving);
-        disposables.add(mapsRepository.reverse(latitude, longitude)
+        reverseRequest.set(mapsRepository.reverse(latitude, longitude)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(result -> onAddressResult(result, latitude, longitude),
                         ignored -> showCoordinate(latitude, longitude)));
@@ -383,9 +391,10 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         }
         binding.pickerResults.removeAllViews();
         binding.pickerResults.setVisibility(View.VISIBLE);
-        disposables.add(mapsRepository.search(query.trim(), SEARCH_LIMIT)
+        // A newer search supersedes any slower reply still in flight.
+        searchRequest.set(mapsRepository.search(query.trim(), SEARCH_LIMIT)
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::renderSearchResult, ignored -> renderNoResults()));
+                .subscribe(this::renderSearchResult, ignored -> renderSearchFailure()));
     }
 
     private void renderSearchResult(ApiResult<List<MapPlaceDto>> result) {
@@ -401,7 +410,8 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             binding.pickerSearchLayout.setVisibility(View.GONE);
             binding.pickerSearchButton.setVisibility(View.GONE);
         }
-        renderNoResults();
+        // An offline or failed search is not the same as a query with no matches.
+        renderSearchFailure();
     }
 
     private void renderResults(List<MapPlaceDto> places) {
@@ -432,15 +442,25 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     }
 
     private void renderNoResults() {
+        renderSearchMessage(R.string.picker_search_empty);
+    }
+
+    private void renderSearchFailure() {
+        renderSearchMessage(R.string.picker_search_failed);
+    }
+
+    /** Non-interactive row that reports an empty, failed, or unavailable search. */
+    private void renderSearchMessage(@StringRes int messageRes) {
         if (binding == null) {
             return;
         }
         binding.pickerResults.removeAllViews();
         ItemPlaceResultBinding row = ItemPlaceResultBinding.inflate(
                 LayoutInflater.from(requireContext()), binding.pickerResults, false);
-        row.placeName.setText(R.string.picker_search_empty);
+        row.placeName.setText(messageRes);
         row.placeAddress.setVisibility(View.GONE);
         row.getRoot().setClickable(false);
+        row.getRoot().setFocusable(false);
         binding.pickerResults.addView(row.getRoot());
         binding.pickerResults.setVisibility(View.VISIBLE);
     }
@@ -450,24 +470,44 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
             return;
         }
         binding.pickerResults.setVisibility(View.GONE);
+        searchRequest.set(null);
         chosenPlaceLabel = label;
         resolvedAddress = place.getAddress() == null || place.getAddress().isBlank()
                 ? label : place.getAddress();
         binding.pickerAddress.setText(resolvedAddress);
-        centerOn(place.getLat(), place.getLon(), STREET_ZOOM);
+        // The searched place already carries its own name and address; keep them while
+        // the map recenters instead of clearing them and reverse-geocoding the same spot.
+        centerOn(place.getLat(), place.getLon(), STREET_ZOOM, true);
     }
 
     /** Centers the map and keeps the pin cursor over the same spot. */
     private void centerOn(double latitude, double longitude, int zoom) {
+        centerOn(latitude, longitude, zoom, false);
+    }
+
+    /**
+     * Programmatic camera moves fire the map listeners like hand gestures. A recenter
+     * onto a picked search result must not be mistaken for a hand pan that discards the
+     * chosen place and asks the geocoder again.
+     */
+    private void centerOn(double latitude, double longitude, int zoom, boolean keepChosenPlace) {
         if (binding == null) {
             return;
         }
+        if (keepChosenPlace) {
+            restoringMapCenter = true;
+        }
         binding.pickerMap.getController().setZoom((double) zoom);
         binding.pickerMap.getController().setCenter(new GeoPoint(latitude, longitude));
+        if (keepChosenPlace) {
+            binding.pickerMap.post(() -> restoringMapCenter = false);
+        }
         MapViewUxHelper.syncZoomButtons(
                 binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
         centeredOnUser = true;
-        queueAddress();
+        if (!keepChosenPlace) {
+            queueAddress();
+        }
     }
 
     private void centerOnUser(boolean announceFailure) {
