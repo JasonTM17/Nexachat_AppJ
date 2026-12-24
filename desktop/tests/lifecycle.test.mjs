@@ -858,8 +858,9 @@ test('language changes relabel the application menu and tray together', async ()
     const languageHandler = harness.ipcListeners.get('nexachat:language');
     languageHandler({ senderFrame: { url: 'https://nexachat.io.vn/social/' } }, 'vi');
     const menu = harness.applicationMenus.at(-1);
-    assert.equal(menu[0].label, 'Chỉnh sửa');
-    const view = menu.find((entry) => entry.label === 'Xem');
+    const edit = findMenuItem(menu, 'Chỉnh sửa');
+    assert.ok(edit, 'Edit menu is localized regardless of platform menu order');
+    const view = findMenuItem(menu, 'Xem');
     assert.ok(view, 'View menu is localized');
     const reload = findMenuItem(menu, 'Tải lại');
     assert.ok(reload, 'Reload item is localized');

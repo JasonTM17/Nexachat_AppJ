@@ -6,6 +6,13 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.117] - 2026-12-25
+
+- **Desktop release build**: made the application menu/tray language test
+  platform-independent by looking up the localized Edit/View menus instead of
+  assuming menu index 0, so the macOS release job passes. Includes all v1.2.116
+  floating-notification and owner-bot webhook changes.
+
 ## [1.2.116] - 2026-12-24
 
 - **Floating notifications (Web/Desktop and Android)**: browser notification
