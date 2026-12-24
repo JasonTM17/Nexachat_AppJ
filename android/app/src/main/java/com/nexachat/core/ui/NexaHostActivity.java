@@ -277,7 +277,8 @@ public class NexaHostActivity extends AppCompatActivity {
                     if (appUpdateDialogHost != null) {
                         appUpdateDialogHost.onDestinationChanged(currentDestinationId);
                     }
-                    if (pendingOpenConversationId != null || pendingOpenClipPostId != null) {
+                    if (pendingOpenConversationId != null || pendingOpenClipPostId != null
+                            || pendingSocialActivity != null) {
                         mainHandler.post(this::dispatchPendingLaunchExtrasIfReady);
                     }
                 });

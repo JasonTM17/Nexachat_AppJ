@@ -65,6 +65,9 @@ public final class SocialActivityDeepLinkContractTest {
                         && host.contains("builder.setPopUpTo(popUpTo, true)"));
         assertTrue("short clips relaunch without stacking duplicate Shorts entries",
                 host.contains("nav.navigate(R.id.shortVideoFragment, args, relaunchOptions(R.id.shortVideoFragment))"));
+        assertTrue("pending social activity must dispatch after leaving splash",
+                host.contains("pendingOpenConversationId != null || pendingOpenClipPostId != null\n"
+                        + "                            || pendingSocialActivity != null"));
         assertTrue(host.contains("ActivityFragment.ARG_NOTIFICATION_ID"));
         assertTrue(host.contains("ActivityFragment.ARG_TARGET_ID"));
         assertTrue(host.contains("ActivityFragment.ARG_ACTOR_ID"));
