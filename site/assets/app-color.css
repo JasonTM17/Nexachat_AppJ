@@ -151,6 +151,18 @@
 :root[data-app-color] .product-route:not(:first-child):active {
   color: color-mix(in srgb, var(--primary) 78%, var(--ink));
 }
+/* The CTA keeps the same fixed palette gradient in both schemes. White copy on
+   every --fill clears AA, and solid pressed/deep surfaces keep the web button
+   readable on hover where a translucent white tint fell below 4.5:1. */
+:root[data-app-color] .cta__lead {
+  color: #fff;
+}
+:root[data-app-color] .cta__actions .cta__web {
+  background: var(--pressed);
+}
+:root[data-app-color] .cta__actions .cta__web:hover {
+  background: var(--deep);
+}
 .app-colors { container-type: inline-size; border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .app-colors legend { padding: 0 0 .5rem; }
 .app-color-grid {

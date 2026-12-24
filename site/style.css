@@ -1184,6 +1184,8 @@ html[data-lang='en'] #lang-vi {
   letter-spacing: -0.02em;
   text-align: center;
   text-wrap: balance;
+  /* Long words at 200% text with increased text spacing must wrap, not clip. */
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 56rem) {

@@ -368,6 +368,22 @@
         syncInput('code', 'value', codeInput.value.replace(/\D/g, '').slice(0, 6));
         updateDeleteEnabled();
       });
+      // maxlength="6" truncates raw clipboard text before the input handler can
+      // strip separators, so pasting a code written as "123 456" or "123-456"
+      // would lose its last digit. Insert the sanitized digits ourselves.
+      codeInput.addEventListener('paste', function (ev) {
+        var clipboard = ev.clipboardData;
+        var text = clipboard && typeof clipboard.getData === 'function' ? clipboard.getData('text') : '';
+        if (!text) return;
+        ev.preventDefault();
+        var value = codeInput.value;
+        var start = typeof codeInput.selectionStart === 'number' ? codeInput.selectionStart : value.length;
+        var end = typeof codeInput.selectionEnd === 'number' ? codeInput.selectionEnd : value.length;
+        var next = (value.slice(0, start) + text + value.slice(end)).replace(/\D/g, '').slice(0, 6);
+        setFieldError('code', false);
+        syncInput('code', 'value', next);
+        updateDeleteEnabled();
+      });
       view.confirm.addEventListener('change', function () {
         syncInput('confirm', 'checked', view.confirm.checked);
         updateDeleteEnabled();
