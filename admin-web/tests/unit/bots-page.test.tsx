@@ -240,6 +240,33 @@ describe('BotsPage', () => {
     expect(screen.getByTestId('location')).toHaveTextContent(`/bots?bot=${BOT_ID}`);
   });
 
+  it('shows the error state instead of previous rows when a new filter fails', async () => {
+    const user = userEvent.setup();
+    let failBlocked = false;
+    apiMock.mockReset();
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(adminMe);
+      if (path.startsWith('/api/v1/admin/bots?')) {
+        if (failBlocked && path.includes('status=ADMIN_DISABLED')) {
+          return Promise.reject(new ApiException(500, 'X', 'boom'));
+        }
+        if (path.includes('status=ADMIN_DISABLED')) {
+          return Promise.resolve({ ...listPage, items: [blockedBot], total: 1 });
+        }
+        return Promise.resolve(listPage);
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+    expect(await screen.findByText('Alpha Bot')).toBeInTheDocument();
+
+    failBlocked = true;
+    await user.selectOptions(screen.getByLabelText('Status'), 'ADMIN_DISABLED');
+    expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
+    expect(screen.queryByText('Alpha Bot')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
   it('filters by admin-blocked status and applies an audited, reasoned disable action', async () => {
     mockApi();
     const user = userEvent.setup();

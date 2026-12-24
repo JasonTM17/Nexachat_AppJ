@@ -441,6 +441,42 @@ describe('SocialPage', () => {
     expect(screen.getByRole('button', { name: 'Publish' })).toBeDisabled();
   });
 
+  it('adopts a newer server draft on Refresh after a local draft save', async () => {
+    const user = userEvent.setup();
+    const saved = socialState({ revision: 2, draft: announcement({ titleVi: 'Saved VI' }) });
+    const newer = socialState({ revision: 3, draft: announcement({ titleVi: 'Other admin VI' }) });
+    let gets = 0;
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'staff-1', role: 'ADMIN', displayName: 'Staff QA' });
+      }
+      if (path === '/api/v1/admin/social/settings' && (!opts || opts.method === undefined)) {
+        gets += 1;
+        return Promise.resolve(
+          gets === 1 ? socialState({ revision: 1, draft: announcement() }) : newer,
+        );
+      }
+      if (path.startsWith('/api/v1/admin/social/settings/email-broadcasts?')) {
+        return Promise.resolve(EMPTY_EMAIL_STATUS);
+      }
+      if (path === '/api/v1/admin/social/settings/announcement/draft' && opts?.method === 'PUT') {
+        return Promise.resolve(saved);
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Live announcement' });
+    const viTitle = screen.getByRole('group', { name: 'Tiếng Việt' }).querySelector('input') as HTMLInputElement;
+    await user.clear(viTitle);
+    await user.type(viTitle, 'Saved VI');
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled());
+    expect(viTitle).toHaveValue('Saved VI');
+
+    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => expect(viTitle).toHaveValue('Other admin VI'));
+  });
+
   it('shows non-409 mutation errors without reloading settings or emitting raw i18n keys', async () => {
     const user = userEvent.setup();
     stubRoutes({ state: socialState({ draft: announcement() }) });

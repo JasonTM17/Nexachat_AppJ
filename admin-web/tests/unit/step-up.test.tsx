@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { I18nProvider } from '../../src/i18n';
@@ -482,6 +482,83 @@ describe('step-up prompt flow', () => {
     await user.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(screen.getByTestId('error')).toHaveTextContent('STEP_UP_CANCELLED');
+  });
+
+  it('closes an open step-up prompt and cancels the action when the session ends', async () => {
+    const user = userEvent.setup();
+    let signOutSession: (() => Promise<void>) | null = null;
+    function SignOutCapture() {
+      const session = useSession();
+      signOutSession = session.signOut;
+      return null;
+    }
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/admin/me') return meResponse();
+      if (url === '/api/v1/auth/logout') return new Response(null, { status: 204 });
+      if (url === '/api/v1/admin/e2ee/settings') return stepUpRequired();
+      if (url === '/api/v1/admin/step-up') {
+        throw new Error(`unexpected step-up call ${String(init?.method)}`);
+      }
+      throw new Error(`unstubbed ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    render(
+      <I18nProvider>
+        <SessionProvider idleTimeoutMs={60 * 60_000}>
+          <StepUpProbe />
+          <SignOutCapture />
+        </SessionProvider>
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('me')).toHaveTextContent('ADMIN'));
+
+    await user.click(screen.getByRole('button', { name: 'Run protected action' }));
+    await screen.findByRole('alertdialog', { name: 'Confirm your identity' });
+
+    await act(async () => {
+      await signOutSession?.();
+    });
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('me')).toHaveTextContent('');
+    await waitFor(() => expect(screen.getByTestId('error')).toHaveTextContent('STEP_UP_CANCELLED'));
+    expect(tokenStore.access).toBeNull();
+  });
+
+  it('keeps the session and dialog open when the current password is rejected with 401', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/v1/admin/me') return meResponse();
+      if (url === '/api/v1/auth/refresh') {
+        return jsonResponse(200, { accessToken: 'rotated', refreshToken: 'rotated-refresh' });
+      }
+      if (url === '/api/v1/admin/e2ee/settings') {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        return headers[STEP_UP_HEADER] ? jsonResponse(200, { ok: true }) : stepUpRequired();
+      }
+      if (url === '/api/v1/admin/step-up') {
+        return jsonResponse(401, {
+          error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' },
+        });
+      }
+      throw new Error(`unstubbed ${url}`);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderProbe();
+    await waitFor(() => expect(screen.getByTestId('me')).toHaveTextContent('ADMIN'));
+
+    await user.click(screen.getByRole('button', { name: 'Run protected action' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Confirm your identity' });
+    await user.type(within(dialog).getByLabelText(/Current password/), 'wrong-password');
+    await user.click(within(dialog).getByRole('button', { name: 'Verify and continue' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Current password is incorrect. Try again.',
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Confirm your identity' })).toBeInTheDocument();
+    expect(screen.getByTestId('me')).toHaveTextContent('ADMIN');
+    expect(tokenStore.access).toBe('access-1');
+    expect(fetchMock.mock.calls.some(([url]) => url === '/api/v1/auth/refresh')).toBe(false);
   });
 
   it('ignores an expired cached token, prompts for a fresh one, and retries with it', async () => {

@@ -371,6 +371,59 @@ describe('E2eePage', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 
+  it('does not snap a failed new filter back to the previous filter page', async () => {
+    const user = userEvent.setup();
+    let failDisabled = false;
+    const convCalls: string[] = [];
+    const conv: E2eeConversationSummary = {
+      conversationId: 'conv-1',
+      members: [{ id: 'u1', displayName: 'An' }],
+      e2eeEnabled: true,
+      e2eeVersion: 2,
+      encryptedMessageCount: 5,
+      createdAt: '2026-12-20T00:00:00Z',
+      lastMessageAt: '2026-12-22T07:00:00Z',
+    };
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'admin-1', role: 'ADMIN', displayName: 'Root' });
+      }
+      if (path === '/api/v1/admin/e2ee') return Promise.resolve(snapshot());
+      if (path.startsWith('/api/v1/admin/e2ee/devices?')) return Promise.resolve(devicePage());
+      if (path.startsWith('/api/v1/admin/e2ee/conversations?')) {
+        convCalls.push(path);
+        if (failDisabled && path.includes('state=DISABLED')) {
+          return Promise.reject(new ApiException(500, 'X', 'boom'));
+        }
+        const page = path.includes('page=1') ? 1 : 0;
+        return Promise.resolve(convPage([conv], { total: 60, hasMore: true, page }));
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/over-cap?')) {
+        return Promise.resolve({ maxActiveDevices: 10, items: [], page: 0, size: 25, total: 0, hasMore: false });
+      }
+      if (path.startsWith('/api/v1/admin/e2ee/policy/history?')) {
+        return Promise.resolve(convPage());
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderPage();
+    expect(await screen.findByText('An')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('2 / 3')).toBeInTheDocument();
+
+    failDisabled = true;
+    await user.selectOptions(screen.getByLabelText('State'), 'DISABLED');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+    // Let any mistaken page snap-back request start before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(convCalls.some((p) => p.includes('state=DISABLED') && p.includes('page=0'))).toBe(true);
+    expect(
+      convCalls.some((p) => p.includes('state=DISABLED') && p.includes('page=1')),
+    ).toBe(false);
+  });
+
   it('lists global E2EE devices with filters, public fingerprints, and user links', async () => {
     const user = userEvent.setup();
     const userId = '11111111-1111-1111-1111-111111111111';

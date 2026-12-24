@@ -37,7 +37,7 @@ interface ActivePrompt {
  * session provider; api.ts calls the registered handler on a 428
  * STEP_UP_REQUIRED response and awaits the grant (or null when cancelled).
  */
-export function StepUpPromptHost() {
+export function StepUpPromptHost({ sessionActive = true }: { sessionActive?: boolean }) {
   const [active, setActive] = useState<ActivePrompt | null>(null);
   const resolveRef = useRef<((grant: StepUpGrant | null) => void) | null>(null);
   const idRef = useRef(0);
@@ -65,6 +65,14 @@ export function StepUpPromptHost() {
     setActive(null);
     resolve?.(grant);
   }, []);
+
+  // A step-up prompt belongs to the session that triggered it: once the
+  // operator signs out, idles out, or the session expires, drop the dialog
+  // and reject the waiting action instead of leaving a credential prompt
+  // floating over the sign-in screen.
+  useEffect(() => {
+    if (!sessionActive && active) finish(null);
+  }, [sessionActive, active, finish]);
 
   if (!active) return null;
   return (

@@ -176,6 +176,9 @@ describe('AuditPage', () => {
     fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-12-21T12:00' } });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Enter a valid time range.');
+    // The previous range's rows must not remain on screen as if they matched.
+    expect(screen.getByText('Invalid date range')).toBeInTheDocument();
+    expect(screen.queryByText('u-admin')).toBeNull();
     const callsWhileInvalid = apiMock.mock.calls.length;
     expect(screen.getByRole('button', { name: 'Export CSV' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeDisabled();
@@ -183,6 +186,8 @@ describe('AuditPage', () => {
     await user.click(screen.getByRole('button', { name: 'Refresh' }));
     expect(exportMock).not.toHaveBeenCalled();
     expect(apiMock.mock.calls.length).toBe(callsWhileInvalid);
+    await user.click(screen.getByRole('button', { name: 'Clear dates' }));
+    expect(await screen.findByText('u-admin')).toBeInTheDocument();
   });
 
   it('shows a recoverable blocked state when a deep-linked date range is inverted', async () => {

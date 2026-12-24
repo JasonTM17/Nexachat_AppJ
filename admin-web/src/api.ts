@@ -675,6 +675,32 @@ async function verifyStaffAuthority(generation: number): Promise<void> {
   await probe;
 }
 
+// Re-auth endpoints answer 401 WRONG_PASSWORD for a mistyped current password.
+// That is a request-level business failure, not an expired access token: it
+// must not rotate the refresh lineage or expire the operator's other tabs.
+const BUSINESS_401_CODES = new Set(['WRONG_PASSWORD']);
+
+function mayReturnWrongPassword(method: string, path: string): boolean {
+  const clean = path.split('?')[0];
+  if (method === 'POST') {
+    return clean === '/api/v1/admin/step-up' || clean === '/api/v1/admin/mfa/totp/disable';
+  }
+  return method === 'DELETE' && /^\/api\/v1\/admin\/mfa\/passkeys\/[^/]+$/.test(clean);
+}
+
+async function readBusinessAuthFailure(res: Response): Promise<ApiException | null> {
+  try {
+    const body = await res.clone().json();
+    const code = body?.error?.code;
+    if (typeof code === 'string' && BUSINESS_401_CODES.has(code)) {
+      return await parseError(res);
+    }
+  } catch {
+    // Unreadable/absent envelope: fall through to the normal refresh path.
+  }
+  return null;
+}
+
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   if (options.auth === false || options.verifyAuthority === false) {
     return apiRequest<T>(path, options);
@@ -821,6 +847,11 @@ async function apiRequest<T>(
     if (generation !== null) requireCurrentSession(generation);
     // A caller abort must never start a refresh or a retry.
     if (attempt.res.status === 401 && generation !== null && !callerAborted()) {
+      if (mayReturnWrongPassword(method, path)) {
+        const businessFailure = await readBusinessAuthFailure(attempt.res);
+        if (businessFailure) throw businessFailure;
+        if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+      }
       const refreshed = await tryRefresh(generation);
       if (refreshed === 'ok') {
         if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
@@ -833,7 +864,10 @@ async function apiRequest<T>(
             // ABORTED, losing the server envelope and the logout rollback.
             return await readAttempt(retryRes);
           } catch (err) {
-            if (retryRes.status === 401 && generation !== null) {
+            const businessAuthFailure = err instanceof ApiException
+              && err.status === 401
+              && BUSINESS_401_CODES.has(err.code);
+            if (retryRes.status === 401 && generation !== null && !businessAuthFailure) {
               expireSession(generation);
             }
             throw err;

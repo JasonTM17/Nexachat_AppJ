@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   api,
   type NotificationHistoryRow,
@@ -107,17 +107,26 @@ export function AdminSystemTools() {
   const [previewBusy, setPreviewBusy] = useState(false);
   const [previewError, setPreviewError] = useState<unknown>(null);
 
+  const historySeq = useRef(0);
+  useEffect(() => () => {
+    historySeq.current += 1;
+  }, []);
+
+  // A test push reloads history automatically, so an operator-triggered list
+  // request may still be in flight. Only the newest request may write rows;
+  // otherwise the older response could hide the push that just completed.
   const loadHistory = async () => {
-    if (historyBusy) return;
+    const seq = ++historySeq.current;
     setHistoryBusy(true);
     setHistoryError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/notifications/history');
+      if (seq !== historySeq.current) return;
       setHistory(normalizeHistory(res));
     } catch (err) {
-      setHistoryError(err);
+      if (seq === historySeq.current) setHistoryError(err);
     } finally {
-      setHistoryBusy(false);
+      if (seq === historySeq.current) setHistoryBusy(false);
     }
   };
 

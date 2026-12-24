@@ -187,6 +187,56 @@ describe('ModerationPage', () => {
     expect(await screen.findByText('SAFETY_REPORT MESSAGE')).toBeInTheDocument();
   });
 
+  it('replaces loaded queue rows with the blocked state when the range turns invalid', async () => {
+    const user = userEvent.setup();
+    stub();
+    renderPage('/moderation');
+    expect(await screen.findByText('SAFETY_REPORT MESSAGE')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-18T08:00' } });
+    await waitFor(() => expect(currentLocation()).toContain('from=2026-11-18T08%3A00'));
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: '2026-11-17T08:00' } });
+
+    expect(await screen.findByText('Invalid date range')).toBeInTheDocument();
+    expect(screen.queryByText('SAFETY_REPORT MESSAGE')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Clear dates' }));
+    expect(await screen.findByText('SAFETY_REPORT MESSAGE')).toBeInTheDocument();
+  });
+
+  it('shows the error state instead of previous rows when a new filter fails', async () => {
+    const user = userEvent.setup();
+    let failReviewed = false;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(moderator);
+      if (path === '/api/v1/admin/alerts/assignees') return Promise.resolve([]);
+      if (path.startsWith('/api/v1/admin/moderation/queue?')) {
+        return failReviewed && path.includes('status=REVIEWED')
+          ? Promise.reject(new ApiException(500, 'X', 'boom'))
+          : Promise.resolve(queue(items));
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', path));
+    });
+    renderPage('/moderation');
+    expect(await screen.findByText('SAFETY_REPORT MESSAGE')).toBeInTheDocument();
+
+    failReviewed = true;
+    await user.selectOptions(screen.getByLabelText('Status'), 'REVIEWED');
+    expect(await screen.findByText('Something went wrong')).toBeInTheDocument();
+    expect(screen.queryByText('SAFETY_REPORT MESSAGE')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('localizes and tones the alert severity on queue rows', async () => {
+    stub();
+    localStorage.setItem('admin.lang', 'vi');
+    renderPage('/moderation');
+    const summary = await screen.findByText('ALERT MESSAGE');
+    const row = summary.closest('tr') as HTMLElement;
+    const severity = within(row).getByText('Cao');
+    expect(severity).toHaveClass('chip', 'high');
+    expect(within(row).queryByText('HIGH')).toBeNull();
+  });
+
   it('hydrates multi-source filters from the URL', async () => {
     stub();
     renderPage(

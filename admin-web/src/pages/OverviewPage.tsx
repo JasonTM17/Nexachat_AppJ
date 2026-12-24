@@ -210,8 +210,33 @@ export default function OverviewPage() {
   }, [load]);
   useVisiblePolling(load, POLL_MS);
 
-  if (failed) return <ErrorBlock onRetry={load} error={error} retrying={refreshing} />;
-  if (!data) return <Loading />;
+  const rangeFilter = (
+    <div className="filters" role="group" aria-label={t('overview.range.label')}>
+      {([7, 30, 90] as const).map((n) => (
+        <button
+          key={n}
+          type="button"
+          className={`btn sm ${days === n ? 'primary' : 'ghost'}`}
+          aria-pressed={days === n}
+          onClick={() => updateUrl({ days: String(n) })}
+        >
+          {t(`overview.range.${n}` as 'overview.range.7')}
+        </button>
+      ))}
+    </div>
+  );
+
+  if (!data) {
+    if (!failed) return <Loading />;
+    // Keep the range selector reachable so a failed switch can be undone even
+    // before any data has loaded.
+    return (
+      <>
+        {rangeFilter}
+        <ErrorBlock onRetry={load} error={error} retrying={refreshing} />
+      </>
+    );
+  }
 
   const k = data.kpis;
   const optionalKpi = (value: number | undefined): number | null =>
@@ -301,19 +326,11 @@ export default function OverviewPage() {
         refreshing={refreshing}
         stale={stale}
       />
-      <div className="filters" role="group" aria-label={t('overview.range.label')}>
-        {([7, 30, 90] as const).map((n) => (
-          <button
-            key={n}
-            type="button"
-            className={`btn sm ${days === n ? 'primary' : 'ghost'}`}
-            aria-pressed={days === n}
-            onClick={() => updateUrl({ days: String(n) })}
-          >
-            {t(`overview.range.${n}` as 'overview.range.7')}
-          </button>
-        ))}
-      </div>
+      {rangeFilter}
+      {failed ? (
+        <ErrorBlock onRetry={load} error={error} retrying={refreshing} />
+      ) : (
+        <>
       <div className="kpi-grid overview-metrics">
         {tiles.map((tile) => {
           const body = (
@@ -385,6 +402,8 @@ export default function OverviewPage() {
             <Spark label={t('chart.messages')} points={msgSeries} />
           </div>
         </div>
+      )}
+        </>
       )}
     </>
   );

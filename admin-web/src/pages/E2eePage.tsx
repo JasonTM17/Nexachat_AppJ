@@ -276,6 +276,9 @@ export default function E2eePage() {
   const loadedDevicePage = useRef(0);
   const loadedOverPage = useRef(0);
   const loadedHistPage = useRef(0);
+  const loadedConvQuery = useRef('');
+  const loadedDeviceQuery = useRef('');
+  const loadedOverQuery = useRef('');
 
   const adoptSettings = useCallback((next: E2eeAdminSnapshot) => {
     snapshotRef.current = next;
@@ -322,6 +325,7 @@ export default function E2eePage() {
 
   const loadConversations = useCallback((page: number) => {
     const req = ++convRequest.current;
+    const queryKey = `${convState}|${convVersion}|${debouncedConvSearch}`;
     setConvLoading(true);
     setConvError(null);
     const version = convVersion === '' ? undefined : (Number(convVersion) as 1 | 2);
@@ -337,6 +341,7 @@ export default function E2eePage() {
         if (req !== convRequest.current) return;
         setConversations(data);
         loadedConvPage.current = page;
+        loadedConvQuery.current = queryKey;
         if (data.items.length === 0 && page > 0) {
           const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
           loadedConvPage.current = lastPage;
@@ -348,8 +353,9 @@ export default function E2eePage() {
         setConvError(err ?? true);
         // A failed page turn must not leave the pager requesting the same
         // failed page forever ("Next" would become a no-op). Snap back to the
-        // page whose rows are still on screen.
-        if (page !== loadedConvPage.current) {
+        // page whose rows are still on screen — but only for the same filter
+        // query; a failed new filter must stay on its own (reset) page.
+        if (queryKey === loadedConvQuery.current && page !== loadedConvPage.current) {
           updateUrl({ convPage: String(loadedConvPage.current) }, { replace: true });
         }
       })
@@ -360,10 +366,12 @@ export default function E2eePage() {
 
   const loadDevices = useCallback((page: number) => {
     const req = ++deviceRequest.current;
+    const queryKey = `${deviceStatus}|${deviceV2}|${debouncedDeviceUserId}|${debouncedDeviceId}|${debouncedDeviceSearch}`;
     if (deviceUserIdInvalid || deviceIdInvalid) {
       setDeviceLoading(false);
       setDeviceError(null);
       loadedDevicePage.current = 0;
+      loadedDeviceQuery.current = '';
       setDevices(emptyPage<E2eeDeviceRosterEntry>());
       return;
     }
@@ -384,6 +392,7 @@ export default function E2eePage() {
         if (req !== deviceRequest.current) return;
         setDevices(data);
         loadedDevicePage.current = page;
+        loadedDeviceQuery.current = queryKey;
         if (data.items.length === 0 && page > 0) {
           const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
           loadedDevicePage.current = lastPage;
@@ -393,7 +402,7 @@ export default function E2eePage() {
       .catch((err) => {
         if (req !== deviceRequest.current) return;
         setDeviceError(err ?? true);
-        if (page !== loadedDevicePage.current) {
+        if (queryKey === loadedDeviceQuery.current && page !== loadedDevicePage.current) {
           updateUrl({ devPage: String(loadedDevicePage.current) }, { replace: true });
         }
       })
@@ -413,6 +422,7 @@ export default function E2eePage() {
 
   const loadOverCap = useCallback((page: number) => {
     const req = ++overRequest.current;
+    const queryKey = debouncedOverSearch;
     setOverLoading(true);
     setOverError(null);
     api<unknown>(e2eeOverCapPath({
@@ -425,6 +435,7 @@ export default function E2eePage() {
         if (req !== overRequest.current) return;
         setOverCap(data);
         loadedOverPage.current = page;
+        loadedOverQuery.current = queryKey;
         if (data.items.length === 0 && page > 0) {
           const lastPage = Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1);
           loadedOverPage.current = lastPage;
@@ -434,7 +445,7 @@ export default function E2eePage() {
       .catch((err) => {
         if (req !== overRequest.current) return;
         setOverError(err ?? true);
-        if (page !== loadedOverPage.current) {
+        if (queryKey === loadedOverQuery.current && page !== loadedOverPage.current) {
           updateUrl({ overPage: String(loadedOverPage.current) }, { replace: true });
         }
       })

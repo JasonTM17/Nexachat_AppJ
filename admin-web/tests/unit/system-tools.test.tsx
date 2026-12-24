@@ -115,7 +115,7 @@ const retentionStatus = (over: Record<string, unknown> = {}) => ({
 const stub = (handlers: {
   me?: typeof adminMe | typeof modMe;
   push?: (body: unknown) => Promise<unknown>;
-  history?: unknown[];
+  history?: unknown[] | (() => Promise<unknown>);
   preview?: () => Promise<unknown>;
   retentionStatus?: (path: string) => Promise<unknown>;
 } = {}) =>
@@ -140,6 +140,7 @@ const stub = (handlers: {
           });
     }
     if (path === '/api/v1/admin/notifications/history') {
+      if (typeof handlers.history === 'function') return handlers.history();
       return Promise.resolve(handlers.history ?? [
         {
           id: 'h1',
@@ -241,6 +242,63 @@ describe('SystemPage admin tools', () => {
     );
     expect(await screen.findByText('Test push body')).toBeInTheDocument();
     expect(screen.getByText(/smoke test/)).toBeInTheDocument();
+  });
+
+  it('keeps the newest history response when a test push refreshes history mid-load', async () => {
+    const user = userEvent.setup();
+    let resolveOld!: (rows: unknown[]) => void;
+    let historyCalls = 0;
+    const oldRow = {
+      id: 'h0',
+      kind: 'TEST_PUSH',
+      requestedBy: 'me-admin',
+      targetUserId: TARGET_USER,
+      title: 'Old push',
+      body: 'Old push body',
+      reason: 'old',
+      status: 'SENT',
+      deviceCount: 1,
+      acceptedCount: 1,
+      detail: {},
+      createdAt: '2026-11-16T08:00:00Z',
+    };
+    const newRow = {
+      ...oldRow,
+      id: 'h1',
+      title: 'New push',
+      body: 'New push body',
+      reason: 'new',
+      createdAt: '2026-11-17T08:00:00Z',
+    };
+    stub({
+      history: () => {
+        historyCalls += 1;
+        if (historyCalls === 1) {
+          return new Promise<unknown[]>((resolve) => {
+            resolveOld = resolve;
+          });
+        }
+        return Promise.resolve([newRow]);
+      },
+    });
+    renderPage();
+    await screen.findByRole('heading', { name: 'Test push' });
+
+    await user.click(screen.getByRole('button', { name: 'History' }));
+    expect(historyCalls).toBe(1);
+
+    await user.type(screen.getByLabelText('User ID'), TARGET_USER);
+    await user.type(screen.getByLabelText('Title'), 'New push');
+    await user.type(screen.getByLabelText('Body'), 'New push body');
+    await user.type(screen.getByLabelText('Reason'), 'new');
+    await user.click(screen.getByRole('button', { name: 'Send test push' }));
+    await waitFor(() => expect(historyCalls).toBe(2));
+    expect(await screen.findByText('New push body')).toBeInTheDocument();
+
+    resolveOld([oldRow]);
+    await waitFor(() => expect(historyCalls).toBe(2));
+    expect(screen.getByText('New push body')).toBeInTheDocument();
+    expect(screen.queryByText('Old push body')).toBeNull();
   });
 
   it('maps push rate limits and loads history on demand', async () => {

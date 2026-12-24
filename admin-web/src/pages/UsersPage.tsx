@@ -220,6 +220,13 @@ export default function UsersPage() {
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
   const latestDeleted = useLatestRequest();
+  // Leave the deleted-accounts view and cancel any response still in flight so
+  // a late result cannot cover the filtered list the operator switched to.
+  const dismissDeleted = useCallback(() => {
+    latestDeleted.cancel();
+    setDeletedBusy(false);
+    setShowDeleted(false);
+  }, [latestDeleted]);
   const selectedIdRef = useRef<string | null>(null);
   selectedIdRef.current = selected?.user.id ?? null;
   const detailBusyRef = useRef<string | null>(null);
@@ -276,11 +283,13 @@ export default function UsersPage() {
     load();
   }, [load]);
 
-  // A filter or page change starts a new result set; stale row ids must not
-  // remain selected for a bulk action against another slice.
+  // A filter or page change (including Back/Forward) starts a new result set;
+  // stale row ids must not remain selected for a bulk action against another
+  // slice, and the deleted-accounts view must not hide the new results.
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [params]);
+    dismissDeleted();
+  }, [params, dismissDeleted]);
 
   // The clicked row carries its own busy/error feedback: a failure here must
   // not surface only in a banner above the (possibly scrolled-away) table,
@@ -324,6 +333,8 @@ export default function UsersPage() {
       setActionError(null);
       setDetailBusy(null);
       setDetailFailed(null);
+      // A confirmation opened from this drawer has no target once it closes.
+      setAction(null);
       setSelected(null);
       if (clearUrl) updateUrl({ user: '', userId: '' }, { replace: true });
     },
@@ -379,7 +390,12 @@ export default function UsersPage() {
   const warnMessageTooLong = () => warnMessage.trim().length > WARN_MESSAGE_MAX;
 
   const runAction = async (reason: string) => {
-    if (!selected || !action || detailBusy) return;
+    if (!action) return;
+    if (!selected) {
+      setAction(null);
+      return;
+    }
+    if (detailBusy) return;
     if (action.kind === 'warn' && warnMessageTooLong()) {
       setWarnMessageError(true);
       return;
@@ -541,7 +557,7 @@ export default function UsersPage() {
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setShowDeleted(false);
+              dismissDeleted();
             }}
           />
         </label>
@@ -553,7 +569,7 @@ export default function UsersPage() {
             value={status}
             onChange={(e) => {
               updateUrl({ status: e.target.value, page: '0' });
-              setShowDeleted(false);
+              dismissDeleted();
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -570,7 +586,7 @@ export default function UsersPage() {
             value={role}
             onChange={(e) => {
               updateUrl({ role: e.target.value, page: '0' });
-              setShowDeleted(false);
+              dismissDeleted();
             }}
           >
             <option value="">{t('common.all')}</option>

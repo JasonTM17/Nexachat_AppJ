@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import UsersPage from '../../src/pages/UsersPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
@@ -415,6 +415,69 @@ describe('UsersPage', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users/deleted?limit=50');
     const row = (await screen.findByText('Gone')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Deleted')).toBeInTheDocument();
+  });
+
+  it('drops an in-flight deleted-accounts response when a filter changes', async () => {
+    const userEvt = userEvent.setup();
+    let resolveDeleted!: (rows: UserSummary[]) => void;
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path === '/api/v1/admin/users/deleted?limit=50') {
+        return new Promise<UserSummary[]>((resolve) => {
+          resolveDeleted = resolve;
+        });
+      }
+      if (path.startsWith('/api/v1/admin/users?')) return Promise.resolve(page([user()]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+    await screen.findByText('Mai');
+
+    await userEvt.click(screen.getByRole('button', { name: 'Deleted accounts' }));
+    expect(screen.getByRole('button', { name: 'Loading…' })).toBeDisabled();
+    await userEvt.selectOptions(screen.getByLabelText('Status'), 'suspended');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Deleted accounts' })).toBeEnabled(),
+    );
+
+    resolveDeleted([user({ id: 'u9', displayName: 'Gone', deletedAt: '2026-11-10T00:00:00Z' })]);
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users?status=suspended&page=0&size=25'),
+    );
+    await waitFor(() => expect(screen.queryByText('Gone')).toBeNull());
+    expect(screen.getByText('Mai')).toBeInTheDocument();
+  });
+
+  it('closes an open action confirmation when browser Back closes the user drawer', async () => {
+    const userEvt = userEvent.setup();
+    let goBack: (() => void) | null = null;
+    function BackBridge() {
+      const navigate = useNavigate();
+      goBack = () => navigate(-1);
+      return null;
+    }
+    stubRoutes();
+    sessionStorage.setItem('admin.accessToken', 'tok');
+    render(
+      <I18nProvider>
+        <MemoryRouter
+          initialEntries={['/users', '/users?user=11111111-1111-4111-8111-111111111111']}
+          initialIndex={1}
+        >
+          <SessionProvider>
+            <UsersPage />
+            <BackBridge />
+          </SessionProvider>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const suspend = await screen.findByRole('button', { name: 'Suspend' });
+    await userEvt.click(suspend);
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+
+    act(() => goBack?.());
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('shows the failure on the clicked row when the detail request fails', async () => {

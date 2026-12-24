@@ -664,20 +664,18 @@ export default function AuditPage() {
           </div>
         )}
 
-        {failed && (!data || staleData) ? (
+        {dateRangeInvalid ? (
+          <DateRangeBlocked
+            onClear={() => {
+              fromDraft.reset('');
+              toDraft.reset('');
+              updateUrl({ from: '', to: '', page: '0', cursor: '' }, { replace: true });
+            }}
+          />
+        ) : failed && (!data || staleData) ? (
           <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
         ) : !data ? (
-          dateRangeInvalid ? (
-            <DateRangeBlocked
-              onClear={() => {
-                fromDraft.reset('');
-                toDraft.reset('');
-                updateUrl({ from: '', to: '', page: '0', cursor: '' }, { replace: true });
-              }}
-            />
-          ) : (
-            <Loading />
-          )
+          <Loading />
         ) : (
           <>
             {failed && (

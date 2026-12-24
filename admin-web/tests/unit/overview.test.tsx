@@ -267,6 +267,32 @@ describe('OverviewPage', () => {
     expect(await screen.findByText('Signups today')).toBeInTheDocument();
   });
 
+  it('keeps the range selector usable when switching range fails', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/overview' || path === '/api/v1/admin/overview?days=7') {
+        return Promise.resolve(overview());
+      }
+      if (path === '/api/v1/admin/overview?days=30') {
+        return Promise.reject(new ApiException(500, 'X', 'boom'));
+      }
+      return Promise.reject(new ApiException(500, 'X', 'boom'));
+    });
+    renderPage();
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: '30 days' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+    expect(screen.queryByText('Signups today')).toBeNull();
+
+    // The failed range must not trap the operator: switching back recovers.
+    await user.click(screen.getByRole('button', { name: '7 days' }));
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows busy feedback on Retry and disables it while the initial load retries', async () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));

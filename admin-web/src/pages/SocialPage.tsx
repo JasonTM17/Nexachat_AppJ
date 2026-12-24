@@ -215,6 +215,11 @@ export default function SocialPage() {
         body: { expectedRevision: state.revision, ...sentDraft },
       });
       setState(next);
+      // Refresh merges against this ref: keep it on the newest server
+      // snapshot so a later reload compares edits against what was actually
+      // saved instead of an older revision that makes untouched fields look
+      // locally modified.
+      stateRef.current = next;
       const nextDraft = next.draft ?? EMPTY_DRAFT;
       setDraftForm((latest) => ({
         titleVi: latest.titleVi === sentDraft.titleVi ? nextDraft.titleVi : latest.titleVi,
@@ -283,10 +288,12 @@ export default function SocialPage() {
           ...(emailCategory !== 'AUTO' ? { emailCategory } : {}),
         }
         : { expectedRevision: state.revision };
-      setState(await api<SocialAdminState>(
+      const next = await api<SocialAdminState>(
         `/api/v1/admin/social/settings/announcement/${pending.kind}`,
         { method: 'POST', body },
-      ));
+      );
+      setState(next);
+      stateRef.current = next;
       setConflict(false);
       toast.show(t(pending.kind === 'publish' ? 'social.cms.published' : 'social.cms.unpublished'));
       if (pending.kind === 'publish') loadEmailStatus();

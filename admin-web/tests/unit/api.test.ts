@@ -768,6 +768,60 @@ describe('api', () => {
     }
   });
 
+  it('surfaces a business 401 WRONG_PASSWORD without refreshing or expiring the session', async () => {
+    tokenStore.set('old', 'good-refresh');
+    const expired = vi.fn();
+    window.addEventListener('admin:session-expired', expired);
+    const fetchMock = vi.fn().mockResolvedValueOnce(
+      jsonResponse(401, { error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const err = await api('/api/v1/admin/step-up', {
+        method: 'POST',
+        body: { purpose: 'ROLE_CHANGE', password: 'wrong' },
+        verifyAuthority: false,
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiException);
+      expect(err).toMatchObject({ status: 401, code: 'WRONG_PASSWORD' });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(tokenStore.access).toBe('old');
+      expect(tokenStore.refresh).toBe('good-refresh');
+      expect(expired).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+    } finally {
+      window.removeEventListener('admin:session-expired', expired);
+    }
+  });
+
+  it('keeps the refreshed session when a replayed request answers 401 WRONG_PASSWORD', async () => {
+    tokenStore.set('old', 'good-refresh');
+    const expired = vi.fn();
+    window.addEventListener('admin:session-expired', expired);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }))
+      .mockResolvedValueOnce(
+        jsonResponse(401, { error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' } }),
+      );
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const err = await api('/api/v1/admin/mfa/totp/disable', {
+        method: 'POST',
+        body: { password: 'wrong', totpCode: '123456' },
+      }).catch((e: unknown) => e);
+      expect(err).toMatchObject({ status: 401, code: 'WRONG_PASSWORD' });
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(tokenStore.access).toBe('new-acc');
+      expect(tokenStore.refresh).toBe('new-ref');
+      expect(expired).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+    } finally {
+      window.removeEventListener('admin:session-expired', expired);
+    }
+  });
+
   it('clears a stale admin.sessionExpired flag when a fresh session is stored (AD-L1)', () => {
     sessionStorage.setItem('admin.sessionExpired', '1');
     tokenStore.set('fresh-access', 'fresh-refresh');

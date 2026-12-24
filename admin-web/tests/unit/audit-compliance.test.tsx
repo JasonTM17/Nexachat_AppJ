@@ -626,4 +626,96 @@ describe('AuditPage compliance UI', () => {
     expect(within(chainSection).getByText(/Break at ID 7/)).toBeInTheDocument();
     expect(within(chainSection).getByText(/hash mismatch/)).toBeInTheDocument();
   });
+
+  it('clears a previous chain verdict when inputs change or a new verification fails', async () => {
+    const user = userEvent.setup();
+    let failChain = false;
+    baseStub((path, opts) => {
+      if (path === '/api/v1/admin/audit/governance' && !opts?.method) {
+        return Promise.resolve({
+          retentionDays: 365,
+          archiveEnabled: true,
+          archiveAfterDays: 30,
+          revision: 2,
+          updatedBy: null,
+          updatedAt: null,
+        });
+      }
+      if (path === '/api/v1/admin/audit/archive/batches?limit=25') return Promise.resolve([]);
+      if (path.startsWith('/api/v1/admin/audit/chain/verify?')) {
+        return failChain
+          ? Promise.reject(new ApiException(500, 'SERVER_ERROR', 'boom'))
+          : Promise.resolve({ valid: true, checked: 10, fromId: 1, toId: 10, breakId: null, reason: null });
+      }
+      return undefined;
+    });
+    renderAudit();
+    await screen.findByText('u-admin');
+    await user.click(screen.getByText('Governance & archive'));
+    const chainSection = (await screen.findByRole('heading', { name: 'Chain verification' })).closest('.audit-gov-section') as HTMLElement;
+
+    await user.click(within(chainSection).getByRole('button', { name: 'Verify chain' }));
+    expect(await within(chainSection).findByText('Chain valid')).toBeInTheDocument();
+    await user.type(within(chainSection).getByLabelText('From ID'), '5');
+    expect(within(chainSection).queryByText('Chain valid')).toBeNull();
+
+    failChain = true;
+    await user.click(within(chainSection).getByRole('button', { name: 'Verify chain' }));
+    expect(await within(chainSection).findByRole('alert')).toHaveTextContent(
+      'NexaChat could not complete the request. Try again in a moment.',
+    );
+    expect(within(chainSection).queryByText('Chain valid')).toBeNull();
+  });
+
+  it('previews an archive with a reason even when the unused max-rows field is invalid', async () => {
+    const user = userEvent.setup();
+    baseStub((path, opts) => {
+      if (path === '/api/v1/admin/audit/governance' && !opts?.method) {
+        return Promise.resolve({
+          retentionDays: 365,
+          archiveEnabled: true,
+          archiveAfterDays: 30,
+          revision: 2,
+          updatedBy: null,
+          updatedAt: null,
+        });
+      }
+      if (path === '/api/v1/admin/audit/archive/batches?limit=25') return Promise.resolve([]);
+      if (path === '/api/v1/admin/audit/archive/preview' && opts?.method === 'POST') {
+        return Promise.resolve({
+          archiveAfterDays: 30,
+          cutoff: '2026-10-18T08:00:00Z',
+          eligibleRows: 12,
+          minId: 1,
+          maxId: 12,
+          oldestCreatedAt: '2025-01-01T00:00:00Z',
+          newestCreatedAt: '2026-01-01T00:00:00Z',
+          archiveEnabled: true,
+          maxRowsPerBatch: 5000,
+          sourceRetentionNote: 'immutable snapshots',
+        });
+      }
+      return undefined;
+    });
+    renderAudit();
+    await screen.findByText('u-admin');
+    await user.click(screen.getByText('Governance & archive'));
+    const archiveSection = (await screen.findByRole('heading', { name: 'Archive snapshots' })).closest('.audit-gov-section') as HTMLElement;
+
+    await user.type(within(archiveSection).getByLabelText('Reason'), 'archive old');
+    await user.type(within(archiveSection).getByLabelText('Max rows'), '200000');
+    await user.click(within(archiveSection).getByRole('button', { name: 'Preview archive' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit/archive/preview', {
+        method: 'POST',
+        body: { reason: 'archive old' },
+      }),
+    );
+    expect(await within(archiveSection).findByText('12 rows eligible')).toBeInTheDocument();
+
+    // Run still validates the Max rows value it actually sends.
+    await user.click(within(archiveSection).getByRole('button', { name: 'Run archive' }));
+    expect(await within(archiveSection).findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
 });
