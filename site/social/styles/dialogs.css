@@ -2251,6 +2251,7 @@ html.profile-photo-viewer-locked {
 }
 
 .bots-tab {
+  min-width: 0;
   min-height: 40px;
   padding: 6px 10px;
   border: 1px solid transparent;
@@ -2260,6 +2261,7 @@ html.profile-photo-viewer-locked {
   font: inherit;
   font-size: 0.88rem;
   font-weight: 600;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 
@@ -2624,6 +2626,28 @@ html.profile-photo-viewer-locked {
   }
   .bots-token-row {
     grid-template-columns: minmax(0, 1fr);
+  }
+  /* Enlarged labels in this dialog must wrap instead of being clipped by the
+     dialog's horizontal overflow at 200% text on narrow phones. */
+  .bots-dialog .bots-btn-sm,
+  .bots-dialog .bots-btn-sm span {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .bots-dialog .bots-btn-sm {
+    max-width: 100%;
+  }
+}
+
+@media (pointer: coarse) {
+  .bots-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+  .bots-btn-sm,
+  .bots-tab,
+  .bots-link-btn {
+    min-height: 44px;
   }
 }
 

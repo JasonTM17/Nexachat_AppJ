@@ -18,6 +18,7 @@ export function createAuthorDialog({
   let authorAliasSeq = 0;
   let authorAliasSaving = false;
   let authorAliasNotice = '';
+  let authorProfileFailure = null;
 
   function authorRequestSignal() {
     const signals = [authorRequest?.signal, globalThis.AbortSignal?.timeout?.(12000)].filter(Boolean);
@@ -651,10 +652,26 @@ export function createAuthorDialog({
     photoViewer.sync();
   }
 
+  function renderAuthorProfileFailure() {
+    const failure = authorProfileFailure;
+    if (!failure) return;
+    setStatus(els.authorDialogStatus, 'authorProfileError');
+    const retry = actionButton(t('retry'));
+    retry.addEventListener('click', () => {
+      if (failure.epoch === session.epoch() && failure.seq === authorDialogSeq) {
+        void openAuthorProfile(failure.authorId, failure.fallbackName, failure.triggerEl, {
+          ...failure.options, pushHistory: false, popHistory: true,
+        });
+      }
+    });
+    els.authorDialogStatus.append(retry);
+  }
+
   async function openAuthorProfile(authorId, fallbackName, triggerEl, options = {}) {
     if (!viewer() || !els.authorDialog) {
       return;
     }
+    authorProfileFailure = null;
     if (options.pushHistory && authorDialogProfile?.userId && authorDialogProfile.userId !== authorId) {
       authorNavStack.push({
         userId: authorDialogProfile.userId,
@@ -725,14 +742,10 @@ export function createAuthorDialog({
       authorRequest?.abort();
       els.authorDialog.removeAttribute('aria-busy');
       els.authorDialogCount.textContent = '';
-      setStatus(els.authorDialogStatus, 'authorProfileError');
-      const retry = actionButton(t('retry'));
-      retry.addEventListener('click', () => {
-        if (epoch === session.epoch() && seq === authorDialogSeq) {
-          void openAuthorProfile(authorId, fallbackName, triggerEl, { ...options, pushHistory: false, popHistory: true });
-        }
-      });
-      els.authorDialogStatus.append(retry);
+      // Rebuilt by translate() if the language changes while this error is shown,
+      // so the retry action is not wiped by the status text refresh.
+      authorProfileFailure = { authorId, fallbackName, triggerEl, options, epoch, seq };
+      renderAuthorProfileFailure();
     }
   }
 
@@ -754,6 +767,7 @@ export function createAuthorDialog({
     authorContentLoading = false;
     authorContentFailed = false;
     authorDialogProfile = null;
+    authorProfileFailure = null;
     authorNavStack = [];
     els.authorProfilePosts?.replaceChildren();
     els.authorProfileShorts?.replaceChildren();
@@ -915,6 +929,8 @@ export function createAuthorDialog({
       renderAuthorProfileChrome();
       renderAuthorContent();
       if (authorDialogViewMode !== 'main') renderAuthorConnections();
+    } else if (authorProfileFailure) {
+      renderAuthorProfileFailure();
     }
     photoViewer.translate();
   }

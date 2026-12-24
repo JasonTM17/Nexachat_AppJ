@@ -1177,7 +1177,9 @@ export function initSocialAccount({
 
   els.googleForm?.addEventListener('submit', (e) => void handleGoogleSubmit(e));
   els.botsOpenBtn?.addEventListener('click', (e) => {
-    const trigger = e.currentTarget;
+    // The Account dialog closes first, so its own opener is the only connected
+    // element the Bots dialog can restore focus to when it closes.
+    const trigger = returnFocusEl || e.currentTarget;
     closeDialog();
     onOpenBots?.(trigger);
   });

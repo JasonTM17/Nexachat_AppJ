@@ -101,7 +101,7 @@
           </svg>
           <span class="header-nav-label" data-i18n="navFeed">Bảng tin</span>
         </button>
-        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog">
+        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog" aria-controls="shorts-dialog">
           <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <path d="M7 3h10q4 0 4 4v10q0 4-4 4H7q-4 0-4-4V7q0-4 4-4Zm3 5v8l6-4Z"/>
           </svg>
@@ -223,7 +223,7 @@
         </details>
       </nav>
       <div class="header-session" id="session-panel" hidden>
-        <button class="header-user-pill" id="session-user-pill" type="button" aria-haspopup="dialog">
+        <button class="header-user-pill" id="session-user-pill" type="button" aria-haspopup="dialog" aria-controls="account-dialog">
           <span class="header-user-avatar" id="session-avatar"></span>
           <span class="header-user-name" id="session-user"></span>
           <svg class="header-user-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -489,7 +489,7 @@
       </section>
 
       <nav class="home-nav" id="home-nav" aria-label="Lối tắt" hidden>
-        <button type="button" id="home-profile" aria-haspopup="dialog">
+        <button type="button" id="home-profile" aria-haspopup="dialog" aria-controls="account-dialog">
           <span id="home-avatar"></span>
           <span class="home-identity"><strong id="home-name"></strong><small data-home="profile">Chỉnh sửa tài khoản</small></span>
         </button>
@@ -501,15 +501,15 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 1-12 8.5L3 22l1.5-5A9 9 0 1 1 21 12ZM8 10h8M8 14h5"/></svg>
           <span data-home="messages">Tin nhắn</span><span class="home-badge" id="home-unread" hidden></span>
         </button>
-        <button type="button" id="home-friends" aria-haspopup="dialog">
+        <button type="button" id="home-friends" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M1 21a7 7 0 0 1 14 0m0-17a4 4 0 1 1 0 8m2 3a7 7 0 0 1 6 6"/></svg>
           <span data-home="friends">Bạn bè</span>
         </button>
-        <button type="button" id="home-requests" aria-haspopup="dialog">
+        <button type="button" id="home-requests" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M13 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21a7 7 0 0 1 14 0m0-11h7m-3.5-3.5v7"/></svg>
           <span data-home="requests">Lời mời kết bạn</span><span class="home-badge" id="home-incoming" hidden></span>
         </button>
-        <button type="button" id="home-discover" aria-haspopup="dialog">
+        <button type="button" id="home-discover" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 8l-2.5 5.5L8 16l2.5-5.5Z"/></svg>
           <span data-home="discover">Tìm bạn mới</span>
         </button>
@@ -523,7 +523,7 @@
         <div class="feed-heading-row">
           <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
           <div class="feed-heading-actions">
-            <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
+            <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" aria-controls="shorts-dialog" hidden>Video ngắn</button>
             <button class="icon-text-button refresh-btn" id="refresh-button" type="button" hidden>
               <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
                 <path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
@@ -667,7 +667,7 @@
               <button type="button" id="home-offline-more" class="inline-text-link" data-home="more" hidden>Xem thêm</button>
             </div>
           </div>
-          <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" data-home="all">Xem tất cả bạn bè</button>
+          <button type="button" id="home-all" class="inline-text-link" aria-haspopup="dialog" aria-controls="chat-friends-dialog" data-home="all">Xem tất cả bạn bè</button>
         </section>
       </aside>
 
@@ -1109,18 +1109,18 @@
       <div class="account-dialog-body" id="account-dialog-body" hidden>
         <div class="author-profile-cover profile-banner" id="account-cover">
           <img alt="" hidden>
-          <button type="button" class="button" id="cover-open" aria-haspopup="dialog">
+          <button type="button" class="button" id="cover-open" aria-haspopup="dialog" aria-controls="look-dialog">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h5l2-3h4l2 3h5v14H3Z"/><circle cx="12" cy="13" r="4"/></svg>
             <span data-look="cover">Đổi ảnh bìa</span>
           </button>
         </div>
         <div class="look-tools account-look">
-          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="avatar-open" data-look="avatar">Đổi ảnh đại diện</button>
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" aria-controls="look-dialog" id="avatar-open" data-look="avatar">Đổi ảnh đại diện</button>
           <button class="button button-secondary" type="button" aria-haspopup="dialog" id="account-background" aria-controls="look-dialog">
             <svg class="wallpaper-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#icon-wallpaper"/></svg>
             <span data-look="background">Hình nền Social</span>
           </button>
-          <button class="button button-secondary" type="button" aria-haspopup="dialog" id="public-preview" data-look="profile">Xem hồ sơ</button>
+          <button class="button button-secondary" type="button" aria-haspopup="dialog" aria-controls="author-dialog" id="public-preview" data-look="profile">Xem hồ sơ</button>
         </div>
         <h3 class="account-section-title" data-account-i18n="profileSection">Hồ sơ công khai</h3>
         <form class="identity-row account-profile-form" id="account-profile-form" method="post" novalidate>
@@ -1348,7 +1348,7 @@
               </span>
               <span class="shorts-btn-label" id="shorts-like-label">Thích</span>
             </button>
-            <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" aria-controls="shorts-comments-drawer" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">
                 <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
               </span>
