@@ -1347,6 +1347,7 @@
     <string name="bot_delivery_secret_clear">Xóa khóa xác thực</string>
     <string name="bot_delivery_secret_configured">Đã cấu hình khóa xác thực</string>
     <string name="bot_delivery_secret_not_configured">Chưa cấu hình khóa xác thực</string>
+    <string name="bot_delivery_secret_label">Khóa xác thực webhook</string>
     <string name="bot_delivery_secret_first_helper">Nhập khóa xác thực để thiết lập webhook lần đầu.</string>
     <string name="bot_delivery_secret_clear_confirm">Xóa khóa xác thực webhook? Bộ nhận sẽ không còn nhận khóa xác thực này.</string>
     <string name="bot_delivery_drop_pending">Xóa lệnh đang chờ</string>

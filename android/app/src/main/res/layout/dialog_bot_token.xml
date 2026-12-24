@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/botTokenContainer"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -43,28 +44,43 @@
         android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
-    <LinearLayout
+    <androidx.constraintlayout.widget.ConstraintLayout
+        android:id="@+id/botTokenActions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="@dimen/space_md"
-        android:gravity="end"
-        android:orientation="horizontal">
+        android:layout_marginTop="@dimen/space_md">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/botTokenCopyButton"
             style="@style/Widget.NexaChat.Button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:maxLines="2"
             android:minHeight="@dimen/min_touch_target"
-            android:text="@string/bot_token_copy" />
+            android:text="@string/bot_token_copy"
+            app:layout_constrainedWidth="true" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/botTokenCloseButton"
             style="@style/Widget.NexaChat.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
+            android:maxLines="2"
             android:minHeight="@dimen/min_touch_target"
-            android:text="@string/bot_token_close" />
-    </LinearLayout>
+            android:text="@string/bot_token_close"
+            app:layout_constrainedWidth="true" />
+
+        <androidx.constraintlayout.helper.widget.Flow
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            app:constraint_referenced_ids="botTokenCopyButton,botTokenCloseButton"
+            app:flow_horizontalBias="1"
+            app:flow_horizontalGap="@dimen/space_sm"
+            app:flow_horizontalStyle="packed"
+            app:flow_verticalGap="@dimen/space_xs"
+            app:flow_wrapMode="chain"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toTopOf="parent" />
+    </androidx.constraintlayout.widget.ConstraintLayout>
 </LinearLayout>

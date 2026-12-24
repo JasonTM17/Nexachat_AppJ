@@ -106,6 +106,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_sm"
+        android:hint="@string/bot_delivery_secret_label"
         android:importantForAutofill="noExcludeDescendants"
         android:saveEnabled="false"
         app:errorEnabled="true">

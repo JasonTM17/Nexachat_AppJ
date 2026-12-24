@@ -1377,6 +1377,7 @@
     <string name="bot_delivery_secret_clear">Clear secret</string>
     <string name="bot_delivery_secret_configured">Secret configured</string>
     <string name="bot_delivery_secret_not_configured">No secret configured</string>
+    <string name="bot_delivery_secret_label">Webhook secret</string>
     <string name="bot_delivery_secret_first_helper">Enter a secret to set up your first webhook.</string>
     <string name="bot_delivery_secret_clear_confirm">Clear the webhook secret? Your receiver will no longer receive this authentication secret.</string>
     <string name="bot_delivery_drop_pending">Drop pending updates</string>
