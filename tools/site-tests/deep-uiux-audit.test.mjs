@@ -90,7 +90,14 @@ test('feed, header and dock reserve touch size, safe areas and scroll locking', 
   const compact = read('site/social/styles/compact.css');
   assert.match(compact, /\.social-header:has\(\.settings-disclosure\[open\]\)\s*\{\s*z-index:\s*45;\s*\}/);
   assert.match(compact, /\.social-header:has\(\.activity-disclosure\[open\]\)\s*\{\s*z-index:\s*45;\s*\}/);
-  assert.match(compact, /\.activity-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 11rem - env\(safe-area-inset-bottom, 0px\)\)\);[^}]*padding-block-end:\s*calc\(30px \+ env\(safe-area-inset-bottom, 0px\)\);/);
+  assert.match(compact, /\.activity-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 176px - env\(safe-area-inset-bottom, 0px\)\)\);[^}]*padding-block-end:\s*calc\(30px \+ env\(safe-area-inset-bottom, 0px\)\);/);
+  assert.doesNotMatch(compact.slice(compact.indexOf('@media (max-width: 860px)'), compact.indexOf('@media (max-width: 420px)')),
+    /max-block-size:\s*min\(46rem,\s*calc\(100dvh - 11rem/, 'settings/activity height must not shrink with rem-based text zoom');
+  // Mobile post actions stay single-line words: equal 1fr columns forced "Comments" to break mid-word at 150-200% text.
+  assert.match(feed, /@media \(max-width: 30rem\)\s*\{\s*\.post-actions-row\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*justify-content:\s*center;/);
+  assert.match(feed, /\.post-actions-row \.action-pill\s*\{[^}]*flex:\s*1 1 auto;[^}]*width:\s*auto;[^}]*min-width:\s*max-content;[^}]*max-width:\s*100%;/);
+  // Narrow phones keep 44px AA targets so the full wordmark fits beside them at 150% type.
+  assert.match(compact, /@media \(max-width: 360px\)\s*\{\s*\/\*[^*]*\*\/\s*\.settings-trigger,\s*\.activity-trigger,\s*\.header-user-pill\s*\{\s*min-width:\s*44px;\s*\}\s*\}/);
   const social = read('site/social/social.css');
   assert.match(social, /\.social-layout\s*\{[^}]*padding-inline:\s*max\(var\(--gutter\), env\(safe-area-inset-left, 0px\)\) max\(var\(--gutter\), env\(safe-area-inset-right, 0px\)\);/);
   assert.match(social, /\.header-inner\s*\{[^}]*padding-block-start:\s*calc\(6px \+ env\(safe-area-inset-top, 0px\)\);/);

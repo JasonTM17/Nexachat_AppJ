@@ -135,6 +135,15 @@
   }
 }
 
+@media (max-width: 360px) {
+  /* Keep the full wordmark at 320px/150% type; 44px controls remain AA-sized. */
+  .settings-trigger,
+  .activity-trigger,
+  .header-user-pill {
+    min-width: 44px;
+  }
+}
+
 @media (max-width: 860px) {
   body:has(.comments-region textarea:focus, .comment-send:focus) .header-nav-tabs {
     visibility: hidden;
@@ -170,13 +179,15 @@
     z-index: 45;
   }
 
+  /* Reserve the header and floating dock as fixed pixel chrome. Using rem here
+     made the panel shrink by 176px at 200% text, clipping rows despite free space. */
   .settings-panel {
-    max-block-size: min(46rem, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
+    max-block-size: min(46rem, calc(100dvh - 176px - env(safe-area-inset-bottom, 0px)));
     padding-block-end: calc(30px + env(safe-area-inset-bottom, 0px));
   }
 
   .activity-panel {
-    max-block-size: min(46rem, calc(100dvh - 11rem - env(safe-area-inset-bottom, 0px)));
+    max-block-size: min(46rem, calc(100dvh - 176px - env(safe-area-inset-bottom, 0px)));
     padding-block-end: calc(30px + env(safe-area-inset-bottom, 0px));
   }
 

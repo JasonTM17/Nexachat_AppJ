@@ -412,7 +412,18 @@
 }
 
 @media (max-width: 30rem) {
+  .post-actions-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
   .post-actions-row .action-pill {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: max-content;
+    max-width: 100%;
+    padding-inline: 6px;
     flex-direction: column;
     gap: 4px;
     font-size: 0.8125rem;

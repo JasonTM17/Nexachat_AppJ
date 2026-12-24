@@ -224,7 +224,8 @@ test('settings keeps Delete account above the mobile dock and the Android promo 
   assert.match(mobileCss, /\.social-header:has\(\.settings-disclosure\[open\]\)\s*\{\s*z-index:\s*45;\s*\}/);
   assert.match(
     mobileCss,
-    /\.settings-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 11rem - env\(safe-area-inset-bottom, 0px\)\)\);[^}]*padding-block-end:\s*calc\(30px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    /\.settings-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 176px - env\(safe-area-inset-bottom, 0px\)\)\);[^}]*padding-block-end:\s*calc\(30px \+ env\(safe-area-inset-bottom, 0px\)\);/,
+    'mobile chrome reservation stays in px so 200% text does not collapse the panel',
   );
   assert.match(SOCIAL_CSS, /\.settings-panel\s*\{[^}]*max-block-size:\s*min\(46rem,\s*calc\(100dvh - 5\.5rem\)\);/);
 
