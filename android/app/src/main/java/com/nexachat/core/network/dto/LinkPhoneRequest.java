@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /**
  * {@code PUT /api/v1/users/me/phone} body. {@code password} carries the
  * current account password the server requires to replace an already linked

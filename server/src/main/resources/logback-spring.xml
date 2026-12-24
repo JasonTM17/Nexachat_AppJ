@@ -36,7 +36,7 @@
                 <level>${CONSOLE_LOG_THRESHOLD}</level>
             </filter>
             <encoder class="ch.qos.logback.core.encoder.LayoutWrappingEncoder">
-                <layout class="com.nexachat.observability.RedactingJsonLayout"/>
+                <layout class="com.nexachat.observability.metrics.RedactingJsonLayout"/>
             </encoder>
         </appender>
         <root level="${rootLevel}">

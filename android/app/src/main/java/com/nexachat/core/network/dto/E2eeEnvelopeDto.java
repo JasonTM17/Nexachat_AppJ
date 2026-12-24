@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** One per-device wrapped content key inside {@code e2eeEnvelopes}. */
 public final class E2eeEnvelopeDto {
     @Nullable private final String deviceId;

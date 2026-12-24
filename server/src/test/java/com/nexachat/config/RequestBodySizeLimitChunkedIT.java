@@ -1,7 +1,6 @@
 package com.nexachat.config;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,9 +20,7 @@ import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Real-container regression for the chunked request-body bound.
  *
@@ -45,7 +41,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("it")
-class RequestBodySizeLimitChunkedIT {
+public class RequestBodySizeLimitChunkedIT {
 
     /** Kept small so the over-limit probe is a few kilobytes, not a megabyte. */
     private static final int LIMIT = 4096;
@@ -61,7 +57,7 @@ class RequestBodySizeLimitChunkedIT {
             .build();
 
     @DynamicPropertySource
-    static void chunkedBodyLimitProperties(DynamicPropertyRegistry registry) {
+    public static void chunkedBodyLimitProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -72,7 +68,7 @@ class RequestBodySizeLimitChunkedIT {
     }
 
     @Test
-    void chunkedBodyOverTheLimitIsRejectedWith413() throws Exception {
+    public void chunkedBodyOverTheLimitIsRejectedWith413() throws Exception {
         byte[] body = bytes(LIMIT + 1);
         HttpRequest request = requestBuilder("/api/v1/auth/login")
                 .POST(unknownLength(body))
@@ -94,7 +90,7 @@ class RequestBodySizeLimitChunkedIT {
     }
 
     @Test
-    void chunkedBodySeveralMegabytesOverTheLimitIsRejectedWith413() throws Exception {
+    public void chunkedBodySeveralMegabytesOverTheLimitIsRejectedWith413() throws Exception {
         byte[] body = bytes(3 * 1024 * 1024);
         HttpRequest request = requestBuilder("/api/v1/auth/login")
                 .POST(unknownLength(body))
@@ -110,7 +106,7 @@ class RequestBodySizeLimitChunkedIT {
     }
 
     @Test
-    void chunkedBodyUnderTheLimitStillSucceeds() throws Exception {
+    public void chunkedBodyUnderTheLimitStillSucceeds() throws Exception {
         String phone = randomPhone();
         HttpResponse<String> registered = http.send(
                 requestBuilder("/api/v1/auth/register")

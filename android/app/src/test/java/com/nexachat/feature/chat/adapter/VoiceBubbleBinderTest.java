@@ -6,18 +6,16 @@ import android.widget.TextView;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.Collections;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 public final class VoiceBubbleBinderTest {
 
     @Test

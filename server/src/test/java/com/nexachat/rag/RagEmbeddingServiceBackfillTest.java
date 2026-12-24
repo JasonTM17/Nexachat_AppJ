@@ -3,12 +3,11 @@ package com.nexachat.rag;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.Redactor;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -16,10 +15,15 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class RagEmbeddingServiceBackfillTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagEmbeddingServiceBackfillTest {
 
     private static final int DIM = 16;
     private static final String MODEL = "gemini-embedding-001";
@@ -32,7 +36,7 @@ class RagEmbeddingServiceBackfillTest {
     private final AtomicInteger requestCount = new AtomicInteger();
 
     @BeforeEach
-    void startServer() throws IOException {
+    public void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/embeddings", exchange -> {
             requestCount.incrementAndGet();
@@ -62,14 +66,14 @@ class RagEmbeddingServiceBackfillTest {
     }
 
     @AfterEach
-    void stopServer() {
+    public void stopServer() {
         if (server != null) {
             server.stop(0);
         }
     }
 
     @Test
-    void backfillNeverCallsExternalProviderWhenConfigured() {
+    public void backfillNeverCallsExternalProviderWhenConfigured() {
         UUID conversationId = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
         RagMessage message = RagTestSupport.message(

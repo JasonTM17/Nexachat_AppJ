@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** Result of {@code POST /feed/videos}: an author-owned, still unbound MP4 upload. */
 public final class FeedVideoUploadDto {
     @Nullable private final String videoId;

@@ -1,5 +1,7 @@
 package com.nexachat.feature.ui;
 
+
+import com.nexachat.feature.ui.model.ImeInsets;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -13,8 +15,8 @@ public final class FormSheetKeyboardContractTest {
 
     @Test
     public void pollAndReminderSheetsResizeAboveTheImeAndAskSheetTracksImeInsets() throws Exception {
-        String poll = read("com/nexachat/feature/poll/PollCreateSheet.java");
-        String reminder = read("com/nexachat/feature/reminder/ReminderEditorSheet.java");
+        String poll = read("com/nexachat/feature/poll/ui/PollCreateSheet.java");
+        String reminder = read("com/nexachat/feature/reminder/ui/ReminderEditorSheet.java");
         for (String sheet : new String[] {poll, reminder}) {
             assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
             assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding"));
@@ -25,7 +27,7 @@ public final class FormSheetKeyboardContractTest {
         // Under Android 15 edge-to-edge the window is not resized for the IME, so the
         // system-bar-only helper would leave the composer behind the keyboard. It must
         // measure the real window height and pad for max(system bars, IME) instead.
-        String ask = read("com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        String ask = read("com/nexachat/feature/ask/ui/AskBottomSheetFragment.java");
         assertTrue(ask.contains("extends NexaBottomSheetFragment"));
         assertTrue(ask.contains("WindowInsetsCompat.Type.ime()"));
         assertTrue(ask.contains("AskSheetViewport.bottomInset("));
@@ -35,7 +37,7 @@ public final class FormSheetKeyboardContractTest {
         assertFalse(ask.contains("applySheetInsets("));
         assertFalse("sheet height must not come from full display metrics",
                 ask.contains("getDisplayMetrics().heightPixels * 0.9f"));
-        String scaffold = read("com/nexachat/feature/ui/NexaBottomSheetFragment.java");
+        String scaffold = read("com/nexachat/feature/ui/ui/NexaBottomSheetFragment.java");
         assertTrue(scaffold.contains("STATE_EXPANDED"));
         assertTrue(scaffold.contains("SOFT_INPUT_ADJUST_RESIZE"));
         assertTrue(scaffold.contains("sheet_max_width"));
@@ -43,9 +45,9 @@ public final class FormSheetKeyboardContractTest {
 
     @Test
     public void passwordAndLabelEditorsLiftTheirWindowsAboveTheIme() throws Exception {
-        String profile = read("com/nexachat/feature/profile/ProfileFragment.java");
-        String labelEditor = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
-        String helper = read("com/nexachat/feature/ui/FormDialogs.java");
+        String profile = read("com/nexachat/feature/profile/ui/ProfileFragment.java");
+        String labelEditor = read("com/nexachat/feature/label/ui/LabelEditorDialogFragment.java");
+        String helper = read("com/nexachat/feature/ui/model/FormDialogs.java");
         assertTrue(profile.contains("FormDialogs.resizeAboveIme"));
         assertTrue(labelEditor.contains("FormDialogs.resizeAboveIme"));
         // All text-entry dialogs route through the shared helper, which is the
@@ -57,7 +59,7 @@ public final class FormSheetKeyboardContractTest {
 
     @Test
     public void forwardPickerResizesAboveTheImeWithSystemBarPadding() throws Exception {
-        String forward = read("com/nexachat/feature/chat/ForwardPickerSheet.java");
+        String forward = read("com/nexachat/feature/chat/ui/ForwardPickerSheet.java");
         assertTrue(forward.contains("extends NexaBottomSheetFragment"));
         assertTrue(forward.contains("ImeInsets.applySystemBarBottomPadding("));
         assertFalse(forward.contains("ImeInsets.applyBottomPadding("));
@@ -67,11 +69,11 @@ public final class FormSheetKeyboardContractTest {
     @Test
     public void everyTextEntryBottomSheetAvoidsDoubleImePadding() throws Exception {
         String[] sheets = {
-                "com/nexachat/feature/safety/ReportSheetFragment.java",
-                "com/nexachat/feature/scheduled/ScheduleSendSheet.java",
-                "com/nexachat/feature/chat/SharedContentSheet.java",
-                "com/nexachat/feature/chat/map/LocationPickerDialog.java",
-                "com/nexachat/feature/bot/owner/BotCreateBottomSheetFragment.java"
+                "com/nexachat/feature/safety/ui/ReportSheetFragment.java",
+                "com/nexachat/feature/scheduled/ui/ScheduleSendSheet.java",
+                "com/nexachat/feature/chat/ui/SharedContentSheet.java",
+                "com/nexachat/feature/chat/map/ui/LocationPickerDialog.java",
+                "com/nexachat/feature/bot/owner/ui/BotCreateBottomSheetFragment.java"
         };
         for (String relative : sheets) {
             String sheet = read(relative);

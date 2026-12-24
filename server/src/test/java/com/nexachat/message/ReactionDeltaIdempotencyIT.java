@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -20,7 +19,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
@@ -31,7 +29,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -39,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.repository.ReactionEventRepository;
 /**
  * End-to-end coverage of the reaction delta events, idempotent replay and
  * per-user device tokens against a real PostgreSQL (V10).
@@ -58,10 +55,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ReactionDeltaIdempotencyIT {
+public class ReactionDeltaIdempotencyIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -96,7 +93,7 @@ class ReactionDeltaIdempotencyIT {
     private TestUser dave;  // second account on bob's shared device token
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ReactionDeltaIdempotencyIT.class);
 
         alice = registerUser("Delta Alice");
@@ -208,7 +205,7 @@ class ReactionDeltaIdempotencyIT {
     // ============================================================ reaction delta
 
     @Test
-    void removalIsVisibleInTheReactionDelta() throws Exception {
+    public void removalIsVisibleInTheReactionDelta() throws Exception {
         UUID conversationId = openDeltaRoom(alice, bob, "removal");
         UUID messageId = sendRest(conversationId, alice, "react to me");
 
@@ -247,7 +244,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void reactionDeltaPageIsBoundedAndResumesByCursor() throws Exception {
+    public void reactionDeltaPageIsBoundedAndResumesByCursor() throws Exception {
         // Dedicated bob↔carol room: direct conversations are idempotent by pair,
         // so reusing alice↔bob would leak other tests' reactions into the delta.
         UUID conversationId = openDirectConversation(bob, carol);
@@ -286,7 +283,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void nonMemberReadsNoReactionEvents() throws Exception {
+    public void nonMemberReadsNoReactionEvents() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "members only");
         putJson("/api/v1/messages/" + messageId + "/reactions/👍", alice.accessToken())
@@ -301,7 +298,7 @@ class ReactionDeltaIdempotencyIT {
     // ======================================================= idempotent replay
 
     @Test
-    void toggleReplayWithSameKeyDoesNotToggleTwice() throws Exception {
+    public void toggleReplayWithSameKeyDoesNotToggleTwice() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "toggle me");
         String key = UUID.randomUUID().toString();
@@ -335,7 +332,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void idempotentAddAndRemoveAreSafeToReplay() throws Exception {
+    public void idempotentAddAndRemoveAreSafeToReplay() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "idempotent verbs");
         String addKey = UUID.randomUUID().toString();
@@ -372,7 +369,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void deltaReplaysAReactionThatCommitsAfterTheSinceSnapshot() throws Exception {
+    public void deltaReplaysAReactionThatCommitsAfterTheSinceSnapshot() throws Exception {
         UUID conversationId = openDeltaRoom(alice, bob, "late-commit");
         UUID messageId = sendRest(conversationId, alice, "late reaction event");
         Instant since = Instant.now().minusSeconds(5);
@@ -412,7 +409,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void reactionCursorPagesEventsAfterSerializedCommitsForEitherWriterOrder() throws Exception {
+    public void reactionCursorPagesEventsAfterSerializedCommitsForEitherWriterOrder() throws Exception {
         assertSerializedWriterScenario(alice, bob);
         assertSerializedWriterScenario(bob, alice);
     }
@@ -499,7 +496,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void sameKeyOnDifferentEndpointIsRejected() throws Exception {
+    public void sameKeyOnDifferentEndpointIsRejected() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "endpoint reuse");
         String key = UUID.randomUUID().toString();
@@ -520,7 +517,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void invalidAndOversizedKeysAreRejected() throws Exception {
+    public void invalidAndOversizedKeysAreRejected() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "bad keys");
 
@@ -539,7 +536,7 @@ class ReactionDeltaIdempotencyIT {
     }
 
     @Test
-    void pinReplayWithSameKeyIsIdempotent() throws Exception {
+    public void pinReplayWithSameKeyIsIdempotent() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "pin me");
         String key = UUID.randomUUID().toString();
@@ -560,7 +557,7 @@ class ReactionDeltaIdempotencyIT {
     // ============================================================ device tokens
 
     @Test
-    void sharedDeviceTokenSurvivesAnotherAccountsRegistration() throws Exception {
+    public void sharedDeviceTokenSurvivesAnotherAccountsRegistration() throws Exception {
         String sharedToken = "shared-device-token-" + UUID.randomUUID();
         postJson("/api/v1/users/device-token", bob.accessToken(),
                 Map.of("token", sharedToken, "platform", "ANDROID", "deviceLabel", "Shared Phone"))
@@ -589,7 +586,7 @@ class ReactionDeltaIdempotencyIT {
     // ============================================================== EXPLAIN
 
     @Test
-    void reactionDeltaQueryUsesAnIndex() {
+    public void reactionDeltaQueryUsesAnIndex() {
         UUID conversationId = UUID.randomUUID();
         String directKey = "rxp-" + conversationId;
         UUID userId = alice.id();

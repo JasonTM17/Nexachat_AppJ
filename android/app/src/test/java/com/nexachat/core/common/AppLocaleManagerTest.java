@@ -2,7 +2,6 @@ package com.nexachat.core.common;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-
 import android.content.SharedPreferences;
 import java.util.HashMap;
 import java.util.Locale;
@@ -11,7 +10,6 @@ import java.util.Set;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 /**
  * Pure tag mapping and the SharedPreferences-backed apply/current round-trip.
  * Plain JVM tests have {@code Build.VERSION.SDK_INT == 0}, so {@link AppLocaleManager}

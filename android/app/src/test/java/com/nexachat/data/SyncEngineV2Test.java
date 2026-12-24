@@ -3,10 +3,16 @@ package com.nexachat.data;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
 import com.nexachat.core.database.*;
+import com.nexachat.core.database.dao.*;
+import com.nexachat.core.database.entity.*;
+import com.nexachat.core.database.support.*;
 import com.nexachat.core.network.*;
+import com.nexachat.core.network.api.*;
+import com.nexachat.core.network.client.*;
+import com.nexachat.core.network.di.*;
 import com.nexachat.core.network.dto.*;
+import com.nexachat.core.network.interceptor.*;
 import com.nexachat.core.storage.*;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.*;
@@ -20,7 +26,10 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.support.SessionOperationTracker;
+import com.nexachat.data.sync.SyncEngine;
+import com.nexachat.data.sync.SyncPageStore;
+import com.nexachat.data.sync.SyncV2Consumer;
 /** Contract fixtures, deliberately independent of the unmerged V32 implementation. */
 public final class SyncEngineV2Test {
     private final Moshi moshi = new Moshi.Builder().build();
@@ -984,7 +993,7 @@ public final class SyncEngineV2Test {
                 + "],\"serverTime\":\"2026-11-12T00:" + String.format(Locale.ROOT, "%02d:%02d", time / 60, time % 60) + "Z\"}";
     }
 
-    static String jwt(String userId) {
+    public static String jwt(String userId) {
         return "e30." + Base64.getUrlEncoder().withoutPadding().encodeToString(
                 ("{\"sub\":\"" + userId + "\"}").getBytes(StandardCharsets.UTF_8)) + ".fixture";
     }

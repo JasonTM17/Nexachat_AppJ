@@ -1,7 +1,6 @@
 package com.nexachat.ws;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.TestWaits;
@@ -37,7 +36,6 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -49,21 +47,19 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class WsPayloadSecurityIT {
+public class WsPayloadSecurityIT {
 
     private static final long TIMEOUT_SECONDS = 10;
     private static final String MESSAGE_DESTINATION = "/app/conversations/%s/messages";
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -94,7 +90,7 @@ class WsPayloadSecurityIT {
     }
 
     @BeforeEach
-    void connectForMessageProbes() throws Exception {
+    public void connectForMessageProbes() throws Exception {
         sender = registerUser("Payload Sender");
         TestUser peer = registerUser("Payload Peer");
         MvcResult direct = mockMvc.perform(post("/api/v1/conversations/direct")
@@ -118,7 +114,7 @@ class WsPayloadSecurityIT {
     }
 
     @AfterEach
-    void disconnect() {
+    public void disconnect() {
         if (session != null && session.isConnected()) {
             session.disconnect();
         }
@@ -129,7 +125,7 @@ class WsPayloadSecurityIT {
     }
 
     @Test
-    void brokerAnswersClientHeartbeatWithNonZeroServerHeartbeat() throws Exception {
+    public void brokerAnswersClientHeartbeatWithNonZeroServerHeartbeat() throws Exception {
         BlockingQueue<String> frames = new LinkedBlockingQueue<>();
         java.net.http.WebSocket socket = java.net.http.HttpClient.newHttpClient().newWebSocketBuilder()
                 .buildAsync(java.net.URI.create("ws://localhost:" + port + "/ws"),
@@ -158,7 +154,7 @@ class WsPayloadSecurityIT {
     }
 
     @Test
-    void malformedAndOversizedBodiesReturnSafeValidationErrorsOnSameSession() throws Exception {
+    public void malformedAndOversizedBodiesReturnSafeValidationErrorsOnSameSession() throws Exception {
         BlockingQueue<WsErrorResponse> errors = subscribeErrors();
         String destination = MESSAGE_DESTINATION.formatted(conversationId);
 

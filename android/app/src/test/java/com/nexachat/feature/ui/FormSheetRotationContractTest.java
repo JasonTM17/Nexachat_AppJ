@@ -2,12 +2,10 @@ package com.nexachat.feature.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Rotation after a form error must not wipe the retained ViewModel error:
  * transient state is only cleared on a fresh open (savedInstanceState == null)
@@ -18,7 +16,7 @@ public final class FormSheetRotationContractTest {
 
     @Test
     public void pollCreateSheetClearsOnlyOnFreshOpenAndKeepsLocalValidationError() throws Exception {
-        String source = read("com/nexachat/feature/poll/PollCreateSheet.java");
+        String source = read("com/nexachat/feature/poll/ui/PollCreateSheet.java");
         String onViewCreated = methodBody(source, "public void onViewCreated(");
         int fresh = onViewCreated.indexOf("if (savedInstanceState == null) {");
         int clear = onViewCreated.indexOf("viewModel.clearCreateState();");
@@ -47,7 +45,7 @@ public final class FormSheetRotationContractTest {
 
     @Test
     public void reminderEditorSheetClearsOnlyOnFreshOpenAndSkipsRotationDismiss() throws Exception {
-        String source = read("com/nexachat/feature/reminder/ReminderEditorSheet.java");
+        String source = read("com/nexachat/feature/reminder/ui/ReminderEditorSheet.java");
         String onViewCreated = methodBody(source, "public void onViewCreated(");
         int fresh = onViewCreated.indexOf("if (savedInstanceState == null) {");
         int clear = onViewCreated.indexOf("viewModel.clearEditorState();");
@@ -69,7 +67,7 @@ public final class FormSheetRotationContractTest {
 
     @Test
     public void scheduleSendSheetOpensSchedulerOnlyOnFreshOpen() throws Exception {
-        String source = read("com/nexachat/feature/scheduled/ScheduleSendSheet.java");
+        String source = read("com/nexachat/feature/scheduled/ui/ScheduleSendSheet.java");
         String onViewCreated = methodBody(source, "public void onViewCreated(");
         int fresh = onViewCreated.indexOf("if (savedInstanceState == null) {");
         int open = onViewCreated.indexOf("viewModel.openScheduler();");
@@ -82,7 +80,7 @@ public final class FormSheetRotationContractTest {
 
     @Test
     public void reportSheetReleasesInFlightLockWhenRecreatedAndResyncsSubmit() throws Exception {
-        String source = read("com/nexachat/feature/safety/ReportSheetFragment.java");
+        String source = read("com/nexachat/feature/safety/ui/ReportSheetFragment.java");
         String onDestroyView = methodBody(source, "public void onDestroyView(");
         assertTrue("rotation cancels the report subscription, so the in-flight lock must reset",
                 onDestroyView.contains("submitting = false"));

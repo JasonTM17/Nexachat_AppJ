@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** One comment with optional viewer-visible parent context. */
 public final class FeedCommentDto {
     @Nullable private final String id;

@@ -1,11 +1,10 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -24,7 +23,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,12 +34,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * Pins the documented message-sequence contract: global {@code BIGSERIAL},
  * monotonic per conversation, gaps allowed, no duplicate rows for one
@@ -52,10 +49,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageSequenceGuaranteeIT {
+public class MessageSequenceGuaranteeIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -89,7 +86,7 @@ class MessageSequenceGuaranteeIT {
     private TestUser dave;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "SEQ" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
@@ -98,7 +95,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void globalBigserialInterleavesSequencesAcrossConversations() throws Exception {
+    public void globalBigserialInterleavesSequencesAcrossConversations() throws Exception {
         UUID roomA = createGroup(alice, "Seq-gap-A-" + System.nanoTime(), bob);
         UUID roomB = createGroup(alice, "Seq-gap-B-" + System.nanoTime(), bob, carol);
 
@@ -123,7 +120,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void idempotentReplayDoesNotAdvanceSequenceOrCreateExtraRow() throws Exception {
+    public void idempotentReplayDoesNotAdvanceSequenceOrCreateExtraRow() throws Exception {
         UUID conversationId = createGroup(alice, "Seq-idem-" + System.nanoTime(), bob);
         UUID clientMessageId = UUID.randomUUID();
         long seqBefore = currentSequenceValue();
@@ -147,7 +144,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void sendEditRecallAllocateDistinctTransactionalChangeVersions() throws Exception {
+    public void sendEditRecallAllocateDistinctTransactionalChangeVersions() throws Exception {
         UUID conversationId = createGroup(alice, "Change-version-" + System.nanoTime(), bob);
         groupService.addMembers(alice.id(), conversationId,
                 new AddMemberRequest(List.of(carol.id(), dave.id())));
@@ -192,7 +189,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void concurrentDuplicateClientMessageIdReturnsOneStoredMessage() throws Exception {
+    public void concurrentDuplicateClientMessageIdReturnsOneStoredMessage() throws Exception {
         UUID conversationId = createGroup(alice, "Seq-race-" + System.nanoTime(), bob);
         UUID clientMessageId = UUID.randomUUID();
         int rowsBefore = countMessages(conversationId);
@@ -232,7 +229,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void concurrentSendsCannotClaimOneAttachmentOrInsertBeforeClaim() throws Exception {
+    public void concurrentSendsCannotClaimOneAttachmentOrInsertBeforeClaim() throws Exception {
         UUID conversationId = createGroup(alice, "Seq-attachment-race-" + System.nanoTime(), bob);
         UUID attachmentId = UUID.randomUUID();
         jdbcTemplate.update("""
@@ -326,7 +323,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void missingAttachmentRejectedBeforeInsertDoesNotConsumeSequence() throws Exception {
+    public void missingAttachmentRejectedBeforeInsertDoesNotConsumeSequence() throws Exception {
         UUID conversationId = createGroup(alice, "Seq-att-" + System.nanoTime(), bob);
         long seqBefore = currentSequenceValue();
         int rowsBefore = countMessages(conversationId);
@@ -341,7 +338,7 @@ class MessageSequenceGuaranteeIT {
     }
 
     @Test
-    void perConversationOrderRemainsStrictlyIncreasingDespiteGaps() throws Exception {
+    public void perConversationOrderRemainsStrictlyIncreasingDespiteGaps() throws Exception {
         UUID conversationId = createGroup(alice, "Seq-mono-" + System.nanoTime(), bob);
         UUID other = createGroup(alice, "Seq-x-" + System.nanoTime(), bob);
         List<Long> seqs = new ArrayList<>();

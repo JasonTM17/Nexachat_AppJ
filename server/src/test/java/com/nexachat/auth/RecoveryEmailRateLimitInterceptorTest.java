@@ -1,27 +1,26 @@
 package com.nexachat.auth;
 
-import com.nexachat.auth.google.GoogleSignInProperties;
+import com.nexachat.auth.google.config.GoogleSignInProperties;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.config.ClientIpResolver;
+import com.nexachat.config.support.ClientIpResolver;
 import com.nexachat.testutil.MutableTimeMeter;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-
 import java.time.Duration;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class RecoveryEmailRateLimitInterceptorTest {
+import com.nexachat.auth.config.RateLimitInterceptor;
+import com.nexachat.auth.service.RateLimitService;
+public class RecoveryEmailRateLimitInterceptorTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void authenticatedEmailOtpRoutesHaveIndependentPerIpBuckets() {
+    public void authenticatedEmailOtpRoutesHaveIndependentPerIpBuckets() {
         ClientIpResolver ipResolver = mock(ClientIpResolver.class);
         when(ipResolver.rateLimitClientIp(any())).thenReturn("198.51.100.31");
         ObjectProvider<GoogleSignInProperties> googleProperties = mock(ObjectProvider.class);

@@ -5,17 +5,17 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.GlobalExceptionHandler;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.observability.ObservabilityMetrics;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.llm.HardeningP6Properties;
-import com.nexachat.summary.llm.Redactor;
-import com.nexachat.translate.TranslationContextRepository.TargetRow;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.observability.metrics.ObservabilityMetrics;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.llm.config.HardeningP6Properties;
+import com.nexachat.summary.llm.support.Redactor;
+import com.nexachat.translate.repository.TranslationContextRepository.TargetRow;
 import com.nexachat.translate.dto.TranslateBatchItem;
 import com.nexachat.translate.dto.TranslateBatchResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +27,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -37,7 +36,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,8 +49,18 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class TranslateBatchDeadlineTest {
+import com.nexachat.translate.config.TranslateProperties;
+import com.nexachat.translate.controller.TranslateController;
+import com.nexachat.translate.repository.ConversationTranslatePrefsRepository;
+import com.nexachat.translate.repository.TranslationCacheRepository;
+import com.nexachat.translate.repository.TranslationContextRepository;
+import com.nexachat.translate.repository.TranslationGlossaryRepository;
+import com.nexachat.translate.service.TranslateRateLimiter;
+import com.nexachat.translate.service.TranslateService;
+import com.nexachat.translate.service.TranslationProvider;
+import com.nexachat.translate.support.TranslationOutputValidator;
+import com.nexachat.translate.support.TranslationPromptBuilder;
+public class TranslateBatchDeadlineTest {
 
     private final ConversationRepository conversationRepository = mock(ConversationRepository.class);
     private final ConversationMemberRepository memberRepository = mock(ConversationMemberRepository.class);
@@ -76,7 +84,7 @@ class TranslateBatchDeadlineTest {
     private UUID senderId;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         p6Properties.setTranslateBatchMaxItems(10);
         p6Properties.setTranslateBatchDeadlineMs(25L);
 
@@ -110,7 +118,7 @@ class TranslateBatchDeadlineTest {
     }
 
     @Test
-    void batchRejectsMoreThanTenItems() {
+    public void batchRejectsMoreThanTenItems() {
         List<UUID> elevenIds = IntStream.range(0, 11).mapToObj(i -> UUID.randomUUID()).toList();
         assertThatThrownBy(() -> service.translateBatchResult(userId, conversationId, elevenIds, "vi"))
                 .isInstanceOfSatisfying(ApiException.class, ex ->
@@ -118,7 +126,7 @@ class TranslateBatchDeadlineTest {
     }
 
     @Test
-    void batchRejectsUnsupportedTargetLanguageWithDocumentedErrorCode() {
+    public void batchRejectsUnsupportedTargetLanguageWithDocumentedErrorCode() {
         assertThatThrownBy(() -> service.translateBatchResult(
                 userId, conversationId, List.of(UUID.randomUUID()), "xx"))
                 .isInstanceOfSatisfying(ApiException.class, ex ->
@@ -126,7 +134,7 @@ class TranslateBatchDeadlineTest {
     }
 
     @Test
-    void batchStopsAtDeadlineWithOneTypedItemPerRequestedIdAndPartialFlag() throws Exception {
+    public void batchStopsAtDeadlineWithOneTypedItemPerRequestedIdAndPartialFlag() throws Exception {
         UUID m1 = UUID.randomUUID();
         UUID m2 = UUID.randomUUID();
         UUID m3 = UUID.randomUUID();

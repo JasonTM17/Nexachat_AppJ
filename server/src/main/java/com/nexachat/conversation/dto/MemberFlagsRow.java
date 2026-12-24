@@ -2,7 +2,6 @@ package com.nexachat.conversation.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * The caller's own mute/archive/pin flags for one conversation, carried by
  * delta sync so a preference changed on one device reaches every other device.

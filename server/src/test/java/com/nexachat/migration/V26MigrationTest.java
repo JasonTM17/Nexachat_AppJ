@@ -3,14 +3,11 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.Statement;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 class V26MigrationTest {
 
     private static final String JDBC_URL =

@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.Nullable;
 import java.time.Instant;
 import java.util.Objects;
-
 /**
  * Body of {@code PUT /api/v1/conversations/{id}/mute}. Exactly one of
  * {@code mutedUntil} (ISO-8601 UTC instant) or {@code forever: true} is sent;

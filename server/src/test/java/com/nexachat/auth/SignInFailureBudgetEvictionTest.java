@@ -4,19 +4,20 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.testutil.MutableTimeMeter;
 import org.junit.jupiter.api.Test;
-
 import java.time.Duration;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.auth.config.SignInBudgetProperties;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.auth.service.SignInFailureBudget;
+import com.nexachat.auth.support.LockoutStore;
 /**
  * B2-T3: Flooding RateLimitService with 10,001 unrelated keys cannot evict SignInFailureBudget lockouts.
  */
-class SignInFailureBudgetEvictionTest {
+public class SignInFailureBudgetEvictionTest {
 
     @Test
-    void sprayOfTenThousandOneUnrelatedKeysCannotEvictAccountLockout() {
+    public void sprayOfTenThousandOneUnrelatedKeysCannotEvictAccountLockout() {
         MutableTimeMeter meter = new MutableTimeMeter();
         RateLimitService generalBuckets = new RateLimitService(10_000, Duration.ofMinutes(15), meter);
         LockoutStore lockoutStore = new LockoutStore(meter);

@@ -4,13 +4,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
 import org.mockito.InOrder;
-
 /** Room 20 adds the message expiry column and the conversation timer; both are additive. */
 public final class RoomV20MigrationUnitTest {
 

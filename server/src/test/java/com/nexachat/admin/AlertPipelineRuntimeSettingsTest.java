@@ -1,18 +1,16 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.rag.safety.SafetyRagService;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.user.User;
+import com.nexachat.rag.safety.service.SafetyRagService;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.user.entity.User;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -23,7 +21,17 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.dto.AlertRuleRow;
+import com.nexachat.admin.exception.SensitiveMessageScanner;
+import com.nexachat.admin.model.OpsReleaseMetadata;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.admin.repository.SafetySignalRepository;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminOpsSettingsService;
+import com.nexachat.admin.service.AlertScanService;
+import com.nexachat.admin.support.AlertScanQueue;
 /**
  * Proves that saving alert-pipeline runtime settings changes scanner and queue
  * behavior immediately without rebuilding beans or restarting.

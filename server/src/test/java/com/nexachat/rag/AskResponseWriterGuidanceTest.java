@@ -2,30 +2,35 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class AskResponseWriterGuidanceTest {
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskExecution;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.AskResponseWriter;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagStats;
+public class AskResponseWriterGuidanceTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
-    void consentSuppressedResponseCarriesLocalizedVietnameseGuidance() throws Exception {
+    public void consentSuppressedResponseCarriesLocalizedVietnameseGuidance() throws Exception {
         SummaryConsentRepository consent = mock(SummaryConsentRepository.class);
         when(consent.lockForResponse(any())).thenReturn(new ConsentSnapshot(false, 2));
         AskResponseWriter writer = writer(consent, mock(RagQuestionCache.class));
@@ -47,7 +52,7 @@ class AskResponseWriterGuidanceTest {
     }
 
     @Test
-    void contextSuppressedResponseCarriesLocalizedEnglishGuidance() throws Exception {
+    public void contextSuppressedResponseCarriesLocalizedEnglishGuidance() throws Exception {
         SummaryConsentRepository consent = mock(SummaryConsentRepository.class);
         when(consent.lockForResponse(any())).thenReturn(new ConsentSnapshot(true, 1));
         RagQuestionCache cache = mock(RagQuestionCache.class);

@@ -11,7 +11,6 @@ import java.util.Locale;
 import java.util.Objects;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /** Compresses supported still images while keeping platform decoding behind a JVM-testable seam. */
 @Singleton
 public final class ImageCompressor {

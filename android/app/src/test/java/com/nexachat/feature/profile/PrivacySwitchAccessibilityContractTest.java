@@ -2,16 +2,14 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import org.junit.Test;
-
 public final class PrivacySwitchAccessibilityContractTest {
     @Test
     public void profileSwitchesAcceptNonTouchActivationAndObserveStoredState() throws Exception {
-        String source = readSource("profile/ProfileFragment.java");
+        String source = readSource("profile/ui/ProfileFragment.java");
         assertFalse("An accessibility click need not put a switch in the pressed state",
                 source.contains(".isPressed()"));
         for (String control : new String[] {"showPresence", "showSeen", "aiSummaryConsent"}) {
@@ -22,7 +20,7 @@ public final class PrivacySwitchAccessibilityContractTest {
 
     @Test
     public void conversationSwitchUsesTheStateObserverToSuppressProgrammaticWrites() throws Exception {
-        String source = readSource("chat/ChatFragment.java");
+        String source = readSource("chat/ui/ChatFragment.java");
         int start = source.indexOf("private void showConversationSettings()");
         int end = source.indexOf("private static int preferenceMessage", start);
         assertTrue(start >= 0 && end > start);

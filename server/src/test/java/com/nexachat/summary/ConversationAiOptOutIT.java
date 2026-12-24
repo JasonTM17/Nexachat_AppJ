@@ -3,15 +3,15 @@ package com.nexachat.summary;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.rag.JdbcRagMessageIndex;
-import com.nexachat.rag.RagMessage;
-import com.nexachat.rag.VectorCache;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.user.UserSettingsService;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.support.VectorCache;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.user.service.UserSettingsService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,14 +27,12 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -42,14 +40,13 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class ConversationAiOptOutIT {
+public class ConversationAiOptOutIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -86,7 +83,7 @@ class ConversationAiOptOutIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = createUser("Opt-out caller");
         peer = createUser("Opt-out peer");
         outsider = createUser("Opt-out outsider");
@@ -97,7 +94,7 @@ class ConversationAiOptOutIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -107,7 +104,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void optOutEndpointsAreMemberOnlyAndIdempotent() throws Exception {
+    public void optOutEndpointsAreMemberOnlyAndIdempotent() throws Exception {
         putOptOut(outsider)
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
@@ -138,7 +135,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void retrievalCacheAndIndexStopUsingAnOptedOutAuthorsMessages() throws Exception {
+    public void retrievalCacheAndIndexStopUsingAnOptedOutAuthorsMessages() throws Exception {
         userSettingsService.updateSettings(caller.getId(), null, null, true);
         TestMessage fact = addMessage(peer.getId(),
                 "The server migration is scheduled for March 14 at 02:00.");
@@ -165,7 +162,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void optOutEvictsTheMembersVectorsFromTheInMemoryCache() throws Exception {
+    public void optOutEvictsTheMembersVectorsFromTheInMemoryCache() throws Exception {
         userSettingsService.updateSettings(caller.getId(), null, null, true);
         TestMessage fact = addMessage(peer.getId(),
                 "The server migration is scheduled for March 14 at 02:00.");
@@ -189,7 +186,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void indexSelectionSkipsOptedOutAuthorsAndRestoresOnClear() throws Exception {
+    public void indexSelectionSkipsOptedOutAuthorsAndRestoresOnClear() throws Exception {
         TestMessage message = addMessage(peer.getId(), "The migration is on March 14.");
         putOptOut(peer).andExpect(status().isOk());
 
@@ -206,7 +203,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void inboxExposesOnlyTheCallersOwnAiOptOutState() throws Exception {
+    public void inboxExposesOnlyTheCallersOwnAiOptOutState() throws Exception {
         putOptOut(peer).andExpect(status().isOk());
 
         assertThat(entryFor(inbox(caller), conversationId).path("aiOptOut").asBoolean())
@@ -218,7 +215,7 @@ class ConversationAiOptOutIT {
     }
 
     @Test
-    void directConversationResponseCarriesTheCallersOptOutState() throws Exception {
+    public void directConversationResponseCarriesTheCallersOptOutState() throws Exception {
         MvcResult created = mockMvc.perform(post("/api/v1/conversations/direct")
                         .header("Authorization", bearer(caller))
                         .contentType(MediaType.APPLICATION_JSON)

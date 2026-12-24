@@ -10,17 +10,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.StreamSupport;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * M-10: the group-call signaling surface has its own per-user budgets (join 10/min,
  * poll 120/min, active discovery 120/min, signal 300/min, leave 60/min) and a
@@ -29,22 +26,22 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * (about 16 signals per peer pair), mute/camera toggles and a second call within a
  * minute still fit.
  */
-class GroupCallRateLimitIT extends FeatureItSupport {
+public class GroupCallRateLimitIT extends FeatureItSupport {
 
     private static final MutableTimeMeter BUCKET_TIME = new MutableTimeMeter();
 
     /** Buckets refill greedily: freeze the clock so "N+1 is denied" is deterministic. */
     @TestConfiguration(proxyBeanMethods = false)
-    static class FrozenBucketTime {
+    public static class FrozenBucketTime {
         @Bean
         @Primary
-        TimeMeter frozenRateLimitTimeMeter() {
+        public TimeMeter frozenRateLimitTimeMeter() {
             return BUCKET_TIME;
         }
     }
 
     @Test
-    void signalIsLimitedPerUserAndPerPairWithoutFillingPeerMailbox() throws Exception {
+    public void signalIsLimitedPerUserAndPerPairWithoutFillingPeerMailbox() throws Exception {
         Actor sender = newUser("Sender"), r1 = newUser("R1"), r2 = newUser("R2"),
                 r3 = newUser("R3"), r4 = newUser("R4"), r5 = newUser("R5");
         UUID group = createGroup(sender, "Signal limits", r1, r2, r3, r4, r5);
@@ -101,7 +98,7 @@ class GroupCallRateLimitIT extends FeatureItSupport {
     }
 
     @Test
-    void oneSenderCannotFillAnotherMembersMailbox() throws Exception {
+    public void oneSenderCannotFillAnotherMembersMailbox() throws Exception {
         Actor sender = newUser("Sender"), r1 = newUser("R1"), r2 = newUser("R2");
         UUID group = createGroup(sender, "Mailbox quota", r1, r2);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -131,7 +128,7 @@ class GroupCallRateLimitIT extends FeatureItSupport {
     }
 
     @Test
-    void joinAndPollAreRateLimitedWithRetryHints() throws Exception {
+    public void joinAndPollAreRateLimitedWithRetryHints() throws Exception {
         Actor user = newUser("Joiner"), peer = newUser("Peer");
         UUID group = createGroup(user, "Join limits", peer);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -155,7 +152,7 @@ class GroupCallRateLimitIT extends FeatureItSupport {
     }
 
     @Test
-    void activeDiscoveryIsRateLimitedSeparatelyFromInCallPolling() throws Exception {
+    public void activeDiscoveryIsRateLimitedSeparatelyFromInCallPolling() throws Exception {
         Actor user = newUser("Discoverer"), peer = newUser("Peer");
         UUID group = createGroup(user, "Active limits", peer);
         String root = "/api/v1/conversations/" + group + "/group-call/";

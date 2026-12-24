@@ -1,7 +1,6 @@
 package com.nexachat.feature.summary;
 
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.util.DisplayMetrics;
@@ -15,7 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.nexachat.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.summary.ui.SummaryBottomSheetFragment;
 /**
  * Measures the summary action footer at a narrow width and large type scale.
  */

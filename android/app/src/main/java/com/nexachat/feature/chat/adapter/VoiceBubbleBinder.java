@@ -19,15 +19,14 @@ import androidx.lifecycle.ViewTreeViewModelStoreOwner;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
-import com.nexachat.core.ui.MessageUiRules;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.feature.chat.voice.VoicePlaybackController;
-import com.nexachat.feature.chat.voice.VoicePlaybackState;
-import com.nexachat.feature.chat.voice.VoicePlaybackViewModel;
-import com.nexachat.feature.chat.voice.WaveformView;
+import com.nexachat.core.ui.policy.MessageUiRules;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.feature.chat.voice.service.VoicePlaybackController;
+import com.nexachat.feature.chat.voice.model.VoicePlaybackState;
+import com.nexachat.feature.chat.voice.viewmodel.VoicePlaybackViewModel;
+import com.nexachat.feature.chat.voice.ui.WaveformView;
 import java.text.NumberFormat;
 import java.util.Locale;
-
 /** Owns only the inline audio branch; player state belongs to the chat ViewModel. */
 public final class VoiceBubbleBinder {
 

@@ -1,26 +1,30 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-
 import java.time.Instant;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.mock;
-
-class RagBackfillTerminationTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagBackfillTerminationTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void findUnindexedSqlSkipsEncryptedConversationsAndDeletedSenders() {
+    public void findUnindexedSqlSkipsEncryptedConversationsAndDeletedSenders() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
 
@@ -41,7 +45,7 @@ class RagBackfillTerminationTest {
     }
 
     @Test
-    void backfillAdvancesKeysetAndTerminatesWhenBatchCannotPersist() {
+    public void backfillAdvancesKeysetAndTerminatesWhenBatchCannotPersist() {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID conversationId = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();

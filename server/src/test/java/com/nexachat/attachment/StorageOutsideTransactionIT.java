@@ -1,12 +1,12 @@
 package com.nexachat.attachment;
 
 import com.nexachat.attachment.dto.PresignUploadDto;
-import com.nexachat.feed.FeedImageService;
+import com.nexachat.feed.service.FeedImageService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.zaxxer.hikari.HikariDataSource;
 import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
@@ -27,7 +27,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -43,19 +42,20 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.*;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
+import com.nexachat.attachment.controller.AvatarController;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.StorageService;
 /** Real PostgreSQL and real local files; only store timing and cleanup failure are injected. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("it")
 @ExtendWith(OutputCaptureExtension.class)
-class StorageOutsideTransactionIT {
-    enum PathKind { ATTACHMENT, PERSONAL_AVATAR, GROUP_AVATAR }
+public class StorageOutsideTransactionIT {
+    public enum PathKind { ATTACHMENT, PERSONAL_AVATAR, GROUP_AVATAR }
 
     private static final Path ROOT = temporaryRoot();
     private static final byte[] PNG = FeedImageFixtures.png();
@@ -66,7 +66,7 @@ class StorageOutsideTransactionIT {
     }
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry r) {
+    public static void properties(DynamicPropertyRegistry r) {
         r.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_sol_s2"));
         r.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         r.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -81,14 +81,14 @@ class StorageOutsideTransactionIT {
         return v == null || v.isBlank() ? fallback : v;
     }
 
-    @Autowired AttachmentService attachments;
-    @Autowired FeedImageService feedImages;
-    @Autowired AvatarController avatars;
-    @Autowired GroupService groups;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired DataSource dataSource;
-    @Autowired PlatformTransactionManager transactionManager;
-    @MockitoSpyBean StorageService storage;
+    @Autowired public AttachmentService attachments;
+    @Autowired public FeedImageService feedImages;
+    @Autowired public AvatarController avatars;
+    @Autowired public GroupService groups;
+    @Autowired public JdbcTemplate jdbc;
+    @Autowired public DataSource dataSource;
+    @Autowired public PlatformTransactionManager transactionManager;
+    @MockitoSpyBean public StorageService storage;
 
     private UUID owner;
     private UUID group;
@@ -98,7 +98,7 @@ class StorageOutsideTransactionIT {
     private final AtomicReference<String> storedKey = new AtomicReference<>();
 
     @BeforeEach
-    void fixture() {
+    public void fixture() {
         owner = UUID.randomUUID();
         group = UUID.randomUUID();
         jdbc.update("INSERT INTO users(id,phone,password_hash,display_name) VALUES (?,?,?,'s2 owner')",
@@ -109,7 +109,7 @@ class StorageOutsideTransactionIT {
     }
 
     @AfterEach
-    void cleanup() throws Exception {
+    public void cleanup() throws Exception {
         release.countDown();
         executor.shutdown();
         assertThat(executor.awaitTermination(15, TimeUnit.SECONDS)).isTrue();
@@ -129,7 +129,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
-    void lateCleanupCannotDeleteRetriedUpload(boolean feed) {
+    public void lateCleanupCannotDeleteRetriedUpload(boolean feed) {
         String scope = feed ? "feed" : "attachments";
         String stage = storage.store(scope, "retry.png", "image/png", PNG).storageKey();
         doReturn(true).when(storage).supportsDirectPresignedPut();
@@ -207,7 +207,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void blockedStoreHoldsNoConnectionOrUserLock(PathKind kind) throws Exception {
+    public void blockedStoreHoldsNoConnectionOrUserLock(PathKind kind) throws Exception {
         HikariDataSource pool = dataSource.unwrap(HikariDataSource.class);
         await().atMost(Duration.ofSeconds(5)).until(() -> pool.getHikariPoolMXBean().getActiveConnections() == 0);
         Future<Throwable> result = blockedUpload(kind);
@@ -233,7 +233,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void ownerDeletedDuringStoreRejectsBindAndDeletesObject(PathKind kind) throws Exception {
+    public void ownerDeletedDuringStoreRejectsBindAndDeletesObject(PathKind kind) throws Exception {
         Future<Throwable> result = blockedUpload(kind);
         try (Connection c = observer(); var s = c.createStatement()) {
             s.execute("SET lock_timeout='1s'");
@@ -247,7 +247,7 @@ class StorageOutsideTransactionIT {
     }
 
     @Test
-    void removedAdminDuringStoreRejectsBindAndDeletesObject() throws Exception {
+    public void removedAdminDuringStoreRejectsBindAndDeletesObject() throws Exception {
         Future<Throwable> result = blockedUpload(PathKind.GROUP_AVATAR);
         jdbc.update("UPDATE conversation_members SET role='MEMBER' WHERE conversation_id=? AND user_id=?", group, owner);
         release.countDown();
@@ -257,7 +257,7 @@ class StorageOutsideTransactionIT {
     }
 
     @Test
-    void removedMembershipDuringStoreRejectsBindAndDeletesObject() throws Exception {
+    public void removedMembershipDuringStoreRejectsBindAndDeletesObject() throws Exception {
         Future<Throwable> result = blockedUpload(PathKind.GROUP_AVATAR);
         jdbc.update("DELETE FROM conversation_members WHERE conversation_id=? AND user_id=?", group, owner);
         release.countDown();
@@ -268,7 +268,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(value = PathKind.class, names = {"PERSONAL_AVATAR", "GROUP_AVATAR"})
-    void avatarRemovedBeforeReferenceLockIsNotBound(PathKind kind) throws Exception {
+    public void avatarRemovedBeforeReferenceLockIsNotBound(PathKind kind) throws Exception {
         // Models a sweep finishing before the bind acquires its advisory fence.
         doAnswer(call -> {
             StorageService.StoredFile file = (StorageService.StoredFile) call.callRealMethod();
@@ -295,7 +295,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void commitFailureCompensates(PathKind kind) throws Exception {
+    public void commitFailureCompensates(PathKind kind) throws Exception {
         rejectBind(kind);
         Future<Throwable> result = blockedUpload(kind);
         release.countDown();
@@ -305,7 +305,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void cleanupFailureIsLoggedWithoutMaskingBindFailure(PathKind kind, CapturedOutput output) throws Exception {
+    public void cleanupFailureIsLoggedWithoutMaskingBindFailure(PathKind kind, CapturedOutput output) throws Exception {
         rejectBind(kind);
         doThrow(new IllegalStateException("s2 cleanup failed")).when(storage).deleteIfExists(anyString());
         Future<Throwable> result = blockedUpload(kind);
@@ -318,7 +318,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void crashAfterStoreBeforeBindLeavesInventoriableObject(PathKind kind) {
+    public void crashAfterStoreBeforeBindLeavesInventoriableObject(PathKind kind) {
         // Fixture models process death: storage returns, no Java compensation or DB bind runs.
         String dir = kind == PathKind.ATTACHMENT ? "attachments" : "avatars";
         StorageService.StoredFile file = storage.store(dir, "crash.png", "image/png", PNG);
@@ -330,7 +330,7 @@ class StorageOutsideTransactionIT {
 
     @ParameterizedTest
     @EnumSource(PathKind.class)
-    void callerTransactionIsSuspendedWhileStoreRuns(PathKind kind) throws Exception {
+    public void callerTransactionIsSuspendedWhileStoreRuns(PathKind kind) throws Exception {
         // The caller's transaction is suspended, so store has no active transaction.
         // A caller-owned suspended connection is outside the upload's own budget.
         doAnswer(call -> {

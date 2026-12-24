@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Layout, copy, and wiring contracts for the active group-call discovery banner and join media. */
 public final class GroupCallUiContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -91,7 +89,7 @@ public final class GroupCallUiContractTest {
 
     @Test
     public void chatFragmentWiresDiscoveryPollingAndMediaAwareJoinActions() throws Exception {
-        String chat = readSource("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = readSource("com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("binding.groupCallJoinAudio.setOnClickListener(v -> startGroupCall(false))"));
         assertTrue(chat.contains("binding.groupCallJoinVideo.setOnClickListener(v -> startGroupCall(true))"));
         assertTrue(chat.contains("GroupCallActivity.start(requireContext(), conversationId, video)"));
@@ -117,7 +115,7 @@ public final class GroupCallUiContractTest {
 
     @Test
     public void groupInfoJoinsWithActiveMediaTypeAndRefreshesWhileVisible() throws Exception {
-        String actions = readSource("com/nexachat/feature/group/GroupInfoActions.java");
+        String actions = readSource("com/nexachat/feature/group/service/GroupInfoActions.java");
         int joinStart = actions.indexOf("ui.joinCall.setOnClickListener");
         assertTrue(joinStart >= 0);
         int joinEnd = actions.indexOf(";", joinStart);
@@ -132,11 +130,11 @@ public final class GroupCallUiContractTest {
         assertTrue(actions.contains("model.startActiveCallPolling()"));
         assertTrue(actions.contains("model.stopActiveCallPolling()"));
 
-        String fragment = readSource("com/nexachat/feature/group/GroupDetailFragment.java");
+        String fragment = readSource("com/nexachat/feature/group/ui/GroupDetailFragment.java");
         assertTrue(fragment.contains("infoActions.onResumed()"));
         assertTrue(fragment.contains("infoActions.onPaused()"));
 
-        String viewModel = readSource("com/nexachat/feature/group/GroupInfoViewModel.java");
+        String viewModel = readSource("com/nexachat/feature/group/viewmodel/GroupInfoViewModel.java");
         assertTrue(viewModel.contains("void startActiveCallPolling()"));
         assertTrue(viewModel.contains("void stopActiveCallPolling()"));
         assertTrue(viewModel.contains("groups.activeCall(id)"));
@@ -150,7 +148,7 @@ public final class GroupCallUiContractTest {
 
     @Test
     public void activeCallPollingAdaptsToStompConnectionAndRealtimeEvents() throws Exception {
-        String chat = readSource("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = readSource("com/nexachat/feature/chat/ui/ChatFragment.java");
         assertFalse("UI layering guard forbids injecting RealtimeSession into ChatFragment",
                 chat.contains("@Inject com.nexachat.core.network.stomp.RealtimeSession"));
         assertTrue("chat must observe STOMP connection state from its ViewModel",
@@ -174,13 +172,13 @@ public final class GroupCallUiContractTest {
         assertTrue("stop must dispose the group-call store subscription",
                 stopBody.contains("groupCallStoreSub.dispose()"));
 
-        String chatViewModel = readSource("com/nexachat/feature/chat/ChatViewModel.java");
+        String chatViewModel = readSource("com/nexachat/feature/chat/viewmodel/ChatViewModel.java");
         assertTrue("ChatViewModel owns the STOMP state observation",
                 chatViewModel.contains("session.getIsOpen()"));
         assertTrue(chatViewModel.contains("getRealtimeConnected()"));
         assertTrue(chatViewModel.contains("realtimeConnected.setValue(webSocketOpen)"));
 
-        String viewModel = readSource("com/nexachat/feature/group/GroupInfoViewModel.java");
+        String viewModel = readSource("com/nexachat/feature/group/viewmodel/GroupInfoViewModel.java");
         assertTrue("group info must inject STOMP state and the group-call store",
                 viewModel.contains("RealtimeSession realtimeSession")
                         && viewModel.contains("GroupCallEvents groupCallEvents"));

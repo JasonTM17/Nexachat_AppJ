@@ -2,12 +2,10 @@ package com.nexachat.feature;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Regression contract guards for Phase 4 (wt-p04) defects A-H7, A-H8, A-H9, A-H10,
  * A-H11, A-H12, A-M1, A-M2, A-M4, A-M5, A-M6, A-M7, A-M8. Each assertion fails on the
@@ -17,8 +15,8 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void notificationLaunchPreservesTaskAndAdmission() throws Exception {
-        String open = read("com/nexachat/notification/NotificationOpenActivity.java");
-        String social = read("com/nexachat/notification/SocialActivityNotifications.java");
+        String open = read("com/nexachat/notification/ui/NotificationOpenActivity.java");
+        String social = read("com/nexachat/notification/service/SocialActivityNotifications.java");
         assertFalse(open.contains("createTaskStackBuilder"));
         assertTrue(open.contains("admission.syncAndCheck") && open.contains("admission.runIfCurrent"));
         assertTrue(open.contains("FLAG_ACTIVITY_SINGLE_TOP"));
@@ -29,7 +27,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void chatFragmentBubbleModeNeverCallsFindNavController() throws Exception {
-        String chat = read("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("ChatFragment must track bubbleMode from arguments",
                 chat.contains("private boolean bubbleMode;")
                         && chat.contains("getBoolean(ARG_BUBBLE_MODE, false)"));
@@ -49,7 +47,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void nexaHostActivityConsumesBubbleLaunchExtras() throws Exception {
-        String host = read("com/nexachat/core/ui/NexaHostActivity.java");
+        String host = read("com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue("NexaHostActivity must declare the open-conversation extra",
                 host.contains("EXTRA_OPEN_CONVERSATION_ID"));
         assertTrue("NexaHostActivity must declare the open-clip extra",
@@ -66,7 +64,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void qrSheetConfirmsExternalDeepLinkBeforeAddingAContact() throws Exception {
-        String qr = read("com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        String qr = read("com/nexachat/feature/contacts/ui/QrFriendSheetFragment.java");
         assertTrue("pre-scanned deep links must ask for confirmation first",
                 qr.contains("confirmExternalScan(preScanned)")
                         && qr.contains("MaterialAlertDialogBuilder"));
@@ -88,9 +86,10 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void userSearchGatesQrDeepLinkBehindSession() throws Exception {
-        String src = read("com/nexachat/feature/contacts/UserSearchFragment.java");
+        String src = read("com/nexachat/feature/contacts/ui/UserSearchFragment.java");
         assertTrue("UserSearchFragment must inject TokenStore",
-                src.contains("@Inject TokenStore tokenStore;"));
+                src.contains("@Inject public TokenStore tokenStore;")
+                        || src.contains("@Inject TokenStore tokenStore;"));
         assertTrue("qrUserId handling must verify a valid refresh credential first",
                 src.contains("openScannedUserSheetIfAuthenticated(qrUserId)")
                         && src.contains("getHasValidRefresh().first(false)"));
@@ -104,7 +103,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void appUpdateDialogHostTracksLatestDestinationAndCleansUp() throws Exception {
-        String src = read("com/nexachat/feature/update/AppUpdateDialogHost.java");
+        String src = read("com/nexachat/feature/update/ui/AppUpdateDialogHost.java");
         assertTrue("host must store latestDestinationId",
                 src.contains("private int latestDestinationId;"));
         assertTrue("async checkForUpdate callback must read latestDestinationId",
@@ -126,7 +125,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void shortVideoDeepLinkKeepsPagingAfterFirstClip() throws Exception {
-        String src = read("com/nexachat/feature/feed/ShortVideoFragment.java");
+        String src = read("com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue("validateSelected must kick off background paging after showClip",
                 src.contains("showClip(post);")
                         && src.contains("if (history.canLoadMore && !loading) {")
@@ -137,13 +136,13 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void fitImmersiveVideoDelegatesToActivePagerPage() throws Exception {
-        String fragment = read("com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = read("com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue("fragment must delegate resizing to the pager adapter",
                 fragment.contains("pagerAdapter.fitActiveVideo();"));
         assertFalse("fragment must no longer read the unbound clipPlayer",
                 fragment.contains("binding.clipPlayer.getPlayer()"));
 
-        String adapter = read("com/nexachat/feature/feed/ShortVideoPagerAdapter.java");
+        String adapter = read("com/nexachat/feature/feed/adapter/ShortVideoPagerAdapter.java");
         assertTrue("adapter must expose fitActiveVideo on the active holder's PlayerView",
                 adapter.contains("void fitActiveVideo()")
                         && adapter.contains("holder.playerView.getPlayer()")
@@ -160,7 +159,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void cameraCaptureGuardsDeliverResultAndSingleLensDevices() throws Exception {
-        String src = read("com/nexachat/feature/camera/CameraCaptureFragment.java");
+        String src = read("com/nexachat/feature/camera/ui/CameraCaptureFragment.java");
         assertTrue("deliverResult must bail out when state is saved",
                 src.contains("if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved())"));
         assertTrue("navigateUp must be safe without a nav host",
@@ -180,7 +179,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void qrFriendSheetGuardsCameraCallbacksAndNavigation() throws Exception {
-        String src = read("com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        String src = read("com/nexachat/feature/contacts/ui/QrFriendSheetFragment.java");
         assertTrue("camera callbacks must be generation-checked",
                 src.contains("private volatile int cameraGeneration;")
                         && src.contains("final int generation = ++cameraGeneration;")
@@ -205,7 +204,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void groupDetailInitializesViewModelBeforePicker() throws Exception {
-        String src = read("com/nexachat/feature/group/GroupDetailFragment.java");
+        String src = read("com/nexachat/feature/group/ui/GroupDetailFragment.java");
         int onCreateIdx = src.indexOf("public void onCreate(");
         int vmIdx = src.indexOf("viewModel = new ViewModelProvider(this).get(GroupDetailViewModel.class);", onCreateIdx);
         int registerIdx = src.indexOf("registerForActivityResult(", onCreateIdx);
@@ -233,10 +232,10 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void liveLocationShareIsScopedToThisConversation() throws Exception {
-        String chat = read("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("location.onShareLiveLocationRequested(latitude, longitude, durationSeconds)"));
         assertTrue(chat.contains("liveLocationSender, liveLocationTracker, conversationId, () -> state"));
-        String src = read("com/nexachat/feature/chat/ChatLocationController.java");
+        String src = read("com/nexachat/feature/chat/service/ChatLocationController.java");
         assertTrue("must reject when another conversation is already sharing",
                 src.contains("active.isSharing() && !conversationId.equals(active.conversationId())"));
         assertTrue("shares observer must filter strictly on conversationId",
@@ -253,12 +252,12 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void activityFragmentResetsLoadingAndPaginatesWithCursor() throws Exception {
-        String src = read("com/nexachat/feature/activity/ActivityFragment.java");
+        String src = read("com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue("must attach a scroll listener for pagination",
                 src.contains("binding.activityList.addOnScrollListener(")
                         && src.contains("loadNextPage();"));
-        String model = read("com/nexachat/feature/activity/ActivityViewModel.java");
-        String repository = read("com/nexachat/feature/activity/ActivityRepository.java");
+        String model = read("com/nexachat/feature/activity/viewmodel/ActivityViewModel.java");
+        String repository = read("com/nexachat/feature/activity/repository/ActivityRepository.java");
         assertTrue("the retained model owns pagination and cancels on final teardown",
                 model.contains("load(nextCursor)") && model.contains("pageRequest.dispose()")
                         && repository.contains("api.list(PAGE_SIZE, cursor)")
@@ -273,8 +272,8 @@ public final class Pass3Phase04RegressionContractTest {
     @Test
     public void openAuthorChatGuardsAgainstSavedState() throws Exception {
         for (String rel : new String[]{
-                "com/nexachat/feature/feed/PublicFeedFragment.java",
-                "com/nexachat/feature/feed/PostDetailFragment.java"}) {
+                "com/nexachat/feature/feed/ui/PublicFeedFragment.java",
+                "com/nexachat/feature/feed/ui/PostDetailFragment.java"}) {
             String src = read(rel);
             assertTrue(rel + " must guard navigate with isAdded/isStateSaved checks",
                     src.contains("if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {")
@@ -287,7 +286,7 @@ public final class Pass3Phase04RegressionContractTest {
 
     @Test
     public void postDetailWiresShareAndPhotoHandlers() throws Exception {
-        String src = read("com/nexachat/feature/feed/PostDetailFragment.java");
+        String src = read("com/nexachat/feature/feed/ui/PostDetailFragment.java");
         assertTrue("listener must override onShareToChat",
                 src.contains("public void onShareToChat(@NonNull FeedRepository.Post post) {")
                         && src.contains("sharePostToChat(post);"));
@@ -307,9 +306,9 @@ public final class Pass3Phase04RegressionContractTest {
     @Test
     public void boardAndScheduledDialogsAreTrackedAndDismissed() throws Exception {
         for (String rel : new String[]{
-                "com/nexachat/feature/poll/PollFragment.java",
-                "com/nexachat/feature/reminder/ReminderFragment.java",
-                "com/nexachat/feature/scheduled/ScheduledMessageListSheet.java"}) {
+                "com/nexachat/feature/poll/ui/PollFragment.java",
+                "com/nexachat/feature/reminder/ui/ReminderFragment.java",
+                "com/nexachat/feature/scheduled/ui/ScheduledMessageListSheet.java"}) {
             String src = read(rel);
             assertTrue(rel + " must own a ViewDialogTracker",
                     src.contains("ViewDialogTracker dialogTracker = new ViewDialogTracker();"));

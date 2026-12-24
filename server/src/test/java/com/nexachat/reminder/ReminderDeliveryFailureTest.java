@@ -1,17 +1,16 @@
 package com.nexachat.reminder;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.notification.DeviceTokenService;
-import com.nexachat.notification.FcmGateway;
-import com.nexachat.notification.PushResult;
-import com.nexachat.notification.UserDeviceToken;
-import com.nexachat.notification.UserDeviceTokenRepository;
-import com.nexachat.observability.ObservabilityMetrics;
-import com.nexachat.user.User;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.notification.service.DeviceTokenService;
+import com.nexachat.notification.service.FcmGateway;
+import com.nexachat.notification.model.PushResult;
+import com.nexachat.notification.entity.UserDeviceToken;
+import com.nexachat.notification.repository.UserDeviceTokenRepository;
+import com.nexachat.observability.metrics.ObservabilityMetrics;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.scheduling.TaskScheduler;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -24,7 +23,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -38,15 +36,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.reminder.model.ReminderRepeat;
+import com.nexachat.reminder.repository.ConversationReminderRepository;
+import com.nexachat.reminder.scheduler.ReminderScheduler;
+import com.nexachat.reminder.service.FcmReminderPushSender;
+import com.nexachat.reminder.service.ReminderClaimService;
+import com.nexachat.reminder.service.ReminderDelivery;
 /**
  * Delivery policy for one claimed occurrence: retryable push results leave
  * the claim in place, and terminal unregistered or no-device results advance.
  */
-class ReminderDeliveryFailureTest {
+public class ReminderDeliveryFailureTest {
 
     @Test
-    void retryablePushResultDoesNotAdvanceTheOccurrence() {
+    public void retryablePushResultDoesNotAdvanceTheOccurrence() {
         Fixture fixture = Fixture.withDevices("token-a");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
                 .thenReturn(CompletableFuture.completedFuture(PushResult.failure("UNAVAILABLE", false)));
@@ -57,7 +60,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void synchronousDispatchFailureDoesNotAdvanceTheOccurrence() {
+    public void synchronousDispatchFailureDoesNotAdvanceTheOccurrence() {
         Fixture fixture = Fixture.withDevices("token-a", "token-b");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
                 .thenThrow(new IllegalStateException("dispatch failed"));
@@ -72,7 +75,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void exceptionalFutureDoesNotAdvanceTheOccurrence() {
+    public void exceptionalFutureDoesNotAdvanceTheOccurrence() {
         Fixture fixture = Fixture.withDevices("token-a");
         CompletableFuture<PushResult> failed = new CompletableFuture<>();
         failed.completeExceptionally(new RuntimeException("transport"));
@@ -85,7 +88,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void timedOutPushDoesNotAdvanceTheOccurrence() {
+    public void timedOutPushDoesNotAdvanceTheOccurrence() {
         Fixture fixture = Fixture.withDevices(50L, "token-a");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
                 .thenReturn(new CompletableFuture<>());
@@ -97,7 +100,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void interruptedPushDoesNotAdvanceAndStillFinishesLaterTargets() throws Exception {
+    public void interruptedPushDoesNotAdvanceAndStillFinishesLaterTargets() throws Exception {
         Fixture fixture = Fixture.withDevices(10_000L, "token-1", "token-2");
         CountDownLatch waiting = new CountDownLatch(1);
         CompletableFuture<PushResult> blocked = new CompletableFuture<>() {
@@ -126,7 +129,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void successfulPushAdvancesTheOccurrence() {
+    public void successfulPushAdvancesTheOccurrence() {
         Fixture fixture = Fixture.withDevices("token-a");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
                 .thenReturn(CompletableFuture.completedFuture(PushResult.success("id-a")));
@@ -137,7 +140,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void unregisteredTokenAdvancesWithoutRetry() {
+    public void unregisteredTokenAdvancesWithoutRetry() {
         Fixture fixture = Fixture.withDevices("token-a");
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))
                 .thenReturn(CompletableFuture.completedFuture(PushResult.unregistered("UNREGISTERED")));
@@ -149,7 +152,7 @@ class ReminderDeliveryFailureTest {
     }
 
     @Test
-    void noRegisteredDeviceAdvancesWithoutRetry() {
+    public void noRegisteredDeviceAdvancesWithoutRetry() {
         Fixture fixture = Fixture.withDevices();
         when(fixture.tokenRepository.findByUserIdIn(any())).thenReturn(List.of());
 
@@ -161,7 +164,7 @@ class ReminderDeliveryFailureTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void retrySkipsTargetsThatAlreadySucceededAndReusesOccurrenceIdentity() {
+    public void retrySkipsTargetsThatAlreadySucceededAndReusesOccurrenceIdentity() {
         Fixture fixture = Fixture.withDevices("token-a", "token-b");
         AtomicInteger attempts = new AtomicInteger();
         when(fixture.fcmGateway.sendDataPush(eq("token-a"), anyMap(), anyString(), anyLong()))

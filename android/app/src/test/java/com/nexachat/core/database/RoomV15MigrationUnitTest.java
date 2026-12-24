@@ -2,14 +2,12 @@ package com.nexachat.core.database;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
-
 /** Room 15 adds additive E2EE columns only; no table rebuilds or outbox changes. */
 public final class RoomV15MigrationUnitTest {
     @Test public void migrationIsAdditiveAndNeverTouchesQueuedSendsOrHistory() {

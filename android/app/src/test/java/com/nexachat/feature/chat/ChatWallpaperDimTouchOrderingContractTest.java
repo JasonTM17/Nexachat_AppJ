@@ -3,12 +3,10 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Regression contract for Material Slider 1.12.0 touch ordering: BaseSlider
  * sends the ACTION_DOWN snap before onStartTrackingTouch when it is not inside
@@ -73,9 +71,9 @@ public final class ChatWallpaperDimTouchOrderingContractTest {
 
     private static String readBinder() throws Exception {
         for (Path candidate : new Path[]{
-                Path.of("src/main/java/com/nexachat/feature/chat/ChatWallpaperBinder.java"),
-                Path.of("app/src/main/java/com/nexachat/feature/chat/ChatWallpaperBinder.java"),
-                Path.of("android/app/src/main/java/com/nexachat/feature/chat/ChatWallpaperBinder.java")
+                Path.of("src/main/java/com/nexachat/feature/chat/ui/ChatWallpaperBinder.java"),
+                Path.of("app/src/main/java/com/nexachat/feature/chat/ui/ChatWallpaperBinder.java"),
+                Path.of("android/app/src/main/java/com/nexachat/feature/chat/ui/ChatWallpaperBinder.java")
         }) {
             if (Files.isRegularFile(candidate)) {
                 return new String(Files.readAllBytes(candidate), StandardCharsets.UTF_8);

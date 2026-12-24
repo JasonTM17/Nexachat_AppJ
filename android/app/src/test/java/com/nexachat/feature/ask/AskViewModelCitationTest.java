@@ -4,15 +4,23 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
-import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.client.SessionEvents;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Rule;
 import org.junit.Test;
-
+import com.nexachat.feature.ask.dto.AskCitation;
+import com.nexachat.feature.ask.dto.AskHistoryValidation;
+import com.nexachat.feature.ask.dto.AskProvenance;
+import com.nexachat.feature.ask.dto.AskResponse;
+import com.nexachat.feature.ask.dto.AskUsage;
+import com.nexachat.feature.ask.model.AskCitationJump;
+import com.nexachat.feature.ask.model.AskTurn;
+import com.nexachat.feature.ask.repository.AskThreadStore;
+import com.nexachat.feature.ask.viewmodel.AskUiState;
+import com.nexachat.feature.ask.viewmodel.AskViewModel;
 /** Verifies P7A stale vs revoked citation behavior and AUTO language forwarding. */
 public final class AskViewModelCitationTest {
 

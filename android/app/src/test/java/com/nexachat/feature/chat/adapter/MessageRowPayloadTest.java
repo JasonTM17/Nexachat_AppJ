@@ -2,17 +2,15 @@ package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.ReactionChip;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.ReactionChip;
 import java.util.List;
 import org.junit.Test;
-
 /** Partial payload selection for reaction, status/delivery, edited, deleted and pinned rows. */
 public final class MessageRowPayloadTest {
 

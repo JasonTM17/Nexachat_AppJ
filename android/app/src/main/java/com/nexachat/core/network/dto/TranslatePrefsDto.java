@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi bean for the per-conversation translate preferences. */
 public final class TranslatePrefsDto {
     private String conversationId;

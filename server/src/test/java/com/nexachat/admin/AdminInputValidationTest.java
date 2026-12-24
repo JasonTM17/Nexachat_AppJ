@@ -1,30 +1,34 @@
 package com.nexachat.admin;
 
-import com.nexachat.admin.AlertRepository;
-import com.nexachat.admin.AlertRuleRepository;
-import com.nexachat.auth.AccessTokenRevocationService;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.TokenService;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.auth.service.AccessTokenRevocationService;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.TokenService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompRevocationFence;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.support.StompRevocationFence;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.controller.AdminUserController;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.service.AlertService;
+import com.nexachat.admin.support.AdminText;
 /** Malformed admin input must fail with 400 before locks, tokens or DB writes. */
 class AdminInputValidationTest {
 
@@ -41,7 +45,7 @@ class AdminInputValidationTest {
     void optionalReasonRequestAcceptsEmptyJsonBody() {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
         assertThat(validator.validate(new AdminUserController.ReasonRequest(null))).isEmpty();
-        assertThat(validator.validate(new com.nexachat.feed.admin.AdminFeedController.ReasonRequest(null))).isEmpty();
+        assertThat(validator.validate(new com.nexachat.feed.admin.controller.AdminFeedController.ReasonRequest(null))).isEmpty();
     }
 
     @Test

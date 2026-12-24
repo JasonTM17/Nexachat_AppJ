@@ -2,7 +2,6 @@ package com.nexachat.feature.media;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.res.ContrastUnitTest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -11,7 +10,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** The viewer back control must stay readable when the photo behind it is white. */
 public final class MediaViewerScrimContrastTest {
 

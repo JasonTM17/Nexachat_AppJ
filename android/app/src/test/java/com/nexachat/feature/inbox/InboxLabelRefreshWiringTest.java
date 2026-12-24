@@ -1,17 +1,15 @@
 package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
 import org.junit.Test;
-
 public final class InboxLabelRefreshWiringTest {
     @Test
     public void pullToRefreshRequestsTheSelectedLabelOtherwiseTheRegularInbox() throws Exception {
-        String path = "src/main/java/com/nexachat/feature/inbox/InboxFragment.java";
+        String path = "src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java";
         Path sourceFile = Stream.of(path, "app/" + path, "android/app/" + path)
                 .map(Path::of)
                 .filter(Files::isRegularFile)

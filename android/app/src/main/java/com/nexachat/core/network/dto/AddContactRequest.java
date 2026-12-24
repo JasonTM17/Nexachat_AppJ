@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /**
  * Reflective Moshi bean: send exactly one of {@code phone}, {@code email}, or
  * {@code userId} (server-enforced XOR). {@code userId} is the primary route

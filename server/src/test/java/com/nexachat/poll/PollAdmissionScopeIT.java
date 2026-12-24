@@ -23,7 +23,6 @@ import org.springframework.test.context.support.DirtiesContextTestExecutionListe
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,7 +30,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,7 +37,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Group polls obey the same member-admission boundary as message history:
  * a member admitted after a poll was created must not read, list, vote,
@@ -61,13 +58,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 DirtiesContextTestExecutionListener.class,
                 EventPublishingTestExecutionListener.class
         })
-class PollAdmissionScopeIT {
+public class PollAdmissionScopeIT {
 
     private static final PostgresTestDatabase TEST_DATABASE =
             PostgresTestDatabase.create("poll-admission");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", TEST_DATABASE::jdbcUrl);
         registry.add("spring.datasource.username", TEST_DATABASE::username);
         registry.add("spring.datasource.password", TEST_DATABASE::password);
@@ -80,7 +77,7 @@ class PollAdmissionScopeIT {
     }
 
     @AfterAll
-    void dropDatabase() {
+    public void dropDatabase() {
         try {
             javax.sql.DataSource dataSource = jdbcTemplate.getDataSource();
             if (dataSource instanceof com.zaxxer.hikari.HikariDataSource hikari) {
@@ -106,7 +103,7 @@ class PollAdmissionScopeIT {
     private TestUser carol;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, PollAdmissionScopeIT.class);
         String tag = "ITA" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -251,7 +248,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void preAdmissionPollIsIndistinguishableFromAnUnknownId() throws Exception {
+    public void preAdmissionPollIsIndistinguishableFromAnUnknownId() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
 
@@ -265,7 +262,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void lateJoinerCannotVoteRetractCloseOrDeleteAPreAdmissionPoll() throws Exception {
+    public void lateJoinerCannotVoteRetractCloseOrDeleteAPreAdmissionPoll() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
         String vote = objectMapper.writeValueAsString(
@@ -304,7 +301,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void listAndChangeFeedOmitPreAdmissionPolls() throws Exception {
+    public void listAndChangeFeedOmitPreAdmissionPolls() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
         UUID postId = id(s.post().get("id"));
@@ -332,7 +329,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void changeFeedHidesPreAdmissionTombstones() throws Exception {
+    public void changeFeedHidesPreAdmissionTombstones() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
         deleteJson(pollPath(s.group(), preId), alice.accessToken())
@@ -354,7 +351,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void lateJoinerKeepsFullBehaviorOnAnAdmittedPoll() throws Exception {
+    public void lateJoinerKeepsFullBehaviorOnAnAdmittedPoll() throws Exception {
         Scoped s = admissionGroup();
         UUID postId = id(s.post().get("id"));
         List<UUID> options = optionIds(s.post());
@@ -374,7 +371,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void originalMembersKeepFullBehavior() throws Exception {
+    public void originalMembersKeepFullBehavior() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
         List<UUID> options = optionIds(s.pre());
@@ -393,7 +390,7 @@ class PollAdmissionScopeIT {
     }
 
     @Test
-    void rejoinRestartsAdmissionAtTheNewJoinTime() throws Exception {
+    public void rejoinRestartsAdmissionAtTheNewJoinTime() throws Exception {
         Scoped s = admissionGroup();
         UUID preId = id(s.pre().get("id"));
         UUID postId = id(s.post().get("id"));

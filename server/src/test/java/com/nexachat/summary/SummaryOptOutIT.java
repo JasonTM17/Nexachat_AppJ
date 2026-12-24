@@ -3,15 +3,15 @@ package com.nexachat.summary;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.FakeOpenAiServer;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.llm.LlmSummaryProvider;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.user.UserSettingsService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.llm.service.LlmSummaryProvider;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.user.service.UserSettingsService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,7 +29,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -42,22 +41,28 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.model.ProviderResult;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.model.SummaryWindow;
+import com.nexachat.summary.service.SummaryWindowService;
+import com.nexachat.summary.support.ConversationAiOptOuts;
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class SummaryOptOutIT {
+public class SummaryOptOutIT {
 
     private static final FakeOpenAiServer LLM = startFakeServer();
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -84,7 +89,7 @@ class SummaryOptOutIT {
     }
 
     @AfterAll
-    static void closeFakeServer() {
+    public static void closeFakeServer() {
         LLM.close();
     }
 
@@ -115,7 +120,7 @@ class SummaryOptOutIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         SecurityContextHolder.clearContext();
         LLM.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
                 FakeOpenAiServer.jsonResponse(validJson())));
@@ -130,7 +135,7 @@ class SummaryOptOutIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         SecurityContextHolder.clearContext();
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
@@ -141,7 +146,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void externalSummaryOmitsOptedOutMessagesAndDropsTheStaleCacheEntry() throws Exception {
+    public void externalSummaryOmitsOptedOutMessagesAndDropsTheStaleCacheEntry() throws Exception {
         TestMessage peerFact = addMessage(peer.getId(),
                 "The private migration date is alpha-bravo March 14.");
         addMessage(caller.getId(), "The team reviewed the release notes.");
@@ -178,7 +183,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void optOutPurgesCachedSummariesWhoseOverviewIsNotCitationBound() throws Exception {
+    public void optOutPurgesCachedSummariesWhoseOverviewIsNotCitationBound() throws Exception {
         TestMessage peerFact = addMessage(peer.getId(),
                 "The private migration date is alpha-bravo March 14.");
         addMessage(caller.getId(), "The team reviewed the release notes.");
@@ -224,7 +229,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void rechecksOptOutWhenTheWindowWasLoadedBeforeTheCall() throws Exception {
+    public void rechecksOptOutWhenTheWindowWasLoadedBeforeTheCall() throws Exception {
         TestMessage peerFact = addMessage(peer.getId(),
                 "The private migration date is alpha-bravo March 14.");
         addMessage(caller.getId(), "The team reviewed the release notes.");
@@ -255,7 +260,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void explicitLocalKeepsConsentAndNeverCallsOrReplaysTheLlm() throws Exception {
+    public void explicitLocalKeepsConsentAndNeverCallsOrReplaysTheLlm() throws Exception {
         addMessage(peer.getId(), "The team agreed on the plan.");
         addMessage(caller.getId(), "The release notes are ready.");
         addMessage(caller.getId(), "The demo is scheduled.");
@@ -295,7 +300,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void revokedConsentKeepsTheSummaryLocalAndMakesNoExternalCall() throws Exception {
+    public void revokedConsentKeepsTheSummaryLocalAndMakesNoExternalCall() throws Exception {
         addMessage(peer.getId(), "The team agreed on the plan.");
         addMessage(caller.getId(), "The release notes are ready.");
         addMessage(caller.getId(), "The demo is scheduled.");
@@ -313,7 +318,7 @@ class SummaryOptOutIT {
     }
 
     @Test
-    void consentRevokedDuringGenerationSuppressesTheResponseAndCachesNothing() throws Exception {
+    public void consentRevokedDuringGenerationSuppressesTheResponseAndCachesNothing() throws Exception {
         addMessage(peer.getId(), "The team agreed on the plan.");
         addMessage(caller.getId(), "The release notes are ready.");
         addMessage(caller.getId(), "The demo is scheduled.");

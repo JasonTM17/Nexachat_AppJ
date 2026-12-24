@@ -2,7 +2,6 @@ package com.nexachat.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.util.UrlPathHelper;
-
 /**
  * Canonical application-relative request path for security decisions.
  *

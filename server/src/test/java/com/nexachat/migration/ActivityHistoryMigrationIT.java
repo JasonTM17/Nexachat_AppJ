@@ -1,6 +1,6 @@
 package com.nexachat.migration;
 
-import com.nexachat.activity.ActivityRepository;
+import com.nexachat.activity.repository.ActivityRepository;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.testutil.PostgresTestDatabase;
 import java.time.Instant;
@@ -10,9 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 class ActivityHistoryMigrationIT {
     @Test
     void preservesHistoryAndOnlyRefreshesTheNewestNotification() {

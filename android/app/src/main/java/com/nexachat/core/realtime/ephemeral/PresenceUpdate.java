@@ -1,10 +1,9 @@
 package com.nexachat.core.realtime.ephemeral;
 
 import androidx.annotation.NonNull;
-import com.nexachat.data.PeerPresence;
+import com.nexachat.data.support.PeerPresence;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** A transport-neutral update for one direct peer. */
 public final class PresenceUpdate {
     private final String userId;

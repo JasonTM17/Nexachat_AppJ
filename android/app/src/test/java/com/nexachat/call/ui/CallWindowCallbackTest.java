@@ -3,16 +3,13 @@ package com.nexachat.call.ui;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Window;
-
 import org.junit.Test;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 public class CallWindowCallbackTest {
     @Test public void interceptedKeyNeverReachesFocusedControl() {
         Window.Callback delegate = mock(Window.Callback.class);

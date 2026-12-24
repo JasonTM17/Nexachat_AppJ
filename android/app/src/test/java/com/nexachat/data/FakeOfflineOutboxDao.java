@@ -1,9 +1,9 @@
 package com.nexachat.data;
 
-import com.nexachat.core.database.MessageReactionEntity;
-import com.nexachat.core.database.OfflineOutboxDao;
-import com.nexachat.core.database.OfflineOutboxEntity;
-import com.nexachat.core.database.PinnedMessageEntity;
+import com.nexachat.core.database.entity.MessageReactionEntity;
+import com.nexachat.core.database.dao.OfflineOutboxDao;
+import com.nexachat.core.database.entity.OfflineOutboxEntity;
+import com.nexachat.core.database.entity.PinnedMessageEntity;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -11,7 +11,6 @@ import io.reactivex.rxjava3.core.Single;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-
 /**
  * In-memory {@link OfflineOutboxDao} double. State is plain lists so a test can
  * snapshot and restore it around a simulated Room transaction.

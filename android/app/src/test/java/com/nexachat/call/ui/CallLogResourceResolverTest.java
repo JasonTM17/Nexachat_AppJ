@@ -1,15 +1,13 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallEndReason;
+import com.nexachat.call.model.CallEndReason;
 import com.nexachat.call.core.CallLogFormatter;
 import com.nexachat.call.core.CallSession;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public class CallLogResourceResolverTest {
     @Test public void resolvesEveryFormatterKeyToLocalizedResources() {
         assertEquals(R.string.call_log_missed,
@@ -30,7 +28,7 @@ public class CallLogResourceResolverTest {
 
     @Test public void completedCallUsesDirectionAwareResource() {
         CallSession session = new CallSession("call", "conversation", "peer", "Peer",
-                CallSession.Direction.INCOMING, com.nexachat.call.core.CallState.ENDED,
+                CallSession.Direction.INCOMING, com.nexachat.call.model.CallState.ENDED,
                 CallEndReason.COMPLETED, 1L, 2L, false, false);
         assertEquals(R.string.call_log_incoming_completed,
                 CallLogResourceResolver.resourceFor(session, 61L));

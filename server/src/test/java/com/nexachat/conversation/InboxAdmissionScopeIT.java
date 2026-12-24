@@ -2,20 +2,19 @@ package com.nexachat.conversation;
 
 import com.nexachat.conversation.dto.InboxEntry;
 import com.nexachat.conversation.dto.OpenDirectRequest;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.conversation.service.ConversationService;
+import com.nexachat.conversation.service.InboxService;
 /**
  * The inbox preview and unread badge obey the same admission boundary as
  * history: a member sees only messages created at or after their
@@ -24,14 +23,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * withhold a preview whose target predates the caller's admission; the unread
  * count applies the same predicate history already does.
  */
-class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
+public class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
     @Autowired private InboxService inbox;
     @Autowired private MessageService messages;
     @Autowired private MessageRepository messageRepository;
     @Autowired private ConversationService conversations;
 
     @Test
-    void lateJoinerSeesEmptyPreviewAndZeroUnreadWhileOnlyPreAdmissionMessagesExist() {
+    public void lateJoinerSeesEmptyPreviewAndZeroUnreadWhileOnlyPreAdmissionMessagesExist() {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -50,7 +49,7 @@ class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void lateJoinerPreviewIsTheNewestAdmittedMessageAndUnreadCountsOnlyAdmitted() {
+    public void lateJoinerPreviewIsTheNewestAdmittedMessageAndUnreadCountsOnlyAdmitted() {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -70,7 +69,7 @@ class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void directInboxPreviewAndUnreadStayUnscopedForOriginalMembers() {
+    public void directInboxPreviewAndUnreadStayUnscopedForOriginalMembers() {
         var caller = user("Caller");
         var peer = user("Peer");
         UUID conversation = conversations
@@ -85,7 +84,7 @@ class InboxAdmissionScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void encryptedPreviewProjectionReturnsOnlyRequestedEncryptedRows() {
+    public void encryptedPreviewProjectionReturnsOnlyRequestedEncryptedRows() {
         var caller = user("Caller");
         var encryptedPeer = user("Encrypted peer");
         var plainPeer = user("Plain peer");

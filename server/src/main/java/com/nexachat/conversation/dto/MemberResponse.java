@@ -1,10 +1,8 @@
 package com.nexachat.conversation.dto;
 
-import com.nexachat.conversation.ConversationMember;
-
+import com.nexachat.conversation.entity.ConversationMember;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Role-carrying member view for GROUP surfaces — the group-detail member list
  * and the {@code CONVERSATION_UPDATED} payload need {@code role} for the

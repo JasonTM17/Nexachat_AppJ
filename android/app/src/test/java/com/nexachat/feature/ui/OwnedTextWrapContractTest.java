@@ -3,7 +3,6 @@ package com.nexachat.feature.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +10,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * User-written titles and the invite share actions must wrap at font scale 1.3
  * on a 320dp-wide screen instead of ending in an ellipsis.

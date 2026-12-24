@@ -1,15 +1,15 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.message.dto.MessageDeletedPayload;
 import com.nexachat.message.dto.MessageRow;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,7 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.time.Instant;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -26,7 +25,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,9 +35,21 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.MessageRecallProperties;
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.event.MessageDeletedEvent;
+import com.nexachat.message.event.MessageUpdatedEvent;
+import com.nexachat.message.event.PinUpdatedEvent;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 @ExtendWith(MockitoExtension.class)
-class MessageMutationServiceTest {
+public class MessageMutationServiceTest {
 
     @Mock private MessageRepository messageRepository;
     @Mock private MessageAttachmentRepository attachmentRepository;
@@ -60,7 +70,7 @@ class MessageMutationServiceTest {
     private Message message;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         service = new MessageService(messageRepository, attachmentRepository, reactionRepository,
                 mock(ReactionEventRepository.class), conversationRepository, memberRepository,
                 pinnedMessageRepository, storageService, eventPublisher, new SyncProperties());
@@ -87,7 +97,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editTrimsContentAndPublishesOneUpdatedEvent() {
+    public void editTrimsContentAndPublishesOneUpdatedEvent() {
         var response = service.edit(userId, conversationId, messageId, "  after  ");
 
         assertThat(response.content()).isEqualTo("after");
@@ -100,7 +110,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editNonMemberGetsForbiddenBeforeMessageLookup() {
+    public void editNonMemberGetsForbiddenBeforeMessageLookup() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
 
         ApiException error = editError(userId, conversationId, "next");
@@ -110,7 +120,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editMissingConversationIsNotMemberBeforeMessageLookup() {
+    public void editMissingConversationIsNotMemberBeforeMessageLookup() {
         when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.empty());
 
         ApiException error = catchThrowableOfType(ApiException.class,
@@ -121,7 +131,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editWrongConversationIsHiddenAsNotFound() {
+    public void editWrongConversationIsHiddenAsNotFound() {
         UUID wrongConversationId = UUID.randomUUID();
 
         ApiException error = editError(userId, wrongConversationId, "next");
@@ -130,7 +140,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editByNonAuthorIsForbidden() {
+    public void editByNonAuthorIsForbidden() {
         ApiException error = editError(otherUserId, conversationId, "next");
 
         assertThat(error.getCode()).isEqualTo(ApiErrorCode.NOT_MESSAGE_AUTHOR);
@@ -138,7 +148,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editDeletedMessageReturnsConflict() {
+    public void editDeletedMessageReturnsConflict() {
         ReflectionTestUtils.setField(message, "deletedAt", Instant.parse("2026-11-05T11:00:00Z"));
 
         ApiException error = editError(userId, conversationId, "next");
@@ -147,7 +157,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void editRejectsNonTextBlankAndOverlongContent() {
+    public void editRejectsNonTextBlankAndOverlongContent() {
         ReflectionTestUtils.setField(message, "type", Message.Type.FILE);
         assertThat(editError(userId, conversationId, "next").getCode())
                 .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -160,7 +170,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void identicalEditDoesNotChangeTimestampOrPublish() {
+    public void identicalEditDoesNotChangeTimestampOrPublish() {
         Instant editedAt = Instant.parse("2026-11-05T11:00:00Z");
         ReflectionTestUtils.setField(message, "content", "same");
         ReflectionTestUtils.setField(message, "editedAt", editedAt);
@@ -176,7 +186,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteIsAuthorOnlyIdempotentAndPublishesOnce() {
+    public void deleteIsAuthorOnlyIdempotentAndPublishesOnce() {
         service.delete(userId, conversationId, messageId);
         Instant deletedAt = message.getDeletedAt();
         service.delete(userId, conversationId, messageId);
@@ -196,7 +206,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteUsesInjectedClockAndAllowsRecallAtTheExactBoundary() {
+    public void deleteUsesInjectedClockAndAllowsRecallAtTheExactBoundary() {
         Instant boundary = message.getCreatedAt().plus(MessageRecallProperties.DEFAULT_RECALL_WINDOW);
         service = new MessageService(messageRepository, null, attachmentRepository, reactionRepository,
                 mock(ReactionEventRepository.class), conversationRepository, memberRepository,
@@ -209,7 +219,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteMissingConversationIsNotMemberBeforeMessageLookup() {
+    public void deleteMissingConversationIsNotMemberBeforeMessageLookup() {
         when(conversationRepository.findByIdForUpdate(conversationId)).thenReturn(Optional.empty());
 
         ApiException error = catchThrowableOfType(ApiException.class,
@@ -220,7 +230,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteByNonAuthorIsForbidden() {
+    public void deleteByNonAuthorIsForbidden() {
         ApiException error = catchThrowableOfType(ApiException.class,
                 () -> service.delete(otherUserId, conversationId, messageId));
 
@@ -232,7 +242,7 @@ class MessageMutationServiceTest {
     // ------------------------------------------------- pre-join history fence
 
     @Test
-    void editByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
+    public void editByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
         // Re-admitted member: joined_at is after the message's created_at.
         when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
                 .thenReturn(false);
@@ -246,7 +256,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
+    public void deleteByMemberAdmittedOnlyAfterTheMessageGetsMessageNotFound() {
         when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
                 .thenReturn(false);
 
@@ -260,7 +270,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteByPostMessageGroupAdminGetsMessageNotFoundForPreJoinMessage() {
+    public void deleteByPostMessageGroupAdminGetsMessageNotFoundForPreJoinMessage() {
         // The actor IS a current group admin, but was not a member when the
         // message was created — the admin delete path must not reach it.
         Conversation group = Conversation.group(author, "Team");
@@ -288,7 +298,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deleteRemovesPinAndPublishesPinUpdated() {
+    public void deleteRemovesPinAndPublishesPinUpdated() {
         when(pinnedMessageRepository.deleteOne(conversationId, messageId)).thenReturn(1);
 
         service.delete(userId, conversationId, messageId);
@@ -298,7 +308,7 @@ class MessageMutationServiceTest {
     }
 
     @Test
-    void deletedRowsAreSerializedAsTombstonesEvenIfOldContentAndInteractionsRemain() {
+    public void deletedRowsAreSerializedAsTombstonesEvenIfOldContentAndInteractionsRemain() {
         MessageRow raw = new MessageRow(messageId, conversationId, 17L, userId, "Author",
                 Message.Type.TEXT, "must not leak", UUID.randomUUID(), null,
                 Instant.parse("2026-11-05T10:00:00Z"), null,

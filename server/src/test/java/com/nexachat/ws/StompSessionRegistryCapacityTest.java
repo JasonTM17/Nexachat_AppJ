@@ -1,6 +1,6 @@
 package com.nexachat.ws;
 
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -11,21 +11,20 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.messaging.SessionConnectedEvent;
-
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.service.StompSessionRegistry;
 /** B3-T3: WS global & per-user session caps + 128 KB outbound buffer limit. */
-class StompSessionRegistryCapacityTest {
+public class StompSessionRegistryCapacityTest {
 
     @Test
-    void enforcesMaxSessionsPerUserAndMaxTotalSessionsAnd128KbBuffer() throws Exception {
+    public void enforcesMaxSessionsPerUserAndMaxTotalSessionsAnd128KbBuffer() throws Exception {
         UserRepository users = mock(UserRepository.class);
         when(users.findAuthValidityById(any()))
                 .thenAnswer(inv -> Optional.of(new UserAuthValidityFixture(inv.getArgument(0)).validity()));
@@ -72,8 +71,8 @@ class StompSessionRegistryCapacityTest {
     }
 
     private record UserAuthValidityFixture(UUID id) {
-        com.nexachat.user.UserAuthValidity validity() {
-            return new com.nexachat.user.UserAuthValidity(id, null);
+        com.nexachat.user.model.UserAuthValidity validity() {
+            return new com.nexachat.user.model.UserAuthValidity(id, null);
         }
     }
 }

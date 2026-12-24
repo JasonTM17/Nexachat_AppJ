@@ -1,14 +1,13 @@
 package com.nexachat.conversation;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.ReadRequest;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.conversation.dto.MuteRequest;
-import com.nexachat.notification.MockFcmGateway;
+import com.nexachat.notification.service.MockFcmGateway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -27,7 +26,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -36,7 +34,6 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -45,7 +42,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.service.ConversationMuteArchiveService;
 /**
  * End-to-end coverage of the per-member mute/archive slice against a real
  * PostgreSQL: REST member/non-member authZ, idempotent state changes, fail-closed
@@ -59,10 +58,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ConversationMuteArchiveFlowIT {
+public class ConversationMuteArchiveFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -102,7 +101,7 @@ class ConversationMuteArchiveFlowIT {
     private TestUser erin;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ConversationMuteArchiveFlowIT.class);
         String tag = "ITMA" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -113,7 +112,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @AfterAll
-    void removeUsers() {
+    public void removeUsers() {
         ItPhoneRanges.clean(jdbcTemplate, ConversationMuteArchiveFlowIT.class);
     }
 
@@ -220,7 +219,7 @@ class ConversationMuteArchiveFlowIT {
     // ================================================================ REST flow
 
     @Test
-    void memberMutesUnmutesArchivesAndUnarchivesAndNonMemberIsRejected() throws Exception {
+    public void memberMutesUnmutesArchivesAndUnarchivesAndNonMemberIsRejected() throws Exception {
         UUID conversationId = conversationWithMessage(alice, bob, "mute me");
 
         String mutedUntil = futureMuteUntil();
@@ -270,7 +269,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void unknownConversationIs404AndValidationIsFailClosed() throws Exception {
+    public void unknownConversationIs404AndValidationIsFailClosed() throws Exception {
         UUID missingId = UUID.randomUUID();
         putJson("/api/v1/conversations/" + missingId + "/mute", alice.accessToken(),
                 Map.of("forever", true))
@@ -304,7 +303,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void repeatedIdenticalMutationsAreIdempotent() throws Exception {
+    public void repeatedIdenticalMutationsAreIdempotent() throws Exception {
         UUID conversationId = conversationWithMessage(bob, dave, "idempotent");
 
         for (int i = 0; i < 2; i++) {
@@ -328,7 +327,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void archiveWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+    public void archiveWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
         UUID conversationId = conversationWithMessage(dave, erin, "concurrent receipt");
         UUID recipient = erin.id();
         long seq = jdbcTemplate.queryForObject(
@@ -364,7 +363,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void muteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+    public void muteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
         UUID conversationId = conversationWithMessage(alice, dave, "concurrent mute receipt");
         UUID recipient = dave.id();
         long seq = latestSeq(conversationId);
@@ -386,7 +385,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void unmuteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+    public void unmuteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
         UUID conversationId = conversationWithMessage(carol, dave, "concurrent unmute receipt");
         UUID recipient = dave.id();
         long seq = latestSeq(conversationId);
@@ -409,7 +408,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void markUnreadWithStaleSnapshotRewindsCurrentLatestAndPreservesOtherFields() throws Exception {
+    public void markUnreadWithStaleSnapshotRewindsCurrentLatestAndPreservesOtherFields() throws Exception {
         UUID conversationId = openDirectConversation(carol, erin);
         UUID recipient = erin.id();
         // Empty conversation and replay are no-ops with real persisted state.
@@ -442,7 +441,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void markUnreadWithStaleSnapshotDoesNotRewindWhenNewMessageMakesConversationUnread() throws Exception {
+    public void markUnreadWithStaleSnapshotDoesNotRewindWhenNewMessageMakesConversationUnread() throws Exception {
         UUID conversationId = createGroup(alice, carol, erin);
         sendRest(conversationId, alice, "first read message");
         UUID recipient = erin.id();
@@ -482,7 +481,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void inboxFilterAndPagingHonourArchiveState() throws Exception {
+    public void inboxFilterAndPagingHonourArchiveState() throws Exception {
         UUID archivedA = conversationWithMessage(bob, carol, "archived a");
         UUID archivedB = conversationWithMessage(bob, erin, "archived b");
         UUID live = conversationWithMessage(bob, dave, "live");
@@ -528,7 +527,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void deltaSyncCarriesTheCallerMuteAndArchiveFlags() throws Exception {
+    public void deltaSyncCarriesTheCallerMuteAndArchiveFlags() throws Exception {
         UUID conversationId = conversationWithMessage(alice, erin, "delta flags");
 
         postJson("/api/v1/sync", erin.accessToken(),
@@ -564,7 +563,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void pushIsSkippedForMutedConversationAndSystemNotices() throws Exception {
+    public void pushIsSkippedForMutedConversationAndSystemNotices() throws Exception {
         UUID conversationId = createGroup(alice, bob, dave);
         String bobToken = "it-sys-bob-" + UUID.randomUUID();
         String daveToken = "it-sys-dave-" + UUID.randomUUID();
@@ -599,7 +598,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void removedMutedMemberStillReceivesRemovalNotice() throws Exception {
+    public void removedMutedMemberStillReceivesRemovalNotice() throws Exception {
         UUID conversationId = createGroup(alice, bob, carol);
         String bobToken = "it-removed-bob-" + UUID.randomUUID();
         String carolToken = "it-removed-carol-" + UUID.randomUUID();
@@ -624,7 +623,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void muteExpiryBoundaryStillPushesSystemNotice() throws Exception {
+    public void muteExpiryBoundaryStillPushesSystemNotice() throws Exception {
         UUID conversationId = createGroup(alice, bob);
         String bobToken = "it-expiry-bob-" + UUID.randomUUID();
         registerDeviceToken(bob, bobToken);
@@ -651,7 +650,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void memberLeftSystemNoticeRespectsMute() throws Exception {
+    public void memberLeftSystemNoticeRespectsMute() throws Exception {
         UUID conversationId = createGroup(alice, bob, carol);
         String aliceToken = "it-left-alice-" + UUID.randomUUID();
         String carolToken = "it-left-carol-" + UUID.randomUUID();
@@ -670,7 +669,7 @@ class ConversationMuteArchiveFlowIT {
     }
 
     @Test
-    void roleChangeSubjectBypassForMutedMember() throws Exception {
+    public void roleChangeSubjectBypassForMutedMember() throws Exception {
         UUID conversationId = createGroup(alice, bob);
         String bobToken = "it-role-bob-" + UUID.randomUUID();
         registerDeviceToken(bob, bobToken);

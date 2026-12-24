@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /** Small view-binding seam for immediate placeholders and RecyclerView request identity. */
 public final class ImageAttachmentBinding<P> {
 

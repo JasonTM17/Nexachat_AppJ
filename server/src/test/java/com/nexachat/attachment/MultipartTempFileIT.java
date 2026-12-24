@@ -1,7 +1,6 @@
 package com.nexachat.attachment;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.error.ApiErrorCode;
@@ -29,7 +28,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
@@ -44,7 +42,6 @@ import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -52,7 +49,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.StorageService;
 /**
  * Proves where multipart parts live while an upload is in flight and that the
  * servlet container removes them on every exit path.
@@ -66,7 +63,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"it", "render"})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MultipartTempFileIT {
+public class MultipartTempFileIT {
 
     private static final Path SCRATCH_PARENT = createTempDir("nexachat-multipart-it");
     /** Deliberately missing at boot: MultipartTempDirectory must create it. */
@@ -77,7 +74,7 @@ class MultipartTempFileIT {
             + "0000000D4948445200000010000000100806000000");
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -126,7 +123,7 @@ class MultipartTempFileIT {
     private String accessToken;
 
     @BeforeAll
-    void registerUploader() throws Exception {
+    public void registerUploader() throws Exception {
         String phone = ItPhoneRanges.nextPhone(MultipartTempFileIT.class);
         ResponseEntity<String> response = restTemplate.postForEntity("/api/v1/auth/register",
                 jsonEntity("""
@@ -139,20 +136,20 @@ class MultipartTempFileIT {
     }
 
     @BeforeEach
-    void stubStorageUrl() {
+    public void stubStorageUrl() {
         lenient().when(storageService.resolveUrl(anyString()))
                 .thenAnswer(invocation -> "/api/v1/files/" + invocation.getArgument(0));
     }
 
     @AfterAll
-    void cleanUp() throws IOException {
+    public void cleanUp() throws IOException {
         ItPhoneRanges.clean(jdbcTemplate, MultipartTempFileIT.class);
         deleteRecursively(SCRATCH_PARENT);
         deleteRecursively(STORAGE_ROOT);
     }
 
     @Test
-    void theConfiguredDirectoryIsCreatedBeforeTheFirstRequest() {
+    public void theConfiguredDirectoryIsCreatedBeforeTheFirstRequest() {
         assertThat(multipartConfig.getLocation()).isEqualTo(MULTIPART_DIR.toString());
         assertThat(MULTIPART_DIR).isDirectory();
     }
@@ -160,7 +157,7 @@ class MultipartTempFileIT {
     // ---------------------------------------------------------------- success
 
     @Test
-    void partsLandInTheConfiguredDirectoryAndAreDeletedAfterSuccess() throws Exception {
+    public void partsLandInTheConfiguredDirectoryAndAreDeletedAfterSuccess() throws Exception {
         AtomicReference<Path> partOnDisk = new AtomicReference<>();
         AtomicReference<byte[]> partBytes = new AtomicReference<>();
         when(storageService.store(anyString(), anyString(), any(), any(byte[].class)))
@@ -189,7 +186,7 @@ class MultipartTempFileIT {
     // --------------------------------------------------------------- failures
 
     @Test
-    void partsAreDeletedAfterAValidationError() throws Exception {
+    public void partsAreDeletedAfterAValidationError() throws Exception {
         ResponseEntity<String> response = upload("?width=-1", PNG_BYTES, "photo.png");
 
         assertThat(response.getStatusCode().value()).isEqualTo(400);
@@ -199,7 +196,7 @@ class MultipartTempFileIT {
     }
 
     @Test
-    void partsAreDeletedAfterAStorageFailure() throws Exception {
+    public void partsAreDeletedAfterAStorageFailure() throws Exception {
         when(storageService.store(anyString(), anyString(), any(), any(byte[].class)))
                 .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file"));
 
@@ -213,7 +210,7 @@ class MultipartTempFileIT {
     }
 
     @Test
-    void partsAreDeletedAfterTheClientAborts() throws Exception {
+    public void partsAreDeletedAfterTheClientAborts() throws Exception {
         String boundary = "----nexachat-" + UUID.randomUUID();
         byte[] partHeader = ("""
                 --%s\r
@@ -252,7 +249,7 @@ class MultipartTempFileIT {
     }
 
     @Test
-    void anUnusableTempDirectoryFailsWithTheErrorEnvelope() throws Exception {
+    public void anUnusableTempDirectoryFailsWithTheErrorEnvelope() throws Exception {
         when(storageService.store(anyString(), anyString(), any(), any(byte[].class)))
                 .thenReturn(new StorageService.StoredFile(
                         "attachments/" + UUID.randomUUID() + ".png",

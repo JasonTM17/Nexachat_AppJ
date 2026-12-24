@@ -1,7 +1,6 @@
 package com.nexachat.ws;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
@@ -31,7 +30,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,13 +42,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Realtime admission boundary on the live STOMP transport — same env-JDBC +
  * {@link WebSocketStompClient} pattern as {@code MessageFlowIT}.
@@ -64,13 +60,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class AdmissionRealtimeScopeIT {
+public class AdmissionRealtimeScopeIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -107,7 +103,7 @@ class AdmissionRealtimeScopeIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, AdmissionRealtimeScopeIT.class);
         String tag = "ARS" + System.nanoTime();
         owner = registerUser(tag + " Owner");
@@ -116,7 +112,7 @@ class AdmissionRealtimeScopeIT {
     }
 
     @AfterAll
-    void closeStompClients() {
+    public void closeStompClients() {
         stompClients.forEach(WebSocketStompClient::stop);
         stompTaskScheduler.shutdownNow();
     }
@@ -173,7 +169,7 @@ class AdmissionRealtimeScopeIT {
      * — scoping it to the author would strip the quote for everyone.
      */
     @Test
-    void rejoinedAuthorEditKeepsQuoteForAdmittedMembers() throws Exception {
+    public void rejoinedAuthorEditKeepsQuoteForAdmittedMembers() throws Exception {
         UUID conversationId = createGroup(owner, "Quote scope", List.of(rejoined.id(), watcher.id()));
         UUID quoted = UUID.fromString(
                 sendRest(conversationId, owner, "quoted target", null).get("id").asText());

@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.Nullable;
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class RegisterRequest {
     private final String phone;

@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class ConversationMemberDto {
     @Nullable private final String userId;

@@ -2,7 +2,6 @@ package com.nexachat.scheduled.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Wire shape of one scheduled_messages row. {@code body} is the scheduled
  * text while the row is PENDING and {@code ""} afterwards (terminal

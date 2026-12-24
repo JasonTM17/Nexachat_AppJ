@@ -1,9 +1,9 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.admin.AdminStepUpService;
-import com.nexachat.admin.TotpCodec;
-import com.nexachat.admin.WebAuthnCrypto;
+import com.nexachat.admin.service.AdminStepUpService;
+import com.nexachat.admin.support.TotpCodec;
+import com.nexachat.admin.support.WebAuthnCrypto;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.testutil.WebAuthnTestFixtures;
 import org.junit.jupiter.api.Test;
@@ -15,7 +15,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
 import java.security.MessageDigest;
@@ -25,12 +24,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.service.JwtService;
 /**
  * Staff passkey (WebAuthn) lifecycle against real PostgreSQL: registration with
  * generated ES256/RS256 keys, duplicate/expired/session-bound challenges,

@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 /** Layout, accessibility, string-parity and wiring contracts for the Shorts feed tabs. */
 public final class ShortVideoFeedTabsContractTest {
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
@@ -175,7 +173,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void fragmentWiresTabsAccessibilityAndInlineOverlayPlacement() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("A11yContainerRules.suppressFocusTarget(binding.clipFeedTabsScroll);"));
         assertTrue(fragment.contains("ViewCompat.setAccessibilityHeading(binding.clipFeedTabs, true);"));
         assertTrue(fragment.contains("info.setSelected(host.isSelected());"));
@@ -196,7 +194,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void modeSwitchResetsFeedPoolAndCommentsBeforeLoadingNewMode() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         String switchBody = methodBody(fragment, "private void switchFeedMode(");
         assertTrue(switchBody.contains("if (commentsShowing()) dismissComments();"));
         assertTrue(switchBody.contains("feedEpoch.next();"));
@@ -225,7 +223,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void pageAndDetailRequestsCarryFollowingModeAndIgnoreStaleResponses() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains(
                 "repository.listShortVideos(PAGE_SIZE, cursor, ShortVideoFeedPolicy.followingOnly(mode))"));
         assertTrue(fragment.contains("final FeedMode mode = history.mode;"));
@@ -253,7 +251,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void followingEmptyStateOffersLocalizedMessageActionAndRetryHandlesRateLimit() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         String exhausted = methodBody(fragment, "private void showExhausted()");
         assertTrue(exhausted.contains("clearClip(history.exhaustedStatus());"));
         assertTrue(exhausted.contains("ShortVideoFeedPolicy.showsFollowingEmptyAction("));
@@ -268,7 +266,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void modeSurvivesRotationViaStateAndDeepLinksResolveOnlyInForYou() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("private static final String ARG_FEED_MODE = \"clipFeedMode\";"));
         assertTrue(fragment.contains("state.putString(ARG_FEED_MODE, history.mode.wire());"));
         assertTrue(fragment.contains("ShortVideoFeedPolicy.resolveLaunchMode(freshOpen, hasArgDeepLink,"));
@@ -282,7 +280,7 @@ public final class ShortVideoFeedTabsContractTest {
 
     @Test
     public void deepLinkArgumentIsResolvedOnceAndRecreatedViewsDropDeepLinkChrome() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("private static final String ARG_LAUNCH_RESOLVED = \"clipLaunchResolved\";"));
         assertTrue(fragment.contains("boolean restored = state != null;"));
         assertTrue(fragment.contains("history.launchResolved = state.getBoolean(ARG_LAUNCH_RESOLVED, true);"));

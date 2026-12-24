@@ -4,33 +4,40 @@ import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.GlobalExceptionHandler;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryScope;
-import com.nexachat.summary.SummaryWindowRepository;
-import com.nexachat.summary.SummaryWindowService;
-import com.nexachat.summary.llm.HardeningP6Properties;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.repository.SummaryWindowRepository;
+import com.nexachat.summary.service.SummaryWindowService;
+import com.nexachat.summary.llm.config.HardeningP6Properties;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-
 import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class AskAuthorizationOracleTest {
+import com.nexachat.rag.config.HardeningP5Properties;
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagStats;
+public class AskAuthorizationOracleTest {
 
     @Test
-    void askAndSummaryReturnIdentical404ConversationNotFoundForUnknownIdAndNonMember() {
+    public void askAndSummaryReturnIdentical404ConversationNotFoundForUnknownIdAndNonMember() {
         UUID existingConversationId = UUID.randomUUID();
         UUID unknownConversationId = UUID.randomUUID();
         UUID outsiderId = UUID.randomUUID();

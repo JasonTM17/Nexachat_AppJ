@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -19,7 +18,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Manifest, lifecycle, notification, and security-invariant contracts for Android group calls. */
 public final class GroupCallManifestContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -49,7 +47,7 @@ public final class GroupCallManifestContractTest {
         assertEquals("false", microphone.getAttributeNS(ANDROID, "required"));
         assertEquals("false", camera.getAttributeNS(ANDROID, "required"));
 
-        Element activity = findComponent(manifest, "activity", ".feature.groupcall.GroupCallActivity");
+        Element activity = findComponent(manifest, "activity", ".feature.groupcall.ui.GroupCallActivity");
         assertNotNull("GroupCallActivity must be declared", activity);
         assertEquals("false", activity.getAttributeNS(ANDROID, "exported"));
         assertEquals("singleTop", activity.getAttributeNS(ANDROID, "launchMode"));
@@ -61,7 +59,7 @@ public final class GroupCallManifestContractTest {
         }
 
         Element service = findComponent(manifest, "service",
-                ".feature.groupcall.GroupCallForegroundService");
+                ".feature.groupcall.service.GroupCallForegroundService");
         assertNotNull("GroupCallForegroundService must be declared", service);
         assertEquals("false", service.getAttributeNS(ANDROID, "exported"));
         Set<String> types = new HashSet<>(Arrays.asList(
@@ -72,7 +70,7 @@ public final class GroupCallManifestContractTest {
 
     @Test
     public void activitySurvivesBackgroundAndKeepsWebViewSecurityBoundary() throws Exception {
-        String source = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String source = readSource("com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         assertFalse("onStop must not tear down the call", source.contains("void onStop("));
         assertTrue(source.contains("GroupCallForegroundService.start(this, conversation.toString(), video)"));
         assertTrue(source.contains("GroupCallForegroundService.stop(this)"));
@@ -97,7 +95,7 @@ public final class GroupCallManifestContractTest {
 
     @Test
     public void channelPreservesJoinStateMachineAndSessionBinding() throws Exception {
-        String source = readSource("com/nexachat/feature/groupcall/GroupCallChannel.java");
+        String source = readSource("com/nexachat/feature/groupcall/service/GroupCallChannel.java");
         assertTrue(source.contains("enum JoinState { IDLE, JOINING, JOINED, FAILED }"));
         assertTrue(source.contains("STATUS_INVALID_RESPONSE"));
         assertTrue(source.contains("joinState = JoinState.FAILED"));
@@ -115,7 +113,7 @@ public final class GroupCallManifestContractTest {
 
     @Test
     public void activityPropagatesEffectiveFallbackVideoToForegroundService() throws Exception {
-        String activity = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String activity = readSource("com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         int create = activity.indexOf("channel = new GroupCallChannel(");
         int listener = activity.indexOf("this::onEffectiveVideoChanged", create);
         assertTrue("channel must be constructed with the activity video listener",
@@ -134,7 +132,7 @@ public final class GroupCallManifestContractTest {
 
     @Test
     public void activityDiagnosticsAreDebugGatedAndConsoleForwarded() throws Exception {
-        String activity = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String activity = readSource("com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         assertTrue(activity.contains("import com.nexachat.BuildConfig;"));
         assertTrue(activity.contains(
                 "new GroupCallDiagnostics(BuildConfig.DEBUG)"));
@@ -147,7 +145,7 @@ public final class GroupCallManifestContractTest {
         assertTrue("remote debugging must be enabled before the WebView is created",
                 enable > 0 && create > enable);
 
-        String diagnostics = readSource("com/nexachat/feature/groupcall/GroupCallDiagnostics.java");
+        String diagnostics = readSource("com/nexachat/feature/groupcall/model/GroupCallDiagnostics.java");
         int method = diagnostics.indexOf("void enableWebViewDebugging()");
         int gate = diagnostics.indexOf("if (!debug) return;", method);
         int call = diagnostics.indexOf("WebView.setWebContentsDebuggingEnabled(true);", method);
@@ -170,7 +168,7 @@ public final class GroupCallManifestContractTest {
 
     @Test
     public void foregroundServiceAndNotificationKeepOngoingCallControls() throws Exception {
-        String service = readSource("com/nexachat/feature/groupcall/GroupCallForegroundService.java");
+        String service = readSource("com/nexachat/feature/groupcall/service/GroupCallForegroundService.java");
         assertTrue(service.contains("extends Service"));
         assertTrue(service.contains("FOREGROUND_SERVICE_TYPE_MICROPHONE"));
         assertTrue(service.contains("FOREGROUND_SERVICE_TYPE_CAMERA"));
@@ -186,7 +184,7 @@ public final class GroupCallManifestContractTest {
         assertTrue(service.contains("GroupCallNotifications.buildOngoing(this, id, video)"));
         assertTrue(service.contains("NotificationManagerCompat.from(this)"));
 
-        String notifications = readSource("com/nexachat/feature/groupcall/GroupCallNotifications.java");
+        String notifications = readSource("com/nexachat/feature/groupcall/service/GroupCallNotifications.java");
         assertTrue(notifications.contains("CHANNEL_ID = \"group_calls_ongoing\""));
         assertTrue(notifications.contains("NOTIFICATION_ID = 4710"));
         assertTrue(notifications.contains("IMPORTANCE_LOW"));

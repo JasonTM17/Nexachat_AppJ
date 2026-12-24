@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** OpenGraph / meta-tag preview returned by {@code POST /api/v1/links/preview}. */
 public final class LinkPreviewDto {
     @Nullable public String url;

@@ -2,12 +2,10 @@ package com.nexachat.feature.groupcall;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Contract for the group-call permission recovery: permanently denied mic
  * offers Settings instead of a dead-end toast, and a denied camera (optional
@@ -17,7 +15,7 @@ public final class GroupCallPermissionContractTest {
 
     @Test
     public void permanentlyDeniedPermissionsOfferSettingsAndVoiceFallback() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String source = read("src/main/java/com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         assertTrue("permission outcomes route through the shared policy",
                 source.contains("GroupCallPermissionPolicy.afterPermissionResult("));
         assertTrue("permanent denial is detected from the rationale flag",

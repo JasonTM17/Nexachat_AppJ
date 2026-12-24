@@ -1,7 +1,6 @@
 package com.nexachat.conversation.dto;
 
 import java.time.Instant;
-
 /**
  * Body of {@code PUT /api/v1/conversations/{id}/mute}.
  *

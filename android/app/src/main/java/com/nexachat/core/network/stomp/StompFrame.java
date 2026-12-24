@@ -4,7 +4,6 @@ import androidx.annotation.NonNull;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-
 /**
  * STOMP 1.2 frame. Header order is significant on the wire, so headers stay a
  * {@link LinkedHashMap}. The first value wins when a key is repeated.

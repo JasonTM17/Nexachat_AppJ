@@ -1,7 +1,6 @@
 package com.nexachat.auth;
 
 import org.junit.jupiter.api.Test;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -12,9 +11,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Regression coverage for the shared reset's lock handling.
  *
@@ -30,10 +27,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * queues behind it while holding {@code users}, and the blocker then reads
  * {@code users}. The reset must still complete.
  */
-class SecurityResetLockCycleIT extends SecurityITBase {
+public class SecurityResetLockCycleIT extends SecurityITBase {
 
     @Test
-    void resetSurvivesALockCycleWithAConcurrentReader() throws Exception {
+    public void resetSurvivesALockCycleWithAConcurrentReader() throws Exception {
         ExecutorService resetExecutor = Executors.newSingleThreadExecutor();
         ExecutorService blockerExecutor = Executors.newSingleThreadExecutor();
         try (Connection blocker = openConnection()) {

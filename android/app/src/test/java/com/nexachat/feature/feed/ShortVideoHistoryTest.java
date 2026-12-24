@@ -3,11 +3,12 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.R;
-import com.nexachat.feature.feed.ShortVideoFeedPolicy.FeedMode;
+import com.nexachat.feature.feed.model.ShortVideoFeedPolicy.FeedMode;
 import org.junit.Test;
-
+import com.nexachat.feature.feed.model.ShortVideoFeedPolicy;
+import com.nexachat.feature.feed.repository.FeedRepository;
+import com.nexachat.feature.feed.ui.ShortVideoFragment;
 public final class ShortVideoHistoryTest {
     @Test
     public void successfulEmptyFeedRetainsItsStatusOnResume() {

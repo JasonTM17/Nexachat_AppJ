@@ -3,7 +3,6 @@ package com.nexachat.feature.contacts;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.file.Files;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract for the contacts letter rail: a touch-wide rail pinned to the
  * list's end edge that starts hidden, plus a transient drag bubble that stays
@@ -25,7 +23,7 @@ public final class ContactsLetterRailContractTest {
     @Test
     public void letterRail_isTouchWideEndAnchoredAndStartsHidden() throws Exception {
         Element rail = findById(parse("layout/fragment_contacts.xml"), "letterRail");
-        assertEquals("com.nexachat.feature.contacts.ContactLetterRailView", rail.getTagName());
+        assertEquals("com.nexachat.feature.contacts.ui.ContactLetterRailView", rail.getTagName());
         assertEquals("@dimen/min_touch_target", attr(rail, "layout_width"));
         assertEquals("end", attr(rail, "layout_gravity"));
         assertEquals("gone", attr(rail, "visibility"));
@@ -44,9 +42,9 @@ public final class ContactsLetterRailContractTest {
                         + "reuse the scrolling-view behavior",
                 "@string/appbar_scrolling_view_behavior",
                 behavior);
-        assertEquals("com.nexachat.feature.contacts.ContactLetterRailBehavior", behavior);
+        assertEquals("com.nexachat.feature.contacts.ui.ContactLetterRailBehavior", behavior);
         String source =
-                source("java/com/nexachat/feature/contacts/ContactLetterRailBehavior.java");
+                source("java/com/nexachat/feature/contacts/ui/ContactLetterRailBehavior.java");
         assertTrue("the rail's top must track the app bar's bottom edge",
                 source.contains("appBar.getBottom()") || source.contains("dependency.getBottom()"));
         assertTrue("the rail's bottom must stay at the parent's bottom edge",
@@ -78,7 +76,7 @@ public final class ContactsLetterRailContractTest {
 
     @Test
     public void fragment_bindsRailToTheAdapterRows() throws Exception {
-        String source = source("java/com/nexachat/feature/contacts/ContactsFragment.java");
+        String source = source("java/com/nexachat/feature/contacts/ui/ContactsFragment.java");
         assertTrue("the rail listener must resolve letters to adapter positions",
                 source.contains("ContactLetterIndex.adapterPosition"));
         assertTrue("the rail letters come from the adapter's current rows",

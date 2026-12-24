@@ -5,14 +5,12 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import android.widget.ImageView;
 import com.nexachat.R;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.Test;
 import org.mockito.Mockito;
-
 public final class BlurHashTagRaceTest {
 
     @Test

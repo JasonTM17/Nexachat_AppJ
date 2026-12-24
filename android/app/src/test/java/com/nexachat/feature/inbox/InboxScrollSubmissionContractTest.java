@@ -6,15 +6,13 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
-
 import static org.junit.Assert.assertTrue;
-
 public final class InboxScrollSubmissionContractTest {
 
     @Test
     public void unchangedRowsDoNotSubmitOrRestoreScrollAnchor() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void submitRowsPreservingPosition(");
         int methodEnd = source.indexOf("private void maybeLoadMore()", methodStart);
         String method = source.substring(methodStart, methodEnd);
@@ -32,7 +30,7 @@ public final class InboxScrollSubmissionContractTest {
     @Test
     public void topAnchoredSubmitScrollsBackToPositionZero() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void submitRowsPreservingPosition(");
         int methodEnd = source.indexOf("private void maybeLoadMore()", methodStart);
         String method = source.substring(methodStart, methodEnd);
@@ -52,7 +50,7 @@ public final class InboxScrollSubmissionContractTest {
     @Test
     public void topAnchoredSubmitExpandsTheCollapsedAppBar() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void submitRowsPreservingPosition(");
         int methodEnd = source.indexOf("private void maybeLoadMore()", methodStart);
         String method = source.substring(methodStart, methodEnd);
@@ -70,7 +68,7 @@ public final class InboxScrollSubmissionContractTest {
     @Test
     public void focusedHeaderControlExpandsTheCollapsedAppBar() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void expandAppBarForHeaderFocus(");
         int methodEnd = source.indexOf("private void expandAppBarForKeyboardTraversal(", methodStart);
         String method = source.substring(methodStart, methodEnd);
@@ -86,7 +84,7 @@ public final class InboxScrollSubmissionContractTest {
     @Test
     public void dpadUpPastTopRowExpandsTheCollapsedAppBar() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         int methodStart = source.indexOf("private void expandAppBarForKeyboardTraversal(");
         int methodEnd = source.indexOf("private void applyFilterChipRowLayout(", methodStart);
         String method = source.substring(methodStart, methodEnd);
@@ -123,7 +121,7 @@ public final class InboxScrollSubmissionContractTest {
     @Test
     public void headerFocusTraversalExitsDownwardAndForward() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         String layout = readUtf8(locateResFile("layout/fragment_inbox.xml"));
         int methodStart = source.indexOf(
                 "private void expandAppBarForKeyboardTraversal(");

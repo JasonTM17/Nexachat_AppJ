@@ -5,7 +5,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.R;
 import com.nexachat.call.ui.CallLogResourceResolver;
-
 /** Maps parsed system events to localized user-visible chat row text. */
 public final class SystemEventFormatter {
 
@@ -31,7 +30,7 @@ public final class SystemEventFormatter {
         Object[] args = payload.getArguments();
         if (payload.getType() == SystemEventType.DISAPPEARING_SET && args.length == 2) {
             args = new Object[] {args[0],
-                    com.nexachat.feature.chat.DisappearingDurations
+                    com.nexachat.feature.chat.model.DisappearingDurations
                             .fromSystemLabel(context, String.valueOf(args[1]))};
         }
         if (args.length == 0) {

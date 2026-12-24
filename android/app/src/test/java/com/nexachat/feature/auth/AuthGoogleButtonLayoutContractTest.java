@@ -7,7 +7,6 @@ import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import static org.junit.Assert.assertEquals;
-
 /** Layout contract for the primary Google button on Login and Register. */
 public final class AuthGoogleButtonLayoutContractTest {
 

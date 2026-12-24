@@ -14,16 +14,15 @@ import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 /** Minimal loopback-only HTTP fake that is available on the Android test boot classpath. */
-final class SummaryTestServer implements AutoCloseable {
+public final class SummaryTestServer implements AutoCloseable {
     private final ServerSocket serverSocket;
     private final ExecutorService executor;
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final Thread acceptThread;
     private final HttpHandler handler;
 
-    SummaryTestServer(HttpHandler handler) throws IOException {
+    public SummaryTestServer(HttpHandler handler) throws IOException {
         this.handler = handler;
         serverSocket = new ServerSocket();
         serverSocket.setReuseAddress(true);
@@ -34,19 +33,19 @@ final class SummaryTestServer implements AutoCloseable {
         acceptThread.start();
     }
 
-    String baseUrl() {
+    public String baseUrl() {
         return "http://127.0.0.1:" + serverSocket.getLocalPort() + "/";
     }
 
-    static String requestBody(HttpExchange exchange) {
+    public static String requestBody(HttpExchange exchange) {
         return new String(exchange.body, StandardCharsets.UTF_8);
     }
 
-    static void respond(HttpExchange exchange, int status, String body) throws IOException {
+    public static void respond(HttpExchange exchange, int status, String body) throws IOException {
         respond(exchange, status, body, null);
     }
 
-    static void redirect(HttpExchange exchange, String location) throws IOException {
+    public static void redirect(HttpExchange exchange, String location) throws IOException {
         respond(exchange, 307, "", location);
     }
 
@@ -168,11 +167,11 @@ final class SummaryTestServer implements AutoCloseable {
     }
 
     @FunctionalInterface
-    interface HttpHandler {
+    public interface HttpHandler {
         void handle(HttpExchange exchange) throws IOException;
     }
 
-    static final class HttpExchange {
+    public static final class HttpExchange {
         private final Socket socket;
         private final String requestMethod;
         private final URI requestUri;
@@ -185,15 +184,15 @@ final class SummaryTestServer implements AutoCloseable {
             this.body = body;
         }
 
-        String getRequestMethod() {
+        public String getRequestMethod() {
             return requestMethod;
         }
 
-        URI getRequestURI() {
+        public URI getRequestURI() {
             return requestUri;
         }
 
-        InputStream getRequestBody() {
+        public InputStream getRequestBody() {
             return new ByteArrayInputStream(body);
         }
     }

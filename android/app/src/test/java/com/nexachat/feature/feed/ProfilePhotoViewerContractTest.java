@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Wiring and layout contracts for the Android profile photo viewer: the
  * author sheet opens it only for photos that resolve, and the fullscreen
@@ -39,7 +37,7 @@ public final class ProfilePhotoViewerContractTest {
 
     @Test
     public void authorSheetOpensViewerOnlyWhenPhotoResolves() throws Exception {
-        String sheet = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertTrue("header render rebinds photo taps after avatar updates",
                 sheet.contains("currentAvatarUrl = avatarUrl;"));
         assertTrue(sheet.contains("bindPhotoViewerTaps();"));
@@ -124,7 +122,7 @@ public final class ProfilePhotoViewerContractTest {
 
     @Test
     public void viewerDialogIsFullscreenDarkZoomableAndDismissible() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/feed/ProfilePhotoViewerDialogFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/ProfilePhotoViewerDialogFragment.java");
         assertTrue(source.contains("extends DialogFragment"));
         assertTrue(source.contains("R.style.Theme_NexaChat_ProfilePhotoViewer"));
         assertTrue(source.contains("dialog.setCanceledOnTouchOutside(false)"));
@@ -181,7 +179,7 @@ public final class ProfilePhotoViewerContractTest {
 
         Document page = parse("layout/item_profile_photo_page.xml");
         Element image = element(page, "profilePhotoImage");
-        assertEquals("com.nexachat.feature.media.ZoomableMediaImageView", image.getTagName());
+        assertEquals("com.nexachat.feature.media.ui.ZoomableMediaImageView", image.getTagName());
         assertEquals("@string/cd_media_photo_zoom", image.getAttributeNS(ANDROID, "contentDescription"));
         Element progress = element(page, "profilePhotoProgress");
         assertEquals("@string/loading_status", progress.getAttributeNS(ANDROID, "contentDescription"));
@@ -199,7 +197,7 @@ public final class ProfilePhotoViewerContractTest {
 
     @Test
     public void viewerAppliesSystemBarInsetsToChromeKeepingPagerFullBleed() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/feed/ProfilePhotoViewerDialogFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/ProfilePhotoViewerDialogFragment.java");
         assertTrue("edge-to-edge on every API level so the inset listener owns the padding",
                 source.contains("WindowCompat.setDecorFitsSystemWindows(window, false)"));
         assertTrue("cutout content may extend into the short edges",

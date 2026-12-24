@@ -1,17 +1,17 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.message.dto.EditMessageRequest;
 import com.nexachat.message.dto.MessageMentionRequest;
 import com.nexachat.message.dto.MessageMentionResponse;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.MessageRow;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,7 +20,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -28,7 +27,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +35,16 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.event.MessageUpdatedEvent;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageMentionRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * B-07: editing a message with mentions must never carry stale offsets onto
  * new content, and a mention of a member who has since left must be stripped
@@ -45,7 +52,7 @@ import static org.mockito.Mockito.when;
  * non-member stays rejected.
  */
 @ExtendWith(MockitoExtension.class)
-class MessageEditMentionTest {
+public class MessageEditMentionTest {
 
     private static final Clock CLOCK =
             Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
@@ -83,7 +90,7 @@ class MessageEditMentionTest {
     private MessageService messageService;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         User alice = User.create("+84901112233", "hash", "Alice");
         ReflectionTestUtils.setField(alice, "id", aliceId);
         conversation = Conversation.group(alice, "Mentions");
@@ -150,7 +157,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void contentOnlyEditWithLiveMentionIsRejectedInsteadOfReusingStaleOffsets() {
+    public void contentOnlyEditWithLiveMentionIsRejectedInsteadOfReusingStaleOffsets() {
         Message message = stubMessage("Meet @Bob", List.of(mention(bobId, 5, 4)));
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(aliceId, bobId, carolId));
@@ -167,7 +174,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void resentMentionsAreValidatedAgainstNewContentAndReplaceOldOffsets() {
+    public void resentMentionsAreValidatedAgainstNewContentAndReplaceOldOffsets() {
         Message message = stubMessage("Meet @Bob", List.of(mention(bobId, 5, 4)));
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(aliceId, bobId, carolId));
@@ -190,7 +197,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void contentOnlyEditStripsMentionOfMemberWhoHasLeft() {
+    public void contentOnlyEditStripsMentionOfMemberWhoHasLeft() {
         Message message = stubMessage("Meet @Bob", List.of(mention(bobId, 5, 4)));
         // Bob left the group; Alice and Carol remain.
         when(memberRepository.findMemberUserIds(conversationId))
@@ -206,7 +213,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void resendingAnOldMentionOfAMemberWhoLeftIsStrippedNotRejected() {
+    public void resendingAnOldMentionOfAMemberWhoLeftIsStrippedNotRejected() {
         Message message = stubMessage("Meet @Bob", List.of(mention(bobId, 5, 4)));
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(aliceId, carolId));
@@ -221,7 +228,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void newMentionOfNonMemberIsRejected() {
+    public void newMentionOfNonMemberIsRejected() {
         Message message = stubMessage("Meet @Carol", List.of(mention(carolId, 5, 6)));
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(aliceId, carolId));
@@ -238,7 +245,7 @@ class MessageEditMentionTest {
     }
 
     @Test
-    void newRangeForADepartedMemberIsRejectedRatherThanTreatedAsStale() {
+    public void newRangeForADepartedMemberIsRejectedRatherThanTreatedAsStale() {
         Message message = stubMessage("Meet @Bob", List.of(mention(bobId, 5, 4)));
         when(memberRepository.findMemberUserIds(conversationId))
                 .thenReturn(List.of(aliceId, carolId));

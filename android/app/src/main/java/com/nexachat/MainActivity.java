@@ -1,8 +1,7 @@
 package com.nexachat;
 
-import com.nexachat.core.ui.NexaHostActivity;
+import com.nexachat.core.ui.activity.NexaHostActivity;
 import dagger.hilt.android.AndroidEntryPoint;
-
 /**
  * Primary launcher activity hosting the XML Navigation graph ({@code R.navigation.nav_main}).
  */

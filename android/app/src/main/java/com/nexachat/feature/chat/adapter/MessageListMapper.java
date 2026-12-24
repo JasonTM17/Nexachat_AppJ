@@ -6,17 +6,16 @@ import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.GroupMember;
-import com.nexachat.feature.chat.ChatBubbleRules;
-import com.nexachat.feature.chat.GroupReceiptRules;
-import com.nexachat.feature.chat.ReceiptSummary;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.GroupMember;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
+import com.nexachat.feature.chat.model.GroupReceiptRules;
+import com.nexachat.feature.chat.model.ReceiptSummary;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
-
 /**
  * Expands chronological {@link ChatMessage} rows into adapter items including date separators.
  */

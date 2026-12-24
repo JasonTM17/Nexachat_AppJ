@@ -1,5 +1,7 @@
 package com.nexachat.call.core;
 
+
+import com.nexachat.call.model.CallEvent;
 /** Authenticated STOMP transport for call events and signal frames. */
 public interface CallSignalingClient {
     interface Listener {

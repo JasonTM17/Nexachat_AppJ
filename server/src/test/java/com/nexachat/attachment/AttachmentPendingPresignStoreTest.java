@@ -6,19 +6,18 @@ import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.PendingPresignStore;
 /**
  * B-H1 DB-level coverage of {@link PendingPresignStore} (V63
  * {@code pending_presigned_uploads}): reservations count toward the active
@@ -27,10 +26,10 @@ import static org.mockito.Mockito.verify;
  * no attachment/feed row references the key. Flyway migrates the fresh test
  * database through V63, which also proves the migration applies cleanly.
  */
-class AttachmentPendingPresignStoreTest {
+public class AttachmentPendingPresignStoreTest {
 
     @Test
-    void reservationsCountTowardActiveQuotaAndFinalizeDeletesByUploadId() throws Exception {
+    public void reservationsCountTowardActiveQuotaAndFinalizeDeletesByUploadId() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("p01-presign-store")) {
             DataSource dataSource = testDatabase.dataSource();
             Flyway.configure()
@@ -72,7 +71,7 @@ class AttachmentPendingPresignStoreTest {
     }
 
     @Test
-    void retentionPurgeReturnsOnlyExpiredKeysAndReferenceGuardProtectsBoundRows() throws Exception {
+    public void retentionPurgeReturnsOnlyExpiredKeysAndReferenceGuardProtectsBoundRows() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("p01-presign-purge")) {
             DataSource dataSource = testDatabase.dataSource();
             Flyway.configure()

@@ -5,7 +5,6 @@ import static android.view.View.MeasureSpec.makeMeasureSpec;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -19,8 +18,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentPeopleBinding;
-import com.nexachat.feature.people.FriendsRepository.Action;
-import com.nexachat.feature.people.FriendsRepository.Person;
+import com.nexachat.feature.people.repository.FriendsRepository.Action;
+import com.nexachat.feature.people.repository.FriendsRepository.Person;
 import com.nexachat.feature.people.adapter.PeopleAdapter;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,7 +28,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.people.model.PeopleTab;
 /** Runtime layout checks for the polished Friends screen at normal and 200% type. */
 @RunWith(AndroidJUnit4.class)
 public final class PeoplePolishInstrumentedTest {

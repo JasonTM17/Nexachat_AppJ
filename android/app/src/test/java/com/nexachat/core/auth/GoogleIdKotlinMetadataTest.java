@@ -2,14 +2,10 @@ package com.nexachat.core.auth;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption;
-
 import org.junit.Test;
-
 import kotlin.KotlinVersion;
 import kotlin.Metadata;
-
 /**
  * Guards the googleid pin in {@code gradle/libs.versions.toml}.
  *

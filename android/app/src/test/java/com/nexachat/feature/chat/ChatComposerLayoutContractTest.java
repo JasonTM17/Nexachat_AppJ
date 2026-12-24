@@ -6,7 +6,6 @@ import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.nio.file.Path;
 import static org.junit.Assert.*;
-
 /** Structural checks for input growth and composer context in both orientations. */
 public final class ChatComposerLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -77,7 +76,7 @@ public final class ChatComposerLayoutContractTest {
         assertEquals("0dp", list.getAttributeNS(ANDROID, "layout_height"));
         assertEquals("1", list.getAttributeNS(ANDROID, "layout_weight"));
         String sheet = new String(java.nio.file.Files.readAllBytes(Path.of(
-                "src/main/java/com/nexachat/feature/feed/ShareToChatBottomSheet.java")),
+                "src/main/java/com/nexachat/feature/feed/ui/ShareToChatBottomSheet.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding(view)"));
         assertFalse(sheet.contains("applySheetInsets("));
@@ -86,7 +85,7 @@ public final class ChatComposerLayoutContractTest {
 
     @Test public void scheduleDraftHasNamedLongPressAndOverflowEntry() throws Exception {
         String composer = new String(java.nio.file.Files.readAllBytes(Path.of(
-                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
+                "src/main/java/com/nexachat/feature/chat/model/ChatComposer.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(composer.contains("TooltipCompat.setTooltipText"));
         assertTrue(composer.contains("ACTION_LONG_CLICK"));
@@ -95,7 +94,7 @@ public final class ChatComposerLayoutContractTest {
         assertTrue(composer.contains(
                 "if (binding == null || viewModel == null || viewModel.isEditing())"));
         String chat = new String(java.nio.file.Files.readAllBytes(Path.of(
-                "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
+                "src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(chat.contains("case SCHEDULE_DRAFT -> composer.scheduleDraft();"));
         assertTrue(chat.contains("viewModel != null && viewModel.isEditing()"));
@@ -135,7 +134,7 @@ public final class ChatComposerLayoutContractTest {
     @Test public void composerScheduleButtonUsesPureRulesAndOpensEditorWithoutSending()
             throws Exception {
         String composer = new String(java.nio.file.Files.readAllBytes(Path.of(
-                "src/main/java/com/nexachat/feature/chat/ChatComposer.java")),
+                "src/main/java/com/nexachat/feature/chat/model/ChatComposer.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue(composer.contains("ScheduleButtonRules.shouldShow("));
         assertTrue(composer.contains("binding.composerBar.scheduleButton.setOnClickListener"));

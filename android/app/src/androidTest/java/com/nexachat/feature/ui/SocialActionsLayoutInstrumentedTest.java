@@ -3,7 +3,6 @@ package com.nexachat.feature.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -22,7 +21,6 @@ import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 /** Exercise real Android text measurement at a narrow width with enlarged type. */
 @RunWith(AndroidJUnit4.class)
 public final class SocialActionsLayoutInstrumentedTest {

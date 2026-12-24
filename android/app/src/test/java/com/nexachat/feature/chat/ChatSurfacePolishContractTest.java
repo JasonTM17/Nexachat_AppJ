@@ -4,17 +4,14 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /**
  * Contracts for the chat-surface polish: stacked bubble corners, tonal
  * composer surfaces, the pinned banner hierarchy and the unread banner card.
@@ -157,7 +154,7 @@ public final class ChatSurfacePolishContractTest {
             assertTrue(findById(doc, "chatToolbarTrailingBarrier")
                     .getAttributeNS(APP, "constraint_referenced_ids").contains("chatStreakAction"));
         }
-        String chat = readSource("feature/chat/ChatFragment.java");
+        String chat = readSource("feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("chatStreakAction.setOnClickListener"));
         assertTrue(chat.contains("StreakReminderSheet.showForChat"));
     }
@@ -293,7 +290,7 @@ public final class ChatSurfacePolishContractTest {
 
     @Test
     public void toolbarTitleAndSubtitleEllipsizeAndWrapOnlyForLargeType() throws Exception {
-        String source = readSource("feature/chat/ChatFragment.java");
+        String source = readSource("feature/chat/ui/ChatFragment.java");
         int start = source.indexOf("private void applyChatTitleWrapping()");
         int end = source.indexOf("private void configureComposer()", start);
         assertTrue("toolbar wrapping hook must exist", start >= 0 && end > start);

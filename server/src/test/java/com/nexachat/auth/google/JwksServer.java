@@ -2,14 +2,12 @@ package com.nexachat.auth.google;
 
 import com.nimbusds.jose.jwk.RSAKey;
 import com.sun.net.httpserver.HttpServer;
-
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
 /**
  * A loopback JWKS endpoint for tests, mirroring Google's certificate path
  * ({@code /.well-known} is not used; the URI is injected as a property).

@@ -1,7 +1,6 @@
 package com.nexachat.feature.summary.adapter;
 
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.res.ContrastUnitTest;
 import java.io.File;
 import java.util.Map;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** WCAG contrast and touch target for jumpable summary citation chips. */
 public final class SummaryCitationChipContractTest {
 

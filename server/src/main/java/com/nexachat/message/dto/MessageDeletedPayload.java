@@ -1,10 +1,8 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Recall frame. {@code changeVersion} and {@code generation} are present for a
  * versioned tombstone so a client can apply it without treating the frame as

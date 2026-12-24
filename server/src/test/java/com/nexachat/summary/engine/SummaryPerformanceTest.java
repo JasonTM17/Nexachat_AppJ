@@ -1,21 +1,22 @@
 package com.nexachat.summary.engine;
 
 import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-class SummaryPerformanceTest {
+import com.nexachat.summary.engine.model.SummaryLanguage;
+import com.nexachat.summary.engine.model.SummaryMessage;
+import com.nexachat.summary.engine.model.SummaryWindow;
+import com.nexachat.summary.engine.service.LocalExtractiveSummaryProvider;
+public class SummaryPerformanceTest {
     private static final int MESSAGE_COUNT = 500;
     private static final int WARMUP_RUNS = 8;
     private static final int MEASURED_RUNS = 40;
     private static final long GENEROUS_CI_LIMIT_MILLIS = 1_500;
 
     @Test
-    void summarizesFiveHundredMessagesAndReportsMeasuredP95() {
+    public void summarizesFiveHundredMessagesAndReportsMeasuredP95() {
         LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
         SummaryWindow window = syntheticWindow();
         for (int i = 0; i < WARMUP_RUNS; i++) {

@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.List;
-
 /** DTOs for the E2EE device-registry and conversation-toggle endpoints. */
 public final class E2eeDeviceDtos {
 

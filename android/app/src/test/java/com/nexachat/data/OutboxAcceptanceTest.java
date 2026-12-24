@@ -5,14 +5,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.subjects.CompletableSubject;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CancellationException;
 import org.junit.Test;
-
+import com.nexachat.data.model.AttachmentSendTicket;
+import com.nexachat.data.sync.OutboxWriteQueue;
 public final class OutboxAcceptanceTest {
     @Test
     public void closingTheViewDoesNotLoseSubmittedWritesOrChangeTheirOrder() {

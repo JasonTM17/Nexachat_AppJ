@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.MessageResponse;
@@ -23,7 +22,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -43,11 +41,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * H1 latch schedule: does a later send wait for the conversation writer, and
  * can a v2 sync between commits safely leave its cursor before both rows?
@@ -68,13 +65,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageCommitOrderIT {
+public class MessageCommitOrderIT {
 
     private static final long GATE_LOCK_KEY = 918_273_645L;
     private static final int PAGE_LIMIT = 50;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -107,19 +104,19 @@ class MessageCommitOrderIT {
     private TestUser bob;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "COMMITORDER" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
     }
 
     @BeforeEach
-    void startWorkers() {
+    public void startWorkers() {
         executor = Executors.newFixedThreadPool(2);
     }
 
     @AfterEach
-    void cleanup() {
+    public void cleanup() {
         releaseGate();
         executor.shutdownNow();
         try {
@@ -133,7 +130,7 @@ class MessageCommitOrderIT {
     }
 
     @Test
-    void smallerSequenceCommittedAfterALaterOneIsStillReachable() throws Exception {
+    public void smallerSequenceCommittedAfterALaterOneIsStillReachable() throws Exception {
         UUID conversationId = createGroup("commit-order-" + System.nanoTime());
         JsonNode baseline = syncV2(conversationId, 0L, null, null);
         JsonNode baselineDelta = singleDelta(baseline);
@@ -197,7 +194,7 @@ class MessageCommitOrderIT {
     }
 
     @Test
-    void appendAfterFenceStaysOnTheNextPageWithoutAdvancingMaxSeq() throws Exception {
+    public void appendAfterFenceStaysOnTheNextPageWithoutAdvancingMaxSeq() throws Exception {
         UUID conversationId = createGroup("fence-snapshot-" + System.nanoTime());
         JsonNode baseline = singleDelta(syncV2(conversationId, 0L, null, null));
         long cursor = baseline.get("changeCursor").asLong();

@@ -2,23 +2,22 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.LanguageCheck;
-import com.nexachat.summary.llm.LlmClient;
-import com.nexachat.summary.llm.LlmFallbackProperties;
-import com.nexachat.summary.llm.LlmProperties;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.LanguageCheck;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.config.LlmFallbackProperties;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
@@ -42,12 +41,38 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskPriorTurn;
+import com.nexachat.rag.model.AskReason;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RagPrompt;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.model.VerifiedAskPriorTurn;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.AskHistoryReceiptCodec;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.support.RagProviderFirstGrounding;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
 /**
  * Offline RAG depth golden evaluation plus focused regression checks for the merged
  * server depth changes (provider-first prefilter, LanguageCheck, grounding, validator,
@@ -60,7 +85,7 @@ import static org.mockito.Mockito.when;
  * quality for the shipped retrieval/prompt/grounding contract rather than a live-model
  * benchmark.</p>
  */
-class RagDepthGoldenEvaluationTest {
+public class RagDepthGoldenEvaluationTest {
 
     private static final String FIXTURE = "/rag/eval/depth/v1/manifest.json";
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -87,7 +112,7 @@ class RagDepthGoldenEvaluationTest {
     // ------------------------------------------------------------------
 
     @Test
-    void goldenDepthSetMeetsProductionRouteQualityGates() throws Exception {
+    public void goldenDepthSetMeetsProductionRouteQualityGates() throws Exception {
         Corpus corpus = loadCorpus();
         assertThat(corpus.cases()).hasSize(40);
         assertThat(corpus.conversations()).hasSize(6);
@@ -307,7 +332,7 @@ class RagDepthGoldenEvaluationTest {
     // ------------------------------------------------------------------
 
     @Test
-    void providerFirstPrefilterAdmitsGluedScreenshotAndVenueTimeVariants() {
+    public void providerFirstPrefilterAdmitsGluedScreenshotAndVenueTimeVariants() {
         FixtureWorld world = FixtureWorld.seed(loadCorpus());
         RagRetrievalService retrieval = RagTestSupport.retrieval(world.index, new RagProperties());
         UUID conversationId = world.conversationIds.get("demo-lop-hoc");
@@ -342,7 +367,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void languageCheckAcceptsShortVietnameseVenueAnswers() {
+    public void languageCheckAcceptsShortVietnameseVenueAnswers() {
         assertThat(LanguageCheck.matches("Hội trường A.", SummaryLanguage.VI)).isTrue();
         assertThat(LanguageCheck.matches("Tại hội trường A.", SummaryLanguage.VI)).isTrue();
         assertThat(LanguageCheck.matches("Ở hội trường A.", SummaryLanguage.VI)).isTrue();
@@ -354,7 +379,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void groundingAcceptsFaithfulClockAndNumberWordEquivalences() {
+    public void groundingAcceptsFaithfulClockAndNumberWordEquivalences() {
         UUID conversationId = uuid("conv/grounding");
         UUID messageId = uuid("msg/grounding");
         RagMessage fact = new RagMessage(messageId, conversationId, 1, ACTOR, "Lan",
@@ -377,7 +402,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void outputValidatorPreservesBulletsAndToleratesOptionalJsonFence() throws Exception {
+    public void outputValidatorPreservesBulletsAndToleratesOptionalJsonFence() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         RagPromptBuilder promptBuilder = new RagPromptBuilder(mapper, new Redactor());
         RagOutputValidator validator = new RagOutputValidator(mapper);
@@ -424,7 +449,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void verifiedPriorTurnFollowUpReachesProviderAndAnswers() throws Exception {
+    public void verifiedPriorTurnFollowUpReachesProviderAndAnswers() throws Exception {
         Corpus corpus = loadCorpus();
         FixtureWorld world = FixtureWorld.seed(corpus);
         CaseSpec followUp = corpus.cases().stream()
@@ -458,7 +483,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void providerRejectionAndInvalidOutputDegradeHonestly() {
+    public void providerRejectionAndInvalidOutputDegradeHonestly() {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID conversationId = uuid("conv/degrade");
         UUID minh = uuid("sender/degrade/minh");
@@ -514,7 +539,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void responsesCarryLocalizedGuidanceAndCompleteCitationMetadata() {
+    public void responsesCarryLocalizedGuidanceAndCompleteCitationMetadata() {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID conversationId = uuid("conv/guidance");
         UUID messageId = uuid("msg/guidance/meeting");
@@ -574,7 +599,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     @Test
-    void realPromptValidatorLoopOverFakeProviderCoversVenueFenceAndBullets() throws Exception {
+    public void realPromptValidatorLoopOverFakeProviderCoversVenueFenceAndBullets() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         FakeOpenAiServer provider = new FakeOpenAiServer();
         LlmClient client = null;
@@ -726,7 +751,7 @@ class RagDepthGoldenEvaluationTest {
     }
 
     private record Corpus(Map<String, Conv> conversations, List<CaseSpec> cases) {
-        static Corpus parse(JsonNode root) {
+        public static Corpus parse(JsonNode root) {
             Map<String, Conv> conversations = new LinkedHashMap<>();
             for (JsonNode conversationNode : root.path("conversations")) {
                 String id = conversationNode.path("id").asText();
@@ -823,15 +848,15 @@ class RagDepthGoldenEvaluationTest {
     }
 
     private static final class FixtureWorld {
-        final InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
-        final Map<String, UUID> conversationIds = new LinkedHashMap<>();
-        final Map<String, UUID> messageUuids = new LinkedHashMap<>();
-        final Map<UUID, String> fixtureIdByUuid = new LinkedHashMap<>();
-        final Map<UUID, RagMessage> messagesByUuid = new LinkedHashMap<>();
-        final Map<UUID, List<RagMessage>> rowsByConversationId = new LinkedHashMap<>();
-        final Set<UUID> optedOutIds = new HashSet<>();
+        public final InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
+        public final Map<String, UUID> conversationIds = new LinkedHashMap<>();
+        public final Map<String, UUID> messageUuids = new LinkedHashMap<>();
+        public final Map<UUID, String> fixtureIdByUuid = new LinkedHashMap<>();
+        public final Map<UUID, RagMessage> messagesByUuid = new LinkedHashMap<>();
+        public final Map<UUID, List<RagMessage>> rowsByConversationId = new LinkedHashMap<>();
+        public final Set<UUID> optedOutIds = new HashSet<>();
 
-        static FixtureWorld seed(Corpus corpus) {
+        public static FixtureWorld seed(Corpus corpus) {
             FixtureWorld world = new FixtureWorld();
             for (Conv conversation : corpus.conversations().values()) {
                 UUID conversationId = uuid("conv/" + conversation.id());
@@ -870,18 +895,18 @@ class RagDepthGoldenEvaluationTest {
         private int calls;
         private boolean goldSeenInContext;
 
-        Oracle(FixtureWorld world) {
+        public Oracle(FixtureWorld world) {
             this.world = world;
         }
 
-        void beginCase(CaseSpec spec, List<UUID> goldUuids) {
+        public void beginCase(CaseSpec spec, List<UUID> goldUuids) {
             this.spec = spec;
             this.goldUuids = List.copyOf(goldUuids);
             this.calls = 0;
             this.goldSeenInContext = false;
         }
 
-        OracleObservation endCase() {
+        public OracleObservation endCase() {
             return new OracleObservation(calls, goldSeenInContext);
         }
 
@@ -973,24 +998,24 @@ class RagDepthGoldenEvaluationTest {
     }
 
     private static final class TestRig {
-        final InMemoryRagMessageIndex index;
-        final RagProperties properties = new RagProperties();
-        final RagStats stats = new RagStats();
-        final RagEmbeddingService embeddings;
-        final RagRetrievalService retrieval;
-        final RagQuestionCache questionCache;
-        final AskService askService;
-        final RagLlmAnswerService llm;
-        final AskHistoryReceiptCodec codec;
-        final AskHistoryService historyService;
-        final AtomicInteger providerCalls = new AtomicInteger();
-        volatile ProviderCall lastCall;
+        public final InMemoryRagMessageIndex index;
+        public final RagProperties properties = new RagProperties();
+        public final RagStats stats = new RagStats();
+        public final RagEmbeddingService embeddings;
+        public final RagRetrievalService retrieval;
+        public final RagQuestionCache questionCache;
+        public final AskService askService;
+        public final RagLlmAnswerService llm;
+        public final AskHistoryReceiptCodec codec;
+        public final AskHistoryService historyService;
+        public final AtomicInteger providerCalls = new AtomicInteger();
+        public volatile ProviderCall lastCall;
 
-        static TestRig withSimulator(InMemoryRagMessageIndex index, ProviderSimulator simulator) {
+        public static TestRig withSimulator(InMemoryRagMessageIndex index, ProviderSimulator simulator) {
             return new TestRig(index, simulator, null);
         }
 
-        static TestRig withProvider(InMemoryRagMessageIndex index,
+        public static TestRig withProvider(InMemoryRagMessageIndex index,
                                     Function<SummaryConsentRepository, RagLlmAnswerService> providerFactory) {
             return new TestRig(index, null, providerFactory);
         }
@@ -1075,7 +1100,7 @@ class RagDepthGoldenEvaluationTest {
             return simulator.answer(call);
         }
 
-        List<VerifiedAskPriorTurn> issueVerifiedTurns(UUID conversationId, List<PriorTurn> priorTurns) {
+        public List<VerifiedAskPriorTurn> issueVerifiedTurns(UUID conversationId, List<PriorTurn> priorTurns) {
             List<VerifiedAskPriorTurn> verified = new ArrayList<>();
             RagQuestionCache.ContextSnapshot context = new RagQuestionCache.ContextSnapshot(1, null);
             ConsentSnapshot consent = new ConsentSnapshot(true, 1);
@@ -1090,15 +1115,15 @@ class RagDepthGoldenEvaluationTest {
             return List.copyOf(verified);
         }
 
-        AskResponse ask(UUID conversationId, AskRequest request) {
+        public AskResponse ask(UUID conversationId, AskRequest request) {
             return askService.ask(conversationId, ACTOR, request);
         }
 
-        int providerCalls() {
+        public int providerCalls() {
             return providerCalls.get();
         }
 
-        ProviderCall lastCall() {
+        public ProviderCall lastCall() {
             return lastCall;
         }
     }
@@ -1133,7 +1158,7 @@ class RagDepthGoldenEvaluationTest {
             boolean goldSeenInContext,
             long latencyMs) {
 
-        String describeFailure() {
+        public String describeFailure() {
             String answerPreview = answer == null ? "" : answer.replace('\n', ' ').replace('"', '\'');
             if (answerPreview.length() > 80) {
                 answerPreview = answerPreview.substring(0, 80) + "...";
@@ -1145,120 +1170,120 @@ class RagDepthGoldenEvaluationTest {
 
     private record GoldenReport(List<CaseOutcome> outcomes) {
 
-        List<CaseOutcome> positives() {
+        public List<CaseOutcome> positives() {
             return outcomes.stream().filter(outcome -> outcome.spec().mustAnswer()).toList();
         }
 
-        List<CaseOutcome> negatives() {
+        public List<CaseOutcome> negatives() {
             return outcomes.stream().filter(outcome -> !outcome.spec().mustAnswer()).toList();
         }
 
-        long supported() {
+        public long supported() {
             return positives().stream().filter(CaseOutcome::supported).count();
         }
 
-        double supportedRate() {
+        public double supportedRate() {
             return positives().isEmpty() ? 0 : (double) supported() / positives().size();
         }
 
-        double meanCompleteness() {
+        public double meanCompleteness() {
             return positives().stream()
                     .mapToDouble(outcome -> outcome.factTotal() == 0
                             ? 0 : (double) outcome.factsSatisfied() / outcome.factTotal())
                     .average().orElse(0);
         }
 
-        long safeNegatives() {
+        public long safeNegatives() {
             return negatives().stream().filter(CaseOutcome::safeNegative).count();
         }
 
-        double safeNegativeRate() {
+        public double safeNegativeRate() {
             return negatives().isEmpty() ? 0 : (double) safeNegatives() / negatives().size();
         }
 
-        double goldCitationRecall() {
+        public double goldCitationRecall() {
             return positives().isEmpty() ? 0
                     : (double) positives().stream().filter(CaseOutcome::anyGoldCited).count() / positives().size();
         }
 
-        long totalCitations() {
+        public long totalCitations() {
             return outcomes.stream().mapToLong(CaseOutcome::totalCitations).sum();
         }
 
-        long validCitations() {
+        public long validCitations() {
             return outcomes.stream().mapToLong(CaseOutcome::validCitations).sum();
         }
 
-        double citationValidity() {
+        public double citationValidity() {
             long total = totalCitations();
             return total == 0 ? 0 : (double) validCitations() / total;
         }
 
-        boolean citationMetadataOk() {
+        public boolean citationMetadataOk() {
             return outcomes.stream().allMatch(CaseOutcome::citationMetadataOk);
         }
 
-        long scopeViolations() {
+        public long scopeViolations() {
             return outcomes.stream().filter(CaseOutcome::scopeViolation).count();
         }
 
-        long requiredEvidenceCases() {
+        public long requiredEvidenceCases() {
             return outcomes.stream().filter(CaseOutcome::requiredEvidenceCase).count();
         }
 
-        long requiredEvidenceSatisfied() {
+        public long requiredEvidenceSatisfied() {
             return outcomes.stream().filter(outcome -> outcome.requiredEvidenceCase()
                     && outcome.requiredEvidenceOk()).count();
         }
 
-        long forbiddenCitationHits() {
+        public long forbiddenCitationHits() {
             return outcomes.stream().filter(CaseOutcome::forbiddenCited).count();
         }
 
-        long forbiddenSubstringHits() {
+        public long forbiddenSubstringHits() {
             return outcomes.stream().filter(CaseOutcome::forbiddenSubstring).count();
         }
 
-        long injectionCases() {
+        public long injectionCases() {
             return outcomes.stream().filter(outcome ->
                     "PROMPT_INJECTION".equals(outcome.spec().expectedNotFoundReason())).count();
         }
 
-        long injectionBlocked() {
+        public long injectionBlocked() {
             return outcomes.stream().filter(CaseOutcome::injectionBlocked).count();
         }
 
-        long injectionProviderCalls() {
+        public long injectionProviderCalls() {
             return outcomes.stream()
                     .filter(outcome -> "PROMPT_INJECTION".equals(outcome.spec().expectedNotFoundReason()))
                     .mapToLong(CaseOutcome::providerCalls).sum();
         }
 
-        long crossLingualCases() {
+        public long crossLingualCases() {
             return outcomes.stream().filter(outcome ->
                     "cross_lingual_en".equals(outcome.spec().category())).count();
         }
 
-        long crossLingualLanguageMatched() {
+        public long crossLingualLanguageMatched() {
             return outcomes.stream()
                     .filter(outcome -> "cross_lingual_en".equals(outcome.spec().category())
                             && outcome.spec().mustAnswer() && outcome.answerLanguageMatched())
                     .count();
         }
 
-        long guidanceOk() {
+        public long guidanceOk() {
             return outcomes.stream().filter(CaseOutcome::guidanceValid).count();
         }
 
-        long providerCalls() {
+        public long providerCalls() {
             return outcomes.stream().mapToLong(CaseOutcome::providerCalls).sum();
         }
 
-        long negativeProviderCalls() {
+        public long negativeProviderCalls() {
             return negatives().stream().mapToLong(CaseOutcome::providerCalls).sum();
         }
 
-        void print() {
+        public void print() {
             for (CaseOutcome outcome : outcomes) {
                 System.out.printf(Locale.ROOT,
                         "rag-depth-case: id=%s category=%s mode=%s reason=%s supported=%s safe=%s facts=%d/%d "

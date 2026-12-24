@@ -3,10 +3,8 @@ package com.nexachat.core.media;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.network.dto.AttachmentDto;
 import org.junit.Test;
-
 public final class AttachmentBlurHashRegistryTest {
 
     private static final String HASH = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";

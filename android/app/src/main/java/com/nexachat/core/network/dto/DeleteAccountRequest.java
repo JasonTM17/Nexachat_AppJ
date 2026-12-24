@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** DELETE /users/me body — password or email OTP confirmation. */
 public final class DeleteAccountRequest {
     @Nullable private final String password;

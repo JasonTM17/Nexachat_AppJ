@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -21,7 +20,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -31,11 +29,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * B1 convergence oracle for the delta-sync mutation feed.
  *
@@ -56,13 +53,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SyncMutationPagingIT {
+public class SyncMutationPagingIT {
 
     private static final int PAGE_LIMIT = 50;
     private static final int MAX_DRAIN_PAGES = 8;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -81,7 +78,7 @@ class SyncMutationPagingIT {
     @Autowired
     private MessageService messageService;
     @Autowired
-    private com.nexachat.auth.RateLimitService rateLimitService;
+    private com.nexachat.auth.service.RateLimitService rateLimitService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
@@ -99,42 +96,42 @@ class SyncMutationPagingIT {
     private TestUser bob;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "SYNCMUT" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
     }
 
     @BeforeEach
-    void resetRateLimitsBetweenCases() {
+    public void resetRateLimitsBetweenCases() {
         rateLimitService.reset();
     }
 
     @Test
-    void zeroMutationsReachEveryFinalState() throws Exception {
+    public void zeroMutationsReachEveryFinalState() throws Exception {
         assertMutationsConverge(0, MutationKind.EDIT, false);
         assertMutationsConverge(0, MutationKind.RECALL, false);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 49, 50, 51, 60, 101})
-    void editsBehindTheClientCursorReachEveryFinalState(int editCount) throws Exception {
+    public void editsBehindTheClientCursorReachEveryFinalState(int editCount) throws Exception {
         assertMutationsConverge(editCount, MutationKind.EDIT, false);
     }
 
     @ParameterizedTest
     @ValueSource(ints = {1, 49, 50, 51, 60, 101})
-    void recallsBehindTheClientCursorReachEveryFinalState(int recallCount) throws Exception {
+    public void recallsBehindTheClientCursorReachEveryFinalState(int recallCount) throws Exception {
         assertMutationsConverge(recallCount, MutationKind.RECALL, false);
     }
 
     @Test
-    void equalTimestampEditsReachEveryFinalState() throws Exception {
+    public void equalTimestampEditsReachEveryFinalState() throws Exception {
         assertMutationsConverge(60, MutationKind.EDIT, true);
     }
 
     @Test
-    void equalTimestampRecallsReachEveryFinalState() throws Exception {
+    public void equalTimestampRecallsReachEveryFinalState() throws Exception {
         assertMutationsConverge(60, MutationKind.RECALL, true);
     }
 

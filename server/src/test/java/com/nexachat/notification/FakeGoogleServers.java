@@ -3,7 +3,6 @@ package com.nexachat.notification;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -17,14 +16,13 @@ import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-
 /**
  * Local fake of the Google OAuth2 token endpoint and the FCM v1 send endpoint.
  * Generates a throw-away RSA key in memory; no key material is written to disk.
  */
-final class FakeGoogleServers implements AutoCloseable {
+public final class FakeGoogleServers implements AutoCloseable {
 
-    record FcmRequest(String authorization, String contentType, String body) {
+    public record FcmRequest(String authorization, String contentType, String body) {
     }
 
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -52,7 +50,7 @@ final class FakeGoogleServers implements AutoCloseable {
     private volatile int fcmStatus = 200;
     private volatile String fcmResponseBody = "{\"name\":\"projects/test-project/messages/1\"}";
 
-    FakeGoogleServers() {
+    public FakeGoogleServers() {
         try {
             KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
             generator.initialize(2048);
@@ -70,24 +68,24 @@ final class FakeGoogleServers implements AutoCloseable {
         }
     }
 
-    String tokenUrl() {
+    public String tokenUrl() {
         return "http://127.0.0.1:" + tokenServer.getAddress().getPort() + "/token";
     }
 
-    String fcmUrl() {
+    public String fcmUrl() {
         return "http://127.0.0.1:" + fcmServer.getAddress().getPort()
                 + "/v1/projects/test-project/messages:send";
     }
 
-    PublicKey publicKey() {
+    public PublicKey publicKey() {
         return keyPair.getPublic();
     }
 
-    String serviceAccountJson() {
+    public String serviceAccountJson() {
         return serviceAccountJson(tokenUrl());
     }
 
-    String serviceAccountJson(String tokenUri) {
+    public String serviceAccountJson(String tokenUri) {
         String pem = "-----"
                 + "BEGIN "
                 + "PRIVATE "
@@ -109,69 +107,69 @@ final class FakeGoogleServers implements AutoCloseable {
                 + "\"private_key\":\"" + pem.replace("\n", "\\n") + "\"}";
     }
 
-    void setExpiresInSeconds(long seconds) {
+    public void setExpiresInSeconds(long seconds) {
         this.expiresInSeconds = seconds;
     }
 
-    void setTokenStatus(int status) {
+    public void setTokenStatus(int status) {
         this.tokenStatus = status;
     }
 
-    void setTokenErrorBody(String body) {
+    public void setTokenErrorBody(String body) {
         this.tokenErrorBody = body;
     }
 
-    void setTokenSuccessBody(String body) {
+    public void setTokenSuccessBody(String body) {
         this.tokenSuccessBody = body;
     }
 
-    void setTokenDelayMillis(long millis) {
+    public void setTokenDelayMillis(long millis) {
         this.tokenDelayMillis = millis;
     }
 
-    void setFcmStatus(int status) {
+    public void setFcmStatus(int status) {
         this.fcmStatus = status;
     }
 
-    void setFcmResponseBody(String body) {
+    public void setFcmResponseBody(String body) {
         this.fcmResponseBody = body;
     }
 
-    void setUnauthorizedResponses(int count) {
+    public void setUnauthorizedResponses(int count) {
         this.unauthorizedResponsesLeft.set(count);
     }
 
-    void setServerErrorResponses(int count) {
+    public void setServerErrorResponses(int count) {
         this.serverErrorStatus = 500;
         this.serverErrorResponsesLeft.set(count);
     }
 
-    void setUnavailableResponses(int count) {
+    public void setUnavailableResponses(int count) {
         this.serverErrorStatus = 503;
         this.serverErrorResponsesLeft.set(count);
     }
 
-    void setQuotaResponses(int count) {
+    public void setQuotaResponses(int count) {
         this.quotaResponsesLeft.set(count);
     }
 
-    void setFcmRetryAfter(String value) {
+    public void setFcmRetryAfter(String value) {
         this.fcmRetryAfter = value;
     }
 
-    List<String> tokenRequestBodies() {
+    public List<String> tokenRequestBodies() {
         return List.copyOf(tokenRequestBodies);
     }
 
-    List<String> tokenRequestContentTypes() {
+    public List<String> tokenRequestContentTypes() {
         return List.copyOf(tokenRequestContentTypes);
     }
 
-    List<String> tokenAssertions() {
+    public List<String> tokenAssertions() {
         return List.copyOf(tokenAssertions);
     }
 
-    List<FcmRequest> fcmRequests() {
+    public List<FcmRequest> fcmRequests() {
         return List.copyOf(fcmRequests);
     }
 

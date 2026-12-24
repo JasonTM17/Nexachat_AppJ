@@ -2,10 +2,10 @@ package com.nexachat.testutil;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;

@@ -3,10 +3,17 @@ package com.nexachat.invite;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.*;
+import com.nexachat.conversation.controller.*;
+import com.nexachat.conversation.entity.*;
+import com.nexachat.conversation.event.*;
+import com.nexachat.conversation.listener.*;
+import com.nexachat.conversation.repository.*;
+import com.nexachat.conversation.service.*;
+import com.nexachat.conversation.support.*;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
 import com.nexachat.invite.dto.JoinRequestResponse;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -21,42 +28,43 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.doAnswer;
-
+import com.nexachat.invite.entity.GroupJoinRequest;
+import com.nexachat.invite.repository.GroupInviteLinkRepository;
+import com.nexachat.invite.repository.GroupJoinRequestRepository;
+import com.nexachat.invite.service.InviteService;
 @Testcontainers
 @SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=4")
 @ActiveProfiles("it")
-class InviteReviewRaceIT {
+public class InviteReviewRaceIT {
     @Container
-    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
+    public static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
             .withImagePullPolicy(image -> false);
 
     @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
+    public static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
     }
 
-    @Autowired UserRepository users;
-    @Autowired ConversationRepository conversations;
-    @Autowired ConversationMemberRepository members;
-    @MockitoSpyBean GroupJoinRequestRepository requests;
-    @Autowired InviteService invites;
-    @Autowired GroupInviteLinkRepository links;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired PlatformTransactionManager transactions;
+    @Autowired public UserRepository users;
+    @Autowired public ConversationRepository conversations;
+    @Autowired public ConversationMemberRepository members;
+    @MockitoSpyBean public GroupJoinRequestRepository requests;
+    @Autowired public InviteService invites;
+    @Autowired public GroupInviteLinkRepository links;
+    @Autowired public JdbcTemplate jdbc;
+    @Autowired public PlatformTransactionManager transactions;
 
     @ParameterizedTest
     @CsvSource({"approve,reject", "reject,approve", "approve,approve", "reject,reject"})
-    void cachedPendingRequestCannotOverwriteWinningDecision(String winner, String loser) throws Exception {
+    public void cachedPendingRequestCannotOverwriteWinningDecision(String winner, String loser) throws Exception {
         User first = users.saveAndFlush(User.createGoogleOnly("First admin", email(), Instant.now()));
         User second = users.saveAndFlush(User.createGoogleOnly("Second admin", email(), Instant.now()));
         User joining = users.saveAndFlush(User.createGoogleOnly("Joining user", email(), Instant.now()));

@@ -3,13 +3,11 @@ package com.nexachat.feature.invite;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /** Guards friend-invite and forwarded-message chat navigation against repeat taps. */
 public final class ChatAndInviteDoubleTapRegressionTest {
 
@@ -27,7 +25,7 @@ public final class ChatAndInviteDoubleTapRegressionTest {
 
     @Test
     public void chatOpenConversationBlocksDuplicateChatPushOnDoubleTap() throws Exception {
-        String source = readMain("com/nexachat/feature/chat/ChatFragment.java");
+        String source = readMain("com/nexachat/feature/chat/ui/ChatFragment.java");
         int start = source.indexOf("private void openConversation(String id) {");
         assertTrue(start > 0);
         int end = source.indexOf("private NavController safeNavController()", start);
@@ -52,7 +50,7 @@ public final class ChatAndInviteDoubleTapRegressionTest {
 
     @Test
     public void inviteJoinBackOpenChatAndSignInGuardRepeatTapsAndBusyState() throws Exception {
-        String source = readMain("com/nexachat/feature/invite/InviteJoinFragment.java");
+        String source = readMain("com/nexachat/feature/invite/ui/InviteJoinFragment.java");
 
         int backStart = source.indexOf("private void navigateBackOrInbox() {");
         int backEnd = source.indexOf("private void render(", backStart);

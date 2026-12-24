@@ -5,7 +5,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.graphics.Bitmap;
 import android.widget.ImageView;
 import java.util.ArrayDeque;
@@ -14,7 +13,6 @@ import java.util.function.Supplier;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 public final class VideoThumbnailLoaderSessionTest {
     private static final String URL = "https://example.test/video.mp4";
     private final Deque<Runnable> worker = new ArrayDeque<>();

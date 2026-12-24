@@ -1,14 +1,14 @@
 package com.nexachat.summary;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +31,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import javax.sql.DataSource;
@@ -45,11 +44,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -61,14 +58,30 @@ import static org.mockito.Mockito.doCallRealMethod;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.summary.model.ProviderResult;
+import com.nexachat.summary.model.SummaryContent;
+import com.nexachat.summary.model.SummaryExecution;
+import com.nexachat.summary.model.SummaryItem;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryParticipant;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.model.SummaryWindow;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.service.PreparedSummaryProvider;
+import com.nexachat.summary.service.SummaryProvider;
+import com.nexachat.summary.service.SummaryProviderSelector;
+import com.nexachat.summary.service.SummaryResponseWriter;
+import com.nexachat.summary.service.SummaryService;
 /** Real controller/database response boundary, with a synthetic provider and no network AI. */
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class SummaryResponseBoundaryApiIT {
+public class SummaryResponseBoundaryApiIT {
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -98,7 +111,7 @@ class SummaryResponseBoundaryApiIT {
     private Runnable beforeProviderReturns = () -> {};
 
     @BeforeEach
-    void fixture() {
+    public void fixture() {
         caller = users.save(User.create(ItPhoneRanges.nextPhone(SummaryResponseBoundaryApiIT.class),
                 "x".repeat(60), "Boundary caller"));
         peer = users.save(User.create(ItPhoneRanges.nextPhone(SummaryResponseBoundaryApiIT.class),
@@ -137,7 +150,7 @@ class SummaryResponseBoundaryApiIT {
     }
 
     @AfterEach
-    void cleanFixture() {
+    public void cleanFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -150,7 +163,7 @@ class SummaryResponseBoundaryApiIT {
 
     @ParameterizedTest
     @MethodSource("boundaryCases")
-    void mutationAfterServiceReturnSuppressesHttpJson(Mode mode, Mutation mutation) throws Exception {
+    public void mutationAfterServiceReturnSuppressesHttpJson(Mode mode, Mutation mutation) throws Exception {
         if (mode == Mode.CACHED) {
             postSummary(false).andExpect(status().isOk()).andExpect(jsonPath("$.cached").value(false));
         }
@@ -181,14 +194,14 @@ class SummaryResponseBoundaryApiIT {
         assertThat(result.getResponse().getContentAsString()).doesNotContain("alpha-bravo");
     }
 
-    static Stream<Arguments> boundaryCases() {
+    public static Stream<Arguments> boundaryCases() {
         return Stream.of(Mode.values()).flatMap(mode -> Stream.of(Mutation.values())
                 .map(mutation -> Arguments.of(mode, mutation)));
     }
 
     @ParameterizedTest
     @EnumSource(Lane.class)
-    void unchangedJsonShapeAndLocalReplayRemainCompatible(Lane lane) throws Exception {
+    public void unchangedJsonShapeAndLocalReplayRemainCompatible(Lane lane) throws Exception {
         if (lane == Lane.LOCAL) {
             doCallRealMethod().when(providerSelector).prepare(anyBoolean(), any(), anyBoolean(), any());
         }
@@ -213,7 +226,7 @@ class SummaryResponseBoundaryApiIT {
 
     @ParameterizedTest
     @MethodSource("sourceBoundaryCases")
-    void cachedResponseChecksOriginalSourcesAtFinalBoundary(Lane lane, SourceChange change) throws Exception {
+    public void cachedResponseChecksOriginalSourcesAtFinalBoundary(Lane lane, SourceChange change) throws Exception {
         assertThat(summary(lane).response().cached()).isFalse();
         SummaryExecution cached = summary(lane);
         assertThat(cached.response().cached()).isTrue();
@@ -267,7 +280,7 @@ class SummaryResponseBoundaryApiIT {
     }
 
     @Test
-    void sourceRecalledDuringGenerationPreventsCacheWrite() {
+    public void sourceRecalledDuringGenerationPreventsCacheWrite() {
         beforeProviderReturns = this::recallSource;
         assertThatThrownBy(() -> summary(Lane.LLM)).isInstanceOfSatisfying(ApiException.class,
                 failure -> assertThat(failure.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN));
@@ -275,7 +288,7 @@ class SummaryResponseBoundaryApiIT {
                 Integer.class, conversationId)).isZero();
     }
 
-    static Stream<Arguments> sourceBoundaryCases() {
+    public static Stream<Arguments> sourceBoundaryCases() {
         return Stream.of(Lane.values()).flatMap(lane -> Stream.of(SourceChange.values())
                 .map(change -> Arguments.of(lane, change)));
     }
@@ -292,7 +305,7 @@ class SummaryResponseBoundaryApiIT {
 
     @ParameterizedTest
     @EnumSource(value = Mutation.class, names = {"REVOKE", "OPT_OUT"})
-    void serializationHoldsBothAuthorizationLocksUntilJsonExists(Mutation mutation) throws Exception {
+    public void serializationHoldsBothAuthorizationLocksUntilJsonExists(Mutation mutation) throws Exception {
         SummaryExecution execution = summaryService.summarizeForResponse(conversationId, caller.getId(), request());
         ExecutorService executor = Executors.newSingleThreadExecutor();
         AtomicReference<Future<?>> mutationTask = new AtomicReference<>();
@@ -350,7 +363,7 @@ class SummaryResponseBoundaryApiIT {
     }
 
     @Test
-    void blockedHttpWriteReleasesDatabaseLeaseAndBothMutationLocks() throws Exception {
+    public void blockedHttpWriteReleasesDatabaseLeaseAndBothMutationLocks() throws Exception {
         SummaryExecution execution = summaryService.summarizeForResponse(conversationId, caller.getId(), request());
         AtomicReference<Connection> writerLease = new AtomicReference<>();
         doAnswer(invocation -> {
@@ -432,8 +445,8 @@ class SummaryResponseBoundaryApiIT {
                         "scope", "LAST_N", "limit", 5, "language", "EN", "refresh", refresh))));
     }
 
-    enum Mode { FRESH, CACHED, REFRESH }
-    enum Mutation { REVOKE, REGRANT, OPT_OUT }
-    enum Lane { LLM, LOCAL }
-    enum SourceChange { RECALL, EDIT, SUPPRESS, EXPIRY, ADMISSION, E2EE, UNRELATED_INSERT }
+    public enum Mode { FRESH, CACHED, REFRESH }
+    public enum Mutation { REVOKE, REGRANT, OPT_OUT }
+    public enum Lane { LLM, LOCAL }
+    public enum SourceChange { RECALL, EDIT, SUPPRESS, EXPIRY, ADMISSION, E2EE, UNRELATED_INSERT }
 }

@@ -3,7 +3,6 @@ package com.nexachat.feature.inbox;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.view.View;
 import android.widget.TextView;
 import androidx.navigation.fragment.NavHostFragment;
@@ -12,12 +11,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import java.lang.reflect.Method;
 import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.inbox.model.InboxFilter;
+import com.nexachat.feature.inbox.ui.InboxFragment;
+import com.nexachat.feature.inbox.viewmodel.InboxUiState;
 @RunWith(AndroidJUnit4.class)
 public final class InboxRefreshRecoveryInstrumentedTest {
     @Test

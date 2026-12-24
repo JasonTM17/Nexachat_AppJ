@@ -2,13 +2,10 @@ package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
-
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Credential-endpoint rate limiting must hold on three layers: per source
  * address, per claimed credential, and one shared budget per ACCOUNT. A
@@ -17,14 +14,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * source address, and an unknown identifier keeps the uniform per-credential
  * contract (never the account-specific lockout code).
  */
-class AuthRateLimitIT extends SecurityITBase {
+public class AuthRateLimitIT extends SecurityITBase {
 
     private static final String PHONE = ItPhoneRanges.nextPhone(AuthRateLimitIT.class);
 
     private static final String WRONG_PASSWORD = "wrongpass9";
 
     @Test
-    void loginIsLockedPerAccountEvenWhenTheClientIpChanges() throws Exception {
+    public void loginIsLockedPerAccountEvenWhenTheClientIpChanges() throws Exception {
         register(PHONE);
 
         // The shared account budget holds 10 failures per 15 minutes; each
@@ -46,7 +43,7 @@ class AuthRateLimitIT extends SecurityITBase {
     }
 
     @Test
-    void loginIsStillLimitedPerIp() throws Exception {
+    public void loginIsStillLimitedPerIp() throws Exception {
         register(PHONE);
 
         for (int attempt = 0; attempt < 10; attempt++) {
@@ -62,7 +59,7 @@ class AuthRateLimitIT extends SecurityITBase {
     }
 
     @Test
-    void loginWithAnUnknownPhoneKeepsTheUniformPerCredentialBudget() throws Exception {
+    public void loginWithAnUnknownPhoneKeepsTheUniformPerCredentialBudget() throws Exception {
         String unknown = ItPhoneRanges.nextPhone(AuthRateLimitIT.class);
 
         // No account row resolves, so only the per-claimed-credential budget
@@ -81,7 +78,7 @@ class AuthRateLimitIT extends SecurityITBase {
     }
 
     @Test
-    void aSuccessfulLoginRestoresTheAccountBudget() throws Exception {
+    public void aSuccessfulLoginRestoresTheAccountBudget() throws Exception {
         register(PHONE);
 
         // Nine failures leave one charge in the account budget.
@@ -110,7 +107,7 @@ class AuthRateLimitIT extends SecurityITBase {
     }
 
     @Test
-    void distinctPhonesAreNotBlockedByThePerPhoneLimit() throws Exception {
+    public void distinctPhonesAreNotBlockedByThePerPhoneLimit() throws Exception {
         for (int attempt = 0; attempt < 25; attempt++) {
             String phone = ItPhoneRanges.nextPhone(AuthRateLimitIT.class);
             postJson("/api/v1/auth/login", Map.of("phone", phone, "password", WRONG_PASSWORD),

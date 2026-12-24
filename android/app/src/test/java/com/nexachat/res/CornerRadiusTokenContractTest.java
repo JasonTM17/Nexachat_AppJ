@@ -1,7 +1,6 @@
 package com.nexachat.res;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,7 +14,6 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 /**
  * Corner-radius token contract: no drawable or layout under {@code res/} may
  * hard-code a corner radius. Every corner-radius attribute ({@code radius} and

@@ -11,7 +11,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.nio.charset.StandardCharsets;
-
 /** Bounded, authoritative observer scope for Firebase presence and typing. */
 public final class EphemeralScope {
     public static final int MAX_LEASED_CONVERSATIONS = 30;

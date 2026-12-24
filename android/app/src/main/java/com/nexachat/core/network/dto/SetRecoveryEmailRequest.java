@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** PUT /api/v1/users/me/email. Google credentials are single-use. */
 public final class SetRecoveryEmailRequest {
     @NonNull private final String email;

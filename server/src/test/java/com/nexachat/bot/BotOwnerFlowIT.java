@@ -1,9 +1,11 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.service.BotTokenService;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.auth.AccessTokenValidityCache;
+import com.nexachat.auth.support.AccessTokenValidityCache;
 import com.nexachat.bot.dto.BotOwnerDtos;
-import com.nexachat.ws.StompAuthChannelInterceptor;
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;

@@ -4,24 +4,21 @@ import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * B-M3 end-to-end: deleting an account through {@code DELETE /api/v1/users/me}
  * must scrub {@code users.bio} and remove the account's
  * {@code activity_notifications} and {@code user_notices} rows — not just the
  * rows the earlier scrub already covered.
  */
-class AccountDeletionScrubIT extends SecurityITBase {
+public class AccountDeletionScrubIT extends SecurityITBase {
 
     @Test
-    void accountDeletionScrubsBioActivityNotificationsAndUserNotices() throws Exception {
+    public void accountDeletionScrubsBioActivityNotificationsAndUserNotices() throws Exception {
         // SecurityITBase truncates users before each test, so fixed phones are safe.
         String phone = ItPhoneRanges.phoneFor(AccountDeletionScrubIT.class, "victim");
         Registered user = register(phone);

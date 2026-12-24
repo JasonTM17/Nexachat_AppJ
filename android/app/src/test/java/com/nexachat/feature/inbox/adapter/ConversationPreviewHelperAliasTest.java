@@ -3,9 +3,9 @@ package com.nexachat.feature.inbox.adapter;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.mock;
 import android.content.Context;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.data.Contact;
-import com.nexachat.data.ContactDirectory;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.data.support.Contact;
+import com.nexachat.data.support.ContactDirectory;
 import java.util.List;
 import org.junit.Test;
 

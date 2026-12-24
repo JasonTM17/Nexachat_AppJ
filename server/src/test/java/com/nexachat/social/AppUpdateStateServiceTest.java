@@ -1,6 +1,10 @@
 package com.nexachat.social;
 
 import com.nexachat.common.error.ApiException;
+import com.nexachat.social.config.AppUpdateProperties;
+import com.nexachat.social.config.AppUpdateWebhookProperties;
+import com.nexachat.social.service.AppUpdateStateService;
+import com.nexachat.social.service.SocialSettingsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;

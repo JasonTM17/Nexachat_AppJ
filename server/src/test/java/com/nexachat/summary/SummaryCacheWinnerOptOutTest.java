@@ -9,7 +9,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -21,7 +20,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +32,28 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-
+import com.nexachat.summary.dto.SummaryCachePayload;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.summary.model.ProviderResult;
+import com.nexachat.summary.model.SummaryCacheEntry;
+import com.nexachat.summary.model.SummaryContent;
+import com.nexachat.summary.model.SummaryGeneration;
+import com.nexachat.summary.model.SummaryItem;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryParticipant;
+import com.nexachat.summary.model.SummaryReadContext;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.model.SummaryWindow;
+import com.nexachat.summary.repository.SummaryCacheRepository;
+import com.nexachat.summary.service.PreparedSummaryProvider;
+import com.nexachat.summary.service.SummaryProvider;
+import com.nexachat.summary.service.SummaryProviderSelector;
+import com.nexachat.summary.service.SummaryRateLimiter;
+import com.nexachat.summary.service.SummaryService;
+import com.nexachat.summary.service.SummaryWindowService;
+import com.nexachat.summary.support.ConversationAiOptOuts;
 /**
  * The cache-lookup path applies the opt-out replay guard, and the concurrent
  * cache-fill path must apply it to the winner of {@code saveIfAbsent} too: a
@@ -42,7 +61,7 @@ import static org.mockito.Mockito.verify;
  * that already observed the opt-out.
  */
 @ExtendWith(MockitoExtension.class)
-class SummaryCacheWinnerOptOutTest {
+public class SummaryCacheWinnerOptOutTest {
 
     @Mock
     private SummaryRateLimiter rateLimiter;
@@ -62,7 +81,7 @@ class SummaryCacheWinnerOptOutTest {
     private final SummaryWindow window = window();
 
     @Test
-    void directCacheRejectsChangedOptOutEvenWhenSecretOverviewHasOnlySafeCitations() {
+    public void directCacheRejectsChangedOptOutEvenWhenSecretOverviewHasOnlySafeCitations() {
         SummaryRequest request = request();
         configure(request);
         // The collaborator can return a mutable collection: the read snapshot must be copied.
@@ -81,7 +100,7 @@ class SummaryCacheWinnerOptOutTest {
     }
 
     @Test
-    void externalGenerationIsNotStoredWhenUncitedOverviewContextChanges() {
+    public void externalGenerationIsNotStoredWhenUncitedOverviewContextChanges() {
         SummaryRequest request = request();
         PreparedSummaryProvider prepared = configure(request);
         AtomicReference<Set<UUID>> exclusions = new AtomicReference<>(Set.of());
@@ -101,7 +120,7 @@ class SummaryCacheWinnerOptOutTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void externalAuthorManifestMustMatchCurrentExclusionsBeforeStoring(boolean refresh) {
+    public void externalAuthorManifestMustMatchCurrentExclusionsBeforeStoring(boolean refresh) {
         SummaryRequest request = new SummaryRequest(SummaryScope.LAST_N, 5, SummaryLanguage.EN, refresh);
         PreparedSummaryProvider prepared = configure(request);
         when(aiOptOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(optedOutSender));
@@ -127,7 +146,7 @@ class SummaryCacheWinnerOptOutTest {
     }
 
     @Test
-    void changedOptOutSuppressesAnUncitedConcurrentWinner() {
+    public void changedOptOutSuppressesAnUncitedConcurrentWinner() {
         SummaryRequest request = request();
         PreparedSummaryProvider prepared = configure(request);
         AtomicReference<Set<UUID>> exclusions = new AtomicReference<>(Set.of());
@@ -145,7 +164,7 @@ class SummaryCacheWinnerOptOutTest {
     }
 
     @Test
-    void waiterRejectsUncitedCacheAfterOptOutMovesWhileParked() throws Exception {
+    public void waiterRejectsUncitedCacheAfterOptOutMovesWhileParked() throws Exception {
         SummaryRequest request = request();
         configure(request);
         AtomicReference<Set<UUID>> exclusions = new AtomicReference<>(Set.of());
@@ -199,7 +218,7 @@ class SummaryCacheWinnerOptOutTest {
     }
 
     @Test
-    void lateOldFillCannotReplayUnderNewExclusionsAndUnchangedExclusionsStillHitCache() {
+    public void lateOldFillCannotReplayUnderNewExclusionsAndUnchangedExclusionsStillHitCache() {
         SummaryRequest request = request();
         PreparedSummaryProvider prepared = configure(request);
         AtomicReference<Set<UUID>> exclusions = new AtomicReference<>(Set.of());
@@ -279,7 +298,7 @@ class SummaryCacheWinnerOptOutTest {
     }
 
     @Test
-    void concurrentCacheWinnerMustAlsoPassTheOptOutReplayGuard() {
+    public void concurrentCacheWinnerMustAlsoPassTheOptOutReplayGuard() {
         SummaryRequest request = new SummaryRequest(SummaryScope.LAST_N, 5, SummaryLanguage.EN, false);
         PreparedSummaryProvider prepared = new PreparedSummaryProvider(new StubProvider(), "LLM", null);
         SummaryGeneration safe = new SummaryGeneration(

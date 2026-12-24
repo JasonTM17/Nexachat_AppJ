@@ -2,19 +2,18 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
-import com.nexachat.data.AuthRepository;
-import com.nexachat.data.ContactsRepository;
-import com.nexachat.data.SettingsRepository;
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.repository.ContactsRepository;
+import com.nexachat.data.repository.SettingsRepository;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import org.junit.*;
-
+import com.nexachat.feature.profile.viewmodel.ProfileViewModel;
 public final class PasswordlessProfileActionsTest {
     @Rule public final InstantTaskExecutorRule executor = new InstantTaskExecutorRule();
     @Before public void setUp() {

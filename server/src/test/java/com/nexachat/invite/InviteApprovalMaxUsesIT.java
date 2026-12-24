@@ -1,11 +1,10 @@
 package com.nexachat.invite;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -20,18 +19,15 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * A link's maxUses is enforced on direct joins but never checked when a
  * pending approval is approved, so an approval-required link with maxUses=1
@@ -41,10 +37,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class InviteApprovalMaxUsesIT {
+public class InviteApprovalMaxUsesIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -78,7 +74,7 @@ class InviteApprovalMaxUsesIT {
     private TestUser eve;
 
     @BeforeAll
-    void setUp() {
+    public void setUp() {
         ItPhoneRanges.clean(jdbcTemplate, InviteApprovalMaxUsesIT.class);
 
         alice = createTestUser("MaxUses Alice");
@@ -89,7 +85,7 @@ class InviteApprovalMaxUsesIT {
     }
 
     @Test
-    void pendingApprovalsMustNotExceedTheLinkMaxUses() throws Exception {
+    public void pendingApprovalsMustNotExceedTheLinkMaxUses() throws Exception {
         UUID groupId = createGroup(alice, "MaxUses Guard", List.of(dave.id()));
 
         MvcResult link = postJson("/api/v1/conversations/" + groupId + "/invite-link",
@@ -140,7 +136,7 @@ class InviteApprovalMaxUsesIT {
     }
 
     @Test
-    void pendingApprovalsSurviveRotationRevocationAndExpiry() throws Exception {
+    public void pendingApprovalsSurviveRotationRevocationAndExpiry() throws Exception {
         UUID groupId = createGroup(alice, "Pending approvals across link death", List.of(dave.id()));
 
         MvcResult firstLink = postJson("/api/v1/conversations/" + groupId + "/invite-link",
@@ -195,7 +191,7 @@ class InviteApprovalMaxUsesIT {
     }
 
     @Test
-    void exhaustedLinkApprovalContinuesAfterRotatingToANewActiveLink() throws Exception {
+    public void exhaustedLinkApprovalContinuesAfterRotatingToANewActiveLink() throws Exception {
         UUID groupId = createGroup(alice, "Exhausted link recovery", List.of(dave.id()));
         MvcResult firstLink = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", true, "maxUses", 1))

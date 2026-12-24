@@ -2,18 +2,18 @@ package com.nexachat.ws;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.AccessTokenValidityCache;
-import com.nexachat.auth.AccessTokensRevokedEvent;
-import com.nexachat.auth.HardeningP3Properties;
-import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.auth.support.AccessTokenValidityCache;
+import com.nexachat.auth.event.AccessTokensRevokedEvent;
+import com.nexachat.auth.config.HardeningP3Properties;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
 import com.nexachat.conversation.dto.MemberAdmissionRow;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.user.UserAuthValidity;
-import com.nexachat.user.UserBlockRepository;
-import com.nexachat.user.UserRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.user.model.UserAuthValidity;
+import com.nexachat.user.repository.UserBlockRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -22,7 +22,6 @@ import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.SimpMessageType;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.support.MessageBuilder;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -31,20 +30,24 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
+import com.nexachat.ws.config.StompConversationMembershipOutboundInterceptor;
+import com.nexachat.ws.config.StompSeenPrivacyOutboundInterceptor;
+import com.nexachat.ws.service.StompSessionRegistry;
+import com.nexachat.ws.support.StompFrameAuthContext;
+import com.nexachat.ws.support.StompRevocationFence;
 /**
  * B3-T1 & B3-T2: STOMP outbound fan-out of 1 quoted message to 50 subscribers drops
  * from ~250-300 queries to <= 20 total DB queries with zero DB queries inside readLock.
  */
-class StompOutboundQueryCountTest {
+public class StompOutboundQueryCountTest {
 
     @Test
-    void fiftySubscriberQuotedBroadcastStaysUnderTwentyQueriesAndPreservesQuoteIsolation() throws Exception {
+    public void fiftySubscriberQuotedBroadcastStaysUnderTwentyQueriesAndPreservesQuoteIsolation() throws Exception {
         UUID conversationId = UUID.randomUUID();
         UUID actorId = UUID.randomUUID();
         UUID quotedId = UUID.randomUUID();

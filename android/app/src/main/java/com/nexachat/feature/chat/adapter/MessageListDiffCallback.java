@@ -3,11 +3,10 @@ package com.nexachat.feature.chat.adapter;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.ReactionChip;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.support.ReactionChip;
 import java.util.List;
 import java.util.Objects;
-
 /**
  * DiffUtil callback for {@link MessageListItem} rows.
  */

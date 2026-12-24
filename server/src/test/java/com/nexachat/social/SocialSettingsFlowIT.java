@@ -5,16 +5,13 @@ import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Runtime Social feature controls and the live announcement CMS: the
  * anonymous bootstrap, both enforcement points, the ADMIN-only control
@@ -22,10 +19,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * audit atomicity. The singleton row is reset to both-switches-off before
  * every test by {@link FeatureItSupport}.
  */
-class SocialSettingsFlowIT extends FeatureItSupport {
+public class SocialSettingsFlowIT extends FeatureItSupport {
 
     @MockitoSpyBean
-    private com.nexachat.admin.AdminAuditService auditSpy;
+    private com.nexachat.admin.service.AdminAuditService auditSpy;
 
     private int auditRows(String action) {
         return countRows(
@@ -57,7 +54,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     // ------------------------------------------------------------ bootstrap
 
     @Test
-    void configIsAnonymousNoStoreAndDefaultsOff() throws Exception {
+    public void configIsAnonymousNoStoreAndDefaultsOff() throws Exception {
         mockMvc.perform(get("/api/social/v1/config"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.webEnabled").value(false))
@@ -70,7 +67,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     // ---------------------------------------------------------- enforcement
 
     @Test
-    void webAliasRequiresTheFlagWhileLegacyFeedIsUnaffected() throws Exception {
+    public void webAliasRequiresTheFlagWhileLegacyFeedIsUnaffected() throws Exception {
         Actor user = newUser("Switch User");
         Actor admin = admin("Switch Admin");
 
@@ -88,7 +85,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoUploadsAndBindsAreGatedOnBothAliases() throws Exception {
+    public void videoUploadsAndBindsAreGatedOnBothAliases() throws Exception {
         Actor author = newUser("Video Gate Author");
         Actor admin = admin("Video Gate Admin");
         byte[] mp4 = videoBytes();
@@ -130,7 +127,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     // ------------------------------------------------------------ admin authz
 
     @Test
-    void settingsRoutesRequireTheAdminRole() throws Exception {
+    public void settingsRoutesRequireTheAdminRole() throws Exception {
         Actor plain = newUser("Settings Plain");
         Actor moderator = withRole(newUser("Settings Moderator"), "MODERATOR");
         Actor admin = admin("Settings Admin");
@@ -154,7 +151,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void configIsNotMappedOnTheLegacyFeedAlias() throws Exception {
+    public void configIsNotMappedOnTheLegacyFeedAlias() throws Exception {
         // The bootstrap is single-mapped: the legacy Android alias must never
         // answer it, so there is no second public config surface to keep in sync.
         Actor user = newUser("Config Negative");
@@ -164,7 +161,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     // --------------------------------------------------------- flags + audit
 
     @Test
-    void flagUpdatesAreAuditedAndConflictSafe() throws Exception {
+    public void flagUpdatesAreAuditedAndConflictSafe() throws Exception {
         Actor admin = admin("Flags Admin");
         long rev = currentRevision(admin);
         assertThat(rev).isEqualTo(1);
@@ -186,7 +183,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void failedAuditRollsBackTheFlagChange() throws Exception {
+    public void failedAuditRollsBackTheFlagChange() throws Exception {
         Actor admin = admin("Audit Admin");
         long rev = currentRevision(admin);
 
@@ -209,7 +206,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     // ------------------------------------------------------------------ CMS
 
     @Test
-    void draftPublishUnpublishCycleKeepsLiveCopyIsolated() throws Exception {
+    public void draftPublishUnpublishCycleKeepsLiveCopyIsolated() throws Exception {
         Actor admin = admin("Cms Admin");
         Map<String, Object> draft = Map.of(
                 "expectedRevision", currentRevision(admin),
@@ -256,7 +253,7 @@ class SocialSettingsFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void invalidDraftsAndPublishingWithoutADraftAreRejected() throws Exception {
+    public void invalidDraftsAndPublishingWithoutADraftAreRejected() throws Exception {
         Actor admin = admin("Validation Admin");
 
         putAs(admin, "/api/v1/admin/social/settings/announcement/draft", Map.of(

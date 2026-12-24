@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
-
 /** Snapshot returned by {@code GET /api/v1/friends/overview}. */
 public final class FriendOverviewDto {
     @Nullable private List<FriendPersonDto> suggestions;

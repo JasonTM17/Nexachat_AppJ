@@ -1,23 +1,21 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallEndReason;
+import com.nexachat.call.model.CallEndReason;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.CallStatusDisplay;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public class CallUiModelMapperTest {
     @Test public void outgoingVideoIsIdentifiedBeforeAnswer() {
         CallSession video = new CallSession("call", "chat", "peer", "Binh",
                 CallSession.Direction.OUTGOING, CallState.OUTGOING_RINGING, null,
-                1L, null, false, false, com.nexachat.call.core.CallMediaType.VIDEO, true);
+                1L, null, false, false, com.nexachat.call.model.CallMediaType.VIDEO, true);
         assertEquals(R.string.call_state_calling_video, CallUiModelMapper.map(video).getTitleRes());
     }
 

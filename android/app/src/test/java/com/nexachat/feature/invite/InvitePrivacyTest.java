@@ -6,7 +6,11 @@ import okhttp3.logging.HttpLoggingInterceptor;
 import org.junit.Test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.invite.di.InviteModule;
+import com.nexachat.feature.invite.dto.InviteLinkResponse;
+import com.nexachat.feature.invite.model.InviteApiException;
+import com.nexachat.feature.invite.model.InviteFailure;
+import com.nexachat.feature.invite.model.InviteLinkParser;
 public final class InvitePrivacyTest {
     private static final String TOKEN = "A".repeat(43);
 

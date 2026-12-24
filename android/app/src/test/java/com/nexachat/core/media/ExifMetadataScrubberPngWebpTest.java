@@ -6,13 +6,11 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.CRC32;
 import org.junit.Test;
-
 public final class ExifMetadataScrubberPngWebpTest {
 
     private static final String GPS = "GPSLatitude=47.6062, GPSLongitude=-122.3321";

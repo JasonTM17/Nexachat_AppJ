@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import java.util.List;
 import java.util.Objects;
-
 /** Current, bounded observer scope sent when renewing a Firebase bridge lease. */
 public final class FirebaseLeaseRequest {
     @NonNull private final String bridgeId;

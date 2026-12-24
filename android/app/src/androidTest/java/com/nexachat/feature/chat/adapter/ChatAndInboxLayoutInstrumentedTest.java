@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -30,10 +29,10 @@ import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.feature.chat.SharedContent;
-import com.nexachat.feature.chat.TranslationUiState;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.feature.chat.model.SharedContent;
+import com.nexachat.feature.chat.viewmodel.TranslationUiState;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import java.text.SimpleDateFormat;
 import java.util.List;
@@ -42,7 +41,6 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
 public final class ChatAndInboxLayoutInstrumentedTest {
     @Test

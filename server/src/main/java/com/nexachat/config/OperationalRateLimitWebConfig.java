@@ -3,7 +3,7 @@ package com.nexachat.config;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
+import com.nexachat.config.interceptor.OperationalRateLimitInterceptor;
 /** Registers per-user write limits without changing {@link WebConfig}'s constructor contract. */
 @Configuration
 public class OperationalRateLimitWebConfig implements WebMvcConfigurer {

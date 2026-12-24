@@ -1,7 +1,6 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,7 +9,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -20,18 +18,19 @@ import java.time.temporal.ChronoUnit;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.support.AccessTokenValidityCache;
 /**
  * Access-token revocation: logout, logout-all and password change must stop a
  * previously issued access token from being replayed, while refresh-token
  * rotation keeps working exactly as before.
  */
 @Import(AccessTokenRevocationIT.RevocationClockConfiguration.class)
-class AccessTokenRevocationIT extends SecurityITBase {
+public class AccessTokenRevocationIT extends SecurityITBase {
 
     @Autowired
     private JwtService jwtService;
@@ -41,12 +40,12 @@ class AccessTokenRevocationIT extends SecurityITBase {
     private AccessTokenValidityCache validityCache;
 
     @BeforeEach
-    void useSystemClockUnlessATestPinsTheCutoff() {
+    public void useSystemClockUnlessATestPinsTheCutoff() {
         cutoffClock.useSystemTime();
     }
 
     @Test
-    void logoutInvalidatesTheAccessTokenItWasUsedWith() throws Exception {
+    public void logoutInvalidatesTheAccessTokenItWasUsedWith() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551201"));
         String issuedBeforeLogout = accessTokenIssuedBeforeRevocation(user.userId());
 
@@ -64,7 +63,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void logoutAllInvalidatesEveryAccessTokenOfTheUser() throws Exception {
+    public void logoutAllInvalidatesEveryAccessTokenOfTheUser() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551202"));
         Registered secondSession = login(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551202"));
         String firstToken = accessTokenIssuedBeforeRevocation(user.userId());
@@ -83,7 +82,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void passwordChangeInvalidatesExistingAccessTokensButKeepsRotationAlive() throws Exception {
+    public void passwordChangeInvalidatesExistingAccessTokensButKeepsRotationAlive() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551203"));
         String issuedBeforeChange = accessTokenIssuedBeforeRevocation(user.userId());
 
@@ -114,7 +113,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void logoutOfOneSessionDoesNotRevokeAnotherSessionsRefreshToken() throws Exception {
+    public void logoutOfOneSessionDoesNotRevokeAnotherSessionsRefreshToken() throws Exception {
         Registered first = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551204"));
         Registered second = login(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551204"));
         String firstToken = accessTokenIssuedBeforeRevocation(first.userId());
@@ -151,7 +150,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void refreshTokenReuseInvalidatesPreviouslyIssuedAccessTokens() throws Exception {
+    public void refreshTokenReuseInvalidatesPreviouslyIssuedAccessTokens() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551205"));
         ResultActions rotated = postJson("/api/v1/auth/refresh",
                 Map.of("refreshToken", user.refreshToken()));
@@ -176,7 +175,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void logoutAllRejectsAccessTokenIssuedAtTheCutoffSecond() throws Exception {
+    public void logoutAllRejectsAccessTokenIssuedAtTheCutoffSecond() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551206"));
         Instant issuedAt = jwtService.parseAccessTokenClaims(user.accessToken()).issuedAt();
         cutoffClock.set(issuedAt);
@@ -191,7 +190,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @Test
-    void repeatedRevocationInOneClockSecondInvalidatesImmediateLogin() throws Exception {
+    public void repeatedRevocationInOneClockSecondInvalidatesImmediateLogin() throws Exception {
         String phone = ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551208");
         cutoffClock.set(Instant.now().truncatedTo(ChronoUnit.SECONDS));
         Registered first = register(phone);
@@ -220,7 +219,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
      * run — not only when the stack happens to hit the same second.
      */
     @Test
-    void loginRightAfterLogoutAllInTheSameSecondMintsAWorkingAccessToken() throws Exception {
+    public void loginRightAfterLogoutAllInTheSameSecondMintsAWorkingAccessToken() throws Exception {
         String phone = ItPhoneRanges.phoneFor(AccessTokenRevocationIT.class, "+84905551207");
         Registered user = register(phone);
         postJson("/api/v1/auth/logout-all", Map.of(), user.accessToken())
@@ -256,28 +255,28 @@ class AccessTokenRevocationIT extends SecurityITBase {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class RevocationClockConfiguration {
+    public static class RevocationClockConfiguration {
         @Bean
         @Primary
-        CutoffClock cutoffClock() {
+        public CutoffClock cutoffClock() {
             return new CutoffClock();
         }
 
         @Bean
         @Primary
-        JwtService testJwtService(JwtProperties properties, CutoffClock clock) {
+        public JwtService testJwtService(JwtProperties properties, CutoffClock clock) {
             return new JwtService(properties, clock);
         }
     }
 
-    static final class CutoffClock extends Clock {
+    public static final class CutoffClock extends Clock {
         private final AtomicReference<Instant> fixed = new AtomicReference<>();
 
-        void set(Instant value) {
+        public void set(Instant value) {
             fixed.set(value);
         }
 
-        void useSystemTime() {
+        public void useSystemTime() {
             fixed.set(null);
         }
 

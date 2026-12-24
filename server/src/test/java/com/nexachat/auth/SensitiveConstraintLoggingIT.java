@@ -5,22 +5,19 @@ import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.IThrowableProxy;
 import ch.qos.logback.core.read.ListAppender;
 import com.nexachat.common.error.ConstraintNames;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
-
 import java.time.Instant;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /**
  * A lost unique-constraint race must not write the offending column values
  * (verified emails, phones) into application logs. Hibernate reports the
@@ -28,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * events — formatted messages and exception text — are scanned for the
  * contested address.
  */
-class SensitiveConstraintLoggingIT extends SecurityITBase {
+public class SensitiveConstraintLoggingIT extends SecurityITBase {
 
     private static final String VERIFIED_EMAIL_INDEX = "users_verified_email_active_key";
 
@@ -38,7 +35,7 @@ class SensitiveConstraintLoggingIT extends SecurityITBase {
     private ListAppender<ILoggingEvent> logAppender;
 
     @BeforeEach
-    void attachLogCapture() {
+    public void attachLogCapture() {
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         logAppender = new ListAppender<>();
         logAppender.start();
@@ -46,13 +43,13 @@ class SensitiveConstraintLoggingIT extends SecurityITBase {
     }
 
     @AfterEach
-    void detachLogCapture() {
+    public void detachLogCapture() {
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
         root.detachAppender(logAppender);
     }
 
     @Test
-    void verifiedEmailConflictOmitsTheAddressFromCapturedLogs() {
+    public void verifiedEmailConflictOmitsTheAddressFromCapturedLogs() {
         String contestedEmail = "contested-" + UUID.randomUUID() + "@example.test";
         userRepository.saveAndFlush(User.createGoogleOnly(
                 "Owner", contestedEmail, Instant.now()));

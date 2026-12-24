@@ -1,5 +1,7 @@
 package com.nexachat.feature.people;
 
+
+import com.nexachat.feature.people.viewmodel.PeopleViewModel;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -8,13 +10,13 @@ import static org.mockito.Mockito.when;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import com.nexachat.core.common.Result;
-import com.nexachat.data.ContactsRepository;
-import com.nexachat.data.Contact;
-import com.nexachat.feature.people.PeopleTab;
-import com.nexachat.feature.people.FriendsRepository;
-import com.nexachat.feature.people.FriendsRepository.Overview;
-import com.nexachat.feature.people.FriendsRepository.Person;
-import com.nexachat.feature.people.PeopleViewModel.UiState;
+import com.nexachat.data.repository.ContactsRepository;
+import com.nexachat.data.support.Contact;
+import com.nexachat.feature.people.model.PeopleTab;
+import com.nexachat.feature.people.repository.FriendsRepository;
+import com.nexachat.feature.people.repository.FriendsRepository.Overview;
+import com.nexachat.feature.people.repository.FriendsRepository.Person;
+import com.nexachat.feature.people.viewmodel.PeopleViewModel.UiState;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;

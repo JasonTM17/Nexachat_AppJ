@@ -13,22 +13,21 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.database.AppDatabase;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.database.ConversationEntity;
-import com.nexachat.core.database.ConversationWatermark;
-import com.nexachat.core.database.MessageDao;
-import com.nexachat.core.database.MessageEntity;
-import com.nexachat.core.database.MessageReactionEntity;
-import com.nexachat.core.database.OutboxDao;
-import com.nexachat.core.database.PinDao;
-import com.nexachat.core.database.ReactionDao;
-import com.nexachat.core.database.SyncCursorDao;
-import com.nexachat.core.database.SyncCursorEntity;
-import com.nexachat.core.network.MessageApi;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.entity.ConversationEntity;
+import com.nexachat.core.database.support.ConversationWatermark;
+import com.nexachat.core.database.dao.MessageDao;
+import com.nexachat.core.database.entity.MessageEntity;
+import com.nexachat.core.database.entity.MessageReactionEntity;
+import com.nexachat.core.database.dao.OutboxDao;
+import com.nexachat.core.database.dao.PinDao;
+import com.nexachat.core.database.dao.ReactionDao;
+import com.nexachat.core.database.dao.SyncCursorDao;
+import com.nexachat.core.database.entity.SyncCursorEntity;
+import com.nexachat.core.network.api.MessageApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
@@ -58,7 +57,8 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.sync.SyncEngine;
+import com.nexachat.data.sync.SyncPageStore;
 /**
  * Regression for the fresh-install live-message wedge (chat-interactions and
  * offline-sync journeys failing after {@code pm clear}).
@@ -100,28 +100,28 @@ public final class SyncPageStoreTransactionSafetyTest {
 
     /** In-memory state with the single-writer connection model. */
     private final class WriterLockRoom {
-        final ReentrantLock writer = new ReentrantLock();
-        final Map<String, MessageEntity> rows = new LinkedHashMap<>();
-        final Map<String, SyncCursorEntity> cursors = new LinkedHashMap<>();
-        final Map<String, ConversationEntity> conversations = new LinkedHashMap<>();
-        final Map<String, Integer> unreadCounts = new LinkedHashMap<>();
-        final Map<String, List<MessageReactionEntity>> reactionRows = new LinkedHashMap<>();
-        final java.util.Set<String> queuedSends = new HashSet<>();
-        final java.util.Set<String> pins = new HashSet<>();
-        final Map<String, Boolean> deletedPreview = new LinkedHashMap<>();
-        final Map<String, Boolean> muted = new LinkedHashMap<>();
-        final List<String> lastMessageCalls = new ArrayList<>();
-        final List<String> lastMessageContentCalls = new ArrayList<>();
+        public final ReentrantLock writer = new ReentrantLock();
+        public final Map<String, MessageEntity> rows = new LinkedHashMap<>();
+        public final Map<String, SyncCursorEntity> cursors = new LinkedHashMap<>();
+        public final Map<String, ConversationEntity> conversations = new LinkedHashMap<>();
+        public final Map<String, Integer> unreadCounts = new LinkedHashMap<>();
+        public final Map<String, List<MessageReactionEntity>> reactionRows = new LinkedHashMap<>();
+        public final java.util.Set<String> queuedSends = new HashSet<>();
+        public final java.util.Set<String> pins = new HashSet<>();
+        public final Map<String, Boolean> deletedPreview = new LinkedHashMap<>();
+        public final Map<String, Boolean> muted = new LinkedHashMap<>();
+        public final List<String> lastMessageCalls = new ArrayList<>();
+        public final List<String> lastMessageContentCalls = new ArrayList<>();
 
-        AppDatabase db = mock(AppDatabase.class);
-        MessageDao messages = mock(MessageDao.class);
-        ConversationDao inbox = mock(ConversationDao.class);
-        ReactionDao reactions = mock(ReactionDao.class);
-        PinDao pinDao = mock(PinDao.class);
-        OutboxDao outbox = mock(OutboxDao.class);
-        SyncCursorDao cursorDao = mock(SyncCursorDao.class);
-        TokenStore tokens = mock(TokenStore.class);
-        ExecutorService roomExecutor = Executors.newFixedThreadPool(2, runnable -> {
+        public AppDatabase db = mock(AppDatabase.class);
+        public MessageDao messages = mock(MessageDao.class);
+        public ConversationDao inbox = mock(ConversationDao.class);
+        public ReactionDao reactions = mock(ReactionDao.class);
+        public PinDao pinDao = mock(PinDao.class);
+        public OutboxDao outbox = mock(OutboxDao.class);
+        public SyncCursorDao cursorDao = mock(SyncCursorDao.class);
+        public TokenStore tokens = mock(TokenStore.class);
+        public ExecutorService roomExecutor = Executors.newFixedThreadPool(2, runnable -> {
             Thread thread = new Thread(runnable, "room-query-executor");
             thread.setDaemon(true);
             return thread;
@@ -402,11 +402,11 @@ public final class SyncPageStoreTransactionSafetyTest {
             }
         }
 
-        void shutdown() {
+        public void shutdown() {
             roomExecutor.shutdownNow();
         }
 
-        void seedFreshInstallState() {
+        public void seedFreshInstallState() {
             conversations.put(CONVERSATION, new ConversationEntity(
                     CONVERSATION, "DIRECT", null, 900L, "seed", "peer", 0L,
                     0, "peer", null, null, 0L, null, "peer", false,

@@ -2,7 +2,7 @@ package com.nexachat.e2ee;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.AuthService;
+import com.nexachat.auth.service.AuthService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import com.nexachat.common.error.ApiErrorCode;
@@ -22,12 +22,10 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
@@ -38,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.e2ee.service.E2eeSettingsService;
 /**
  * End-to-end Postgres verification for V84 e2ee_settings, /api/v1/e2ee/policy,
  * and every /api/v1/admin/e2ee/** route including optimistic concurrency,
@@ -802,12 +800,12 @@ class AdminE2eeControlIT {
         assertThat(org.assertj.core.api.Assertions.catchThrowableOfType(
                 () -> settingsService.adminRevokeAllDevices(
                         other.id(), "not admin", dave.id(),
-                        com.nexachat.user.User.Role.ADMIN, "127.0.0.1"),
+                        com.nexachat.user.entity.User.Role.ADMIN, "127.0.0.1"),
                 ApiException.class).getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
         assertThat(org.assertj.core.api.Assertions.catchThrowableOfType(
                 () -> settingsService.adminRevokeDevice(
                         otherDev, "not admin", dave.id(),
-                        com.nexachat.user.User.Role.ADMIN, "127.0.0.1"),
+                        com.nexachat.user.entity.User.Role.ADMIN, "127.0.0.1"),
                 ApiException.class).getCode()).isEqualTo(ApiErrorCode.NOT_ADMIN);
         mockMvc.perform(get("/api/v1/admin/e2ee/devices")
                         .param("status", "ACTIVE").param("userId", other.id().toString())

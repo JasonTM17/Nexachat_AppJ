@@ -1,24 +1,31 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
-
-class RagQueryExpansionRetrievalTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.AskDeadline;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagQueryExpansion;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagQueryExpansionRetrievalTest {
 
     private static final String[] FILLERS = {
             "Hôm nay trời mát mẻ và dễ chịu.",
@@ -42,7 +49,7 @@ class RagQueryExpansionRetrievalTest {
     private final UUID peerId = UUID.randomUUID();
 
     @Test
-    void longConversationUsesExpansionToRecoverAnEarlyCrossLingualFact() {
+    public void longConversationUsesExpansionToRecoverAnEarlyCrossLingualFact() {
         properties.getRetrieval().setMaxContextChars(300);
         // The deterministic lexical embedding has no cross-lingual semantics; disable its
         // noisy vector candidates here to model the real miss (the production probe also
@@ -77,7 +84,7 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void sameLanguagePrefilterMissIsRescuedByExpansion() {
+    public void sameLanguagePrefilterMissIsRescuedByExpansion() {
         RagMessage lodging = add(1, "Homestay Mây Xanh có 4 phòng.");
         add(2, "Chuyến đi khởi hành lúc 6 giờ sáng.");
         RagRetrievalService baseline = retrieval(null);
@@ -102,7 +109,7 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void prefilterRescueCannotSpendASecondExternalEmbeddingAllowance() {
+    public void prefilterRescueCannotSpendASecondExternalEmbeddingAllowance() {
         add(1, "Homestay Mây Xanh có 4 phòng.");
         add(2, "Chuyến đi khởi hành lúc 6 giờ sáng.");
         RagEmbeddingService observed = spy(embeddings);
@@ -117,7 +124,7 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void rewrittenHistoryDoesNotInvokeQueryExpansion() {
+    public void rewrittenHistoryDoesNotInvokeQueryExpansion() {
         properties.getRetrieval().setMaxContextChars(300);
         for (int i = 0; i < 20; i++) {
             add(i + 1, FILLERS[i % FILLERS.length]);
@@ -134,7 +141,7 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void broadAggregationUsesTheLargerBudgetAndSkipsExpansion() {
+    public void broadAggregationUsesTheLargerBudgetAndSkipsExpansion() {
         properties.getRetrieval().setMaxContextChars(300);
         properties.getRetrieval().setBroadMaxContextChars(10_000);
         properties.getRetrieval().setVectorCandidateLimit(0);
@@ -159,7 +166,7 @@ class RagQueryExpansionRetrievalTest {
     }
 
     @Test
-    void expandedRetrievalUsesEnoughTermsForKeywordsPastTheNormalLimit() {
+    public void expandedRetrievalUsesEnoughTermsForKeywordsPastTheNormalLimit() {
         properties.getRetrieval().setMaxContextChars(300);
         properties.getRetrieval().setVectorCandidateLimit(0);
         RagMessage lodging = add(1, "Cả nhóm sẽ nghỉ tại homestay Mây Xanh trên đường Trần Phú.");

@@ -11,22 +11,21 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
+import com.nexachat.message.service.MessageService;
+import com.nexachat.message.service.ReactionService;
+public class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private ReactionService reactions;
 
     @ParameterizedTest
     @CsvSource({"1,1", "1,2", "2,1", "2,2"})
-    void removalRejectsOldCursorsAndRejoinCannotReadTheAbsenceInterval(int version, int pageSize) {
+    public void removalRejectsOldCursorsAndRejoinCannotReadTheAbsenceInterval(int version, int pageSize) {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -84,7 +83,7 @@ class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @CsvSource({"1,1", "2,1"})
-    void zeroAndAdversarialCursorsCannotRecoverEarlierMembershipHistory(int version, int pageSize) {
+    public void zeroAndAdversarialCursorsCannotRecoverEarlierMembershipHistory(int version, int pageSize) {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -111,7 +110,7 @@ class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
-    void oldReactionCursorAndNestedReplyCannotExposeAnEarlierMembership(int version) {
+    public void oldReactionCursorAndNestedReplyCannotExposeAnEarlierMembership(int version) {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -147,7 +146,7 @@ class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @ValueSource(ints = {1, 2})
-    void removalWhileSyncWaitsAfterTheMembershipProbeDoesNotLeakAPage(int version) throws Exception {
+    public void removalWhileSyncWaitsAfterTheMembershipProbeDoesNotLeakAPage(int version) throws Exception {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);

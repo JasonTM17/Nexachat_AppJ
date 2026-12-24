@@ -3,7 +3,6 @@ package com.nexachat.core.common;
 import androidx.annotation.Nullable;
 import java.util.Objects;
 import java.util.function.Consumer;
-
 /**
  * Repository result: a value or a typed {@link ApiError}. Distinct from
  * Typed outcome wrapper carrying the parsed error-envelope code on failure.

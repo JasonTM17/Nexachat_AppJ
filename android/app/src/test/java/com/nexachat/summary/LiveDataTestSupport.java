@@ -5,12 +5,13 @@ import androidx.lifecycle.Observer;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
+import com.nexachat.summary.model.SummaryError;
+import com.nexachat.summary.viewmodel.SummaryUiState;
 /** Synchronous LiveData waits for JVM summary tests (no Thread.sleep polling). */
-final class LiveDataTestSupport {
+public final class LiveDataTestSupport {
     private LiveDataTestSupport() {}
 
-    static SummaryUiState awaitSummaryState(
+    public static SummaryUiState awaitSummaryState(
             LiveData<SummaryUiState> liveData,
             SummaryUiState.Status status,
             String summaryId) throws InterruptedException {
@@ -39,7 +40,7 @@ final class LiveDataTestSupport {
         }
     }
 
-    static void awaitBoolean(LiveData<Boolean> liveData, boolean expected) throws InterruptedException {
+    public static void awaitBoolean(LiveData<Boolean> liveData, boolean expected) throws InterruptedException {
         if (Boolean.valueOf(expected).equals(liveData.getValue())) {
             return;
         }
@@ -59,7 +60,7 @@ final class LiveDataTestSupport {
         }
     }
 
-    static void awaitError(LiveData<SummaryError> liveData, SummaryError expected)
+    public static void awaitError(LiveData<SummaryError> liveData, SummaryError expected)
             throws InterruptedException {
         if (expected == liveData.getValue()) {
             return;

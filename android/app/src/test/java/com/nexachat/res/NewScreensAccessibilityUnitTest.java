@@ -6,7 +6,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
@@ -14,11 +13,9 @@ import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /**
  * Audit tests verifying accessibility and localization invariants on new auth and profile screens:
  * - Dynamic error banners have accessibilityLiveRegion="polite"
@@ -118,11 +115,12 @@ public final class NewScreensAccessibilityUnitTest {
     @Test
     public void newMessageSendActionAnnouncesSendingOnce() throws Exception {
         File chatFragment = new File(resDir.getParentFile(),
-                "java/com/nexachat/feature/chat/ChatFragment.java");
+                "java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("ChatFragment.java must exist", chatFragment.isFile());
         String chat = new String(Files.readAllBytes(chatFragment.toPath()), StandardCharsets.UTF_8);
         assertTrue(chat.contains("composer.bind();"));
-        File composer = new File(chatFragment.getParentFile(), "ChatComposer.java");
+        File composer = new File(resDir.getParentFile(),
+                "java/com/nexachat/feature/chat/model/ChatComposer.java");
         String source = new String(Files.readAllBytes(composer.toPath()), StandardCharsets.UTF_8);
         int handlerStart = source.indexOf("binding.composerBar.sendButton.setOnClickListener");
         int handlerEnd = source.indexOf(

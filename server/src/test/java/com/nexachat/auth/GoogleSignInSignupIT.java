@@ -9,7 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -17,13 +16,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @org.springframework.context.annotation.Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
-class GoogleSignInSignupIT extends SecurityITBase {
+public class GoogleSignInSignupIT extends SecurityITBase {
 
     @org.springframework.beans.factory.annotation.Autowired
     private AccountRecoveryFlowTest.CapturingMailSender mail;
@@ -32,7 +29,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     private static final JwksServer JWKS = JwksServer.start(List.of(GoogleTestKeys.keyA()));
 
     @DynamicPropertySource
-    static void googleSignupProperties(DynamicPropertyRegistry registry) {
+    public static void googleSignupProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.google.signin.enabled", () -> "true");
         registry.add("nexachat.google.signin.signup-enabled", () -> "true");
         registry.add("nexachat.google.signin.web-client-id", () -> GoogleTestKeys.AUDIENCE);
@@ -41,12 +38,12 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @AfterAll
-    static void stopJwks() {
+    public static void stopJwks() {
         JWKS.close();
     }
 
     @BeforeEach
-    void cleanGoogleTables() {
+    public void cleanGoogleTables() {
         mail.clear();
         jdbcTemplate.update("DELETE FROM google_signin_nonces");
         jdbcTemplate.update("DELETE FROM user_identities");
@@ -55,7 +52,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     private static final String NEW_EMAIL = "new-owner@example.com";
 
     @Test
-    void recoveryNeedsFreshSubjectBoundProofAndNewMailboxCode() throws Exception {
+    public void recoveryNeedsFreshSubjectBoundProofAndNewMailboxCode() throws Exception {
         String access = signUpGoogleOnly();
         String nonce = recoveryNonce(access, NEW_EMAIL);
         String token = tokenForNewSubject(nonce);
@@ -72,7 +69,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void recoveryRejectsStaleProofWrongSubjectSameEmailAndCrossPurposeOrSessionReuse() throws Exception {
+    public void recoveryRejectsStaleProofWrongSubjectSameEmailAndCrossPurposeOrSessionReuse() throws Exception {
         String access = signUpGoogleOnly();
         String nonce = recoveryNonce(access, NEW_EMAIL);
         requestEmail(access, NEW_EMAIL, nonce, GoogleTestKeys.token(nonce))
@@ -80,7 +77,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
         String stale = recoveryNonce(access, NEW_EMAIL);
         jdbcTemplate.update("UPDATE google_signin_nonces SET created_at = now() - interval '10 minutes', "
                 + "expires_at = now() - interval '1 minute' WHERE nonce_hash = ?",
-                com.nexachat.auth.google.GoogleNonceService.sha256Hex(stale));
+                com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(stale));
         requestEmail(access, NEW_EMAIL, stale, tokenForNewSubject(stale))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.error.code").value("REAUTH_REQUIRED"));
         String link = recoveryNonce(access, null);
@@ -96,7 +93,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void googleProofCannotBypassPasswordOrReplaceTheLinkNonce() throws Exception {
+    public void googleProofCannotBypassPasswordOrReplaceTheLinkNonce() throws Exception {
         String access = signUpGoogleOnly();
         String nonce = recoveryNonce(access, NEW_EMAIL);
         jdbcTemplate.update("UPDATE users SET password_hash = 'now-set' WHERE email = ?",
@@ -133,7 +130,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void unknownSubjectCreatesAccountWith201() throws Exception {
+    public void unknownSubjectCreatesAccountWith201() throws Exception {
         String nonce = issueNonce();
         String token = tokenForNewSubject(nonce);
         var result = postJson("/api/v1/auth/google", Map.of("idToken", token, "nonce", nonce))
@@ -154,7 +151,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void secondSignInReturns200WithoutNewAccountFlag() throws Exception {
+    public void secondSignInReturns200WithoutNewAccountFlag() throws Exception {
         String nonce = issueNonce();
         String token = tokenForNewSubject(nonce);
         postJson("/api/v1/auth/google", Map.of("idToken", token, "nonce", nonce))
@@ -171,7 +168,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void signupOffKeepsNotLinked() throws Exception {
+    public void signupOffKeepsNotLinked() throws Exception {
         // This class enables signup; disable per-request is not available — use a fresh
         // subject against the default-disabled sibling coverage in GoogleSignInIT.
         // Here we assert email conflict instead of re-testing flag off.
@@ -188,7 +185,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void unverifiedEmailFailsGenerically() throws Exception {
+    public void unverifiedEmailFailsGenerically() throws Exception {
         String nonce = issueNonce();
         String token = GoogleTestKeys.token(claims -> {
             claims.nonce = nonce;
@@ -201,7 +198,7 @@ class GoogleSignInSignupIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentFirstSignInCreatesOneUser() throws Exception {
+    public void concurrentFirstSignInCreatesOneUser() throws Exception {
         String firstNonce = issueNonce();
         String secondNonce = issueNonce();
         String raceSubject = SIGNUP_SUBJECT + "-race";

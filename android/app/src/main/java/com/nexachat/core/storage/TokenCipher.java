@@ -2,7 +2,6 @@ package com.nexachat.core.storage;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-
 /**
  * Symmetric encryption boundary for token material. {@link TokenStore} persists only
  * {@link TokenCipher} output, so unit tests can substitute a fake cipher and never

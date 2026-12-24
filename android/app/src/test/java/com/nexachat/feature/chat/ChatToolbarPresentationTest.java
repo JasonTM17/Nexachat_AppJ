@@ -1,11 +1,10 @@
 package com.nexachat.feature.chat;
 
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.chat.model.ChatToolbarPolicy;
 public final class ChatToolbarPresentationTest {
     @Test
     public void askAndVideoCallStayOnToolbarForDirectAndGroupChats() {

@@ -1,12 +1,10 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -14,11 +12,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class RagBackfillProviderTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagMessageIndex;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagBackfillProviderTest {
 
     @Test
-    void backfillProviderAlwaysUsesLocalEvenWhenExternalIsConfigured() {
+    public void backfillProviderAlwaysUsesLocalEvenWhenExternalIsConfigured() {
         RagProperties ragProps = new RagProperties();
         ragProps.getEmbedding().setProvider("openai-compatible");
         ragProps.getEmbedding().setBaseUrl("https://api.example.com/v1");

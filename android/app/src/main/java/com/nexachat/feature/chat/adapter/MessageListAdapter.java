@@ -14,12 +14,12 @@ import androidx.recyclerview.widget.AdapterListUpdateCallback;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListUpdateCallback;
 import androidx.recyclerview.widget.RecyclerView;
-import com.nexachat.data.ChatColor;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.ContactDirectory;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.GroupMember;
-import com.nexachat.feature.chat.SharedContent;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.support.ContactDirectory;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.GroupMember;
+import com.nexachat.feature.chat.model.SharedContent;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -133,7 +133,7 @@ public final class MessageListAdapter
                 ? updateCallback : new AdapterListUpdateCallback(this);
     }
 
-    @Nullable private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
+    @Nullable private java.util.Map<String, com.nexachat.feature.chat.viewmodel.TranslationUiState>
             translations = java.util.Map.of();
 
     /** Submits a new rendered list, diffing asynchronously with partial payloads. */
@@ -304,9 +304,9 @@ public final class MessageListAdapter
 
     /** Replaces the per-message translation states and rebinds affected rows. */
     public void setTranslations(
-            @NonNull java.util.Map<String, com.nexachat.feature.chat.TranslationUiState> next) {
+            @NonNull java.util.Map<String, com.nexachat.feature.chat.viewmodel.TranslationUiState> next) {
         if (translations.equals(next)) return;
-        java.util.Map<String, com.nexachat.feature.chat.TranslationUiState> previous =
+        java.util.Map<String, com.nexachat.feature.chat.viewmodel.TranslationUiState> previous =
                 translations;
         translations = next;
         binder.setTranslations(next);

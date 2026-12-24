@@ -11,13 +11,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.HealthApi;
-import com.nexachat.core.network.ServerWakeGate;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefreshOutcome;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.api.HealthApi;
+import com.nexachat.core.network.client.ServerWakeGate;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.GoogleNonceResponse;
 import com.nexachat.core.network.dto.UserDto;
@@ -25,7 +24,7 @@ import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
@@ -43,7 +42,7 @@ import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
 import retrofit2.Retrofit;
-
+import com.nexachat.data.repository.AuthRepository;
 /** Verifies the safe readiness GET completes before each one-time auth mutation. */
 public final class ServerWakeAuthPreflightTest {
     private MockWebServer server;

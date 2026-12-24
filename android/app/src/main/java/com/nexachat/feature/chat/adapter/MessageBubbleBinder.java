@@ -1,6 +1,6 @@
 package com.nexachat.feature.chat.adapter;
 
-import com.nexachat.feature.safety.SafetyWarningView;
+import com.nexachat.feature.safety.ui.SafetyWarningView;
 import android.content.res.ColorStateList;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
@@ -41,13 +41,13 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.nexachat.R;
-import com.nexachat.core.ui.PreviewText;
+import com.nexachat.core.ui.support.PreviewText;
 import com.nexachat.core.ui.components.AvatarColors;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.feature.chat.SharedContent;
-import com.nexachat.feature.chat.SharedContentUi;
-import com.nexachat.feature.chat.sticker.StickerCatalog;
-import com.nexachat.feature.chat.sticker.StickerPack;
+import com.nexachat.feature.chat.model.SharedContent;
+import com.nexachat.feature.chat.model.SharedContentUi;
+import com.nexachat.feature.chat.sticker.model.StickerCatalog;
+import com.nexachat.feature.chat.sticker.model.StickerPack;
 import com.nexachat.feature.chat.system.SystemEventFormatter;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
@@ -57,22 +57,22 @@ import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.feature.chat.link.LinkPreviewRepository;
-import com.nexachat.core.ui.MessageUiRules;
+import com.nexachat.core.ui.policy.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.core.ui.ReactionPicker;
-import com.nexachat.data.ChatColor;
-import com.nexachat.data.ContactDirectory;
-import com.nexachat.data.GroupMember;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.ReactionChip;
-import com.nexachat.feature.chat.ChatBubbleColors;
-import com.nexachat.feature.chat.ChatBubbleRules;
-import com.nexachat.feature.chat.GroupReceiptRules;
-import com.nexachat.feature.chat.MentionPillColors;
-import com.nexachat.feature.chat.ReceiptSummary;
+import com.nexachat.core.ui.support.ReactionPicker;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.data.support.ContactDirectory;
+import com.nexachat.data.support.GroupMember;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.ReactionChip;
+import com.nexachat.feature.chat.model.ChatBubbleColors;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
+import com.nexachat.feature.chat.model.GroupReceiptRules;
+import com.nexachat.feature.chat.model.MentionPillColors;
+import com.nexachat.feature.chat.model.ReceiptSummary;
 import com.nexachat.feature.chat.ui.MessageActionListener;
-import com.nexachat.feature.feed.ShortVideoLinks;
+import com.nexachat.feature.feed.model.ShortVideoLinks;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -189,7 +189,7 @@ public final class MessageBubbleBinder {
 
     /** Replaces the per-message translation states bound on the next pass. */
     public void setTranslations(
-            @NonNull java.util.Map<String, com.nexachat.feature.chat.TranslationUiState> next) {
+            @NonNull java.util.Map<String, com.nexachat.feature.chat.viewmodel.TranslationUiState> next) {
         translations = next;
     }
 
@@ -204,7 +204,7 @@ public final class MessageBubbleBinder {
         linkPreviews.setRepository(repository);
     }
 
-    @NonNull private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
+    @NonNull private java.util.Map<String, com.nexachat.feature.chat.viewmodel.TranslationUiState>
             translations = java.util.Map.of();
     private final java.util.Set<String> announcedTranslationIds = new java.util.HashSet<>();
     @Nullable private Function<String, Boolean> translationRetry;
@@ -220,7 +220,7 @@ public final class MessageBubbleBinder {
     private void bindTranslation(@NonNull View root, @NonNull ChatMessage message) {
         MessageRowViews views = MessageRowViews.of(root);
         View block = views.translationBlock;
-        com.nexachat.feature.chat.TranslationUiState state = translations.get(message.getId());
+        com.nexachat.feature.chat.viewmodel.TranslationUiState state = translations.get(message.getId());
         if (state == null || message.isDeleted() || message.isEncrypted()) {
             announcedTranslationIds.remove(message.getId());
             if (block != null) {
@@ -1674,7 +1674,7 @@ public final class MessageBubbleBinder {
         ImageView thumb = views.sharedLocationThumb;
         boolean encrypted = e2eeEnabled || message.isEncrypted();
         if (thumb != null) {
-            if (!com.nexachat.feature.chat.map.LocationPrivacyRules
+            if (!com.nexachat.feature.chat.map.model.LocationPrivacyRules
                     .shouldLoadNetworkTiles(e2eeEnabled, message.isEncrypted())) {
                 // An E2EE coordinate must never reach OpenStreetMap from bubble rendering.
                 thumb.setTag(null);
@@ -1686,7 +1686,7 @@ public final class MessageBubbleBinder {
                         : (message.getClientMessageId() != null
                                 ? message.getClientMessageId()
                                 : String.valueOf(System.identityHashCode(message)));
-                com.nexachat.feature.chat.map.LocationThumbnailLoader.bind(
+                com.nexachat.feature.chat.map.service.LocationThumbnailLoader.bind(
                         thumb,
                         location.getLatitude(),
                         location.getLongitude(),
@@ -1970,7 +1970,7 @@ public final class MessageBubbleBinder {
         for (MessageMention mention : message.getMentions()) {
             int start = mention.getOffset();
             int end = start + mention.getLength();
-            if (!com.nexachat.feature.chat.MentionDraft.isValidRange(content, start, mention.getLength())
+            if (!com.nexachat.feature.chat.model.MentionDraft.isValidRange(content, start, mention.getLength())
                     || end > styled.length()) continue;
             boolean own = currentUserId != null && currentUserId.equals(mention.getUserId());
             if (outgoing) {
@@ -1985,7 +1985,7 @@ public final class MessageBubbleBinder {
             }
         }
         if (message.isMentionAll()) {
-            String token = com.nexachat.feature.chat.MentionDraft.ALL_TOKEN;
+            String token = com.nexachat.feature.chat.model.MentionDraft.ALL_TOKEN;
             int from = 0;
             int start;
             while ((start = content.indexOf(token, from)) >= 0

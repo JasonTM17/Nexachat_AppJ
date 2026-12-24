@@ -1,13 +1,11 @@
 package com.nexachat.res;
 
 import static org.junit.Assert.assertEquals;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** The Active Now header aligns with the 16dp content margin used by the rail and the list. */
 public final class InboxActiveNowHeaderAlignmentTest {
 

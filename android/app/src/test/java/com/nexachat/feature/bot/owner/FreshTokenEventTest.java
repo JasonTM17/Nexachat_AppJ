@@ -1,13 +1,16 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.dto.FreshBotCredentialDto;
+import com.nexachat.feature.bot.owner.model.FreshTokenEvent;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.nexachat.feature.bot.owner.OwnerBotDtos.DeliveryDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.OwnerBotDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.DeliveryDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;

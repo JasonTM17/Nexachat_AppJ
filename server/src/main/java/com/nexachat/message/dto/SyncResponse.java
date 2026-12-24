@@ -1,11 +1,9 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 public record SyncResponse(
         List<ConversationDelta> deltas,
         Instant serverTime,

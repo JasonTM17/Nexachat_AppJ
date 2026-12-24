@@ -1,36 +1,40 @@
 package com.nexachat.rag;
 
-import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageCreatedEvent;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.event.MessageCreatedEvent;
 import com.nexachat.message.dto.MessageResponse;
-import com.nexachat.summary.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class AskHistoryWatermarkTest {
+import com.nexachat.rag.config.HardeningP5Properties;
+import com.nexachat.rag.listener.MessageCreatedAskCacheListener;
+import com.nexachat.rag.model.VerifiedAskPriorTurn;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.AskHistoryReceiptCodec;
+public class AskHistoryWatermarkTest {
 
     private static final Instant NOW = Instant.parse("2026-12-09T10:00:00Z");
 
     @Test
-    void appendOnlyMessagesKeepHistoryReceiptValidWhileMutationsInvalidateIt() {
+    public void appendOnlyMessagesKeepHistoryReceiptValidWhileMutationsInvalidateIt() {
         UUID userId = UUID.randomUUID();
         UUID conversationId = UUID.randomUUID();
         Instant admittedFrom = NOW.minusSeconds(300);
@@ -103,7 +107,7 @@ class AskHistoryWatermarkTest {
     }
 
     @Test
-    void createdListenerSkipsAdvisoryLockCacheDeleteOnlyWhenWatermarkEnabled() {
+    public void createdListenerSkipsAdvisoryLockCacheDeleteOnlyWhenWatermarkEnabled() {
         RagQuestionCache cache = mock(RagQuestionCache.class);
         UUID conversationId = UUID.randomUUID();
         MessageResponse msgResponse = mock(MessageResponse.class);

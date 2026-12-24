@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.view.ContextThemeWrapper;
 import android.view.View;
@@ -17,16 +16,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.chip.ChipGroup;
 import com.nexachat.R;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.feature.label.ConversationLabel;
-import com.nexachat.feature.label.LabelColor;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.feature.label.model.ConversationLabel;
+import com.nexachat.feature.label.model.LabelColor;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
 public final class ConversationListAdapterInstrumentedTest {
     @Test
@@ -119,7 +117,7 @@ public final class ConversationListAdapterInstrumentedTest {
             assertEquals(View.GONE, badge.getVisibility());
 
             adapter.setActiveGroupCalls(Map.of("team",
-                    new com.nexachat.feature.groupcall.GroupCallActiveDto(true, 2, true)));
+                    new com.nexachat.feature.groupcall.dto.GroupCallActiveDto(true, 2, true)));
             assertEquals(List.of(0), changes.positions);
             assertNotNull(changes.payload);
             adapter.onBindViewHolder(holder, 0, List.of(changes.payload));

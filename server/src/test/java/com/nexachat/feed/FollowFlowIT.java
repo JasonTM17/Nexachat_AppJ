@@ -2,29 +2,26 @@ package com.nexachat.feed;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
-import com.nexachat.user.UserBlockService;
+import com.nexachat.user.service.UserBlockService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class FollowFlowIT extends FeatureItSupport {
+public class FollowFlowIT extends FeatureItSupport {
 
     @BeforeEach
-    void enableSocial() {
+    public void enableSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void followUnfollowUpdatesCountsNotificationsAndFeedFilter() throws Exception {
+    public void followUnfollowUpdatesCountsNotificationsAndFeedFilter() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         Actor carol = newUser("Carol");
@@ -100,7 +97,7 @@ class FollowFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void blockingRemovesFollowEdgesInBothDirections() throws Exception {
+    public void blockingRemovesFollowEdgesInBothDirections() throws Exception {
         Actor a = newUser("A");
         Actor b = newUser("B");
         putAs(a, "/api/social/v1/authors/" + b.id() + "/follow", null).andExpect(status().isOk());
@@ -120,7 +117,7 @@ class FollowFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void followCannotSlipPastAnUncommittedBlock(
+    public void followCannotSlipPastAnUncommittedBlock(
             @Autowired TransactionTemplate transaction, @Autowired UserBlockService blocks) throws Exception {
         Actor a = newUser("Blocker");
         Actor b = newUser("Follower");

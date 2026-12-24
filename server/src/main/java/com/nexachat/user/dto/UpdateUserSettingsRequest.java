@@ -2,7 +2,6 @@ package com.nexachat.user.dto;
 
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Size;
-
 public record UpdateUserSettingsRequest(Boolean showPresence, Boolean showSeen,
                                         Boolean aiSummaryConsent,
                                         @Size(max = 16) String translateTargetLang,

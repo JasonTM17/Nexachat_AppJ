@@ -2,7 +2,6 @@ package com.nexachat.auth.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /**
  * POST /auth/register/email body: the address, the code mailed to it, and the
  * new account's password and display name. {@code password} is capped at 72

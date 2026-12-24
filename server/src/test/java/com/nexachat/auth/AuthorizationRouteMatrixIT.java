@@ -1,20 +1,24 @@
 package com.nexachat.auth;
 
+
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.testutil.ItPhoneRanges;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.call.CallRegistry;
-import com.nexachat.call.CallService;
-import com.nexachat.call.CallSignal;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
+import com.nexachat.call.model.CallSignal;
 import com.nexachat.common.error.ApiErrorCode;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.firebase.auth.FirebaseAdminClient;
-import com.nexachat.firebase.auth.FirebaseBridgeLock;
-import com.nexachat.firebase.auth.FirebaseRealtimeAuthService;
-import com.nexachat.firebase.auth.FirebaseRealtimeController;
-import com.nexachat.firebase.client.FirebaseRtdbClient;
-import com.nexachat.firebase.config.FirebaseDatabaseUrl;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.firebase.auth.service.FirebaseAdminClient;
+import com.nexachat.firebase.auth.support.FirebaseBridgeLock;
+import com.nexachat.firebase.auth.service.FirebaseRealtimeAuthService;
+import com.nexachat.firebase.auth.controller.FirebaseRealtimeController;
+import com.nexachat.firebase.client.service.FirebaseRtdbClient;
+import com.nexachat.firebase.config.support.FirebaseDatabaseUrl;
+import com.nexachat.user.repository.UserRepository;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
@@ -110,8 +114,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     "anonymous=401; valid invitee accepted or pending; removed or previously rejected invitee denied",
                     "group owner, invitee, pending requester, and active invite link",
                     test("com.nexachat.invite.GroupInviteFlowIT", "endToEndInviteLinkAndApprovalFlow"),
-                    test("com.nexachat.invite.InviteServiceTest", "join_removedByAdmin_forbiddenViaSameLink"),
-                    test("com.nexachat.invite.InviteServiceTest", "join_previouslyRejected_failsForbidden"))),
+                    test("com.nexachat.invite.service.InviteServiceTest", "join_removedByAdmin_forbiddenViaSameLink"),
+                    test("com.nexachat.invite.service.InviteServiceTest", "join_previouslyRejected_failsForbidden"))),
             Map.entry("call_participant", roleScenario("CALL_PARTICIPANT",
                     "current conversation participant=allowed; unrelated user=403",
                     "two call participants and one unrelated user",
@@ -147,9 +151,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     "direct peers, group admin, ordinary group member, and pinned message",
                     test("com.nexachat.message.InteractionFlowIT", "nonAdminPinInGroupIsForbiddenButDirectMemberPins"),
                     test("com.nexachat.message.InteractionFlowIT", "fourthPinHitsPinLimitAndUnpinFreesTheSlot"),
-                    test("com.nexachat.message.PinServiceTest", "pin_notMember_throwsNotMember"),
-                    test("com.nexachat.message.PinServiceTest", "unpin_member_removesAndPublishesFalse"),
-                    test("com.nexachat.message.PinServiceTest", "unpin_groupMember_throwsNotAdmin"))),
+                    test("com.nexachat.message.service.PinServiceTest", "pin_notMember_throwsNotMember"),
+                    test("com.nexachat.message.service.PinServiceTest", "unpin_member_removesAndPublishesFalse"),
+                    test("com.nexachat.message.service.PinServiceTest", "unpin_groupMember_throwsNotAdmin"))),
             Map.entry("message_author_or_admin", roleScenario("MESSAGE_AUTHOR_OR_ADMIN",
                     "author or group admin=allowed; different ordinary member=403",
                     "message author, group admin, and another ordinary member",
@@ -161,7 +165,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     "current conversation member=allowed; outsider or former member=403",
                     "message, reaction, current member, outsider, and removed member",
                     test("com.nexachat.message.MessageFlowIT", "nonMemberCannotReadWriteOrWatermark"),
-                    test("com.nexachat.message.ReactionServiceTest", "toggle_notMember_throwsNotMember"),
+                    test("com.nexachat.message.service.ReactionServiceTest", "toggle_notMember_throwsNotMember"),
                     test("com.nexachat.message.ReactionDeltaIdempotencyIT", "nonMemberReadsNoReactionEvents"))),
             Map.entry("operator_admin", roleScenario("OPERATOR_ADMIN",
                     "configured operator=allowed; ordinary authenticated user=403",
@@ -234,44 +238,44 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             "stomp_conversation_member", roleScenario("CONVERSATION_MEMBER",
                     "current member=allowed; outsider, former member, expired or revoked session=denied",
                     "member, outsider, former member, and authenticated STOMP session",
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_conversationTopic_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_conversationTopic_nonMember_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_foreignTopic_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_conversationDestination_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_conversationDestination_nonMember_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_typingAndRead_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_conversationDelivered_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_conversationDelivered_nonMember_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_callSignal_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_callSignal_nonMember_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "expiredConnectedSession_cannotSubscribe"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "connectedSession_cannotSendAfterItsTokenIsRevoked"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_matrixDestinationsEnforceTheirDeclaredPolicy")),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_conversationTopic_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_conversationTopic_nonMember_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_foreignTopic_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_conversationDestination_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_conversationDestination_nonMember_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_typingAndRead_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_conversationDelivered_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_conversationDelivered_nonMember_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_callSignal_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_callSignal_nonMember_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "expiredConnectedSession_cannotSubscribe"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "connectedSession_cannotSendAfterItsTokenIsRevoked"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_matrixDestinationsEnforceTheirDeclaredPolicy")),
             "stomp_own_queue", roleScenario("OWN_QUEUE",
                     "authenticated principal may subscribe to own queues; another principal and unknown queue=denied",
                     "authenticated principal, own queue set, another user's queue, and unknown queue",
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userQueue_authenticated_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userErrors_authenticated_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userPresence_authenticated_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userCallQueue_authenticated_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_authenticated_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_unauthenticated_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_anotherUsersPresenceQueue_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_unknownUserQueue_rejected"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy")),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userErrors_authenticated_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userPresence_authenticated_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userCallQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_authenticated_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_userActivityQueue_unauthenticated_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_anotherUsersPresenceQueue_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_unknownUserQueue_rejected"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "subscribe_matrixDestinationsEnforceTheirDeclaredPolicy")),
             "stomp_payload_conversation_member", roleScenario("PAYLOAD_CONVERSATION_MEMBER",
                     "current member=allowed; nonmember=denied before dispatch; missing or malformed ID continues to payload conversion",
                     "ack payload with current conversation, nonmember, missing ID, or malformed ID",
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatDeliveryAck_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatReadAck_member_allowed"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatDeliveryAck_nonMember_rejectedBeforeHandlerDispatch"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatReadAck_nonMember_rejectedBeforeHandlerDispatch"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatAckWithoutConversationId_reachesHandlerValidation"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatAckMalformedConversationId_continuesToPayloadConversion"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_chatAckUsesAcksRateLimitForMembers"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_matrixDestinationsEnforceTheirDeclaredPolicy"),
-                    test("com.nexachat.ws.StompAuthChannelInterceptorTest", "send_messagesRateLimit_isPerUserAndReportsCorrelatedErrorWithoutDisconnecting")));
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatDeliveryAck_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatReadAck_member_allowed"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatDeliveryAck_nonMember_rejectedBeforeHandlerDispatch"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatReadAck_nonMember_rejectedBeforeHandlerDispatch"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatAckWithoutConversationId_reachesHandlerValidation"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatAckMalformedConversationId_continuesToPayloadConversion"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_chatAckUsesAcksRateLimitForMembers"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_matrixDestinationsEnforceTheirDeclaredPolicy"),
+                    test("com.nexachat.ws.config.StompAuthChannelInterceptorTest", "send_messagesRateLimit_isPerUserAndReportsCorrelatedErrorWithoutDisconnecting")));
 
     @Autowired
     @Qualifier("requestMappingHandlerMapping")

@@ -1,11 +1,9 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Payload of a {@code REACTION_UPDATED} envelope — the message's complete
  * post-toggle reaction state ({@code {messageId, reactions:[{emoji, count,

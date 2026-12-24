@@ -1,6 +1,6 @@
 package com.nexachat.mail;
 
-import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.recovery.model.OtpPurpose;
 import jakarta.mail.Session;
 import jakarta.mail.Part;
 import jakarta.mail.internet.MimeMessage;
@@ -12,14 +12,12 @@ import org.springframework.http.MediaType;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -32,15 +30,21 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
-
-class MailSendersTest {
+import com.nexachat.mail.config.MailProperties;
+import com.nexachat.mail.model.AnnouncementEmail;
+import com.nexachat.mail.model.AnnouncementEmailCategory;
+import com.nexachat.mail.model.OtpEmail;
+import com.nexachat.mail.model.WelcomeEmail;
+import com.nexachat.mail.service.ResendMailSender;
+import com.nexachat.mail.service.SmtpMailSender;
+public class MailSendersTest {
 
     private static final String ENDPOINT = "https://api.resend.com/emails";
     private static final String FROM = "NexaChat <no-reply@example.com>";
     private static final Locale VIETNAMESE = Locale.forLanguageTag("vi-VN");
 
     @Test
-    void resendSendsOneMessageInTheRequestLanguageWithTheCodeAndNoLinks() {
+    public void resendSendsOneMessageInTheRequestLanguageWithTheCodeAndNoLinks() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
@@ -64,7 +68,7 @@ class MailSendersTest {
     }
 
     @Test
-    void resendRetriesOnceAfterAServerErrorWithTheSameIdempotencyKey() {
+    public void resendRetriesOnceAfterAServerErrorWithTheSameIdempotencyKey() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
@@ -79,7 +83,7 @@ class MailSendersTest {
     }
 
     @Test
-    void resendRetriesARateLimitOnceThenGivesUp() {
+    public void resendRetriesARateLimitOnceThenGivesUp() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
@@ -94,7 +98,7 @@ class MailSendersTest {
     }
 
     @Test
-    void resendDoesNotRetryARejectedMessageAndNeverLeaksTheCodeOrRecipient() {
+    public void resendDoesNotRetryARejectedMessageAndNeverLeaksTheCodeOrRecipient() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         ResendMailSender sender = new ResendMailSender(builder.build(), "test-api-key", FROM, Duration.ZERO);
@@ -111,7 +115,7 @@ class MailSendersTest {
     }
 
     @Test
-    void otpEmailKeepsTheCodeOutOfItsStringForm() {
+    public void otpEmailKeepsTheCodeOutOfItsStringForm() {
         OtpEmail email = new OtpEmail("owner@example.com", OtpPurpose.RESET_PASSWORD, "123456",
                 Locale.ENGLISH, "otp-4");
 
@@ -119,7 +123,7 @@ class MailSendersTest {
     }
 
     @Test
-    void smtpCreatesUtf8PlainAndHtmlBodiesInTheRequestLanguage() throws Exception {
+    public void smtpCreatesUtf8PlainAndHtmlBodiesInTheRequestLanguage() throws Exception {
         JavaMailSender javaMailSender = mock(JavaMailSender.class);
         MimeMessage message = new MimeMessage(Session.getInstance(new Properties()));
         when(javaMailSender.createMimeMessage()).thenReturn(message);

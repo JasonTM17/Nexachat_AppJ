@@ -6,7 +6,6 @@ import com.squareup.moshi.Moshi;
 import java.io.IOException;
 import java.util.Map;
 import java.util.Objects;
-
 /** Uniform error envelope: {@code {"error":{"code","message","details"}}}. */
 public final class ErrorResponse {
     @Nullable private final Body error;

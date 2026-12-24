@@ -4,7 +4,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 /**
  * Interprets server {@code SYSTEM} message bodies. Structured {@code CALL|…} and
  * {@code EVT|…} tokens are preferred; legacy English lines from {@code GroupService}

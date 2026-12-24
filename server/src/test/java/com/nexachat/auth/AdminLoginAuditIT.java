@@ -4,27 +4,26 @@ import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class AdminLoginAuditIT extends SecurityITBase {
+import com.nexachat.auth.model.LoginIssued;
+import com.nexachat.auth.support.LoginEventStore;
+public class AdminLoginAuditIT extends SecurityITBase {
     private static final Map<String, Object> QUERY = Map.of("purpose", "FRAUD", "days", 30, "page", 0);
 
-    @Autowired LoginEventStore store;
-    @Autowired TransactionTemplate tx;
+    @Autowired public LoginEventStore store;
+    @Autowired public TransactionTemplate tx;
 
     private static String path(Registered user) {
         return "/api/v1/admin/users/" + user.userId() + "/login-history";
     }
 
     @Test
-    void onlyAdminCanInspectAndCompare() throws Exception {
+    public void onlyAdminCanInspectAndCompare() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         Registered mod = register(ItPhoneRanges.nextPhone(getClass()));
@@ -70,7 +69,7 @@ class AdminLoginAuditIT extends SecurityITBase {
     }
 
     @Test
-    void pagesAreScopedToTheRequestedWindowAndAccessRequiresAudit() throws Exception {
+    public void pagesAreScopedToTheRequestedWindowAndAccessRequiresAudit() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         jdbcTemplate.update("""
@@ -90,7 +89,7 @@ class AdminLoginAuditIT extends SecurityITBase {
     }
 
     @Test
-    void loginAuditRateLimitCarriesRetryAfterDetailsAndHeader() throws Exception {
+    public void loginAuditRateLimitCarriesRetryAfterDetailsAndHeader() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         for (int attempt = 0; attempt < 10; attempt++) {
@@ -104,7 +103,7 @@ class AdminLoginAuditIT extends SecurityITBase {
     }
 
     @Test
-    void recordsActualIdentifiersButNotRotationFailureOrRollback() throws Exception {
+    public void recordsActualIdentifiersButNotRotationFailureOrRollback() throws Exception {
         String phone = ItPhoneRanges.nextPhone(getClass());
         Registered user = register(phone);
         jdbcTemplate.update("UPDATE users SET email = 'test@example.org', email_verified_at = now() WHERE id = ?",

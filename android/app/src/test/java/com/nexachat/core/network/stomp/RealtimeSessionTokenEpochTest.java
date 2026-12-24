@@ -12,11 +12,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.AppForegroundState;
-import com.nexachat.core.network.NetworkMonitor;
-import com.nexachat.core.network.TokenRefreshOutcome;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.AppForegroundState;
+import com.nexachat.core.network.client.NetworkMonitor;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.Moshi;
@@ -33,7 +32,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
-
 /** Session-epoch and attempt fencing for realtime refresh and account switches. */
 public final class RealtimeSessionTokenEpochTest {
 

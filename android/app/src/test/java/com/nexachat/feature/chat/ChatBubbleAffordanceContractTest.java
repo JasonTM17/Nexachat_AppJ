@@ -2,13 +2,11 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Bubble windows have no NavHost, so chat actions that would call the nav
  * graph must either be hidden/disabled or hand off to the full app instead of
@@ -18,7 +16,7 @@ public final class ChatBubbleAffordanceContractTest {
 
     @Test
     public void bubbleGroupHeaderDoesNotAdvertiseADeadEndClick() throws IOException {
-        String source = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         int start = source.indexOf("private void bindGroupInfoShortcut(");
         int end = source.indexOf("private void openPeerProfile()", start);
         assertTrue(start >= 0 && end > start);
@@ -38,7 +36,7 @@ public final class ChatBubbleAffordanceContractTest {
 
     @Test
     public void bubbleNavDestinationsHandOffToTheFullAppInsteadOfErroring() throws IOException {
-        String source = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertHandoff(source, "private void openEncryption()", "private String chatAccountId()");
         assertHandoff(source, "private void openStarred()", "private void confirmBlockPeer()");
         assertHandoff(source, "private void openGroupBoard()", "private void openArchive()");
@@ -53,8 +51,8 @@ public final class ChatBubbleAffordanceContractTest {
 
     @Test
     public void bubbleMediaAndContactActionsRouteThroughTheFullAppHandoff() throws IOException {
-        String actions = read("src/main/java/com/nexachat/feature/chat/ChatAttachmentActions.java");
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String actions = read("src/main/java/com/nexachat/feature/chat/service/ChatAttachmentActions.java");
+        String fragment = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(actions.contains("private final boolean bubbleMode;"));
         assertTrue(actions.contains("private final java.util.function.BiConsumer<String, String> openInFullApp;"));
         int media = actions.indexOf("void onOpenMedia(");

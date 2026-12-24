@@ -2,7 +2,6 @@ package com.nexachat.contact.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * One contact row as the client sees it. {@code aliasName} is the owner's
  * override; when {@code null} the client renders {@code displayName}.

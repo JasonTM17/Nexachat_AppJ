@@ -7,7 +7,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -16,14 +15,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.translate.repository.TranslateRequestLimitRepository;
 /** Actual PostgreSQL row locking; force the otherwise timing-dependent double-refund interleaving. */
-class TranslateConcurrentRefundIT {
+public class TranslateConcurrentRefundIT {
 
     @Test
-    void twoConcurrentProviderFailureRefundsMustSpendNothing() throws Exception {
+    public void twoConcurrentProviderFailureRefundsMustSpendNothing() throws Exception {
         String url = System.getenv().getOrDefault("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test");
         assertThat(url).matches("jdbc:postgresql://(?:localhost|127\\.0\\.0\\.1):[0-9]+/[a-zA-Z0-9_]+");
         String user = System.getenv().getOrDefault("IT_DB_USER", "nexachat");

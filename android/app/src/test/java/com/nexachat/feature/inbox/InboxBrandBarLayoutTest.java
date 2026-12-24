@@ -2,18 +2,15 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
-
 /** The inbox header collapses on scroll; the compose FAB must not cover the last row. */
 public final class InboxBrandBarLayoutTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -72,7 +69,7 @@ public final class InboxBrandBarLayoutTest {
     @Test
     public void groupShortcutStaysInlineSoFloatingButtonNeverCoversRowBadges() throws Exception {
         String source = Files.readString(
-                Path.of("src/main/java/com/nexachat/feature/inbox/InboxFragment.java"),
+                Path.of("src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java"),
                 StandardCharsets.UTF_8);
         assertTrue("configureGroupAction must hide createGroupFab so badges stay unobstructed",
                 source.contains("binding.createGroupFab.setVisibility(View.GONE);"));

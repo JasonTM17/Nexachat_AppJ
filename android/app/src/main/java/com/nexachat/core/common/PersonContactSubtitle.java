@@ -2,8 +2,7 @@ package com.nexachat.core.common;
 
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.UserDto;
-import com.nexachat.data.Contact;
-
+import com.nexachat.data.support.Contact;
 /**
  * Subtitle line for a person row: verified email when present, otherwise nothing.
  * Never surfaces the literal {@code "null"}.

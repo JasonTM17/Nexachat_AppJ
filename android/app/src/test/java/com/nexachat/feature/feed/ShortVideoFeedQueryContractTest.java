@@ -6,11 +6,10 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import com.nexachat.core.media.ImageCompressor;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.data.SessionOperationTracker;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.data.support.SessionOperationTracker;
 import com.nexachat.feature.feed.dto.FeedPostPageDto;
 import com.squareup.moshi.Moshi;
 import java.io.IOException;
@@ -23,7 +22,9 @@ import retrofit2.Call;
 import retrofit2.Response;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.feature.feed.api.FeedApi;
+import com.nexachat.feature.feed.repository.FeedRepository;
+import com.nexachat.feature.feed.repository.RetrofitFeedRepository;
 /** Wire contract for the Shorts feed tabs: For You omits `following`, Following sends true. */
 public final class ShortVideoFeedQueryContractTest {
     private static final String PAGE_JSON = "{\"items\":[],\"nextCursor\":null}";

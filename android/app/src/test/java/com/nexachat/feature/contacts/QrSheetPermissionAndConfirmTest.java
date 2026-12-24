@@ -1,18 +1,16 @@
 package com.nexachat.feature.contacts;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /** A-4 camera permission recovery and A-3(d) external scan confirmation restoration. */
 public final class QrSheetPermissionAndConfirmTest {
 
     @Test
     public void permanentCameraDenialOffersSettingsInsteadOfRelaunchingFailure() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/contacts/ui/QrFriendSheetFragment.java");
         int ensure = source.indexOf("private void ensureCameraPermissionAndStart()");
         int end = source.indexOf("private void showCameraPermissionBlocked()", ensure);
         assertTrue(ensure >= 0 && end > ensure);
@@ -35,7 +33,7 @@ public final class QrSheetPermissionAndConfirmTest {
 
     @Test
     public void externalScanConfirmationSurvivesRotationAndClearsOnDecision() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/contacts/ui/QrFriendSheetFragment.java");
         assertTrue("pending payload saved to instance state",
                 source.contains("STATE_PENDING_EXTERNAL_SCAN") && source.contains("outState.putString(STATE_PENDING_EXTERNAL_SCAN"));
         assertTrue("pending payload restored before showing confirm",
@@ -58,7 +56,7 @@ public final class QrSheetPermissionAndConfirmTest {
 
     @Test
     public void galleryDecodeCapturesApplicationContextBeforeTheIoCallable() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/contacts/ui/QrFriendSheetFragment.java");
         int decode = source.indexOf("private void decodeGalleryImage(");
         int end = source.indexOf("private static Bitmap decodeBoundedBitmap", decode);
         assertTrue(decode >= 0 && end > decode);

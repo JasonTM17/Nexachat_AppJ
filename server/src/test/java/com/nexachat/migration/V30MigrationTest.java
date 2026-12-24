@@ -3,16 +3,13 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * V30 replaces the live-only refresh-token owner index with a full
  * {@code (user_id, id)} index. Proves the migration applies on a populated

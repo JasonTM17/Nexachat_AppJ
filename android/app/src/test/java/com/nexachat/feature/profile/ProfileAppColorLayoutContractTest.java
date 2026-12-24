@@ -102,11 +102,11 @@ public final class ProfileAppColorLayoutContractTest {
     @Test
     public void callAndHostActivitiesApplySelectedAppPalette() throws Exception {
         String[] activities = {
-                "src/main/java/com/nexachat/core/ui/NexaHostActivity.java",
-                "src/main/java/com/nexachat/notification/ChatBubbleActivity.java",
+                "src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java",
+                "src/main/java/com/nexachat/notification/ui/ChatBubbleActivity.java",
                 "src/main/java/com/nexachat/call/ui/CallActivity.java",
                 "src/main/java/com/nexachat/call/ui/IncomingCallActivity.java",
-                "src/main/java/com/nexachat/feature/groupcall/GroupCallActivity.java"
+                "src/main/java/com/nexachat/feature/groupcall/ui/GroupCallActivity.java"
         };
         for (String path : activities) {
             String src = Files.readString(Path.of(path));

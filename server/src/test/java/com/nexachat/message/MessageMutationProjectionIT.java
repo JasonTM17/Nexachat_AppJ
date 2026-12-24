@@ -1,6 +1,6 @@
 package com.nexachat.message;
 
-import com.nexachat.archive.ArchiveService;
+import com.nexachat.archive.service.ArchiveService;
 import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.message.dto.EditMessageRequest;
 import com.nexachat.message.dto.MessageResponse;
@@ -9,22 +9,20 @@ import com.nexachat.message.dto.SyncRequest;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class MessageMutationProjectionIT extends ConcurrentDatabaseITSupport {
+import com.nexachat.message.service.MessageService;
+public class MessageMutationProjectionIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private ArchiveService archive;
-    enum Mutation { EDIT, AUTHOR_RECALL, ADMIN_RECALL }
+    public enum Mutation { EDIT, AUTHOR_RECALL, ADMIN_RECALL }
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void mutationAndRetryAgreeAcrossHistoryLegacyDeltaChangeFeedSearchAndArchive(Mutation mutation) {
+    public void mutationAndRetryAgreeAcrossHistoryLegacyDeltaChangeFeedSearchAndArchive(Mutation mutation) {
         var admin = user("Admin");
         var author = user("Author");
         UUID conversation = group(admin, author);

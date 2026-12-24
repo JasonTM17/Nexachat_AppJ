@@ -9,12 +9,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.inOrder;
-
 import com.nexachat.core.common.Result;
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.core.network.TokenRefreshOutcome;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.LogoutRequest;
 import com.nexachat.core.network.dto.UserDto;
@@ -22,9 +21,9 @@ import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.Tokens;
 import com.nexachat.core.database.AppDatabase;
-import com.nexachat.core.database.OutboxDao;
+import com.nexachat.core.database.dao.OutboxDao;
 import com.squareup.moshi.Moshi;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
@@ -35,7 +34,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.support.AccountDataCleaner;
+import com.nexachat.data.support.SessionOperationTracker;
 public final class AuthRepositoryDeviceTokenTest {
 
     @Test

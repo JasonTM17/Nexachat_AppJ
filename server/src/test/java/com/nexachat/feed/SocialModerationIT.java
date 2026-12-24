@@ -9,7 +9,6 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,7 +17,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -27,21 +25,20 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @TestPropertySource(properties = "nexachat.notes.enabled=true")
-class SocialModerationIT extends FeatureItSupport {
+public class SocialModerationIT extends FeatureItSupport {
     private static final String REVIEW = "/api/v1/admin/feed/reports";
     private static final String NOTES = "/api/v1/notes";
     private static final String FLAGS = "/api/v1/admin/social/settings/flags";
     private static final String EVIDENCE = "Synthetic note reported verbatim";
 
     @BeforeEach
-    void enableWeb() {
+    public void enableWeb() {
         enableSocialFeatures();
     }
 
     @Test
-    void noteReportingRequiresCurrentVisibilityAndReturnsNoEvidenceToTheReporter() throws Exception {
+    public void noteReportingRequiresCurrentVisibilityAndReturnsNoEvidenceToTheReporter() throws Exception {
         Actor author = newUser("Note author");
         Actor mutual = newUser("Mutual friend");
         Actor outsider = newUser("Unrelated reader");
@@ -85,7 +82,7 @@ class SocialModerationIT extends FeatureItSupport {
     }
 
     @Test
-    void reportCapturesOnlyTheViewedRevisionAndDedupeIsPerRevision() throws Exception {
+    public void reportCapturesOnlyTheViewedRevisionAndDedupeIsPerRevision() throws Exception {
         Actor author = newUser("Editing author");
         Actor reader = newUser("Reader");
         Actor moderator = withRole(newUser("Reviewer"), "MODERATOR");
@@ -115,7 +112,7 @@ class SocialModerationIT extends FeatureItSupport {
     }
 
     @Test
-    void noteModerationRequiresReasonAndScopeAndNeverActsOnAnEditedVersion() throws Exception {
+    public void noteModerationRequiresReasonAndScopeAndNeverActsOnAnEditedVersion() throws Exception {
         Actor author = newUser("Note author");
         Actor reader = newUser("Reader");
         Actor moderator = withRole(newUser("Reviewer"), "MODERATOR");
@@ -160,7 +157,7 @@ class SocialModerationIT extends FeatureItSupport {
     }
 
     @Test
-    void clipReportClassificationAndAssignmentStayCorrectAcrossCompetingModerators() throws Exception {
+    public void clipReportClassificationAndAssignmentStayCorrectAcrossCompetingModerators() throws Exception {
         Actor uploader = newUser("Uploader");
         Actor reader = newUser("Reporter");
         Actor first = withRole(newUser("First moderator"), "MODERATOR");
@@ -219,7 +216,7 @@ class SocialModerationIT extends FeatureItSupport {
     }
 
     @Test
-    void pauseBlocksPublishedShortClipOnBothAliasesAndMediaPathsWithoutDisablingUploads() throws Exception {
+    public void pauseBlocksPublishedShortClipOnBothAliasesAndMediaPathsWithoutDisablingUploads() throws Exception {
         Actor uploader = newUser("Author");
         Actor reader = newUser("Viewer");
         Actor moderator = withRole(newUser("Moderator"), "MODERATOR");

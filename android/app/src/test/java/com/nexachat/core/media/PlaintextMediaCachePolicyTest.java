@@ -2,12 +2,10 @@ package com.nexachat.core.media;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Guardrails for audit M-06: decrypted chat media must not be written to disk caches. */
 public final class PlaintextMediaCachePolicyTest {
 
@@ -21,7 +19,7 @@ public final class PlaintextMediaCachePolicyTest {
                 binder.contains("DiskCacheStrategy.AUTOMATIC"));
 
         String archive = read(
-                "src/main/java/com/nexachat/feature/archive/ArchiveMediaAdapter.java");
+                "src/main/java/com/nexachat/feature/archive/adapter/ArchiveMediaAdapter.java");
         assertTrue(archive.contains(".diskCacheStrategy(DiskCacheStrategy.NONE)"));
         assertFalse(archive.contains("DiskCacheStrategy.AUTOMATIC"));
     }

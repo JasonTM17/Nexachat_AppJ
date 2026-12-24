@@ -2,12 +2,10 @@ package com.nexachat.call.media;
 
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
-
 import com.nexachat.call.core.CallMediaEngine;
 import com.nexachat.call.core.CallSignal;
 import com.nexachat.call.core.IceConfig;
 import org.junit.Test;
-
 public class CallMediaEngineProviderTest {
     @Test public void injectedFactorySuppliesEngineWithoutLoadingNativeWebRtc() {
         CallMediaEngine expected = new FakeMediaEngine();

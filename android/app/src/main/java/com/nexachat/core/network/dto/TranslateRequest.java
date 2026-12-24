@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
-
 /** Reflective Moshi bean for {@code POST /messages/{id}/translate}. */
 public final class TranslateRequest {
     private final String targetLang;

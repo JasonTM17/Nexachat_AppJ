@@ -1,9 +1,11 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.repository.BotUpdateRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.bot.delivery.BotDeliveryProperties;
 import com.nexachat.bot.delivery.BotWebhookWorker;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -51,7 +53,7 @@ class ExternalBotLifecycleIT extends BotTestSupport {
     @Autowired BotDeliveryProperties deliveryProperties;
     @Autowired BotWebhookWorker worker;
     @Autowired GroupService groupService;
-    @Autowired com.nexachat.user.UserBlockService blockHelper;
+    @Autowired com.nexachat.user.service.UserBlockService blockHelper;
 
     @BeforeEach
     void resetWorkerFixture() {

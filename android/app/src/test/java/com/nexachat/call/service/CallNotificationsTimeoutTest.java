@@ -1,11 +1,9 @@
 package com.nexachat.call.service;
 
 import static org.junit.Assert.assertEquals;
-
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.IncomingCallPushData;
 import org.junit.Test;
-
 public final class CallNotificationsTimeoutTest {
 
     @Test

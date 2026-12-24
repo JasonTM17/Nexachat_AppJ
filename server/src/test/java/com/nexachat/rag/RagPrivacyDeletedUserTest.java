@@ -1,31 +1,31 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryWindowRepository;
-import com.nexachat.translate.TranslationContextRepository;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.repository.SummaryWindowRepository;
+import com.nexachat.translate.repository.TranslationContextRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.PreparedStatementSetter;
 import org.springframework.jdbc.core.RowMapper;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-
-class RagPrivacyDeletedUserTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.repository.RagQuestionCache;
+public class RagPrivacyDeletedUserTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void ragIndexCacheSummaryAndTranslateQueriesAllExcludeDeletedUsers() {
+    public void ragIndexCacheSummaryAndTranslateQueriesAllExcludeDeletedUsers() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         UUID conversationId = UUID.randomUUID();
         UUID msgId = UUID.randomUUID();
@@ -44,8 +44,8 @@ class RagPrivacyDeletedUserTest {
 
         SummaryWindowRepository summaryRepo = new SummaryWindowRepository(jdbc);
         summaryRepo.findWindow(conversationId,
-                new SummaryRequest(com.nexachat.summary.SummaryScope.LAST_N, 20,
-                        com.nexachat.summary.SummaryLanguage.AUTO, false),
+                new SummaryRequest(com.nexachat.summary.model.SummaryScope.LAST_N, 20,
+                        com.nexachat.summary.model.SummaryLanguage.AUTO, false),
                 null, null, null, Instant.EPOCH);
 
         TranslationContextRepository translateRepo = new TranslationContextRepository(jdbc);

@@ -19,16 +19,16 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.core.ui.components.ChatUiRules;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.data.ContactDirectory;
-import com.nexachat.feature.inbox.CallPreviewIcon;
-import com.nexachat.feature.inbox.InboxBadgeRules;
-import com.nexachat.feature.inbox.InboxRowPreviewRules;
-import com.nexachat.feature.inbox.InboxRowTypography;
-import com.nexachat.feature.inbox.InboxPreviewKind;
-import com.nexachat.feature.label.ConversationLabel;
-import com.nexachat.feature.label.LabelChipColors;
-import com.nexachat.feature.streak.StreakBadge;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.data.support.ContactDirectory;
+import com.nexachat.feature.inbox.model.CallPreviewIcon;
+import com.nexachat.feature.inbox.model.InboxBadgeRules;
+import com.nexachat.feature.inbox.model.InboxRowPreviewRules;
+import com.nexachat.feature.inbox.model.InboxRowTypography;
+import com.nexachat.feature.inbox.model.InboxPreviewKind;
+import com.nexachat.feature.label.model.ConversationLabel;
+import com.nexachat.feature.label.model.LabelChipColors;
+import com.nexachat.feature.streak.ui.StreakBadge;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
@@ -54,7 +54,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     @NonNull
     private Map<String, String> composerDrafts = Map.of();
     @NonNull
-    private Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> activeGroupCalls = Map.of();
+    private Map<String, com.nexachat.feature.groupcall.dto.GroupCallActiveDto> activeGroupCalls = Map.of();
     @NonNull
     private ContactDirectory contactDirectory = ContactDirectory.empty();
     @Nullable
@@ -141,9 +141,9 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     }
 
     public void setActiveGroupCalls(
-            @NonNull Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> calls) {
-        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> next = Map.copyOf(calls);
-        Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> previous = activeGroupCalls;
+            @NonNull Map<String, com.nexachat.feature.groupcall.dto.GroupCallActiveDto> calls) {
+        Map<String, com.nexachat.feature.groupcall.dto.GroupCallActiveDto> next = Map.copyOf(calls);
+        Map<String, com.nexachat.feature.groupcall.dto.GroupCallActiveDto> previous = activeGroupCalls;
         activeGroupCalls = next;
         List<ConversationSummary> conversations = getCurrentList();
         for (int position = 0; position < conversations.size(); position++) {
@@ -226,7 +226,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 @NonNull Listener listener,
                 @NonNull List<ConversationLabel> labelDefinitions,
                 @Nullable String composerDraft,
-                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall,
+                @Nullable com.nexachat.feature.groupcall.dto.GroupCallActiveDto activeGroupCall,
                 @NonNull ContactDirectory contactDirectory
         ) {
             clearMuteExpiry();
@@ -336,7 +336,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
 
         void bindGroupCallBadge(
                 @NonNull ConversationSummary conversation,
-                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+                @Nullable com.nexachat.feature.groupcall.dto.GroupCallActiveDto activeGroupCall) {
             boundConversation = conversation;
             applyGroupCallBadge(conversation, activeGroupCall);
             applyTitleVerticalAlignment();
@@ -345,7 +345,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
 
         private void applyGroupCallBadge(
                 @NonNull ConversationSummary conversation,
-                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall) {
+                @Nullable com.nexachat.feature.groupcall.dto.GroupCallActiveDto activeGroupCall) {
             if (groupCallBadge == null) return;
             boolean show = conversation.isGroup()
                     && activeGroupCall != null

@@ -4,10 +4,8 @@ import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Send payload shared by the two transports (plan §10.2 note: one
  * {@code MessageService.send()} enforces authZ + idempotency for both):

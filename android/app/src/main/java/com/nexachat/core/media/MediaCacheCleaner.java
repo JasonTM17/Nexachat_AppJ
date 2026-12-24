@@ -5,7 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
 import com.bumptech.glide.Glide;
-import com.nexachat.feature.chat.map.LocationThumbnailLoader;
+import com.nexachat.feature.chat.map.service.LocationThumbnailLoader;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -15,7 +15,6 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import okhttp3.Cache;
 import okhttp3.OkHttpClient;
-
 /** Wipes downloaded attachment/media disk state on permanent account removal. */
 @Singleton
 public final class MediaCacheCleaner {
@@ -87,7 +86,7 @@ public final class MediaCacheCleaner {
         deleteTree(MediaCacheConfig.attachmentDirectory(cacheDir));
         deleteTree(MediaCacheConfig.transientAttachmentDirectory(cacheDir));
         try {
-            com.nexachat.feature.feed.FeedMediaCache.releaseCacheIfInitialized();
+            com.nexachat.feature.feed.repository.FeedMediaCache.releaseCacheIfInitialized();
         } catch (Throwable ignored) {
             // Safe when Media3 cache classes are unused in unit tests.
         }

@@ -3,7 +3,6 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -24,7 +23,8 @@ import java.io.IOException;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.feed.ui.ShortVideoCaptionView;
+import com.nexachat.feature.feed.ui.ShortVideoDetailsView;
 @RunWith(AndroidJUnit4.class)
 public final class ShortVideoDetailsViewInstrumentedTest {
     @Test

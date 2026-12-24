@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class GoogleNonceResponse {
     private String nonce;

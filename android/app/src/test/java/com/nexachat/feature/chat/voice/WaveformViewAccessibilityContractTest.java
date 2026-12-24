@@ -2,18 +2,16 @@ package com.nexachat.feature.chat.voice;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** TalkBack double-tap on the waveform must never seek to a stale touch fraction. */
 public final class WaveformViewAccessibilityContractTest {
 
     @Test
     public void performClickDoesNotSeekToStalePendingFraction() throws Exception {
-        String source = read("com/nexachat/feature/chat/voice/WaveformView.java");
+        String source = read("com/nexachat/feature/chat/voice/ui/WaveformView.java");
         int start = source.indexOf("public boolean performClick()");
         assertTrue(start >= 0);
         int end = source.indexOf("\n    @Override", start + 10);
@@ -25,7 +23,7 @@ public final class WaveformViewAccessibilityContractTest {
 
     @Test
     public void accessibilityActionsExposeStepAdjustmentsAndEvents() throws Exception {
-        String source = read("com/nexachat/feature/chat/voice/WaveformView.java");
+        String source = read("com/nexachat/feature/chat/voice/ui/WaveformView.java");
         assertTrue(source.contains("ACTION_SCROLL_FORWARD"));
         assertTrue(source.contains("ACTION_SCROLL_BACKWARD"));
         assertTrue(source.contains("ACTION_SET_PROGRESS"));

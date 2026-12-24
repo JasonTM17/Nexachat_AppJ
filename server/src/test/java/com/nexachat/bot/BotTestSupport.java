@@ -1,5 +1,7 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.repository.BotRegistryRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.bot.delivery.BotDeliveryProperties;
 import com.nexachat.bot.delivery.PinnedWebhookTransport;

@@ -3,12 +3,12 @@ package com.nexachat.di;
 import android.content.Context;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallPeerNameResolver;
-import com.nexachat.call.core.CallRepository;
+import com.nexachat.call.repository.CallRepository;
 import com.nexachat.call.core.CallSignalingClient;
 import com.nexachat.call.core.RoomCallPeerNameResolver;
 import com.nexachat.call.core.StompCallSignalingClient;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.network.client.SessionEvents;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.network.stomp.StompClient;
 import com.squareup.moshi.Moshi;
@@ -21,7 +21,6 @@ import io.reactivex.rxjava3.disposables.Disposable;
 import javax.inject.Provider;
 import javax.inject.Singleton;
 import retrofit2.Retrofit;
-
 /** Hilt bindings for the Java call core. */
 @Module
 @InstallIn(SingletonComponent.class)

@@ -3,7 +3,6 @@ package com.nexachat.feature.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Scaffold contract: owned sheets share the surface drawable and handle
  * include, raw BottomSheetDialog call sites are replaced by fragments shown
@@ -48,7 +46,7 @@ public final class SheetScaffoldContractTest {
 
     @Test
     public void sharedBaseExpandsResizesAndCapsWidth() throws Exception {
-        String base = read("com/nexachat/feature/ui/NexaBottomSheetFragment.java");
+        String base = read("com/nexachat/feature/ui/ui/NexaBottomSheetFragment.java");
         assertTrue(base.contains("extends BottomSheetDialogFragment"));
         assertTrue(base.contains("STATE_EXPANDED"));
         assertTrue(base.contains("setSkipCollapsed(true)"));
@@ -59,7 +57,7 @@ public final class SheetScaffoldContractTest {
 
     @Test
     public void chatSheetsAreFragmentsRestoredThroughTheChildManager() throws Exception {
-        String chat = read("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("com/nexachat/feature/chat/ui/ChatFragment.java");
         for (String tag : new String[]{
                 "MessageActionSheetFragment.TAG",
                 "ForwardPickerSheet.TAG",
@@ -70,37 +68,37 @@ public final class SheetScaffoldContractTest {
         assertFalse("raw bottom sheet dialogs are not rotation-safe",
                 chat.contains("new BottomSheetDialog("));
 
-        String views = read("com/nexachat/feature/chat/ChatInteractionsViews.java");
+        String views = read("com/nexachat/feature/chat/model/ChatInteractionsViews.java");
         assertFalse(views.contains("BottomSheetDialog"));
     }
 
     @Test
     public void groupAddMemberSheetIsARestoredFragment() throws Exception {
-        String host = read("com/nexachat/feature/group/GroupDetailFragment.java");
+        String host = read("com/nexachat/feature/group/ui/GroupDetailFragment.java");
         assertTrue(host.contains("AddMemberSheetFragment.TAG"));
         assertTrue(host.contains("getChildFragmentManager()"));
         assertFalse("raw bottom sheet dialogs are not rotation-safe",
                 host.contains("new BottomSheetDialog("));
 
-        String sheet = read("com/nexachat/feature/group/AddMemberSheetFragment.java");
+        String sheet = read("com/nexachat/feature/group/ui/AddMemberSheetFragment.java");
         assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
     }
 
     @Test
     public void migratedSheetsExtendTheSharedBase() throws Exception {
-        assertTrue(read("com/nexachat/feature/chat/MessageActionSheetFragment.java")
+        assertTrue(read("com/nexachat/feature/chat/ui/MessageActionSheetFragment.java")
                 .contains("extends NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/chat/ForwardPickerSheet.java")
+        assertTrue(read("com/nexachat/feature/chat/ui/ForwardPickerSheet.java")
                 .contains("extends NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/chat/AttachmentPickerSheet.java")
+        assertTrue(read("com/nexachat/feature/chat/ui/AttachmentPickerSheet.java")
                 .contains("extends NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/reminder/ReminderEditorSheet.java")
+        assertTrue(read("com/nexachat/feature/reminder/ui/ReminderEditorSheet.java")
                 .contains("extends NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/ask/AskBottomSheetFragment.java")
+        assertTrue(read("com/nexachat/feature/ask/ui/AskBottomSheetFragment.java")
                 .contains("NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/summary/SummaryBottomSheetFragment.java")
+        assertTrue(read("com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java")
                 .contains("extends NexaBottomSheetFragment"));
-        assertTrue(read("com/nexachat/feature/media/MediaPickerSheetFragment.java")
+        assertTrue(read("com/nexachat/feature/media/ui/MediaPickerSheetFragment.java")
                 .contains("extends NexaBottomSheetFragment"));
     }
 
@@ -110,7 +108,7 @@ public final class SheetScaffoldContractTest {
         // lifecycle reaches STARTED; the rendered `state` mirror is still
         // the initial empty UiState then, so the lookup must lead with the
         // retained ViewModel value.
-        String chat = read("com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("com/nexachat/feature/chat/ui/ChatFragment.java");
         int start = chat.indexOf("private ChatMessage resolveOriginal(");
         int end = chat.indexOf("onMessageTap(", start);
         assertTrue("resolveOriginal must exist", start >= 0 && end > start);
@@ -120,13 +118,13 @@ public final class SheetScaffoldContractTest {
         assertTrue("resolution must delegate to the tested lookup rule",
                 body.contains("ChatBubbleRules.findActionMessage"));
 
-        String rules = read("com/nexachat/feature/chat/ChatBubbleRules.java");
+        String rules = read("com/nexachat/feature/chat/model/ChatBubbleRules.java");
         assertTrue(rules.contains("findActionMessage"));
     }
 
     @Test
     public void forwardPickerRevalidatesARestoredSelectionAgainstLiveTargets() throws Exception {
-        String sheet = read("com/nexachat/feature/chat/ForwardPickerSheet.java");
+        String sheet = read("com/nexachat/feature/chat/ui/ForwardPickerSheet.java");
         int start = sheet.indexOf("void onViewCreated(");
         int end = sheet.indexOf("void onStart(", start);
         assertTrue("onViewCreated must exist", start >= 0 && end > start);

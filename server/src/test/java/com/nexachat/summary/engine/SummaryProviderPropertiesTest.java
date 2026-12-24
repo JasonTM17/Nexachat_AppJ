@@ -1,7 +1,6 @@
 package com.nexachat.summary.engine;
 
 import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -11,14 +10,18 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-class SummaryProviderPropertiesTest {
+import com.nexachat.summary.engine.model.LocalSummary;
+import com.nexachat.summary.engine.model.SummaryLanguage;
+import com.nexachat.summary.engine.model.SummaryMessage;
+import com.nexachat.summary.engine.model.SummaryWindow;
+import com.nexachat.summary.engine.service.LocalExtractiveSummaryProvider;
+import com.nexachat.summary.engine.support.OverviewComposer;
+public class SummaryProviderPropertiesTest {
     @Test
-    void outputIsDeterministicCitedWithinTheWindowAndExcludesEmptyMessages() {
+    public void outputIsDeterministicCitedWithinTheWindowAndExcludesEmptyMessages() {
         LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
         List<SummaryMessage> messages = new ArrayList<>(List.of(
                 message("m1", 1, "Mọi người thống nhất chốt màu xanh cho màn hình."),
@@ -55,7 +58,7 @@ class SummaryProviderPropertiesTest {
     }
 
     @Test
-    void equalScoreMessagesHaveTheSameOutputWhenInputOrderChanges() {
+    public void equalScoreMessagesHaveTheSameOutputWhenInputOrderChanges() {
         LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
         List<SummaryMessage> messages = List.of(
                 messageWithSender("z", 10, "u1", "We agreed to keep the existing color palette."),
@@ -69,7 +72,7 @@ class SummaryProviderPropertiesTest {
     }
 
     @Test
-    void oneProviderInstanceCanServeConcurrentCallsDeterministically() throws ExecutionException, InterruptedException {
+    public void oneProviderInstanceCanServeConcurrentCallsDeterministically() throws ExecutionException, InterruptedException {
         LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
         SummaryWindow window = new SummaryWindow(List.of(
                 message("m1", 1, "We agreed to keep the current tab order."),
@@ -91,7 +94,7 @@ class SummaryProviderPropertiesTest {
     }
 
     @Test
-    void handlesEmptyAndNullWindowsAsEmptyImmutableResults() {
+    public void handlesEmptyAndNullWindowsAsEmptyImmutableResults() {
         LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
         LocalSummary empty = provider.summarize(new SummaryWindow(null), SummaryLanguage.AUTO);
         assertTrue(empty.overview().isEmpty());

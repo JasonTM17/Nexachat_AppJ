@@ -16,14 +16,14 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.OnDisconnect;
 import com.google.firebase.database.ServerValue;
 import com.google.firebase.database.ValueEventListener;
-import com.nexachat.core.network.ApiResult;
-import com.nexachat.core.network.FirebaseRealtimeApi;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.ApiResult;
+import com.nexachat.core.network.api.FirebaseRealtimeApi;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.dto.FirebaseBridgeResponse;
 import com.nexachat.core.network.dto.FirebaseLeaseRequest;
 import com.nexachat.core.network.dto.FirebaseLeaseResponse;
-import com.nexachat.data.PeerPresence;
-import com.nexachat.data.TypingEvent;
+import com.nexachat.data.support.PeerPresence;
+import com.nexachat.data.model.TypingEvent;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -50,7 +50,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.UUID;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /** Firebase RTDB implementation for foreground-only presence and typing. */
 @Singleton
 public final class FirebaseEphemeralStateSource implements EphemeralStateSource {

@@ -4,15 +4,13 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.admin.repository.AlertRepository;
 /**
  * Retention keying for {@link AlertRepository#purgeClosed} /
  * {@link AlertRepository#countClosedOlderThan}: the window must run from the
@@ -21,10 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * long ago but triaged yesterday must not lose its evidence on the next tick.
  * Open rows are never purged regardless of age.
  */
-class AlertRepositoryRetentionTest {
+public class AlertRepositoryRetentionTest {
 
     @Test
-    void purgeKeysOnCloseTimeNotCreationTime() throws Exception {
+    public void purgeKeysOnCloseTimeNotCreationTime() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("alert-retention")) {
             DataSource dataSource = testDatabase.dataSource();
             Flyway.configure()

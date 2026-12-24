@@ -4,7 +4,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.NonNull;
 import com.nexachat.core.storage.RecallWindowConfig;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class AuthResponse {
     private final UserDto user;

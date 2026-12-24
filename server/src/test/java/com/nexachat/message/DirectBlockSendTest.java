@@ -2,15 +2,15 @@ package com.nexachat.message;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.e2ee.E2eeDeviceService;
-import com.nexachat.attachment.StorageService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.e2ee.service.E2eeDeviceService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.message.SyncProperties;
-import com.nexachat.user.UserBlockRepository;
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.user.repository.UserBlockRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,14 +18,12 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +35,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.MessageRecallProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.event.MessageCreatedEvent;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * V38 send-time block policy on DIRECT conversations:
  *
@@ -51,7 +57,7 @@ import static org.mockito.Mockito.when;
  * </ul>
  */
 @ExtendWith(MockitoExtension.class)
-class DirectBlockSendTest {
+public class DirectBlockSendTest {
 
     @Mock
     private MessageRepository messageRepository;
@@ -80,7 +86,7 @@ class DirectBlockSendTest {
     private final UUID clientMessageId = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         messageService = new MessageService(
                 messageRepository, null, attachmentRepository, reactionRepository,
                 mock(ReactionEventRepository.class), conversationRepository, memberRepository,
@@ -118,7 +124,7 @@ class DirectBlockSendTest {
     }
 
     @Test
-    void send_callerBlockedPeer_throwsBlockedAndInsertsNothing() {
+    public void send_callerBlockedPeer_throwsBlockedAndInsertsNothing() {
         when(blockRepository.existsByBlocker_IdAndBlocked_Id(senderId, peerId)).thenReturn(true);
         when(blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, senderId)).thenReturn(false);
 
@@ -132,7 +138,7 @@ class DirectBlockSendTest {
     }
 
     @Test
-    void send_peerBlockedCaller_storesSuppressedAndSkipsInboxPointer() {
+    public void send_peerBlockedCaller_storesSuppressedAndSkipsInboxPointer() {
         when(blockRepository.existsByBlocker_IdAndBlocked_Id(senderId, peerId)).thenReturn(false);
         when(blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, senderId)).thenReturn(true);
         when(messageRepository.insertIgnoringDuplicateKey(
@@ -169,7 +175,7 @@ class DirectBlockSendTest {
     }
 
     @Test
-    void send_noBlockEdge_insertsUnsuppressedAsBefore() {
+    public void send_noBlockEdge_insertsUnsuppressedAsBefore() {
         when(blockRepository.existsByBlocker_IdAndBlocked_Id(any(), any())).thenReturn(false);
         when(messageRepository.insertIgnoringDuplicateKey(any(), any(), any(), any(), any(), any(),
                 eq(false)))
@@ -197,7 +203,7 @@ class DirectBlockSendTest {
     }
 
     @Test
-    void send_retryOfPreBlockMessage_stillReplays() {
+    public void send_retryOfPreBlockMessage_stillReplays() {
         // A blocked sender retrying an old clientMessageId replays the stored
         // row rather than evaluating the block again — the idempotency
         // contract outranks the block check.

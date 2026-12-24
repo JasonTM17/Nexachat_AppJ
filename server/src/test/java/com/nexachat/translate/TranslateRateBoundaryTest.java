@@ -10,11 +10,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
+import com.nexachat.translate.config.TranslateProperties;
+import com.nexachat.translate.repository.TranslateRequestLimitRepository;
+import com.nexachat.translate.service.TranslateRateLimiter;
 /** Deterministic controlled UTC boundary probe of the real limiter's window keys. */
-class TranslateRateBoundaryTest {
+public class TranslateRateBoundaryTest {
     @Test
-    void delayedFailureRefundsItsOwnMinuteAndDayNotTheLaterGeneration() {
+    public void delayedFailureRefundsItsOwnMinuteAndDayNotTheLaterGeneration() {
         UUID member = UUID.randomUUID();
         Instant before = Instant.parse("2026-12-05T23:59:59Z");
         Instant after = Instant.parse("2026-12-06T00:00:01Z");

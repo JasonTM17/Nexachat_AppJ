@@ -1,21 +1,25 @@
 package com.nexachat.summary.llm;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.ProviderResult;
-import com.nexachat.summary.SummaryFallbackReason;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryMessage;
-import com.nexachat.summary.SummaryProviderException;
-import com.nexachat.summary.SummaryWindow;
+import com.nexachat.summary.model.ProviderResult;
+import com.nexachat.summary.model.SummaryFallbackReason;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.exception.SummaryProviderException;
+import com.nexachat.summary.model.SummaryWindow;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.model.Prompt;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.support.LlmOutputValidator;
+import com.nexachat.summary.llm.support.PromptBuilder;
+import com.nexachat.summary.llm.support.Redactor;
 /**
  * Opt-in, manual live check against the configured OpenAI-compatible provider.
  * Skipped unless {@code RUN_LIVE_LLM=1}; the runner scripts load the gitignored
@@ -25,10 +29,10 @@ import java.util.UUID;
  */
 @Tag("live-llm")
 @EnabledIfSystemProperty(named = "RUN_LIVE_LLM", matches = "1")
-class LiveLlmSmoke {
+public class LiveLlmSmoke {
 
     @Test
-    void oneRealProviderCallOnSyntheticVietnameseConversation() {
+    public void oneRealProviderCallOnSyntheticVietnameseConversation() {
         String apiKey = System.getenv("NEXACHAT_SUMMARY_LLM_API_KEY");
         String baseUrl = System.getenv("NEXACHAT_SUMMARY_LLM_BASE_URL");
         String model = System.getenv("NEXACHAT_SUMMARY_LLM_MODEL");

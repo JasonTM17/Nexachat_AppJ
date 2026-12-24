@@ -3,7 +3,6 @@ package com.nexachat.auth.dto;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
-
 /**
  * POST /auth/login body. Sign in with a phone number or a verified email: send either the legacy
  * {@code phone} field or {@code identifier} (an email address, or a phone number).

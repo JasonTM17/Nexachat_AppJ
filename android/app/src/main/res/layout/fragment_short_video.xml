@@ -125,7 +125,7 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <com.nexachat.feature.feed.ShortVideoStage
+        <com.nexachat.feature.feed.ui.ShortVideoStage
             android:id="@+id/clipStage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -321,7 +321,7 @@
                         android:text="@string/action_retry" />
                 </LinearLayout>
             </FrameLayout>
-        </com.nexachat.feature.feed.ShortVideoStage>
+        </com.nexachat.feature.feed.ui.ShortVideoStage>
 
         <LinearLayout
             android:id="@+id/clipSide"
@@ -340,7 +340,7 @@
                 android:paddingTop="@dimen/space_xs"
                 android:paddingBottom="@dimen/space_sm">
 
-                <com.nexachat.feature.feed.ShortVideoDetailsView
+                <com.nexachat.feature.feed.ui.ShortVideoDetailsView
                     android:id="@+id/clipDetails"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -362,7 +362,7 @@
                             android:textColor="@color/nexa_on_media_meta"
                             android:textStyle="bold" />
 
-                        <com.nexachat.feature.feed.ShortVideoCaptionView
+                        <com.nexachat.feature.feed.ui.ShortVideoCaptionView
                             android:id="@+id/clipCaption"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
@@ -376,7 +376,7 @@
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="@color/nexa_short_video_caption_text" />
                     </LinearLayout>
-                </com.nexachat.feature.feed.ShortVideoDetailsView>
+                </com.nexachat.feature.feed.ui.ShortVideoDetailsView>
 
                 <TextView
                     android:id="@+id/clipSwipeHint"

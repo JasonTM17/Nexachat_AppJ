@@ -2,7 +2,6 @@ package com.nexachat.core.network.stomp.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class TypingSignalDto {
     @Nullable private final String userId;

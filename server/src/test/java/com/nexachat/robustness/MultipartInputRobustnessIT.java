@@ -1,25 +1,21 @@
 package com.nexachat.robustness;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static com.nexachat.robustness.RobustnessResponseAssert.isClientErrorWithCode;
 import static com.nexachat.robustness.RobustnessResponseAssert.isSafeClientResponse;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Hostile multipart probes for the attachment and avatar upload endpoints.
  *
@@ -124,7 +120,7 @@ class MultipartInputRobustnessIT extends RobustnessITBase {
     @Test
     void attachmentUploadOverTheCeilingIsRejectedBeforePersisting() throws Exception {
         long before = attachmentCount();
-        byte[] tooBig = new byte[(int) com.nexachat.attachment.StorageService.MAX_FILE_SIZE_BYTES + 1];
+        byte[] tooBig = new byte[(int) com.nexachat.attachment.service.StorageService.MAX_FILE_SIZE_BYTES + 1];
         System.arraycopy(PNG_BYTES, 0, tooBig, 0, PNG_BYTES.length);
 
         mockMvc.perform(multipart("/api/v1/attachments")
@@ -173,7 +169,7 @@ class MultipartInputRobustnessIT extends RobustnessITBase {
         assertThat(avatarUrl()).isEqualTo(before);
 
         // Oversize before any read/persist.
-        byte[] tooBig = new byte[(int) com.nexachat.attachment.StorageService.MAX_FILE_SIZE_BYTES + 1];
+        byte[] tooBig = new byte[(int) com.nexachat.attachment.service.StorageService.MAX_FILE_SIZE_BYTES + 1];
         System.arraycopy(PNG_BYTES, 0, tooBig, 0, PNG_BYTES.length);
         mockMvc.perform(multipart("/api/v1/users/me/avatar")
                         .file(new MockMultipartFile("file", "huge.png", "image/png", tooBig))
@@ -236,7 +232,7 @@ class MultipartInputRobustnessIT extends RobustnessITBase {
         assertThat(groupAvatarUrl()).isEqualTo(before);
 
         // Oversize before any read/persist.
-        byte[] tooBig = new byte[(int) com.nexachat.attachment.StorageService.MAX_FILE_SIZE_BYTES + 1];
+        byte[] tooBig = new byte[(int) com.nexachat.attachment.service.StorageService.MAX_FILE_SIZE_BYTES + 1];
         System.arraycopy(PNG_BYTES, 0, tooBig, 0, PNG_BYTES.length);
         mockMvc.perform(multipart(path)
                         .file(new MockMultipartFile("file", "huge.png", "image/png", tooBig))

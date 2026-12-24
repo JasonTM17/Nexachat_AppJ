@@ -1,10 +1,8 @@
 package com.nexachat.call.ui;
 
 import org.junit.Test;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 /**
  * Unit test for {@link CallPulseAnimationPolicy}.
  * Verifies that the pulse ring respects reduced-motion accessibility settings

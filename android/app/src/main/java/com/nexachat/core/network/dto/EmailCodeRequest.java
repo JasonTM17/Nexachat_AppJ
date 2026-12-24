@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** {@code POST /api/v1/auth/register/email-code}. */
 public final class EmailCodeRequest {
     private final String email;

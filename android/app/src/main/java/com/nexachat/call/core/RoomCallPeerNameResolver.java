@@ -3,10 +3,9 @@ package com.nexachat.call.core;
 import android.content.Context;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.database.ConversationEntity;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.entity.ConversationEntity;
 import javax.inject.Provider;
-
 /** Resolves an incoming caller from the locally cached direct-conversation row. */
 public final class RoomCallPeerNameResolver implements CallPeerNameResolver {
     private final Context appContext;

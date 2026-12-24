@@ -2,7 +2,6 @@ package com.nexachat.auth.google.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /**
  * Links a Google account to the signed-in user. The password re-authenticates
  * the owner of the account; the nonce makes the ID token single-use.

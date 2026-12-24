@@ -2,17 +2,17 @@ package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.summary.ConversationAiOptOutService;
+import com.nexachat.summary.service.ConversationAiOptOutService;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,7 +29,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -40,7 +39,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -48,7 +46,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.exception.SensitiveMessageScanner;
+import com.nexachat.admin.listener.AlertScanListener;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.admin.repository.SafetySignalRepository;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.service.AlertScanService;
+import com.nexachat.admin.service.AlertService;
+import com.nexachat.admin.support.AlertScanQueue;
 /**
  * End-to-end coverage of the sensitive-message pipeline: real sends trigger
  * the AFTER_COMMIT listener, the bounded queue drains, alerts land with a
@@ -59,12 +67,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AlertPipelineIT {
+public class AlertPipelineIT {
 
     private static final Duration ALERT_WAIT = Duration.ofSeconds(10);
 
     @DynamicPropertySource
-    static void pipelineItProperties(DynamicPropertyRegistry registry) {
+    public static void pipelineItProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -114,7 +122,7 @@ class AlertPipelineIT {
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private AdminAuditService auditSpy;
     @Autowired
-    private com.nexachat.user.AccountDeletionService accountDeletionService;
+    private com.nexachat.user.service.AccountDeletionService accountDeletionService;
     @Autowired
     private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
     @Autowired
@@ -125,9 +133,9 @@ class AlertPipelineIT {
     @Autowired
     private SafetySignalRepository safetySignals;
     @Autowired
-    private com.nexachat.rag.safety.SafetyRagService guidance;
+    private com.nexachat.rag.safety.service.SafetyRagService guidance;
     @Autowired
-    private com.nexachat.summary.ConversationAiOptOuts optOuts;
+    private com.nexachat.summary.support.ConversationAiOptOuts optOuts;
     @Autowired
     private SensitiveMessageScanner scanner;
 
@@ -142,7 +150,7 @@ class AlertPipelineIT {
     private long nextSeq = 1;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         admin = createUser("Admin Probe");
         jdbcTemplate.update("UPDATE users SET role = 'ADMIN', password_hash = ? WHERE id = ?",
                 TEST_ADMIN_HASH, admin.getId());
@@ -160,7 +168,7 @@ class AlertPipelineIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         // user_notices has a plain user FK (no cascade) — clear it before the
         // shared cleaner deletes the fixture users.
         jdbcTemplate.update("""
@@ -174,7 +182,7 @@ class AlertPipelineIT {
     // ------------------------------------------------------------- scanning
 
     @Test
-    void credentialKeywordSendCreatesAnAlertWithARedactedSnippet() {
+    public void credentialKeywordSendCreatesAnAlertWithARedactedSnippet() {
         send(sender, "hey, send me the code 482913 right now");
 
         List<Map<String, Object>> alerts = awaitAlerts(1);
@@ -188,7 +196,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void vietnameseKeywordFoldsDiacritics() {
+    public void vietnameseKeywordFoldsDiacritics() {
         send(sender, "em mất mã otp rồi, gửi mã cho em với");
 
         List<Map<String, Object>> alerts = awaitAlerts(1);
@@ -196,7 +204,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void leetspeakStillMatchesAKeyword() {
+    public void leetspeakStillMatchesAKeyword() {
         send(sender, "s3nd m3 th3 c0d3 quickly — send me the code");
 
         // "send me the code" matches directly; the leet prefix is the
@@ -205,7 +213,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void luhnValidCardMatchesButRandomDigitsDoNot() {
+    public void luhnValidCardMatchesButRandomDigitsDoNot() {
         send(sender, "my card is 4111111111111111 exp 12/28");
 
         List<Map<String, Object>> cardAlerts = awaitAlerts(1);
@@ -221,7 +229,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void severalRulesOfOneCategoryMergeIntoOneAlert() throws java.sql.SQLException {
+    public void severalRulesOfOneCategoryMergeIntoOneAlert() throws java.sql.SQLException {
         // "mã otp" and "mật khẩu" are different rules of the same category.
         send(sender, "gửi mã otp và mật khẩu cho anh");
 
@@ -235,7 +243,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void e2eeAndSystemAndDeletedMessagesAreNeverQueued() {
+    public void e2eeAndSystemAndDeletedMessagesAreNeverQueued() {
         // The listener is the hard privacy gate: drive it directly so the
         // invariant does not depend on fixture plumbing.
         MessageResponse encrypted = response(UUID.randomUUID(), sender.getId(),
@@ -247,17 +255,17 @@ class AlertPipelineIT {
         int depthBefore = scanQueue.depth();
 
         scanListener.onMessageCreated(
-                new com.nexachat.message.MessageCreatedEvent(conversationId, encrypted));
+                new com.nexachat.message.event.MessageCreatedEvent(conversationId, encrypted));
         scanListener.onMessageCreated(
-                new com.nexachat.message.MessageCreatedEvent(conversationId, system));
+                new com.nexachat.message.event.MessageCreatedEvent(conversationId, system));
         scanListener.onMessageCreated(
-                new com.nexachat.message.MessageCreatedEvent(conversationId, deleted));
+                new com.nexachat.message.event.MessageCreatedEvent(conversationId, deleted));
 
         assertThat(scanQueue.depth()).isEqualTo(depthBefore);
     }
 
     @Test
-    void optedOutSenderProducesNoAlert() {
+    public void optedOutSenderProducesNoAlert() {
         optOutService.optOut(conversationId, sender.getId());
         send(sender, "send me the code 482913 please");
 
@@ -268,7 +276,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void postHocOptOutTombstonesTheStoredSnippet() {
+    public void postHocOptOutTombstonesTheStoredSnippet() {
         send(sender, "send me the code 482913 please");
         awaitAlerts(1);
 
@@ -282,12 +290,12 @@ class AlertPipelineIT {
     }
 
     @Test
-    void messageDeletionTombstonesTheSnippet() {
+    public void messageDeletionTombstonesTheSnippet() {
         send(sender, "send me the code 482913 please");
         List<Map<String, Object>> alerts = awaitAlerts(1);
         UUID messageId = (UUID) alerts.get(0).get("message_id");
 
-        scanListener.onMessageDeleted(new com.nexachat.message.MessageDeletedEvent(
+        scanListener.onMessageDeleted(new com.nexachat.message.event.MessageDeletedEvent(
                 conversationId, new com.nexachat.message.dto.MessageDeletedPayload(
                         messageId, Instant.now())));
 
@@ -299,7 +307,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void rescanOfTheSameMessageCannotDuplicateTheAlert() {
+    public void rescanOfTheSameMessageCannotDuplicateTheAlert() {
         AlertScanQueue.ScanTask task = new AlertScanQueue.ScanTask(
                 UUID.randomUUID(), conversationId, sender.getId(), nextSeq++,
                 "send me the code", Instant.now(), false);
@@ -322,7 +330,7 @@ class AlertPipelineIT {
     // ------------------------------------------------------------- workflow
 
     @Test
-    void alertWorkflowUpdatesStatusNotesAndAudits() throws Exception {
+    public void alertWorkflowUpdatesStatusNotesAndAudits() throws Exception {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         String token = token(admin);
@@ -377,7 +385,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealReturnsContextIsAuditedAndRateLimited() throws Exception {
+    public void revealReturnsContextIsAuditedAndRateLimited() throws Exception {
         send(sender, "nothing sensitive here");
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
@@ -419,7 +427,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealRefusesAnE2eeConversation() throws Exception {
+    public void revealRefusesAnE2eeConversation() throws Exception {
         // e2ee_enabled is DIRECT-only per chk_conversations_e2ee_direct.
         Conversation direct = conversationRepository.save(Conversation.direct(admin,
                 directKey(sender.getId(), admin.getId())));
@@ -447,7 +455,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealOmitsContextFromMembersWhoOptedOut() throws Exception {
+    public void revealOmitsContextFromMembersWhoOptedOut() throws Exception {
         send(peer, "private opted out neighbour line");
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
@@ -467,7 +475,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealRefusesAnOptedOutSender() throws Exception {
+    public void revealRefusesAnOptedOutSender() throws Exception {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         optOutService.optOut(conversationId, sender.getId());
@@ -482,7 +490,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void probingUnknownAlertIdsDoesNotSpendTheRevealBudget() throws Exception {
+    public void probingUnknownAlertIdsDoesNotSpendTheRevealBudget() throws Exception {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
         String token = token(admin);
@@ -508,7 +516,7 @@ class AlertPipelineIT {
     // ---------------------------------------------------------------- rules
 
     @Test
-    void customRuleCreateToggleAndDeleteFlow() throws Exception {
+    public void customRuleCreateToggleAndDeleteFlow() throws Exception {
         String token = token(admin);
 
         var created = mockMvc.perform(post("/api/v1/admin/rules")
@@ -618,7 +626,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void redosShapedAndInvalidPatternsAreRejectedAtWriteTime() throws Exception {
+    public void redosShapedAndInvalidPatternsAreRejectedAtWriteTime() throws Exception {
         String token = token(admin);
         for (String bad : List.of("(a+)+", "(x*)*y", "(\\w+)\\1")) {
             mockMvc.perform(post("/api/v1/admin/rules")
@@ -639,7 +647,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void ruleTestEndpointPreviewsMatchesWithoutWriting() throws Exception {
+    public void ruleTestEndpointPreviewsMatchesWithoutWriting() throws Exception {
         mockMvc.perform(post("/api/v1/admin/rules/test")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -655,7 +663,7 @@ class AlertPipelineIT {
     // ---------------------------------------------------------------- audit
 
     @Test
-    void auditLogRejectsUpdateAndDelete() {
+    public void auditLogRejectsUpdateAndDelete() {
         adminUserService.suspend(sender.getId(), "immutability probe", admin.getId(),
                 User.Role.ADMIN, "127.0.0.1");
         assertThatThrownBy(() -> jdbcTemplate.update(
@@ -667,7 +675,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void auditSurvivesActorDeletion() {
+    public void auditSurvivesActorDeletion() {
         // A conversation-less actor: deleting the real fixture admin would trip
         // conversations.created_by before the audit-log assertion is reached.
         User actor = createUser("Doomed Actor");
@@ -684,7 +692,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void bulkDismissWritesOneAuditRowWithTheJoinedIds() throws Exception {
+    public void bulkDismissWritesOneAuditRowWithTheJoinedIds() throws Exception {
         send(sender, "send me the code 482913 please");
         send(sender, "wire transfer the money now");
         List<String> ids = awaitAlerts(2).stream()
@@ -704,7 +712,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void aFailedAuditWriteRollsTheDismissBack() {
+    public void aFailedAuditWriteRollsTheDismissBack() {
         send(sender, "send me the code 482913 please");
         send(sender, "wire transfer the money now");
         List<UUID> ids = awaitAlerts(2).stream()
@@ -735,7 +743,7 @@ class AlertPipelineIT {
     // ------------------------------------------------------------- service
 
     @Test
-    void lastAdminGuardFiresOnDemoteAndSuspend() {
+    public void lastAdminGuardFiresOnDemoteAndSuspend() {
         User soleAdmin = createUser("Sole Admin");
         jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", soleAdmin.getId());
         // Every other admin — the fixture's plus leftovers from earlier runs on
@@ -796,7 +804,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void concurrentSuspensionOrDemotionFailsClosedUnderActorLock() throws Exception {
+    public void concurrentSuspensionOrDemotionFailsClosedUnderActorLock() throws Exception {
         User adminB = createUser("Racing Admin B");
         User adminC = createUser("Target Admin C");
         jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id IN (?, ?)",
@@ -895,7 +903,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void peerSuppressedDeletedOrOptedOutMessagesAreNeverScannedOrPersisted() {
+    public void peerSuppressedDeletedOrOptedOutMessagesAreNeverScannedOrPersisted() {
         String content = "send me the code 482913 please";
 
         UUID suppressedId = insertTextMessageWithSeq(sender, 100L, content);
@@ -928,7 +936,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealOmitsPeerSuppressedNeighbors() {
+    public void revealOmitsPeerSuppressedNeighbors() {
         UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "suppressed neighbor");
         jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", prevId);
         UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
@@ -948,7 +956,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void customRuleCreatedDisabledDoesNotProduceAlerts() throws Exception {
+    public void customRuleCreatedDisabledDoesNotProduceAlerts() throws Exception {
         UUID ruleId = UUID.randomUUID();
         // Admin rules endpoint is covered by AlertRuleControllerValidationTest;
         // here the repository create path is tested with a real disabled row.
@@ -964,7 +972,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void revealFindsNeighborsAcrossLargeSeqGaps() {
+    public void revealFindsNeighborsAcrossLargeSeqGaps() {
         UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "before large seq gap");
         UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
         UUID nextId = insertTextMessageWithSeq(sender, 9_000L, "after large seq gap");
@@ -983,7 +991,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void bulkDismissOverFiftyAlertsAvoidsAuditBtreeOverflowAndDateFiltersWork() {
+    public void bulkDismissOverFiftyAlertsAvoidsAuditBtreeOverflowAndDateFiltersWork() {
         List<UUID> ids = new java.util.ArrayList<>();
         for (int i = 0; i < 85; i++) {
             UUID msgId = UUID.randomUUID();
@@ -1015,7 +1023,7 @@ class AlertPipelineIT {
     // ------------------------------------------------------------- fixtures
 
     @Test
-    void reopeningAResolvedAlertClearsTheStaleResolutionEvidence() throws Exception {
+    public void reopeningAResolvedAlertClearsTheStaleResolutionEvidence() throws Exception {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
 
@@ -1046,7 +1054,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void warnUserRejectsAnAlertRaisedOnAnotherUsersMessage() {
+    public void warnUserRejectsAnAlertRaisedOnAnotherUsersMessage() {
         send(sender, "send me the code 482913 please");
         UUID alertId = (UUID) awaitAlerts(1).get(0).get("id");
 
@@ -1067,7 +1075,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void deletingABuiltInRuleDisablesItInsteadOfRefusing() throws Exception {
+    public void deletingABuiltInRuleDisablesItInsteadOfRefusing() throws Exception {
         UUID builtInId = jdbcTemplate.queryForObject(
                 "SELECT id FROM alert_rules WHERE built_in = TRUE ORDER BY id LIMIT 1", UUID.class);
         Boolean wasEnabled = jdbcTemplate.queryForObject(
@@ -1098,7 +1106,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void privateSignalIsHighOnlyIdempotentUnlinkedAndRetracted() throws Exception {
+    public void privateSignalIsHighOnlyIdempotentUnlinkedAndRetracted() throws Exception {
         var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
                 new AdminProperties(null, null, null, null), guidance, safetySignals);
         String content = "Chuyển khoản gấp để nhận thưởng";
@@ -1144,7 +1152,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void privateSignalHonorsDisabledDryRunEncryptionSuppressionAndExpiry() {
+    public void privateSignalHonorsDisabledDryRunEncryptionSuppressionAndExpiry() {
         Conversation direct = conversationRepository.save(Conversation.direct(admin,
                 directKey(sender.getId(), admin.getId())));
         conversationId = direct.getId();
@@ -1176,7 +1184,7 @@ class AlertPipelineIT {
     }
 
     @Test
-    void privateSignalCannotSlipPastUncommittedOptOutAndReappearAfterClear() throws Exception {
+    public void privateSignalCannotSlipPastUncommittedOptOutAndReappearAfterClear() throws Exception {
         String content = "Gửi mã OTP cho tôi";
         UUID id = insertTextMessageWithSeq(sender, 703L, content);
         var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 703L,

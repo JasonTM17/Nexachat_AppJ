@@ -2,13 +2,13 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,7 +23,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -34,11 +33,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.rag.config.RagProperties;
 /**
  * Provider-first RAG route (nexachat.rag.ask.provider-first-enabled=true) on real
  * PostgreSQL with a fake LLM: semantic skeleton paraphrase replay, exact and
@@ -47,7 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AskProviderFirstSemanticCacheIT {
+public class AskProviderFirstSemanticCacheIT {
 
     private static final FakeOpenAiServer LLM = startServer();
     private static final AtomicInteger LLM_CALLS = new AtomicInteger();
@@ -55,7 +53,7 @@ class AskProviderFirstSemanticCacheIT {
     private static final Pattern PROMPT_ITEM = Pattern.compile("\"i\":(\\d+),\"sender\"");
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -69,7 +67,7 @@ class AskProviderFirstSemanticCacheIT {
     }
 
     @AfterAll
-    static void closeServer() {
+    public static void closeServer() {
         LLM.close();
     }
 
@@ -93,7 +91,7 @@ class AskProviderFirstSemanticCacheIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         LLM_CALLS.set(0);
         RESPONSE_KIND.set("abstain");
         LLM.handle((exchange, body, authorization) -> {
@@ -127,7 +125,7 @@ class AskProviderFirstSemanticCacheIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -139,7 +137,7 @@ class AskProviderFirstSemanticCacheIT {
     }
 
     @Test
-    void semanticSkeletonParaphraseReplaysInProviderFirstModeAndExactStillHits() throws Exception {
+    public void semanticSkeletonParaphraseReplaysInProviderFirstModeAndExactStillHits() throws Exception {
         assertThat(ragProperties.getAsk().isProviderFirstEnabled()).isTrue();
         RESPONSE_KIND.set("vi");
         String canonical = "Tóm tắt nội dung chính của cuộc trò chuyện";
@@ -193,7 +191,7 @@ class AskProviderFirstSemanticCacheIT {
     }
 
     @Test
-    void englishSkeletonParaphraseReplaysInProviderFirstMode() throws Exception {
+    public void englishSkeletonParaphraseReplaysInProviderFirstMode() throws Exception {
         RESPONSE_KIND.set("en");
         JsonNode first = ask(caller, "Summarize the main points of this chat", "EN");
         assertThat(first.path("mode").asText()).isEqualTo("LLM");
@@ -212,7 +210,7 @@ class AskProviderFirstSemanticCacheIT {
     }
 
     @Test
-    void negativeCacheStillReplaysAndInvalidatesInProviderFirstMode() throws Exception {
+    public void negativeCacheStillReplaysAndInvalidatesInProviderFirstMode() throws Exception {
         String question = "Ngân sách đã được phê duyệt cho kế hoạch phát hành chưa?";
 
         JsonNode first = ask(caller, question, "VI");

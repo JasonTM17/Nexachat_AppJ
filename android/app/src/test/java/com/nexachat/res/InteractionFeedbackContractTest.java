@@ -1,7 +1,6 @@
 package com.nexachat.res;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** A-6: clickable text/avatar tap targets must expose pressed (ripple) feedback. */
 public final class InteractionFeedbackContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

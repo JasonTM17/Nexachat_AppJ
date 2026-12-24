@@ -2,7 +2,6 @@ package com.nexachat.admin;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -10,31 +9,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 /**
  * In-memory stand-in for the {@code admin_runtime_settings} table backed by a
  * mocked JdbcTemplate, so service tests exercise SQL revision guards without a
  * PostgreSQL instance.
  */
-final class AdminRuntimeSettingsFixture {
+public final class AdminRuntimeSettingsFixture {
 
-    record Row(String valueJson, long revision, UUID updatedBy, Instant updatedAt) {
+    public record Row(String valueJson, long revision, UUID updatedBy, Instant updatedAt) {
     }
 
-    final Map<String, Row> rows = new ConcurrentHashMap<>();
-    final JdbcTemplate jdbc;
+    public final Map<String, Row> rows = new ConcurrentHashMap<>();
+    public final JdbcTemplate jdbc;
 
     private AdminRuntimeSettingsFixture(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    static AdminRuntimeSettingsFixture create() {
+    public static AdminRuntimeSettingsFixture create() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         AdminRuntimeSettingsFixture fixture = new AdminRuntimeSettingsFixture(jdbc);
         when(jdbc.query(anyString(), any(RowMapper.class), any())).thenAnswer(inv -> {
@@ -117,7 +114,7 @@ final class AdminRuntimeSettingsFixture {
         return null;
     }
 
-    void put(String key, String valueJson, long revision) {
+    public void put(String key, String valueJson, long revision) {
         rows.put(key, new Row(valueJson, revision, null, Instant.parse("2026-12-22T00:00:00Z")));
     }
 }

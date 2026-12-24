@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
@@ -18,7 +17,10 @@ import okhttp3.mockwebserver.MockWebServer;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
-
+import com.nexachat.core.network.di.NetworkModule;
+import com.nexachat.core.network.interceptor.AiRequestTimeoutInterceptor;
+import com.nexachat.core.network.interceptor.AuthInterceptor;
+import com.nexachat.core.network.interceptor.TokenAuthenticator;
 public final class AiRequestTimeoutTest {
     @Rule public final TemporaryFolder temporaryFolder = new TemporaryFolder();
 

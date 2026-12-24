@@ -1,28 +1,32 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.support.AskHistoryReceiptCodec;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagMessageIndex;
 /**
  * V79 regression coverage: RAG indexes media messages (IMAGE/VIDEO/AUDIO/FILE),
  * so adding or mutating one must move the same Ask watermark, exact answer cache
@@ -33,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <p>Uses dedicated synthetic phone numbers so it does not share a range with
  * other IT suites; {@link FeatureItSupport} truncates users before each test.
  */
-class RagMediaContextInvalidationIT extends FeatureItSupport {
+public class RagMediaContextInvalidationIT extends FeatureItSupport {
 
     private static final String EMBEDDING_MODEL = "media-context-invalidation-fixture";
     private static final String QUESTION = "When is the budget review?";
@@ -58,7 +62,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
     }
 
     @BeforeEach
-    void setUpDirectConversation() {
+    public void setUpDirectConversation() {
         sender = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(RagMediaContextInvalidationIT.class),
                 "x".repeat(60), "Media Sender"));
         recipient = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(RagMediaContextInvalidationIT.class),
@@ -74,7 +78,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -108,7 +112,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
     }
 
     @Test
-    void mediaInsertAdvancesTheContextRevisionAndInvalidatesAnExactCacheHit() {
+    public void mediaInsertAdvancesTheContextRevisionAndInvalidatesAnExactCacheHit() {
         UUID textId = addMessage(recipient, 1, "TEXT", "The budget review is on Friday.", false);
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", recipient.getId());
         var consent = consentRepository.snapshot(recipient.getId());
@@ -137,7 +141,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
 
     @ParameterizedTest
     @EnumSource(MediaMutation.class)
-    void mediaMutationCrossesEligibilityAndStalesAnIssuedHistoryReceipt(MediaMutation mutation) {
+    public void mediaMutationCrossesEligibilityAndStalesAnIssuedHistoryReceipt(MediaMutation mutation) {
         addMessage(recipient, 1, "TEXT", "The budget review is on Friday.", false);
         UUID mediaId = addMessage(recipient, 2, "IMAGE", "receipt.png", false);
         var before = cache.contextSnapshot(conversationId);
@@ -172,7 +176,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
     }
 
     @Test
-    void senderOnlyMediaInsertDoesNotAdvanceTheContextSnapshot() {
+    public void senderOnlyMediaInsertDoesNotAdvanceTheContextSnapshot() {
         addMessage(recipient, 1, "TEXT", "The budget review is on Friday.", false);
         var before = cache.contextSnapshot(conversationId);
         UUID suppressedId = addMessage(sender, 2, "IMAGE", "private.png", true);
@@ -183,7 +187,7 @@ class RagMediaContextInvalidationIT extends FeatureItSupport {
     }
 
     @Test
-    void optedOutEligibleMediaIsExcludedFromRagAndReportedAsOmitted() {
+    public void optedOutEligibleMediaIsExcludedFromRagAndReportedAsOmitted() {
         optOut(sender);
         UUID suppressedId = addMessage(sender, 1, "IMAGE", "hidden.png", true);
         assertThat(index.findMessage(conversationId, suppressedId)).isNull();

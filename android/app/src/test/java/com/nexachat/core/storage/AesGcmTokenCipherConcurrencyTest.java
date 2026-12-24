@@ -3,7 +3,6 @@ package com.nexachat.core.storage;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertNotNull;
-
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -18,7 +17,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
 import org.junit.Test;
-
 /** Verifies AN-1: concurrent cold starts generate the keystore AES key at most once. */
 public final class AesGcmTokenCipherConcurrencyTest {
 

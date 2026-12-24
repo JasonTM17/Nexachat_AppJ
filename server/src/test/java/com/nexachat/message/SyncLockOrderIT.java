@@ -1,12 +1,12 @@
 package com.nexachat.message;
 
-import com.nexachat.auth.AuthService;
+import com.nexachat.auth.service.AuthService;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.auth.dto.RegisterRequest;
-import com.nexachat.call.CallService;
-import com.nexachat.call.CallSignal;
-import com.nexachat.conversation.ConversationService;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.call.service.CallService;
+import com.nexachat.call.model.CallSignal;
+import com.nexachat.conversation.service.ConversationService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.conversation.dto.OpenDirectRequest;
@@ -15,9 +15,9 @@ import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.PinRequest;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.message.dto.SyncRequest;
-import com.nexachat.poll.PollService;
+import com.nexachat.poll.service.PollService;
 import com.nexachat.poll.dto.CreatePollRequest;
-import com.nexachat.reminder.ReminderService;
+import com.nexachat.reminder.service.ReminderService;
 import com.nexachat.reminder.dto.CreateReminderRequest;
 import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
@@ -31,7 +31,6 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -51,9 +50,10 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.service.MessageService;
+import com.nexachat.message.service.PinService;
+import com.nexachat.message.service.ReactionService;
 /**
  * Deterministic lock-schedule regressions for the sync-writer prerequisites
  * (Sol's F01-F06). Every schedule runs against real PostgreSQL:
@@ -83,12 +83,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SyncLockOrderIT {
+public class SyncLockOrderIT {
 
     private static final long GATE_BASE = 918_273_640L;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -113,7 +113,7 @@ class SyncLockOrderIT {
     @Autowired
     private ConversationService conversationService;
     @Autowired
-    private com.nexachat.attachment.AvatarController avatarController;
+    private com.nexachat.attachment.controller.AvatarController avatarController;
     @Autowired
     private CallService callService;
     @Autowired
@@ -128,12 +128,12 @@ class SyncLockOrderIT {
     private final List<String[]> installedTriggers = new ArrayList<>();
 
     @BeforeEach
-    void openExecutor() {
+    public void openExecutor() {
         executor = Executors.newFixedThreadPool(4);
     }
 
     @AfterEach
-    void cleanup() {
+    public void cleanup() {
         holderConnections.forEach(SyncLockOrderIT::quietRollback);
         holderConnections.clear();
         for (String[] trigger : installedTriggers) {
@@ -151,7 +151,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S1
 
     @Test
-    void reactionVsRecall() throws Exception {
+    public void reactionVsRecall() throws Exception {
         TestUser alice = register("reactionVsRecall");
         TestUser bob = register("reactionVsRecallPeer");
         UUID conversationId = createGroup(alice, bob, "reaction-vs-recall " + System.nanoTime());
@@ -180,7 +180,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S2
 
     @Test
-    void reactionVsAccountDeletion() throws Exception {
+    public void reactionVsAccountDeletion() throws Exception {
         TestUser alice = register("reactionVsDeletion");
         TestUser bob = register("reactionVsDeletionPeer");
         UUID conversationId = createGroup(alice, bob, "reaction-vs-deletion " + System.nanoTime());
@@ -216,7 +216,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S3
 
     @Test
-    void pinVsGroupAdd() throws Exception {
+    public void pinVsGroupAdd() throws Exception {
         TestUser alice = register("pinVsGroupAdd");
         TestUser bob = register("pinVsGroupAddPeer");
         TestUser charlie = register("pinVsGroupAddThird");
@@ -247,7 +247,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S4
 
     @Test
-    void avatarUploadVsGroupAvatarRename() throws Exception {
+    public void avatarUploadVsGroupAvatarRename() throws Exception {
         TestUser alice = register("avatarVsRename");
         TestUser bob = register("avatarVsRenamePeer");
         UUID conversationId = createGroup(alice, bob, "avatar-vs-rename " + System.nanoTime());
@@ -277,7 +277,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S5
 
     @Test
-    void pollReminderVsAccountDeletion() throws Exception {
+    public void pollReminderVsAccountDeletion() throws Exception {
         TestUser alice = register("pollReminderVsDeletion");
         TestUser bob = register("pollReminderVsDeletionPeer");
         UUID conversationId = createGroup(alice, bob, "poll-reminder-vs-del " + System.nanoTime());
@@ -335,7 +335,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S6
 
     @Test
-    void systemRemoveLeaveVsGroupAdd() throws Exception {
+    public void systemRemoveLeaveVsGroupAdd() throws Exception {
         TestUser bob = register("systemLeaveVsAddAdmin");
         TestUser alice = register("systemLeaveVsAdd");
         TestUser charlie = register("systemLeaveVsAddThird");
@@ -384,7 +384,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S7
 
     @Test
-    void callParticipantsVsAccountDeletion() throws Exception {
+    public void callParticipantsVsAccountDeletion() throws Exception {
         TestUser alice = register("callVsDeletion");
         TestUser bob = register("callVsDeletionPeer");
         UUID conversationId = conversationService.openDirect(alice.id(),
@@ -437,7 +437,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S8
 
     @Test
-    void reversedWatermarkReactionLocks() throws Exception {
+    public void reversedWatermarkReactionLocks() throws Exception {
         TestUser alice = register("reversedWatermark");
         TestUser bobA = register("reversedWatermarkA");
         TestUser bobB = register("reversedWatermarkB");
@@ -475,7 +475,7 @@ class SyncLockOrderIT {
     // --------------------------------------------------------------- S9
 
     @Test
-    void groupAddAndRenameDoNotUpgradeParentLocksOutOfOrder() throws Exception {
+    public void groupAddAndRenameDoNotUpgradeParentLocksOutOfOrder() throws Exception {
         TestUser alice = register("groupAddRename");
         TestUser bob = register("groupAddRenamePeer");
         TestUser charlie = register("groupAddRenameThird");

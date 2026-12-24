@@ -3,12 +3,12 @@ package com.nexachat.rag;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +24,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -34,12 +33,10 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Opting out must purge cached ask answers even when the author's message was
  * prompt context without being cited. The cache row records only citations,
@@ -49,7 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AskOptOutUncitedCacheIT {
+public class AskOptOutUncitedCacheIT {
 
     private static final FakeOpenAiServer LLM = startServer();
     private static final AtomicInteger LLM_CALLS = new AtomicInteger();
@@ -57,7 +54,7 @@ class AskOptOutUncitedCacheIT {
             "\"i\":(\\d+),\"sender\":\"[^\"]+\",\"text\":\"[^\"]*budget[^\"]*\"");
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -70,7 +67,7 @@ class AskOptOutUncitedCacheIT {
     }
 
     @AfterAll
-    static void closeServer() {
+    public static void closeServer() {
         LLM.close();
     }
 
@@ -92,7 +89,7 @@ class AskOptOutUncitedCacheIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         LLM_CALLS.set(0);
         LLM.handle((exchange, body, authorization) -> {
             int call = LLM_CALLS.getAndIncrement();
@@ -119,7 +116,7 @@ class AskOptOutUncitedCacheIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -129,7 +126,7 @@ class AskOptOutUncitedCacheIT {
     }
 
     @Test
-    void optingOutMustInvalidateACachedAnswerThatUsedTheMessageAsContext() throws Exception {
+    public void optingOutMustInvalidateACachedAnswerThatUsedTheMessageAsContext() throws Exception {
         String question = "Please tell me the secret alpha bravo value and the budget approval details "
                 + "from the team discussion, including the release plan, the review status, the rollout "
                 + "timing and any other relevant project milestones";

@@ -28,7 +28,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -42,12 +41,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Real STOMP flow: friend-request lifecycle events reach the recipient's
  * {@code /user/queue/activity} subscription as {@code ACTIVITY_CREATED}
@@ -58,13 +55,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ActivityFlowIT {
+public class ActivityFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -94,7 +91,7 @@ class ActivityFlowIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ActivityFlowIT.class);
         String tag = "ITA" + System.nanoTime();
         sender = registerUser(tag + " Sender");
@@ -103,7 +100,7 @@ class ActivityFlowIT {
     }
 
     @AfterAll
-    void closeSessions() {
+    public void closeSessions() {
         sessions.forEach(session -> {
             if (session.isConnected()) {
                 session.disconnect();
@@ -114,7 +111,7 @@ class ActivityFlowIT {
     }
 
     @Test
-    void friendRequestLifecycleDeliversActivityEnvelopeOnlyToItsRecipient() throws Exception {
+    public void friendRequestLifecycleDeliversActivityEnvelopeOnlyToItsRecipient() throws Exception {
         String avatarUrl = "/api/v1/files/avatars/" + sender.id() + "/avatar.png";
         jdbcTemplate.update("UPDATE users SET avatar_url = ? WHERE id = ?", avatarUrl, sender.id());
 

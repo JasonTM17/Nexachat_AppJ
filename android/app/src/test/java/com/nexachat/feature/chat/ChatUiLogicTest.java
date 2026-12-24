@@ -1,18 +1,16 @@
 package com.nexachat.feature.chat;
 
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
-
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.chat.model.BubbleContainerColorRole;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
 /**
  * Pure UI presentation logic unit tests for Chat presentation.
  * Verifies real production functions in {@link ChatBubbleRules}:

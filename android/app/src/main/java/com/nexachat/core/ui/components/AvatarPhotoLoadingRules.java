@@ -1,7 +1,6 @@
 package com.nexachat.core.ui.components;
 
 import androidx.annotation.Nullable;
-
 /** Glide loading rules for {@link AvatarView} photo layer (initials fallback unchanged). */
 public final class AvatarPhotoLoadingRules {
 

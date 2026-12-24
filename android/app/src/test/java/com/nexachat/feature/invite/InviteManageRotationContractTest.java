@@ -3,12 +3,10 @@ package com.nexachat.feature.invite;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Rotation keeps the invite link option choices (expiry, max uses, approval)
  * so the Create/Rotate action never silently snaps back to defaults.
@@ -17,7 +15,7 @@ public final class InviteManageRotationContractTest {
 
     @Test
     public void inviteOptionsAreSavedAndRestoredBeforeLabelsRender() throws Exception {
-        String source = read("com/nexachat/feature/invite/InviteManageFragment.java");
+        String source = read("com/nexachat/feature/invite/ui/InviteManageFragment.java");
         assertTrue(source.contains("STATE_EXPIRY_DAYS"));
         assertTrue(source.contains("STATE_MAX_USES"));
         assertTrue(source.contains("STATE_APPROVAL_DRAFT"));
@@ -48,7 +46,7 @@ public final class InviteManageRotationContractTest {
 
     @Test
     public void optionAndRevokeDialogsAreDismissedWithTheViewLifecycle() throws Exception {
-        String source = read("com/nexachat/feature/invite/InviteManageFragment.java");
+        String source = read("com/nexachat/feature/invite/ui/InviteManageFragment.java");
         assertTrue(source.contains("expiryDialog"));
         assertTrue(source.contains("maxUsesDialog"));
         assertTrue(source.contains("revokeDialog"));

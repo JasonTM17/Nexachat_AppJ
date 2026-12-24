@@ -8,7 +8,6 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.FileSystemResource;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -21,9 +20,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Guards the Render Free runtime profile against settings that would keep the
  * Neon compute awake.
@@ -40,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * least {@link #MIN_RENDER_INTERVAL_MS}, or the method must be listed in
  * {@link #SCHEDULE_ALLOWLIST} with the reason it cannot wake Neon.
  */
-class RenderProfileConfigurationTest {
+public class RenderProfileConfigurationTest {
 
     /** Neon suspends a free compute after five idle minutes. */
     private static final long NEON_SUSPEND_THRESHOLD_MS = 300_000L;
@@ -81,7 +78,7 @@ class RenderProfileConfigurationTest {
     private static final String SCHEDULED_PREFIX = "@Scheduled";
 
     @Test
-    void renderHikariPoolReleasesEveryIdleConnection() throws IOException {
+    public void renderHikariPoolReleasesEveryIdleConnection() throws IOException {
         PropertySource<?> render = renderProfile();
 
         assertThat(render.getProperty("spring.datasource.hikari.minimum-idle"))
@@ -99,14 +96,14 @@ class RenderProfileConfigurationTest {
     }
 
     @Test
-    void renderRemindersIdleLongerThanNeonsSuspendThreshold() throws IOException {
+    public void renderRemindersIdleLongerThanNeonsSuspendThreshold() throws IOException {
         assertThat(resolveIntervalMs(renderProfile(), "${nexachat.reminders.max-idle-ms:1000}"))
                 .as("reminder safety re-check while no reminder is due")
                 .isGreaterThanOrEqualTo(MIN_RENDER_INTERVAL_MS);
     }
 
     @Test
-    void renderBoundsConcurrentUploadBuffersToTheSmallHeap() throws IOException {
+    public void renderBoundsConcurrentUploadBuffersToTheSmallHeap() throws IOException {
         assertThat(renderProfile().getProperty("nexachat.uploads.max-concurrent"))
                 .as("uploads.max-concurrent: each buffers up to 25 MB on a 512 MB box")
                 .isInstanceOf(Integer.class)
@@ -114,7 +111,7 @@ class RenderProfileConfigurationTest {
     }
 
     @Test
-    void renderBackgroundJobsRunLessOftenThanNeonsSuspendThreshold() throws IOException {
+    public void renderBackgroundJobsRunLessOftenThanNeonsSuspendThreshold() throws IOException {
         PropertySource<?> render = renderProfile();
 
         assertThat(resolveIntervalMs(render, "${nexachat.rag.index.backfill-interval-ms:60000}"))
@@ -129,7 +126,7 @@ class RenderProfileConfigurationTest {
     }
 
     @Test
-    void everyScheduledMethodIsSlowOnRenderOrExplicitlyAllowlisted() throws IOException {
+    public void everyScheduledMethodIsSlowOnRenderOrExplicitlyAllowlisted() throws IOException {
         List<ScheduledMethod> discovered = discoverScheduledMethods();
         assertThat(discovered)
                 .as("the source scan must find the known scheduled methods")
@@ -169,7 +166,7 @@ class RenderProfileConfigurationTest {
     }
 
     @Test
-    void renderUsesSharedAzureBlobStorage() throws IOException {
+    public void renderUsesSharedAzureBlobStorage() throws IOException {
         record Service(String name, List<Map<String, String>> envVars) {}
 
         PropertySource<?> blueprint = new YamlPropertySourceLoader()
@@ -197,7 +194,7 @@ class RenderProfileConfigurationTest {
     }
 
     @Test
-    void firebaseRealtimeBridgeIsOffByDefaultAndOnRender() throws IOException {
+    public void firebaseRealtimeBridgeIsOffByDefaultAndOnRender() throws IOException {
         PropertySource<?> application = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .get(0);
@@ -488,7 +485,7 @@ class RenderProfileConfigurationTest {
 
     private record ScheduledMethod(String id, String file, String schedule, boolean unresolvable) {
 
-        boolean hasUnresolvableSchedule() {
+        public boolean hasUnresolvableSchedule() {
             return unresolvable;
         }
     }

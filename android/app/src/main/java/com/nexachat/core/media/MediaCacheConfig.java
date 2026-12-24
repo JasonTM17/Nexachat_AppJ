@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import androidx.annotation.NonNull;
 import java.io.File;
-
 /**
  * Internal media cache path and fetch policy.
  *

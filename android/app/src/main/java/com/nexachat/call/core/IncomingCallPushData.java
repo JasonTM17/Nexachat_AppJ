@@ -1,5 +1,7 @@
 package com.nexachat.call.core;
 
+
+import com.nexachat.call.model.CallMediaType;
 /** Immutable server push details needed to safely restore an incoming call. */
 public final class IncomingCallPushData {
     private final String callId;

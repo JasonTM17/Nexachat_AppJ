@@ -2,10 +2,8 @@ package com.nexachat.common.dto;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-
 import java.util.Map;
 import java.util.Objects;
-
 /**
  * Standard API error envelope: {@code {"error": {"code", "message", "details"}}}.
  *

@@ -1,20 +1,17 @@
 package com.nexachat.feature.chat;
 
-import com.nexachat.core.ui.PreviewText;
+import com.nexachat.core.ui.support.PreviewText;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 /**
  * Contracts for the inbox/chat sweep: reply-quote readability, search empty
  * state, bubble width caps, Material indicators, themed call type scale,
@@ -103,24 +100,24 @@ public final class ChatInboxSweepContractTest {
     @Test
     public void chatAreaShowsAnchoredSnackbarsNotRawToasts() throws Exception {
         for (String file : new String[]{
-                "feature/chat/ChatFragment.java",
-                "feature/chat/ChatFeedback.java",
-                "feature/chat/ChatAttachmentActions.java",
-                "feature/chat/ChatVoiceController.java",
-                "feature/chat/ChatLocationController.java",
-                "feature/chat/ChatComposer.java",
-                "feature/chat/ChatTimeline.java",
-                "feature/chat/ChatArchiveExit.java",
-                "feature/archive/ArchiveFragment.java",
-                "feature/summary/SummaryBottomSheetFragment.java"}) {
+                "feature/chat/ui/ChatFragment.java",
+                "feature/chat/model/ChatFeedback.java",
+                "feature/chat/service/ChatAttachmentActions.java",
+                "feature/chat/service/ChatVoiceController.java",
+                "feature/chat/service/ChatLocationController.java",
+                "feature/chat/model/ChatComposer.java",
+                "feature/chat/model/ChatTimeline.java",
+                "feature/chat/model/ChatArchiveExit.java",
+                "feature/archive/ui/ArchiveFragment.java",
+                "feature/summary/ui/SummaryBottomSheetFragment.java"}) {
             String source = readSource(file);
             assertFalse(file + " must not pop unanchored Toasts",
                     source.contains("Toast.makeText"));
         }
-        String chat = readSource("feature/chat/ChatFragment.java");
+        String chat = readSource("feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("feedback = new ChatFeedback(this, binding)"));
         assertTrue("composer feedback must anchor to the composer bar",
-                readSource("feature/chat/ChatFeedback.java").contains("setAnchorView(binding.composerBar.getRoot())"));
+                readSource("feature/chat/model/ChatFeedback.java").contains("setAnchorView(binding.composerBar.getRoot())"));
     }
 
     @Test
@@ -146,16 +143,16 @@ public final class ChatInboxSweepContractTest {
                     read("src/main/res/layout/" + layout).contains("<ProgressBar"));
         }
         assertTrue("contact detail spinner must be a Material indicator",
-                readSource("feature/contacts/ContactDetailBinder.java")
+                readSource("feature/contacts/ui/ContactDetailBinder.java")
                         .contains("CircularProgressIndicator"));
         assertFalse("poll vote bars must use the Material linear indicator",
-                readSource("feature/poll/PollAdapter.java")
+                readSource("feature/poll/adapter/PollAdapter.java")
                         .contains("android.widget.ProgressBar"));
     }
 
     @Test
     public void voiceRecorderOutlivesViewRecreation() throws Exception {
-        String vm = readSource("feature/chat/ChatViewModel.java");
+        String vm = readSource("feature/chat/viewmodel/ChatViewModel.java");
         assertTrue("ViewModel must own the recorder",
                 vm.contains("getOrCreateVoiceRecorder"));
         assertTrue("ViewModel must expose the retention flag",
@@ -163,8 +160,8 @@ public final class ChatInboxSweepContractTest {
         assertTrue("ViewModel must release the recorder on clear",
                 vm.contains("releaseVoiceRecorder();"));
 
-        String fragment = readSource("feature/chat/ChatFragment.java");
-        String voice = readSource("feature/chat/ChatVoiceController.java");
+        String fragment = readSource("feature/chat/ui/ChatFragment.java");
+        String voice = readSource("feature/chat/service/ChatVoiceController.java");
         assertTrue("fragment must distinguish config change from real destroy",
                 fragment.contains("voice.detach(requireActivity().isChangingConfigurations())"));
         assertTrue(fragment.contains("voice.bind()"));

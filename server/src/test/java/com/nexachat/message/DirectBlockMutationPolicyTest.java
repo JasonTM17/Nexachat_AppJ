@@ -1,39 +1,37 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.disappearing.DisappearingMessagesService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.disappearing.service.DisappearingMessagesService;
 import com.nexachat.disappearing.dto.DisappearingRequest;
-import com.nexachat.e2ee.E2eeConversationService;
-import com.nexachat.e2ee.E2eeDeviceService;
-import com.nexachat.e2ee.E2eeProperties;
+import com.nexachat.e2ee.service.E2eeConversationService;
+import com.nexachat.e2ee.service.E2eeDeviceService;
+import com.nexachat.e2ee.config.E2eeProperties;
 import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.message.dto.EditMessageRequest;
 import com.nexachat.message.dto.PinRequest;
 import com.nexachat.message.dto.ReactRequest;
-import com.nexachat.reminder.ConversationReminderRepository;
-import com.nexachat.reminder.ReminderService;
+import com.nexachat.reminder.repository.ConversationReminderRepository;
+import com.nexachat.reminder.service.ReminderService;
 import com.nexachat.reminder.dto.CreateReminderRequest;
-import com.nexachat.user.User;
-import com.nexachat.user.UserBlockRepository;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserBlockRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -42,13 +40,24 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.MessageRecallProperties;
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.repository.RequestIdempotencyRepository;
+import com.nexachat.message.service.MessageService;
+import com.nexachat.message.service.PinService;
+import com.nexachat.message.service.ReactionService;
 /**
  * Verifies V38 DIRECT-conversation block enforcement across disappearing timers,
  * E2EE toggles and state device visibility, pins, reactions, reminders, and
  * message edits.
  */
-class DirectBlockMutationPolicyTest {
+public class DirectBlockMutationPolicyTest {
 
     private final UUID callerId = UUID.randomUUID();
     private final UUID peerId = UUID.randomUUID();
@@ -90,7 +99,7 @@ class DirectBlockMutationPolicyTest {
     }
 
     @Test
-    void disappearingSetTimerRejectsBlockedAndForbidden() {
+    public void disappearingSetTimerRejectsBlockedAndForbidden() {
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         UserRepository userRepo = mock(UserRepository.class);
@@ -118,7 +127,7 @@ class DirectBlockMutationPolicyTest {
     }
 
     @Test
-    void e2eeSetEnabledAndGetStateEnforceDirectBlockPolicy() {
+    public void e2eeSetEnabledAndGetStateEnforceDirectBlockPolicy() {
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         UserRepository userRepo = mock(UserRepository.class);
@@ -162,7 +171,7 @@ class DirectBlockMutationPolicyTest {
     }
 
     @Test
-    void pinAndUnpinRejectBlockedDirectPeer() {
+    public void pinAndUnpinRejectBlockedDirectPeer() {
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         MessageRepository messageRepo = mock(MessageRepository.class);
@@ -194,7 +203,7 @@ class DirectBlockMutationPolicyTest {
     }
 
     @Test
-    void reactionToggleRejectsBlockedDirectPeer() {
+    public void reactionToggleRejectsBlockedDirectPeer() {
         MessageRepository messageRepo = mock(MessageRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
@@ -225,7 +234,7 @@ class DirectBlockMutationPolicyTest {
     }
 
     @Test
-    void reminderCreateRejectsBlockedDirectPeer() {
+    public void reminderCreateRejectsBlockedDirectPeer() {
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         UserRepository userRepo = mock(UserRepository.class);
@@ -258,7 +267,7 @@ class DirectBlockMutationPolicyTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void messageEditEnforcesDirectBlockPolicy() {
+    public void messageEditEnforcesDirectBlockPolicy() {
         MessageRepository messageRepo = mock(MessageRepository.class);
         ConversationRepository conversationRepo = mock(ConversationRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);

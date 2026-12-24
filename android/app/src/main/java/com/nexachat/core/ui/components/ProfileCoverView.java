@@ -9,7 +9,6 @@ import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatImageView;
 import com.bumptech.glide.Glide;
 import com.nexachat.core.common.AppConfig;
-
 /** A public 3:1 photo. Only resolve paths against the configured API origin. */
 public final class ProfileCoverView extends AppCompatImageView {
     public ProfileCoverView(Context context, @Nullable AttributeSet attrs) {

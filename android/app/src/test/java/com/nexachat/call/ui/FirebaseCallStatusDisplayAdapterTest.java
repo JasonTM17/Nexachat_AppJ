@@ -3,15 +3,12 @@ package com.nexachat.call.ui;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.CallStatusDisplay;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.State;
 import org.junit.Test;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public class FirebaseCallStatusDisplayAdapterTest {
 
     private static final String CALL_ID = "33333333-3333-4333-8333-333333333333";

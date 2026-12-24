@@ -3,7 +3,6 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.os.Bundle;
 import android.os.SystemClock;
@@ -26,7 +25,7 @@ import java.util.concurrent.FutureTask;
 import java.util.function.Consumer;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.feed.ui.ShortVideoStage;
 @RunWith(AndroidJUnit4.class)
 public final class ShortVideoStageInstrumentedTest {
     private static final AccessibilityNodeInfo.AccessibilityAction FORWARD =
@@ -139,13 +138,13 @@ public final class ShortVideoStageInstrumentedTest {
     }
 
     private static final class StageFixture {
-        final ShortVideoStage stage;
-        final View playbackControl;
-        final List<Integer> moves = new ArrayList<>();
-        final float density;
-        int taps;
+        public final ShortVideoStage stage;
+        public final View playbackControl;
+        public final List<Integer> moves = new ArrayList<>();
+        public final float density;
+        public int taps;
 
-        StageFixture() {
+        public StageFixture() {
             Context context = ApplicationProvider.getApplicationContext();
             density = context.getResources().getDisplayMetrics().density;
             stage = new ShortVideoStage(context, null);
@@ -167,7 +166,7 @@ public final class ShortVideoStageInstrumentedTest {
             stage.layout(0, 0, width, height);
         }
 
-        void drag(int fromX, int fromY, int toX, int toY, int duration, int endAction) {
+        public void drag(int fromX, int fromY, int toX, int toY, int duration, int endAction) {
             long start = SystemClock.uptimeMillis();
             touch(start, start, MotionEvent.ACTION_DOWN, fromX, fromY);
             touch(start, start + duration / 2, MotionEvent.ACTION_MOVE,
@@ -175,13 +174,13 @@ public final class ShortVideoStageInstrumentedTest {
             touch(start, start + duration, endAction, toX, toY);
         }
 
-        void tap(int x, int y) {
+        public void tap(int x, int y) {
             long start = SystemClock.uptimeMillis();
             touch(start, start, MotionEvent.ACTION_DOWN, x, y);
             touch(start, start + 30, MotionEvent.ACTION_UP, x, y);
         }
 
-        void touch(long start, long when, int action, int x, int y) {
+        public void touch(long start, long when, int action, int x, int y) {
             MotionEvent event = MotionEvent.obtain(start, when, action, x * density, y * density, 0);
             try {
                 stage.dispatchTouchEvent(event);
@@ -190,7 +189,7 @@ public final class ShortVideoStageInstrumentedTest {
             }
         }
 
-        boolean key(int keyCode, int repeat) {
+        public boolean key(int keyCode, int repeat) {
             long now = SystemClock.uptimeMillis();
             return stage.dispatchKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, repeat));
         }

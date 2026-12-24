@@ -1,30 +1,26 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** JSON property allowlists for user, member, message, device-token and invite DTOs. */
-class AuthorizationFieldAllowlistIT extends SecurityITBase {
+public class AuthorizationFieldAllowlistIT extends SecurityITBase {
 
     @Test
-    void mainDtoResponsesContainOnlyContractFieldsAndCallerScopedSecrets() throws Exception {
+    public void mainDtoResponsesContainOnlyContractFieldsAndCallerScopedSecrets() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551791"));
         Registered member = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551792"));
         Registered requester = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551793"));

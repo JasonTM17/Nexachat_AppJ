@@ -11,13 +11,11 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
-
 import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.summary.llm.config.LlmFallbackProperties;
 /**
  * Locks the YAML prefix used by {@link LlmFallbackProperties}. The original
  * defect nested {@code llm-fallback} under {@code nexachat.summary.llm}, so the
@@ -26,12 +24,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  * fallback key resolves under the class prefix, and binds one sentinel value so
  * a future nesting regression cannot pass on Java defaults alone.
  */
-class LlmFallbackConfigurationBindingTest {
+public class LlmFallbackConfigurationBindingTest {
 
     private static final String PREFIX = "nexachat.summary.llm-fallback";
 
     @Test
-    void fallbackPropertiesBindFromTheRealApplicationYaml() throws IOException {
+    public void fallbackPropertiesBindFromTheRealApplicationYaml() throws IOException {
         Map<String, Object> yaml = flattenedApplicationYaml();
 
         assertThat(yaml).containsKeys(

@@ -19,10 +19,9 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
-import com.nexachat.core.ui.AvatarInitialsSizing;
-import com.nexachat.core.ui.MessageUiRules;
+import com.nexachat.core.ui.policy.AvatarInitialsSizing;
+import com.nexachat.core.ui.policy.MessageUiRules;
 import java.util.Objects;
-
 /**
  * Circular Android View avatar with an initials fallback, Glide image loading, and presence status dot.
  */

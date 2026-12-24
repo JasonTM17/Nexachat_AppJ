@@ -9,9 +9,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.common.AppConfig;
-import com.nexachat.core.network.LinkPreviewApi;
+import com.nexachat.core.network.api.LinkPreviewApi;
 import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.LinkPreviewRequest;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
@@ -24,7 +23,6 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
 public final class LinkPreviewRepositoryTest {
 
     @Before

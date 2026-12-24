@@ -1,18 +1,23 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.service.BotOwnerService;
+import com.nexachat.bot.service.BotService;
+import com.nexachat.bot.service.BotUpdateMaterializer;
+import com.nexachat.bot.repository.BotUpdateRepository;
 import com.nexachat.bot.dto.BotOwnerDtos.CommandsRequest;
 import com.nexachat.bot.dto.BotOwnerDtos.CreateBotRequest;
 import com.nexachat.bot.dto.BotOwnerDtos.OwnerCommandRequest;
 import com.nexachat.bot.dto.BotOwnerDtos.PatchBotRequest;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
-import com.nexachat.message.MessageCreatedEvent;
-import com.nexachat.message.MessageSendDispatcher;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.event.MessageCreatedEvent;
+import com.nexachat.message.service.MessageSendDispatcher;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.user.UserBlockService;
+import com.nexachat.user.service.UserBlockService;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

@@ -1,7 +1,6 @@
 package com.nexachat.core.media;
 
 import androidx.annotation.Nullable;
-
 /** Java whitespace checks that remain available on the app's minimum Android API. */
 public final class MediaText {
 

@@ -1,51 +1,48 @@
 package com.nexachat.observability;
 
-import com.nexachat.attachment.AvatarReferenceCoordinator;
-import com.nexachat.archive.ArchiveRepository;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.google.UserIdentityRepository;
-import com.nexachat.call.CallRecordRepository;
-import com.nexachat.contact.ContactRepository;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationPinWriteRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.invite.GroupInviteBanRepository;
-import com.nexachat.invite.GroupInviteLinkRepository;
-import com.nexachat.invite.GroupJoinRequestRepository;
-import com.nexachat.message.MessageAttachmentRepository;
-import com.nexachat.message.MessageReactionRepository;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.message.MessageStarRepository;
-import com.nexachat.message.PinnedMessageRepository;
-import com.nexachat.message.ReactionEventRepository;
-import com.nexachat.message.RequestIdempotencyRepository;
-import com.nexachat.report.ReportRepository;
-import com.nexachat.notification.UserDeviceTokenRepository;
-import com.nexachat.reminder.ConversationReminderRepository;
-import com.nexachat.scheduled.ScheduledMessageRepository;
-import com.nexachat.poll.PollOptionRepository;
-import com.nexachat.poll.PollRepository;
-import com.nexachat.poll.PollVoteRepository;
-import com.nexachat.user.User;
-import com.nexachat.user.UserAuthValidity;
-import com.nexachat.user.UserBlockRepository;
-import com.nexachat.user.UserRepository;
+import com.nexachat.attachment.service.AvatarReferenceCoordinator;
+import com.nexachat.archive.repository.ArchiveRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.google.repository.UserIdentityRepository;
+import com.nexachat.call.repository.CallRecordRepository;
+import com.nexachat.contact.repository.ContactRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationPinWriteRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.invite.repository.GroupInviteBanRepository;
+import com.nexachat.invite.repository.GroupInviteLinkRepository;
+import com.nexachat.invite.repository.GroupJoinRequestRepository;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.MessageStarRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.repository.RequestIdempotencyRepository;
+import com.nexachat.report.repository.ReportRepository;
+import com.nexachat.notification.repository.UserDeviceTokenRepository;
+import com.nexachat.reminder.repository.ConversationReminderRepository;
+import com.nexachat.scheduled.repository.ScheduledMessageRepository;
+import com.nexachat.poll.repository.PollOptionRepository;
+import com.nexachat.poll.repository.PollRepository;
+import com.nexachat.poll.repository.PollVoteRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.model.UserAuthValidity;
+import com.nexachat.user.repository.UserBlockRepository;
+import com.nexachat.user.repository.UserRepository;
 import jakarta.persistence.EntityManager;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 /**
  * Shared wiring for the observability web tests. The {@code test} profile
  * excludes JPA and Flyway, so the repositories are mocked exactly as in
@@ -53,7 +50,7 @@ import static org.mockito.Mockito.when;
  */
 @SpringBootTest
 @TestPropertySource(properties = "nexachat.security.admin-phones=+84900000001")
-abstract class ObservabilityHealthTestBase {
+public abstract class ObservabilityHealthTestBase {
 
     private static final String ADMIN_PHONE = "+84900000001";
 
@@ -62,7 +59,7 @@ abstract class ObservabilityHealthTestBase {
     @MockitoBean
     protected UserBlockRepository userBlockRepository;
     @MockitoBean
-    protected com.nexachat.auth.RefreshTokenRepository refreshTokenRepository;
+    protected com.nexachat.auth.repository.RefreshTokenRepository refreshTokenRepository;
     @MockitoBean
     protected UserIdentityRepository userIdentityRepository;
     @MockitoBean

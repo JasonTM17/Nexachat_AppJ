@@ -2,7 +2,6 @@ package com.nexachat.invite.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Metadata of a group invite link.
  * {@code token} is populated only when creating/rotating a link so the admin can copy it.

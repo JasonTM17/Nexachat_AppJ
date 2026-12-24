@@ -2,7 +2,6 @@ package com.nexachat.translate.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 /**
  * Caller-scoped auto-translate preference for one conversation.
  * {@code targetLang} may be null/blank to fall back to the user's

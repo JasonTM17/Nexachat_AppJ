@@ -1,7 +1,6 @@
 package com.nexachat.core.media;
 
 import androidx.annotation.NonNull;
-
 /** Pure Java BlurHash encoder for packed ARGB pixels. */
 public final class BlurHashEncoder {
 

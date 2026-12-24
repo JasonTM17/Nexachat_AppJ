@@ -2,22 +2,20 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.SimpleTransactionStatus;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
@@ -25,9 +23,19 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskExecution;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskPriorTurn;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.AskResponseWriter;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.AskHistoryReceiptCodec;
+import com.nexachat.rag.support.RagStats;
 /** Fast-path response writer: one combined FOR SHARE scope query and in-memory post-serialization expiry guard. */
-class AskResponseWriterFastPathTest {
+public class AskResponseWriterFastPathTest {
 
     private final ObjectMapper mapper = new ObjectMapper();
     private final UUID userId = UUID.randomUUID();
@@ -36,7 +44,7 @@ class AskResponseWriterFastPathTest {
     private final Instant now = Instant.parse("2026-12-20T10:00:00Z");
 
     @Test
-    void cacheHitLocksConversationAndMembershipOnceAndSkipsDuplicatePublicationQueries() throws Exception {
+    public void cacheHitLocksConversationAndMembershipOnceAndSkipsDuplicatePublicationQueries() throws Exception {
         RagQuestionCache cache = mock(RagQuestionCache.class);
         AskHistoryService history = mock(AskHistoryService.class);
         RagRetrievalService retrieval = mock(RagRetrievalService.class);
@@ -65,7 +73,7 @@ class AskResponseWriterFastPathTest {
     }
 
     @Test
-    void expiryCrossingDuringSerializationStillSuppressesTheCachedPayload() throws Exception {
+    public void expiryCrossingDuringSerializationStillSuppressesTheCachedPayload() throws Exception {
         RagQuestionCache cache = mock(RagQuestionCache.class);
         AskHistoryService history = mock(AskHistoryService.class);
         RagRetrievalService retrieval = mock(RagRetrievalService.class);
@@ -90,7 +98,7 @@ class AskResponseWriterFastPathTest {
     }
 
     @Test
-    void verifiedFollowUpHistoryKeepsTheContextLockAndAdmissionRecheck() throws Exception {
+    public void verifiedFollowUpHistoryKeepsTheContextLockAndAdmissionRecheck() throws Exception {
         RagQuestionCache cache = mock(RagQuestionCache.class);
         AskHistoryService history = mock(AskHistoryService.class);
         RagRetrievalService retrieval = mock(RagRetrievalService.class);

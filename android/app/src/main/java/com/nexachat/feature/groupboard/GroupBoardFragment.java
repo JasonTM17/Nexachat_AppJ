@@ -12,10 +12,9 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.tabs.TabLayout;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentGroupBoardBinding;
-import com.nexachat.feature.poll.PollFragment;
-import com.nexachat.feature.reminder.ReminderFragment;
+import com.nexachat.feature.poll.ui.PollFragment;
+import com.nexachat.feature.reminder.ui.ReminderFragment;
 import dagger.hilt.android.AndroidEntryPoint;
-
 /**
  * One board destination for a conversation: the shared reminder list and, for
  * groups, the poll list. Both tabs stay alive but only the visible one is

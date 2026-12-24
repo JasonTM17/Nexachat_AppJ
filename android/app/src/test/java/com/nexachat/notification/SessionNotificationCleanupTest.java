@@ -1,22 +1,25 @@
 package com.nexachat.notification;
 
 import static org.mockito.Mockito.*;
-
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.content.Context;
 import android.service.notification.StatusBarNotification;
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.data.AuthRepository;
+import com.nexachat.data.repository.AuthRepository;
 import com.nexachat.call.service.CallNotifications;
 import com.nexachat.feature.shortcut.ConversationShortcuts;
 import javax.inject.Inject;
 import org.junit.Before;
 import org.junit.Test;
-
+import com.nexachat.notification.policy.NotificationWorkRequest;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
+import com.nexachat.notification.service.MessageNotifications;
+import com.nexachat.notification.service.ReminderNotifications;
+import com.nexachat.notification.service.SocialActivityNotifications;
 public final class SessionNotificationCleanupTest {
     private Context context;
     private NotificationManager manager;

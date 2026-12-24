@@ -12,11 +12,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.radiobutton.MaterialRadioButton;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import com.nexachat.feature.inbox.adapter.ConversationPreviewHelper;
 import java.util.List;
 import java.util.Objects;
-
 /**
  * Forward-message target picker list (dialog_forward.xml).
  */

@@ -2,9 +2,9 @@ package com.nexachat.auth;
 
 import com.nexachat.auth.google.GoogleTestKeys;
 import com.nexachat.auth.google.JwksServer;
-import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.recovery.model.OtpPurpose;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.DeletedAccountPolicy;
+import com.nexachat.user.support.DeletedAccountPolicy;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,31 +14,28 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Passwordless accounts confirm deletion with the email code from
  * {@code POST /api/v1/users/me/deletion-code}. Phone fixtures belong only to
  * the password and unverified-email cases.
  */
 @Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
-class GoogleOnlyAccountDeletionIT extends SecurityITBase {
+public class GoogleOnlyAccountDeletionIT extends SecurityITBase {
 
     private static final JwksServer JWKS = JwksServer.start(List.of(GoogleTestKeys.keyA()));
 
     @DynamicPropertySource
-    static void googleProperties(DynamicPropertyRegistry registry) {
+    public static void googleProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.google.signin.enabled", () -> "true");
         registry.add("nexachat.google.signin.signup-enabled", () -> "true");
         registry.add("nexachat.google.signin.web-client-id", () -> GoogleTestKeys.AUDIENCE);
@@ -47,7 +44,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @AfterAll
-    static void stopJwks() {
+    public static void stopJwks() {
         JWKS.close();
     }
 
@@ -55,12 +52,12 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     private AccountRecoveryFlowTest.CapturingMailSender mailSender;
 
     @BeforeEach
-    void clearMail() {
+    public void clearMail() {
         mailSender.clear();
     }
 
     @Test
-    void passwordlessDeletionRevokesSessionsRemovesIdentityAndTombstonesTheUser() throws Exception {
+    public void passwordlessDeletionRevokesSessionsRemovesIdentityAndTombstonesTheUser() throws Exception {
         String email = "gdel-success@example.com";
         Registered user = signUp("gdel-success", email);
         Registered secondSession = signInAgain("gdel-success", email);
@@ -107,7 +104,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void wrongDeletionCodeLeavesTheAccount() throws Exception {
+    public void wrongDeletionCodeLeavesTheAccount() throws Exception {
         Registered user = signUp("gdel-wrong", "gdel-wrong@example.com");
         AccountRecoveryFlowTest.SentOtp code = requestCode(user);
         String wrong = code.code().equals("000000") ? "000001" : "000000";
@@ -120,7 +117,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void expiredDeletionCodeLeavesTheAccount() throws Exception {
+    public void expiredDeletionCodeLeavesTheAccount() throws Exception {
         Registered user = signUp("gdel-expired", "gdel-expired@example.com");
         AccountRecoveryFlowTest.SentOtp code = requestCode(user);
         jdbcTemplate.update("""
@@ -136,7 +133,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void reusedDeletionCodeLeavesTheAccount() throws Exception {
+    public void reusedDeletionCodeLeavesTheAccount() throws Exception {
         Registered user = signUp("gdel-reused", "gdel-reused@example.com");
         AccountRecoveryFlowTest.SentOtp code = requestCode(user);
         jdbcTemplate.update("""
@@ -152,7 +149,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionCodeIssuedToOneUserCannotDeleteAnother() throws Exception {
+    public void deletionCodeIssuedToOneUserCannotDeleteAnother() throws Exception {
         Registered owner = signUp("gdel-owner", "gdel-owner@example.com");
         Registered other = signUp("gdel-other", "gdel-other@example.com");
         AccountRecoveryFlowTest.SentOtp code = requestCode(owner);
@@ -175,7 +172,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void passwordUserIsNotDeletedByACodeAndPasswordDeletionIgnoresTheCode() throws Exception {
+    public void passwordUserIsNotDeletedByACodeAndPasswordDeletionIgnoresTheCode() throws Exception {
         String phone = ItPhoneRanges.phoneFor(GoogleOnlyAccountDeletionIT.class, "+84905559001");
         Registered user = register(phone);
         postJson("/api/v1/auth/login", Map.of("phone", phone, "password", "secret123"))
@@ -195,7 +192,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void passwordUserCannotRequestADeletionCode() throws Exception {
+    public void passwordUserCannotRequestADeletionCode() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(GoogleOnlyAccountDeletionIT.class, "+84905559002"));
 
         requestDeletionCode(user.accessToken())
@@ -211,7 +208,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionCodeIsRateLimitedPerEmail() throws Exception {
+    public void deletionCodeIsRateLimitedPerEmail() throws Exception {
         Registered user = signUp("gdel-rate", "gdel-rate@example.com");
         for (int sent = 0; sent < 5; sent++) {
             assertThat(requestCode(user).code()).matches("\\d{6}");
@@ -226,7 +223,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void unverifiedEmailCannotRequestADeletionCode() throws Exception {
+    public void unverifiedEmailCannotRequestADeletionCode() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(GoogleOnlyAccountDeletionIT.class, "+84905559003"));
         jdbcTemplate.update("UPDATE users SET password_hash = NULL WHERE id = ?", user.userId());
 
@@ -242,7 +239,7 @@ class GoogleOnlyAccountDeletionIT extends SecurityITBase {
     }
 
     @Test
-    void unauthenticatedDeletionRequestsAreRejected() throws Exception {
+    public void unauthenticatedDeletionRequestsAreRejected() throws Exception {
         mockMvc.perform(post("/api/v1/users/me/deletion-code"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));

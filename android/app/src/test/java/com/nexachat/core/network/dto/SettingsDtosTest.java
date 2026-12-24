@@ -4,10 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
 public final class SettingsDtosTest {
     private final Moshi moshi = new Moshi.Builder().build();
 

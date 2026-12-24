@@ -19,11 +19,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,7 +30,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end integration test for shared two-sided conversation wallpaper (V66):
  * preset visibility across both participants, custom photo upload &amp; member-only
@@ -42,14 +39,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ConversationWallpaperFlowIT {
+public class ConversationWallpaperFlowIT {
 
     private static final byte[] PNG_BYTES = HexFormat.of().parseHex(
             "89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C489"
                     + "0000000A49444154789C63000100000500010D0A2DB40000000049454E44AE426082");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -78,7 +75,7 @@ class ConversationWallpaperFlowIT {
     private TestUser outsider;
 
     @BeforeAll
-    void setUp() throws Exception {
+    public void setUp() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ConversationWallpaperFlowIT.class);
         alice = register("WP Alice");
         bob = register("WP Bob");
@@ -86,7 +83,7 @@ class ConversationWallpaperFlowIT {
     }
 
     @AfterAll
-    void cleanUp() {
+    public void cleanUp() {
         ItPhoneRanges.clean(jdbcTemplate, ConversationWallpaperFlowIT.class);
     }
 
@@ -108,7 +105,7 @@ class ConversationWallpaperFlowIT {
     }
 
     @Test
-    void sharedPresetAndCustomPhotoVisibleToBothSides() throws Exception {
+    public void sharedPresetAndCustomPhotoVisibleToBothSides() throws Exception {
         MvcResult convRes = mockMvc.perform(post("/api/v1/conversations/direct")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)

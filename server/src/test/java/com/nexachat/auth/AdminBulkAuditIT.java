@@ -3,17 +3,14 @@ package com.nexachat.auth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Integration coverage for P2.7 bulk account moderation. */
 class AdminBulkAuditIT extends SecurityITBase {
 

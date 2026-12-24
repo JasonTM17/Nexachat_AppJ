@@ -1,9 +1,9 @@
 package com.nexachat.ws;
 
-import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.user.UserAuthValidity;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.model.UserAuthValidity;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
@@ -16,25 +16,25 @@ import org.springframework.web.socket.WebSocketHandler;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
 import org.springframework.web.socket.messaging.SessionConnectedEvent;
-
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.ws.config.StompConversationMembershipOutboundInterceptor;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.service.StompSessionRegistry;
 /**
  * An access token that expires after CONNECT must not leave the socket
  * authenticated forever. The registry enforces the expiry on the outbound
  * gate and closes the socket at the token's expiry, so the user also stops
  * being reported online.
  */
-class StompSessionExpiryTest {
+public class StompSessionExpiryTest {
 
     private final UserRepository users = mock(UserRepository.class);
     private final ConversationMemberRepository members = mock(ConversationMemberRepository.class);
@@ -46,12 +46,12 @@ class StompSessionExpiryTest {
     private final String sessionId = "expiring-session";
 
     @AfterEach
-    void closeRegistry() {
+    public void closeRegistry() {
         registry.shutdown();
     }
 
     @Test
-    void expiredSessionMustNotReceiveConversationTopicFrames() throws Exception {
+    public void expiredSessionMustNotReceiveConversationTopicFrames() throws Exception {
         when(users.findAuthValidityById(userId))
                 .thenReturn(Optional.of(new UserAuthValidity(userId, null)));
 
@@ -71,8 +71,8 @@ class StompSessionExpiryTest {
 
         StompConversationMembershipOutboundInterceptor outbound =
                 new StompConversationMembershipOutboundInterceptor(members,
-                        mock(com.nexachat.message.MessageRepository.class),
-                        mock(com.nexachat.user.UserBlockRepository.class),
+                        mock(com.nexachat.message.repository.MessageRepository.class),
+                        mock(com.nexachat.user.repository.UserBlockRepository.class),
                         registry);
 
         // The token is still valid at bind time.
@@ -91,7 +91,7 @@ class StompSessionExpiryTest {
     }
 
     @Test
-    void alreadyExpiredTokenNeverBecomesAnAuthenticatedSession() throws Exception {
+    public void alreadyExpiredTokenNeverBecomesAnAuthenticatedSession() throws Exception {
         WebSocketSession socket = mock(WebSocketSession.class);
         when(socket.getId()).thenReturn(sessionId);
         when(socket.isOpen()).thenReturn(true);

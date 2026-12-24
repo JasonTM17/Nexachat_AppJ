@@ -9,7 +9,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import com.nexachat.call.core.CallMediaEngine;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSignal;
 import com.nexachat.call.core.IceConfig;
 import java.util.ArrayList;
@@ -43,7 +43,6 @@ import org.webrtc.VideoSource;
 import org.webrtc.VideoTrack;
 import org.webrtc.audio.AudioDeviceModule;
 import org.webrtc.audio.JavaAudioDeviceModule;
-
 /** WebRTC call engine. Native peer resources and callbacks use one serialized executor. */
 public final class WebRtcMediaEngine implements CallMediaEngine {
     private static final String AUDIO_STREAM_ID = "nexachat-audio";

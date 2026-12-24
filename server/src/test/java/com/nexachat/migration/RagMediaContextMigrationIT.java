@@ -5,11 +5,8 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * V79 repairs the conversations whose RAG-indexed media rows were inserted
  * before the context trigger tracked anything except TEXT. The migration must

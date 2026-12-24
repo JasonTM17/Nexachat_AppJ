@@ -1,10 +1,8 @@
 package com.nexachat.report.dto;
 
-import com.nexachat.report.Report;
-
+import com.nexachat.report.entity.Report;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * One report as its reporter sees it — {@code POST /reports} and each item
  * of {@code GET /reports/mine}.

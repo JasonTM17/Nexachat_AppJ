@@ -1,13 +1,13 @@
 package com.nexachat.translate;
 
-import com.nexachat.conversation.ConversationService;
+import com.nexachat.conversation.service.ConversationService;
 import com.nexachat.conversation.dto.OpenDirectRequest;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.translate.dto.GlossaryTermDto;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -22,7 +22,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -33,11 +32,15 @@ import java.util.UUID;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.awaitility.Awaitility.await;
-
+import com.nexachat.translate.config.TranslateProperties;
+import com.nexachat.translate.repository.TranslationCacheRepository;
+import com.nexachat.translate.repository.TranslationGlossaryRepository;
+import com.nexachat.translate.service.TranslateRateLimiter;
+import com.nexachat.translate.service.TranslateService;
+import com.nexachat.translate.support.GlossaryHasher;
 /**
  * Runtime proof of the translate transaction boundaries that
  * {@link TranslateServiceTxContractTest} only asserts by reflection (that
@@ -64,7 +67,7 @@ import static org.awaitility.Awaitility.await;
 @Testcontainers
 @SpringBootTest
 @ActiveProfiles("it")
-class TranslateTxRollbackIT {
+public class TranslateTxRollbackIT {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES =
@@ -74,7 +77,7 @@ class TranslateTxRollbackIT {
                     .withPassword("nexachat");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -106,7 +109,7 @@ class TranslateTxRollbackIT {
     private UUID messageId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         owner = userRepository.save(User.create(
                 ItPhoneRanges.nextPhone(TranslateTxRollbackIT.class), "x".repeat(60),
                 "Translate tx rollback owner"));
@@ -123,7 +126,7 @@ class TranslateTxRollbackIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         // Failure injection is schema state on the shared container database:
         // always uninstall it, then drop the suite's rows in FK order (the
         // translate tables cascade from users / conversations / messages).
@@ -136,7 +139,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void glossaryReplaceFailureMidFlowLeavesThePreviousGlossaryUntouched() {
+    public void glossaryReplaceFailureMidFlowLeavesThePreviousGlossaryUntouched() {
         translateService.replaceGlossary(owner.getId(), conversationId, List.of(
                 new GlossaryTermDto("keep-alpha", "Keep Alpha"),
                 new GlossaryTermDto("keep-beta", null)));
@@ -170,7 +173,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void cacheSaveFailureMidFlowDropsTheUpsertAndKeepsThePriorRevisionRow() {
+    public void cacheSaveFailureMidFlowDropsTheUpsertAndKeepsThePriorRevisionRow() {
         // One cached row at an older revision: saving a newer revision must
         // try to trim it away — the failure lands on that second statement.
         long oldVersion = currentVersion();
@@ -209,7 +212,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void lateTranslationOfEditedMessageCannotEvictTheCurrentRevision() {
+    public void lateTranslationOfEditedMessageCannotEvictTheCurrentRevision() {
         long oldVersion = currentVersion();
         messageService.edit(owner.getId(), conversationId, messageId, "updated translation source");
         long newVersion = currentVersion();
@@ -224,7 +227,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void lateTranslationOfRecalledMessageCannotRecreateItsCache() {
+    public void lateTranslationOfRecalledMessageCannotRecreateItsCache() {
         long oldVersion = currentVersion();
         assertThat(saveTranslation(oldVersion, "original translation")).isTrue();
         messageService.delete(owner.getId(), conversationId, messageId);
@@ -235,7 +238,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void blockedSaveRechecksTheMessageRevisionAfterTheEditCommits() throws Exception {
+    public void blockedSaveRechecksTheMessageRevisionAfterTheEditCommits() throws Exception {
         long oldVersion = currentVersion();
         try (var executor = Executors.newSingleThreadExecutor()) {
             Future<Boolean> lateSave = new TransactionTemplate(transactionManager).execute(status -> {
@@ -268,7 +271,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void refundFailureMidFlowConsumesNoToken() {
+    public void refundFailureMidFlowConsumesNoToken() {
         // Day windows at their cap: the next consume is refused after the
         // minute window already took its token, so the limiter refunds — and
         // a crash inside that refund must not leave the consumed token behind.
@@ -328,7 +331,7 @@ class TranslateTxRollbackIT {
     }
 
     @Test
-    void consentEpochAndOptOutAtomicallyGateTranslationCacheSave() {
+    public void consentEpochAndOptOutAtomicallyGateTranslationCacheSave() {
         long version = currentVersion();
         UUID viewerId = owner.getId();
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE, ai_summary_consent_epoch = 3 WHERE id = ?",

@@ -2,7 +2,6 @@ package com.nexachat.feature.group;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * When every contact is already a member, the add-member sheet must explain
  * the empty list and offer the invite link instead of a dead confirm button.
@@ -75,9 +73,9 @@ public final class GroupAddMemberEmptyStateTest {
     private static Path locateSource() {
         String name = "AddMemberSheetFragment.java";
         Path[] candidates = new Path[] {
-                Path.of("src/main/java/com/nexachat/feature/group", name),
-                Path.of("app/src/main/java/com/nexachat/feature/group", name),
-                Path.of("android/app/src/main/java/com/nexachat/feature/group", name),
+                Path.of("src/main/java/com/nexachat/feature/group/ui", name),
+                Path.of("app/src/main/java/com/nexachat/feature/group/ui", name),
+                Path.of("android/app/src/main/java/com/nexachat/feature/group/ui", name),
         };
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate)) {

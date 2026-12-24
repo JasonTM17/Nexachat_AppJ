@@ -3,11 +3,11 @@ package com.nexachat.feature.group;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.feature.groupcall.GroupCallActiveDto;
+import com.nexachat.feature.groupcall.dto.GroupCallActiveDto;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
+import com.nexachat.feature.group.dto.GroupInfoDto;
+import com.nexachat.feature.group.model.GroupInfoCallStatus;
 /** Null-safe parsing of the additive active-call fields and old-server fallbacks. */
 public final class GroupCallStatusParsingTest {
     private final Moshi moshi = new Moshi.Builder().build();

@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.List;
-
 /**
  * Reflective Moshi bean for the per-member conversation glossary. Doubles as
  * the PUT body ({@code terms} only is read server-side; {@code conversationId}

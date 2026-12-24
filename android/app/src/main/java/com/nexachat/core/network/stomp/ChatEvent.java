@@ -6,7 +6,6 @@ import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
 import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
 import java.util.List;
-
 /** Typed realtime events decoded from the STOMP envelope. */
 public sealed interface ChatEvent
         permits ChatEvent.MessageCreated,

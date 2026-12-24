@@ -2,7 +2,6 @@ package com.nexachat.call.ui;
 
 import androidx.annotation.NonNull;
 import java.util.Locale;
-
 /** Formats elapsed call time as the requested unbounded mm:ss display. */
 public final class CallTimerFormatter {
     private CallTimerFormatter() { }

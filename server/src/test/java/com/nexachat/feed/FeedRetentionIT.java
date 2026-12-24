@@ -1,10 +1,10 @@
 package com.nexachat.feed;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.retention.RetentionJobRunner;
-import com.nexachat.retention.RetentionProperties;
+import com.nexachat.retention.service.RetentionJobRunner;
+import com.nexachat.retention.config.RetentionProperties;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.AfterEach;
@@ -15,10 +15,8 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
@@ -26,14 +24,13 @@ import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Retention and account-deletion coverage for the public feed: rows that are
  * already invisible are purged once the window passes (with their comments,
  * reactions and stored image), uploads that were never bound are swept, and a
  * deleted account takes its feed content with it.
  */
-class FeedRetentionIT extends FeatureItSupport {
+public class FeedRetentionIT extends FeatureItSupport {
 
     private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
@@ -47,7 +44,7 @@ class FeedRetentionIT extends FeatureItSupport {
     private PasswordEncoder passwordEncoder;
 
     @AfterEach
-    void restoreRetentionDefaults() {
+    public void restoreRetentionDefaults() {
         reset(storageService);
         retentionProperties.setEnabled(false);
         retentionProperties.setDryRun(true);
@@ -93,7 +90,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void purgesASoftDeletedPostWithItsCommentsReactionsAndImage() throws Exception {
+    public void purgesASoftDeletedPostWithItsCommentsReactionsAndImage() throws Exception {
         Actor author = newUser("Purge Author");
         Actor commenter = newUser("Purge Commenter");
         String imageId = uploadImage(author);
@@ -126,7 +123,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void purgesAHiddenPostOnceTheWindowPasses() throws Exception {
+    public void purgesAHiddenPostOnceTheWindowPasses() throws Exception {
         Actor author = newUser("Hidden Purge Author");
         Actor moderator = withRole(newUser("Hidden Purge Moderator"), "MODERATOR");
         UUID postId = createPost(author, "hidden and old", null);
@@ -143,7 +140,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void keepsARecentSoftDelete() throws Exception {
+    public void keepsARecentSoftDelete() throws Exception {
         Actor author = newUser("Recent Delete Author");
         UUID postId = createPost(author, "just deleted", null);
         deleteAs(author, "/api/v1/feed/posts/" + postId).andExpect(status().isNoContent());
@@ -155,7 +152,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void sweepsAnUnboundImageOlderThanTheWindow() throws Exception {
+    public void sweepsAnUnboundImageOlderThanTheWindow() throws Exception {
         Actor author = newUser("Unbound Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -173,7 +170,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void keepsAnUnboundImageInsideTheWindow() throws Exception {
+    public void keepsAnUnboundImageInsideTheWindow() throws Exception {
         Actor author = newUser("Fresh Upload Author");
         String imageId = uploadImage(author);
 
@@ -184,7 +181,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void keepsABoundImageWhosePostIsStillVisible() throws Exception {
+    public void keepsABoundImageWhosePostIsStillVisible() throws Exception {
         Actor author = newUser("Bound Author");
         String imageId = uploadImage(author);
         createPost(author, "still here", imageId);
@@ -199,7 +196,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void sweepsABoundImageNoPostReferencesAnyMore() throws Exception {
+    public void sweepsABoundImageNoPostReferencesAnyMore() throws Exception {
         Actor author = newUser("Crash Orphan Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -222,7 +219,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void aFailedObjectDeleteQueuesTheObjectAfterTheUnboundImageRowIsRemoved() throws Exception {
+    public void aFailedObjectDeleteQueuesTheObjectAfterTheUnboundImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Upload Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -256,7 +253,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void aFailedObjectDeleteQueuesTheObjectAfterAPurgedPostsImageRowIsRemoved() throws Exception {
+    public void aFailedObjectDeleteQueuesTheObjectAfterAPurgedPostsImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Purge Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -296,7 +293,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void anAlreadyMissingImageObjectStillLetsTheRowGo() throws Exception {
+    public void anAlreadyMissingImageObjectStillLetsTheRowGo() throws Exception {
         Actor author = newUser("Vanished Object Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -314,7 +311,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void unhiddenPostBetweenCandidateScanAndDeleteIsPreserved() throws Exception {
+    public void unhiddenPostBetweenCandidateScanAndDeleteIsPreserved() throws Exception {
         Actor author = newUser("Unhidden Race Author");
         Actor moderator = withRole(newUser("Unhidden Race Moderator"), "MODERATOR");
         String image1 = uploadImage(author);
@@ -350,7 +347,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void unhideBetweenCommentDeleteAndPostDeleteRollsBackCommentDeletion() throws Exception {
+    public void unhideBetweenCommentDeleteAndPostDeleteRollsBackCommentDeletion() throws Exception {
         Actor author = newUser("Unhide Comment Author");
         Actor moderator = withRole(newUser("Unhide Comment Moderator"), "MODERATOR");
         UUID postId = createPost(author, "race comment post", null);
@@ -396,7 +393,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void accountDeletionSoftDeletesFeedContentAndDropsReactions() throws Exception {
+    public void accountDeletionSoftDeletesFeedContentAndDropsReactions() throws Exception {
         Actor author = newUser("Leaving Author");
         Actor other = newUser("Staying Author");
         UUID ownPost = createPost(author, "my last post", null);

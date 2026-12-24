@@ -1,13 +1,11 @@
 package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import org.junit.Test;
-
 /** Guards the deferred navigation path from dropping the session-expired reason. */
 public final class NexaHostActivitySessionExpiredNavigationTest {
 
@@ -24,10 +22,10 @@ public final class NexaHostActivitySessionExpiredNavigationTest {
 
     private static File findSource() {
         List<File> candidates = List.of(
-                new File("src/main/java/com/nexachat/core/ui/NexaHostActivity.java"),
-                new File("app/src/main/java/com/nexachat/core/ui/NexaHostActivity.java"),
-                new File("android/app/src/main/java/com/nexachat/core/ui/NexaHostActivity.java"),
-                new File("../app/src/main/java/com/nexachat/core/ui/NexaHostActivity.java"));
+                new File("src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java"),
+                new File("app/src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java"),
+                new File("android/app/src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java"),
+                new File("../app/src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java"));
         return candidates.stream()
                 .filter(File::isFile)
                 .findFirst()

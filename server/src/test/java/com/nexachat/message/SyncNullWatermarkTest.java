@@ -9,27 +9,32 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import java.util.Arrays;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-
-class SyncNullWatermarkTest {
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.controller.SyncController;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
+public class SyncNullWatermarkTest {
     private final MessageService service = new MessageService(
             mock(MessageRepository.class), mock(MessageAttachmentRepository.class),
             mock(MessageReactionRepository.class), mock(ReactionEventRepository.class),
-            mock(com.nexachat.conversation.ConversationRepository.class),
-            mock(com.nexachat.conversation.ConversationMemberRepository.class),
-            mock(PinnedMessageRepository.class), mock(com.nexachat.attachment.StorageService.class),
+            mock(com.nexachat.conversation.repository.ConversationRepository.class),
+            mock(com.nexachat.conversation.repository.ConversationMemberRepository.class),
+            mock(PinnedMessageRepository.class), mock(com.nexachat.attachment.service.StorageService.class),
             mock(org.springframework.context.ApplicationEventPublisher.class), new SyncProperties());
 
     @ParameterizedTest
     @CsvSource({"/sync,false", "/sync,true", "/chat/sync,false", "/chat/sync,true"})
-    void rejectsNullElementsOverHttp(String alias, boolean mixed) throws Exception {
+    public void rejectsNullElementsOverHttp(String alias, boolean mixed) throws Exception {
         var mvc = MockMvcBuilders.standaloneSetup(new SyncController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new org.springframework.web.method.support.HandlerMethodArgumentResolver() {
@@ -52,7 +57,7 @@ class SyncNullWatermarkTest {
     }
 
     @Test
-    void rejectsNullElementsAtServiceBoundary() {
+    public void rejectsNullElementsAtServiceBoundary() {
         var valid = new SyncRequest.ConversationWatermark(UUID.randomUUID(), 0L);
         for (var watermarks : java.util.List.of(Arrays.asList((SyncRequest.ConversationWatermark) null),
                 Arrays.asList(valid, null))) {

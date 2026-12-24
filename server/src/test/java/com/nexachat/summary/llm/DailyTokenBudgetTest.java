@@ -1,32 +1,31 @@
 package com.nexachat.summary.llm;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.HardeningP2Properties;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.config.HardeningP2Properties;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.FakeOpenAiServer;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.rag.RagContextItem;
-import com.nexachat.rag.RagLlmAnswer;
-import com.nexachat.rag.RagLlmAnswerService;
-import com.nexachat.rag.RagMessage;
-import com.nexachat.rag.RagOutputValidator;
-import com.nexachat.rag.RagPromptBuilder;
-import com.nexachat.rag.RagProperties;
-import com.nexachat.rag.RagStats;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryComplexityAssessor;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryMessage;
-import com.nexachat.summary.SummaryWindow;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.support.SummaryComplexityAssessor;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -34,20 +33,28 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class DailyTokenBudgetTest {
+import com.nexachat.summary.llm.config.HardeningP6Properties;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.service.LlmSummaryProvider;
+import com.nexachat.summary.llm.support.AiTokenBudgetTracker;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.LlmBulkhead;
+import com.nexachat.summary.llm.support.LlmOutputValidator;
+import com.nexachat.summary.llm.support.PromptBuilder;
+import com.nexachat.summary.llm.support.Redactor;
+public class DailyTokenBudgetTest {
 
     private FakeOpenAiServer server;
     private LlmClient client;
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         SecurityContextHolder.clearContext();
         if (client != null) {
             client.close();
@@ -58,7 +65,7 @@ class DailyTokenBudgetTest {
     }
 
     @Test
-    void tokenUsagePropagatesToRagStatsAndEnforcesPerUserDailyCapAcrossUtcWindow() throws Exception {
+    public void tokenUsagePropagatesToRagStatsAndEnforcesPerUserDailyCapAcrossUtcWindow() throws Exception {
         server = new FakeOpenAiServer();
         server.handle((exchange, body, auth) -> {
             String json = body.contains("keyPoints")

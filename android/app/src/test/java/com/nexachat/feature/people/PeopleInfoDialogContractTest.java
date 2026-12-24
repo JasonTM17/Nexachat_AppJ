@@ -1,12 +1,10 @@
 package com.nexachat.feature.people;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Guards the People info dialog lifecycle: it is a view-owned AlertDialog, so it
  * must be tracked and dismissed in onDestroyView instead of leaking its window
@@ -34,9 +32,9 @@ public final class PeopleInfoDialogContractTest {
 
     private static String read() throws Exception {
         for (Path candidate : new Path[]{
-                Path.of("src/main/java/com/nexachat/feature/people/PeopleFragment.java"),
-                Path.of("app/src/main/java/com/nexachat/feature/people/PeopleFragment.java"),
-                Path.of("android/app/src/main/java/com/nexachat/feature/people/PeopleFragment.java")
+                Path.of("src/main/java/com/nexachat/feature/people/ui/PeopleFragment.java"),
+                Path.of("app/src/main/java/com/nexachat/feature/people/ui/PeopleFragment.java"),
+                Path.of("android/app/src/main/java/com/nexachat/feature/people/ui/PeopleFragment.java")
         }) {
             if (Files.isRegularFile(candidate)) {
                 return new String(Files.readAllBytes(candidate), StandardCharsets.UTF_8);

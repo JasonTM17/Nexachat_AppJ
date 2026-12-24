@@ -2,14 +2,12 @@ package com.nexachat.core.database;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
-
 /** Matches the existing Room migration unit-test style; device execution remains a separate gate. */
 public final class RoomV14MigrationUnitTest {
     @Test public void migrationIsAdditiveAndNeverTouchesQueuedSendsOrHistory() {

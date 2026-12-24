@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import com.nexachat.core.crypto.KeysetTrustStore;
@@ -18,12 +17,12 @@ import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.data.AttachmentRepository;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.ConversationRepository;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.MessageRepository;
+import com.nexachat.data.repository.AttachmentRepository;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.repository.ConversationRepository;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.repository.MessageRepository;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -41,7 +40,8 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestRule;
 import org.mockito.Mockito;
-
+import com.nexachat.feature.chat.model.SharedContent;
+import com.nexachat.feature.chat.viewmodel.ChatViewModel;
 /** Exact wire output of {@link ChatViewModel#sendSharedContent}. */
 public final class ChatSharedContentSendTest {
 

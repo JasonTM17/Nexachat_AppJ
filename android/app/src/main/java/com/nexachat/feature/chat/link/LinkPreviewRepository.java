@@ -3,8 +3,8 @@ package com.nexachat.feature.chat.link;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.AppConfig;
-import com.nexachat.core.network.ApiResult;
-import com.nexachat.core.network.LinkPreviewApi;
+import com.nexachat.core.network.client.ApiResult;
+import com.nexachat.core.network.api.LinkPreviewApi;
 import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.LinkPreviewRequest;
 import io.reactivex.rxjava3.core.Single;
@@ -24,7 +24,6 @@ import java.util.regex.Pattern;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import okhttp3.HttpUrl;
-
 /**
  * Extracts public HTTP(S) URLs from message bodies, deduplicates concurrent OpenGraph
  * fetches, and keeps a bounded in-memory LRU cache across RecyclerView rebinds.

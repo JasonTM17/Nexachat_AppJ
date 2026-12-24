@@ -3,7 +3,6 @@ package com.nexachat.core.common;
 import com.google.i18n.phonenumbers.NumberParseException;
 import com.google.i18n.phonenumbers.PhoneNumberUtil;
 import com.google.i18n.phonenumbers.Phonenumber.PhoneNumber;
-
 /**
  * Client-side E.164 normalization (libphonenumber, default region VN).
  *

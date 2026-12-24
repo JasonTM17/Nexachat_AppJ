@@ -2,18 +2,16 @@ package com.nexachat.feature.activity;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /** Guards Activity Center tap navigation and unread row styling against regressions. */
 public final class ActivityCenterUxRegressionTest {
 
     @Test
     public void rowNavigationAndToolbarBackIgnoreRepeatTapsOnceDestinationChanged() throws Exception {
-        String source = readSource("feature/activity/ActivityFragment.java");
+        String source = readSource("feature/activity/ui/ActivityFragment.java");
         assertFalse("contacts tab navigation must not bypass SafeNavigation duplicate-push checks",
                 source.contains("nav.navigate(R.id.contactsFragment)"));
         assertTrue(source.contains("SafeNavigation.navigateIfAt"));
@@ -33,7 +31,7 @@ public final class ActivityCenterUxRegressionTest {
 
     @Test
     public void unreadRowsUseBoldTextAndReadRowsUseNormalWeight() throws Exception {
-        String adapter = readSource("feature/activity/ActivityAdapter.java");
+        String adapter = readSource("feature/activity/adapter/ActivityAdapter.java");
         assertTrue(adapter.contains("textStyleFor(item.read())"));
         assertTrue(adapter.contains("Typeface.BOLD"));
         assertTrue(adapter.contains("Typeface.NORMAL"));

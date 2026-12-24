@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,7 +18,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 /**
  * Regression contracts for the two B4 landscape runtime layout defects:
  * 1. Feed list collapsed off the landscape viewport because the tall AppBarLayout consumed the
@@ -193,12 +191,12 @@ public final class FeedShortsLandscapeContractTest {
     public void landscapeRotationRecreatesHostSoShortsRearrangesFromScratch() throws Exception {
         String manifest = readProjectFile("AndroidManifest.xml");
         Matcher activity = Pattern.compile(
-                "<activity[^>]*android:name=\"\\.core\\.ui\\.NexaHostActivity\"[^>]*>",
+                "<activity[^>]*android:name=\"\\.core\\.ui\\.activity\\.NexaHostActivity\"[^>]*>",
                 Pattern.DOTALL).matcher(manifest);
         assertTrue("NexaHostActivity must exist in the manifest", activity.find());
         assertFalse("NexaHostActivity must recreate on rotation so layout-land and arrangeBody rerun",
                 activity.group().contains("configChanges"));
-        String fragment = readJava("com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = readJava("com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         String created = methodBody(fragment, "public void onViewCreated(");
         assertTrue("Shorts must arrange its body on every recreated view",
                 created.contains("arrangeBody();"));
@@ -210,7 +208,7 @@ public final class FeedShortsLandscapeContractTest {
 
     @Test
     public void shortsLandscapeUsesInlineHeaderSplitBodyAndVisibleToolbarBack() throws Exception {
-        String fragment = readJava("com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = readJava("com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         String arrange = methodBody(fragment, "private void arrangeBody()");
         assertTrue("landscape must keep the dock-hidden overlay decision separate",
                 arrange.contains("ShortVideoLayoutPolicy.useOverlay("));
@@ -232,7 +230,7 @@ public final class FeedShortsLandscapeContractTest {
                 created.contains("R.id.shortVideoFragment, openedViaDeepLink, hidesDock"));
         assertTrue(created.contains("binding.clipToolbar.setNavigationOnClickListener(ignored -> leaveShorts());"));
 
-        String host = readJava("com/nexachat/core/ui/NexaHostActivity.java");
+        String host = readJava("com/nexachat/core/ui/activity/NexaHostActivity.java");
         String immersive = methodBody(host, "private boolean isShortVideoImmersive(int destinationId)");
         assertTrue("host dock policy hides the dock for landscape Shorts too",
                 immersive.contains("ShortVideoLayoutPolicy.hidesDock("));

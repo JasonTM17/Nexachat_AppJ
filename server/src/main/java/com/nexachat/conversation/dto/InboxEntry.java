@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 /**
  * One row of {@code GET /conversations} — the inbox spec shape: members for
  * title/avatar derivation, denormalized {@code lastMessage} preview (no extra

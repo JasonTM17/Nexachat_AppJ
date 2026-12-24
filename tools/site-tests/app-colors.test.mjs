@@ -181,7 +181,7 @@ test('eight palettes align with Android and maintain contrast for filled and ton
   const css = read('site/assets/app-color.css');
   const names = [...read('site/social/index.html').matchAll(/data-swatch="(\w+)"/g)].map((m) => m[1]);
   assert.equal(new Set(names).size, 8);
-  const colors = read('android/app/src/main/java/com/nexachat/data/ChatColor.java').toLowerCase();
+  const colors = read('android/app/src/main/java/com/nexachat/data/model/ChatColor.java').toLowerCase();
   const android = (mode) => read('android/app/src/main/res/values' + mode + '/colors_app_accent.xml');
   for (const name of names) {
     const swatch = css.match(new RegExp('data-swatch="' + name + '"\\] \\{ --swatch: #([a-f0-9]{6})'))[1];

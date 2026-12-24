@@ -1,11 +1,10 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -19,17 +18,14 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Retrying an identical idempotent send after a mentioned member was removed
  * must return the stored message instead of re-validating mentions.
@@ -38,10 +34,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MentionRetryIdempotencyIT {
+public class MentionRetryIdempotencyIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -69,13 +65,13 @@ class MentionRetryIdempotencyIT {
     private TestUser bob;
 
     @BeforeAll
-    void setUp() {
+    public void setUp() {
         alice = createTestUser("Retry Alice");
         bob = createTestUser("Retry Bob");
     }
 
     @Test
-    void retryAfterMentionTargetRemovalStillReturnsTheStoredMessage() throws Exception {
+    public void retryAfterMentionTargetRemovalStillReturnsTheStoredMessage() throws Exception {
         UUID groupId = createGroup(alice, List.of(bob.id()));
         UUID clientMessageId = UUID.randomUUID();
         String content = "hello @Bob hi";

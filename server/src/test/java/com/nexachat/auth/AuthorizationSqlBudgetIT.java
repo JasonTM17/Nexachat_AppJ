@@ -1,22 +1,21 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.conversation.InboxService;
-import com.nexachat.invite.GroupJoinRequest;
-import com.nexachat.invite.InviteService;
-import com.nexachat.label.LabelService;
-import com.nexachat.message.MessageService;
-import com.nexachat.message.ReactionService;
+import com.nexachat.conversation.service.InboxService;
+import com.nexachat.invite.entity.GroupJoinRequest;
+import com.nexachat.invite.service.InviteService;
+import com.nexachat.label.service.LabelService;
+import com.nexachat.message.service.MessageService;
+import com.nexachat.message.service.ReactionService;
 import com.nexachat.message.dto.ReactRequest;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.testing.SqlStatementCounter;
 import com.nexachat.testing.SqlStatementCounter.Measurement;
 import com.nexachat.testing.SqlStatementCounterTestConfiguration;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,26 +31,24 @@ import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.service.JwtService;
 /** SQL statement ceilings on a fixed inbox, message, sync, interaction, label and invite dataset. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @Import(SqlStatementCounterTestConfiguration.class)
-class AuthorizationSqlBudgetIT {
+public class AuthorizationSqlBudgetIT {
 
     private static final Logger log = LoggerFactory.getLogger(AuthorizationSqlBudgetIT.class);
     private static final AtomicInteger PHONE_SEQUENCE = new AtomicInteger(
@@ -59,7 +56,7 @@ class AuthorizationSqlBudgetIT {
     private static final int JOIN_REQUESTS = 8;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -79,7 +76,7 @@ class AuthorizationSqlBudgetIT {
     @Autowired private SqlStatementCounter sqlCounter;
 
     @Test
-    void readAndWriteHotPathsRetainExplicitTransactionBoundaries() throws Exception {
+    public void readAndWriteHotPathsRetainExplicitTransactionBoundaries() throws Exception {
         assertTransaction(MessageService.class, "getHistory", true,
                 UUID.class, UUID.class, Long.class, Long.class, Integer.class);
         assertTransaction(MessageService.class, "send", false,
@@ -93,14 +90,14 @@ class AuthorizationSqlBudgetIT {
         assertTransaction(InboxService.class, "listInbox", true, UUID.class, Boolean.class);
         assertTransaction(LabelService.class, "list", true, UUID.class);
         assertTransaction(LabelService.class, "create", false,
-                UUID.class, com.nexachat.label.CreateLabelRequest.class);
+                UUID.class, com.nexachat.label.dto.CreateLabelRequest.class);
         assertTransaction(LabelService.class, "assign", false, UUID.class, UUID.class, UUID.class);
         assertTransaction(InviteService.class, "listJoinRequests", true,
                 UUID.class, UUID.class, GroupJoinRequest.Status.class, Integer.class);
     }
 
     @Test
-    void hotPathBudgetsStayBoundedWithFixedDatasetAndEightJoinRequests() throws Exception {
+    public void hotPathBudgetsStayBoundedWithFixedDatasetAndEightJoinRequests() throws Exception {
         TestUser owner = createUser("Budget owner");
         TestUser member = createUser("Budget member");
         List<TestUser> requesters = new ArrayList<>();

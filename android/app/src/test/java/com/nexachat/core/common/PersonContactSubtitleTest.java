@@ -2,10 +2,8 @@ package com.nexachat.core.common;
 
 import com.nexachat.core.network.dto.UserDto;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-
 public final class PersonContactSubtitleTest {
 
     @Test

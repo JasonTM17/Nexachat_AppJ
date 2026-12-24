@@ -5,15 +5,12 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-
 import static org.junit.Assert.assertTrue;
-
 /**
  * Every {@code android:id} declared in a base {@code layout/} file must also be
  * declared in each of its qualified variants ({@code layout-land/},

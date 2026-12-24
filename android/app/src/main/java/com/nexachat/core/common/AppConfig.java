@@ -4,7 +4,6 @@ import androidx.annotation.Nullable;
 import com.nexachat.BuildConfig;
 import java.util.regex.Pattern;
 import okhttp3.HttpUrl;
-
 /**
  * Compile-time app configuration.
  *

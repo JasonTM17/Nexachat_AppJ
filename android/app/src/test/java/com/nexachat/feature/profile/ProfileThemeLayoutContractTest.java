@@ -3,15 +3,12 @@ package com.nexachat.feature.profile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
-
 /** Layout contract for profile theme control and header alignment. */
 public final class ProfileThemeLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

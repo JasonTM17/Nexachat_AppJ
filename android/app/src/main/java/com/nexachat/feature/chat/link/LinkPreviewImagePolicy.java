@@ -3,7 +3,6 @@ package com.nexachat.feature.chat.link;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import okhttp3.HttpUrl;
-
 /**
  * Privacy policy for images in chat link-preview cards (audit M-07).
  *

@@ -2,9 +2,8 @@ package com.nexachat.feature.chat.voice;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
-
+import com.nexachat.feature.chat.voice.ui.WaveformView;
 public final class WaveformViewGeometryTest {
 
     @Test

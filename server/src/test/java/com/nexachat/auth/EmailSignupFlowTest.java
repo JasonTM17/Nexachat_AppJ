@@ -1,27 +1,24 @@
 package com.nexachat.auth;
 
-import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.recovery.model.OtpPurpose;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
-class EmailSignupFlowTest extends SecurityITBase {
+public class EmailSignupFlowTest extends SecurityITBase {
 
     private static final String PASSWORD = "correct-horse-1";
 
@@ -29,12 +26,12 @@ class EmailSignupFlowTest extends SecurityITBase {
     private AccountRecoveryFlowTest.CapturingMailSender mailSender;
 
     @BeforeEach
-    void clearCapturedMail() {
+    public void clearCapturedMail() {
         mailSender.clear();
     }
 
     @Test
-    void registersWithAMailedCodeAndSignsInWithTheEmail() throws Exception {
+    public void registersWithAMailedCodeAndSignsInWithTheEmail() throws Exception {
         String email = email();
         String code = requestCode(email);
 
@@ -49,7 +46,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void profileShowsAVerifiedEmailAndNoPhone() throws Exception {
+    public void profileShowsAVerifiedEmailAndNoPhone() throws Exception {
         String email = email();
         String token = registerWithEmail(email);
 
@@ -61,7 +58,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aWrongCodeIsRejectedAndTheRightOneStillWorks() throws Exception {
+    public void aWrongCodeIsRejectedAndTheRightOneStillWorks() throws Exception {
         String email = email();
         String code = requestCode(email);
         String wrong = "000000".equals(code) ? "111111" : "000000";
@@ -74,7 +71,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aCodeWorksOnlyOnce() throws Exception {
+    public void aCodeWorksOnlyOnce() throws Exception {
         String email = email();
         String code = requestCode(email);
         postJson("/api/v1/auth/register/email", registration(email, code, "Minh"))
@@ -86,7 +83,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aCodeIsBoundToItsOwnAddress() throws Exception {
+    public void aCodeIsBoundToItsOwnAddress() throws Exception {
         String code = requestCode(email());
 
         postJson("/api/v1/auth/register/email", registration(email(), code, "Minh"))
@@ -95,7 +92,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void anAlreadyRegisteredEmailGetsNoCode() throws Exception {
+    public void anAlreadyRegisteredEmailGetsNoCode() throws Exception {
         String email = email();
         registerWithEmail(email);
         jdbcTemplate.update(
@@ -108,7 +105,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aSecondCodeWithinTheCooldownIsRefused() throws Exception {
+    public void aSecondCodeWithinTheCooldownIsRefused() throws Exception {
         String email = email();
         requestCode(email);
 
@@ -118,7 +115,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aSecondCodeForAnAlreadyRegisteredEmailIsAlsoRefusedWithinCooldown() throws Exception {
+    public void aSecondCodeForAnAlreadyRegisteredEmailIsAlsoRefusedWithinCooldown() throws Exception {
         String email = email();
         registerWithEmail(email);
         // Clear the registration code's cooldown so the request below is accepted.
@@ -138,7 +135,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void anUnavailableMailServiceIsReported() throws Exception {
+    public void anUnavailableMailServiceIsReported() throws Exception {
         mailSender.setAvailable(false);
 
         postJson("/api/v1/auth/register/email-code", Map.of("email", email()))
@@ -147,14 +144,14 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aMalformedEmailIsAValidationError() throws Exception {
+    public void aMalformedEmailIsAValidationError() throws Exception {
         postJson("/api/v1/auth/register/email-code", Map.of("email", "not an email"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
     }
 
     @Test
-    void passwordCanBeResetWithTheEmailAlone() throws Exception {
+    public void passwordCanBeResetWithTheEmailAlone() throws Exception {
         String email = email();
         registerWithEmail(email);
         mailSender.clear();
@@ -177,7 +174,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void anEmailAccountCanLinkAndUnlinkAPhone() throws Exception {
+    public void anEmailAccountCanLinkAndUnlinkAPhone() throws Exception {
         String token = registerWithEmail(email());
 
         mockMvc.perform(put("/api/v1/users/me/phone")
@@ -201,7 +198,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void replacingALinkedPhoneNeedsTheCurrentPassword() throws Exception {
+    public void replacingALinkedPhoneNeedsTheCurrentPassword() throws Exception {
         String token = registerWithEmail(email());
         mockMvc.perform(put("/api/v1/users/me/phone")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -226,7 +223,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void theCodeMailFollowsTheLanguageOfTheRequest() throws Exception {
+    public void theCodeMailFollowsTheLanguageOfTheRequest() throws Exception {
         mockMvc.perform(post("/api/v1/auth/register/email-code")
                         .header(HttpHeaders.ACCEPT_LANGUAGE, "vi-VN,vi;q=0.9")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -241,7 +238,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aPhoneAlreadyInUseCannotBeLinked() throws Exception {
+    public void aPhoneAlreadyInUseCannotBeLinked() throws Exception {
         register("+84905551772");
         String token = registerWithEmail(email());
 
@@ -254,7 +251,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void anOperatorPhoneCannotBeLinked() throws Exception {
+    public void anOperatorPhoneCannotBeLinked() throws Exception {
         String token = registerWithEmail(email());
 
         mockMvc.perform(put("/api/v1/users/me/phone")
@@ -266,7 +263,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void fiveWrongCodesKillTheCode() throws Exception {
+    public void fiveWrongCodesKillTheCode() throws Exception {
         String email = email();
         String code = requestCode(email);
         String wrong = "000000".equals(code) ? "111111" : "000000";
@@ -281,7 +278,7 @@ class EmailSignupFlowTest extends SecurityITBase {
     }
 
     @Test
-    void aPhoneOnlyAccountCannotDropItsPhone() throws Exception {
+    public void aPhoneOnlyAccountCannotDropItsPhone() throws Exception {
         Registered user = register("+84905551773");
 
         mockMvc.perform(delete("/api/v1/users/me/phone")

@@ -19,9 +19,9 @@ import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.LinkPreviewDto;
-import com.nexachat.core.ui.MessageUiRules;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.feature.chat.SharedContent;
+import com.nexachat.core.ui.policy.MessageUiRules;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.feature.chat.model.SharedContent;
 import com.nexachat.feature.chat.link.LinkPreviewImagePolicy;
 import com.nexachat.feature.chat.link.LinkPreviewRepository;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -29,7 +29,6 @@ import io.reactivex.rxjava3.disposables.Disposable;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import okhttp3.HttpUrl;
-
 /** Owns link preview requests and rendering, including cleanup when a row is rebound. */
 final class MessageLinkPreviewBinder {
     private final BiFunction<Context, Boolean, int[]> paletteFor;

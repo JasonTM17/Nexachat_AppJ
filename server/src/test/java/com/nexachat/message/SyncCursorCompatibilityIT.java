@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -17,23 +16,21 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Proves legacy requests and switch-off negotiation retain the v1 sync envelope. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SyncCursorCompatibilityIT {
+public class SyncCursorCompatibilityIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -57,7 +54,7 @@ class SyncCursorCompatibilityIT {
     private UUID conversationId;
 
     @BeforeAll
-    void fixture() throws Exception {
+    public void fixture() throws Exception {
         String tag = "SYNCCOMPAT" + System.nanoTime();
         alice = register(tag + " Alice");
         TestUser bob = register(tag + " Bob");
@@ -77,7 +74,7 @@ class SyncCursorCompatibilityIT {
     }
 
     @Test
-    void v1AndV2FallbackRequestsReturnOnlyLegacyDeltaFields() throws Exception {
+    public void v1AndV2FallbackRequestsReturnOnlyLegacyDeltaFields() throws Exception {
         JsonNode v1 = sync(false);
         JsonNode v2Fallback = sync(true);
 

@@ -8,18 +8,17 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.database.MessageDao;
-import com.nexachat.core.database.MessageEntity;
-import com.nexachat.core.database.OutboxDao;
-import com.nexachat.core.database.PinDao;
-import com.nexachat.core.database.ReactionDao;
-import com.nexachat.core.network.MessageApi;
-import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.dao.MessageDao;
+import com.nexachat.core.database.entity.MessageEntity;
+import com.nexachat.core.database.dao.OutboxDao;
+import com.nexachat.core.database.dao.PinDao;
+import com.nexachat.core.database.dao.ReactionDao;
+import com.nexachat.core.network.api.MessageApi;
+import com.nexachat.core.network.client.SessionEvents;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
@@ -42,7 +41,7 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.data.repository.MessageRepository;
 /** Resilience path: real Retrofit requests to a closed port must roll back optimistic writes. */
 public class MessageRepositoryOfflineTest {
     private static final String CONVERSATION_ID = "c-offline";

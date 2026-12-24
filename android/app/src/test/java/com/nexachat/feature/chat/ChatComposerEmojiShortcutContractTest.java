@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract checks for the Zalo-style emoji shortcut suggestion chip and the
  * ChatComposer wiring that expands shortcuts on delimiter space and send.
@@ -50,7 +48,7 @@ public final class ChatComposerEmojiShortcutContractTest {
 
     @Test
     public void composerInflatesChipIntoComposerRootAboveTheInputRow() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         assertTrue(source.contains("setupEmojiShortcutSuggestion();"));
         String setup = between(source, "private void setupEmojiShortcutSuggestion()",
                 "private static boolean isImeComposing");
@@ -76,7 +74,7 @@ public final class ChatComposerEmojiShortcutContractTest {
 
     @Test
     public void watcherGuardsImeCompositionAndAutoExpandsOnTypedSpace() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         assertTrue("IME composing spans must be detected via BaseInputConnection",
                 source.contains("text instanceof Spannable spannable"));
         assertTrue(source.contains("BaseInputConnection.getComposingSpanStart(spannable) >= 0"));
@@ -103,7 +101,7 @@ public final class ChatComposerEmojiShortcutContractTest {
 
     @Test
     public void suggestionHidesOnBlurPanelRecordingAndSend() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         String focus = between(source, "binding.composerBar.messageInput.setOnFocusChangeListener",
                 "private void toggleStickerPanel()");
         assertTrue("focus and blur both refresh/hide the chip",
@@ -133,7 +131,7 @@ public final class ChatComposerEmojiShortcutContractTest {
 
     @Test
     public void sendAppliesAllRemainingShortcutsRightToLeftBeforeViewModelReadsDraft() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         String expand = between(source, "private void expandRemainingShortcuts()", "private final");
         assertTrue(expand.contains("EmojiShortcutExpander.findAll(editable)"));
         assertTrue("right-to-left replacement keeps earlier offsets and mention shifts valid",
@@ -156,7 +154,7 @@ public final class ChatComposerEmojiShortcutContractTest {
 
     @Test
     public void existingEmojiPickerStickerMentionsAndPanelGuardsStayIntact() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         for (String marker : new String[]{
                 "setOnEmojiSelectedListener(emoji ->",
                 "insertEmoji(emoji)",

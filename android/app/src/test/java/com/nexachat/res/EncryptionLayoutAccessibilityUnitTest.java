@@ -2,7 +2,6 @@ package com.nexachat.res;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Before;
@@ -11,7 +10,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 public final class EncryptionLayoutAccessibilityUnitTest {
 
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";

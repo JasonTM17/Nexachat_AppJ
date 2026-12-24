@@ -4,15 +4,14 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.feature.ask.AskCitation;
-import com.nexachat.feature.ask.AskRequest;
-import com.nexachat.feature.ask.AskResponse;
-import com.nexachat.feature.ask.AskUsage;
+import com.nexachat.feature.ask.dto.AskCitation;
+import com.nexachat.feature.ask.dto.AskRequest;
+import com.nexachat.feature.ask.dto.AskResponse;
+import com.nexachat.feature.ask.dto.AskUsage;
 import com.nexachat.feature.feed.dto.FeedPostDto;
-import com.nexachat.feature.groupcall.GroupCallActiveDto;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryResponse;
+import com.nexachat.feature.groupcall.dto.GroupCallActiveDto;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
 import com.squareup.moshi.Json;
 import com.squareup.moshi.Moshi;
 import java.io.File;
@@ -23,7 +22,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.junit.Test;
-
 /**
  * Release hardening regression test:
  * Scans reflective DTO classes for fields lacking {@link Json} annotations,
@@ -122,12 +120,12 @@ public final class DtoProguardKeepContractTest {
         );
         assertTrue(
                 "Must keep com.nexachat.feature.ask DTO classes",
-                rulesContent.contains("com.nexachat.feature.ask.AskRequest") &&
-                rulesContent.contains("com.nexachat.feature.ask.AskResponse")
+                rulesContent.contains("com.nexachat.feature.ask.dto.AskRequest") &&
+                rulesContent.contains("com.nexachat.feature.ask.dto.AskResponse")
         );
         assertTrue(
                 "Must keep AskCitation with its role field",
-                rulesContent.contains("-keep class com.nexachat.feature.ask.AskCitation { *; }")
+                rulesContent.contains("-keep class com.nexachat.feature.ask.dto.AskCitation { *; }")
         );
         assertTrue(
                 "Must keep com.nexachat.summary.**",
@@ -135,11 +133,11 @@ public final class DtoProguardKeepContractTest {
         );
         assertTrue(
                 "Must keep reflective GroupCallActiveDto (active/participants/video fields)",
-                rulesContent.contains("-keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }")
+                rulesContent.contains("-keep class com.nexachat.feature.groupcall.dto.GroupCallActiveDto { *; }")
         );
         assertTrue(
                 "Must keep GroupInfoDto including additive callActive/callVideo fields",
-                rulesContent.contains("-keep class com.nexachat.feature.group.GroupInfoDto { *; }")
+                rulesContent.contains("-keep class com.nexachat.feature.group.dto.GroupInfoDto { *; }")
         );
         assertTrue(
                 "Must keep moved feature.feed.dto wire beans",

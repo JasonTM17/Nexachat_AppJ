@@ -3,14 +3,12 @@ package com.nexachat.core.network.dto;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.RegisterDeviceRequest;
 import com.squareup.moshi.Moshi;
 import java.util.List;
 import org.junit.Test;
-
 /**
  * Real-Moshi fixtures for the experimental v1 activation capability: absent
  * and {@code null} both mean not allowed, the flag is independent of

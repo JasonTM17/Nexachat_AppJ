@@ -3,7 +3,6 @@ package com.nexachat.feature.feed.dto;
 import androidx.annotation.Nullable;
 import com.squareup.moshi.Json;
 import java.util.List;
-
 /** Public profiles for one reaction. */
 public final class FeedReactionPeopleDto {
     @Nullable private final List<FeedAuthorDto> items;

@@ -1,18 +1,18 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.e2ee.E2eeDeviceService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.e2ee.service.E2eeDeviceService;
 import com.nexachat.e2ee.dto.E2eeDeviceView;
 import com.nexachat.e2ee.dto.E2eeEnvelopeRequest;
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,14 +21,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -40,14 +38,22 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.MessageRecallProperties;
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * M-09: an encrypted send must fail loudly when any current member has no
  * active E2EE device, instead of accepting a message that member can never
  * decrypt. Also pins the happy path where every member has a device.
  */
 @ExtendWith(MockitoExtension.class)
-class MessageE2eeSendTest {
+public class MessageE2eeSendTest {
 
     private static final Clock CLOCK =
             Clock.fixed(Instant.parse("2026-12-17T12:00:00Z"), ZoneOffset.UTC);
@@ -87,7 +93,7 @@ class MessageE2eeSendTest {
     private MessageService messageService;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         User sender = User.create("+84901112233", "hash", "Alice");
         ReflectionTestUtils.setField(sender, "id", senderId);
         conversation = Conversation.direct(sender, "a:b");
@@ -137,7 +143,7 @@ class MessageE2eeSendTest {
     }
 
     @Test
-    void sendRejectedWhenPeerHasNoActiveDevice() {
+    public void sendRejectedWhenPeerHasNoActiveDevice() {
         // The peer revoke removed the last device; only the sender has one left.
         when(e2eeDeviceService.activeDevicesForMembers(List.of(senderId, peerDeviceOwner())))
                 .thenReturn(List.of(new E2eeDeviceView(senderId, senderDevice, "pk")));
@@ -157,7 +163,7 @@ class MessageE2eeSendTest {
     }
 
     @Test
-    void sendPassesWhenEveryMemberHasAnActiveDevice() {
+    public void sendPassesWhenEveryMemberHasAnActiveDevice() {
         when(e2eeDeviceService.activeDevicesForMembers(List.of(senderId, peerDeviceOwner())))
                 .thenReturn(List.of(
                         new E2eeDeviceView(senderId, senderDevice, "pk-a"),

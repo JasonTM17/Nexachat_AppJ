@@ -2,9 +2,7 @@ package com.nexachat.call.service;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
-
 /** Guard that keeps a stale decline from cancelling a newer incoming notification. */
 public final class CallNotificationsIncomingClearTest {
 

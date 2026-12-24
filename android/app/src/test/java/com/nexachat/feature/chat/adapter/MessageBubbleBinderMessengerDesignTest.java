@@ -18,7 +18,6 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -41,16 +40,16 @@ import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.support.ReactionPicker;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatColor;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.GroupMember;
-import com.nexachat.data.ReactionChip;
-import com.nexachat.feature.chat.ChatBubbleColors;
-import com.nexachat.feature.chat.ReceiptSummary;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.GroupMember;
+import com.nexachat.data.support.ReactionChip;
+import com.nexachat.feature.chat.model.ChatBubbleColors;
+import com.nexachat.feature.chat.model.ReceiptSummary;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -64,7 +63,6 @@ import org.junit.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-
 /**
  * Messenger-style bubble design coverage: gradient surfaces, peer outline,
  * elevation, tail/merge radii, bottom-last group avatars, meta tints,

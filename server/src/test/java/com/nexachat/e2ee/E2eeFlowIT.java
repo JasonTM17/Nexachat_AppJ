@@ -1,5 +1,7 @@
 package com.nexachat.e2ee;
 
+
+import com.nexachat.e2ee.service.E2eeDeviceService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.ItPhoneRanges;
@@ -11,8 +13,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import com.nexachat.auth.AuthService;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -89,7 +91,7 @@ class E2eeFlowIT {
     @Autowired
     private E2eeDeviceService e2eeDeviceService;
     @Autowired
-    private com.nexachat.message.MessageService messageService;
+    private com.nexachat.message.service.MessageService messageService;
     @Autowired
     private org.springframework.transaction.PlatformTransactionManager transactionManager;
 

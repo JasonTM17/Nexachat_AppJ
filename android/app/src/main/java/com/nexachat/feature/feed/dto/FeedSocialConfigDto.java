@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** Social runtime flags and optional self-hosted app update metadata from {@code GET /api/social/v1/config}. */
 public final class FeedSocialConfigDto {
     @Nullable private final Boolean webEnabled;

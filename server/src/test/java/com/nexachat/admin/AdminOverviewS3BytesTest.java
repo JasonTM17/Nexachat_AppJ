@@ -1,28 +1,27 @@
 package com.nexachat.admin;
 
-import com.nexachat.call.CallRegistry;
+import com.nexachat.call.service.CallRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class AdminOverviewS3BytesTest {
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.service.AdminOverviewService;
+public class AdminOverviewS3BytesTest {
 
     @Test
-    void reportsPersistedMediaBytesFromDatabaseWhenBackedByS3() {
+    public void reportsPersistedMediaBytesFromDatabaseWhenBackedByS3() {
         assertPersistedMediaBytesReportedForProvider("s3");
     }
 
     @Test
-    void reportsPersistedMediaBytesFromDatabaseWhenBackedByAzure() {
+    public void reportsPersistedMediaBytesFromDatabaseWhenBackedByAzure() {
         assertPersistedMediaBytesReportedForProvider("azure");
     }
 

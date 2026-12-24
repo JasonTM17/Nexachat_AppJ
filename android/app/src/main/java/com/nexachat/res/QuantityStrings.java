@@ -1,9 +1,7 @@
 package com.nexachat.res;
 
 import android.content.res.Resources;
-
 import com.nexachat.R;
-
 /**
  * Centralizes {@link Resources#getQuantityString(int, int, Object...)} for count-with-noun copy.
  */

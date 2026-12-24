@@ -9,44 +9,44 @@ import io.reactivex.rxjava3.subjects.CompletableSubject;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.ArrayList;
 import java.util.List;
-
+import com.nexachat.feature.feed.repository.FeedRepository;
 /** Hand-driven {@link FeedRepository}: every call returns a subject the test completes. */
-final class FakeFeedRepository implements FeedRepository {
+public final class FakeFeedRepository implements FeedRepository {
 
-    final List<SingleSubject<PostPage>> listPostsCalls = new ArrayList<>();
-    final List<String> listPostsCursors = new ArrayList<>();
-    final List<String> listPostsAuthorIds = new ArrayList<>();
-    final List<String> listPostsQueries = new ArrayList<>();
-    final List<SingleSubject<AuthorProfile>> getAuthorProfileCalls = new ArrayList<>();
-    final List<SingleSubject<Friendship>> requestFriendCalls = new ArrayList<>();
-    final List<String> requestFriendIds = new ArrayList<>();
-    final List<SingleSubject<Post>> getPostCalls = new ArrayList<>();
-    final List<SingleSubject<Post>> createPostCalls = new ArrayList<>();
-    final List<String> createPostBodies = new ArrayList<>();
-    final List<String> createPostImageIds = new ArrayList<>();
-    final List<String> createPostVideoIds = new ArrayList<>();
-    final List<String> createPostClientIds = new ArrayList<>();
-    final List<SingleSubject<Post>> editPostCalls = new ArrayList<>();
-    final List<String> editPostIds = new ArrayList<>();
-    final List<String> editPostBodies = new ArrayList<>();
-    final List<CompletableSubject> deletePostCalls = new ArrayList<>();
-    final List<SingleSubject<List<Reaction>>> setReactionCalls = new ArrayList<>();
-    final List<String> setReactionEmoji = new ArrayList<>();
-    final List<Boolean> setReactionActive = new ArrayList<>();
-    final List<SingleSubject<CommentPage>> listCommentsCalls = new ArrayList<>();
-    final List<String> listCommentsCursors = new ArrayList<>();
-    final List<SingleSubject<Comment>> addCommentCalls = new ArrayList<>();
-    final List<String> parents = new ArrayList<>();
-    final List<SingleSubject<List<Reaction>>> commentReactions = new ArrayList<>();
-    final List<String> addCommentBodies = new ArrayList<>();
-    final List<String> addCommentClientIds = new ArrayList<>();
-    final List<SingleSubject<Comment>> editCommentCalls = new ArrayList<>();
-    final List<String> editCommentIds = new ArrayList<>();
-    final List<String> editCommentBodies = new ArrayList<>();
-    final List<CompletableSubject> deleteCommentCalls = new ArrayList<>();
-    final List<SingleSubject<UploadedImage>> uploadImageCalls = new ArrayList<>();
-    final List<SingleSubject<UploadedVideo>> uploadVideoCalls = new ArrayList<>();
-    final List<SingleSubject<SocialConfig>> getSocialConfigCalls = new ArrayList<>();
+    public final List<SingleSubject<PostPage>> listPostsCalls = new ArrayList<>();
+    public final List<String> listPostsCursors = new ArrayList<>();
+    public final List<String> listPostsAuthorIds = new ArrayList<>();
+    public final List<String> listPostsQueries = new ArrayList<>();
+    public final List<SingleSubject<AuthorProfile>> getAuthorProfileCalls = new ArrayList<>();
+    public final List<SingleSubject<Friendship>> requestFriendCalls = new ArrayList<>();
+    public final List<String> requestFriendIds = new ArrayList<>();
+    public final List<SingleSubject<Post>> getPostCalls = new ArrayList<>();
+    public final List<SingleSubject<Post>> createPostCalls = new ArrayList<>();
+    public final List<String> createPostBodies = new ArrayList<>();
+    public final List<String> createPostImageIds = new ArrayList<>();
+    public final List<String> createPostVideoIds = new ArrayList<>();
+    public final List<String> createPostClientIds = new ArrayList<>();
+    public final List<SingleSubject<Post>> editPostCalls = new ArrayList<>();
+    public final List<String> editPostIds = new ArrayList<>();
+    public final List<String> editPostBodies = new ArrayList<>();
+    public final List<CompletableSubject> deletePostCalls = new ArrayList<>();
+    public final List<SingleSubject<List<Reaction>>> setReactionCalls = new ArrayList<>();
+    public final List<String> setReactionEmoji = new ArrayList<>();
+    public final List<Boolean> setReactionActive = new ArrayList<>();
+    public final List<SingleSubject<CommentPage>> listCommentsCalls = new ArrayList<>();
+    public final List<String> listCommentsCursors = new ArrayList<>();
+    public final List<SingleSubject<Comment>> addCommentCalls = new ArrayList<>();
+    public final List<String> parents = new ArrayList<>();
+    public final List<SingleSubject<List<Reaction>>> commentReactions = new ArrayList<>();
+    public final List<String> addCommentBodies = new ArrayList<>();
+    public final List<String> addCommentClientIds = new ArrayList<>();
+    public final List<SingleSubject<Comment>> editCommentCalls = new ArrayList<>();
+    public final List<String> editCommentIds = new ArrayList<>();
+    public final List<String> editCommentBodies = new ArrayList<>();
+    public final List<CompletableSubject> deleteCommentCalls = new ArrayList<>();
+    public final List<SingleSubject<UploadedImage>> uploadImageCalls = new ArrayList<>();
+    public final List<SingleSubject<UploadedVideo>> uploadVideoCalls = new ArrayList<>();
+    public final List<SingleSubject<SocialConfig>> getSocialConfigCalls = new ArrayList<>();
 
     @Override
     public Single<PostPage> listPosts(
@@ -62,8 +62,8 @@ final class FakeFeedRepository implements FeedRepository {
         return call;
     }
 
-    final List<String> listShortVideoCursors = new ArrayList<>();
-    final List<Boolean> listShortVideoFollowing = new ArrayList<>();
+    public final List<String> listShortVideoCursors = new ArrayList<>();
+    public final List<Boolean> listShortVideoFollowing = new ArrayList<>();
 
     @Override
     public Single<PostPage> listShortVideos(int limit, @Nullable String cursor) {
@@ -114,7 +114,7 @@ final class FakeFeedRepository implements FeedRepository {
         return call;
     }
 
-    final List<Audience> audiences = new ArrayList<>();
+    public final List<Audience> audiences = new ArrayList<>();
 
     @Override
     public Single<Post> publishPost(

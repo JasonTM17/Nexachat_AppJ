@@ -1,9 +1,7 @@
 package com.nexachat.feature.inbox.adapter;
 
 import static org.junit.Assert.assertEquals;
-
 import org.junit.Test;
-
 public final class MuteIndicatorRulesTest {
     @Test
     public void schedulesRefreshAtFutureMuteExpiryOnly() {

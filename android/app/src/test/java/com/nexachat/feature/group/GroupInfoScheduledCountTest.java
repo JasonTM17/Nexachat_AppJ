@@ -1,13 +1,12 @@
 package com.nexachat.feature.group;
 
 import static org.junit.Assert.assertEquals;
-
-import com.nexachat.feature.scheduled.ScheduledMessage;
-import com.nexachat.feature.scheduled.ScheduledMessageStatus;
+import com.nexachat.feature.scheduled.model.ScheduledMessage;
+import com.nexachat.feature.scheduled.model.ScheduledMessageStatus;
 import java.time.Instant;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.feature.group.service.GroupInfoActions;
 /** Audit B-09: the group-info scheduled badge must count only PENDING rows. */
 public final class GroupInfoScheduledCountTest {
 

@@ -1,5 +1,7 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.support.TokenClipboardGuard;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -266,7 +268,7 @@ public final class TokenClipboardGuardTest {
                     field.getType() == String.class && field.getName().contains("fingerprint"));
         }
 
-        String source = readSource("src/main/java/com/nexachat/feature/bot/owner/TokenClipboardGuard.java");
+        String source = readSource("src/main/java/com/nexachat/feature/bot/owner/support/TokenClipboardGuard.java");
         assertFalse(source.contains("SharedPreferences"));
         assertFalse(source.contains("getSharedPreferences"));
         assertFalse(source.contains("FileOutputStream"));

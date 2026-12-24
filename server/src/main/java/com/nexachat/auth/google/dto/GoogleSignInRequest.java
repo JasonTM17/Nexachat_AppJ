@@ -2,7 +2,6 @@ package com.nexachat.auth.google.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /**
  * Sign-in with a Google ID token.
  *

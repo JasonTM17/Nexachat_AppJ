@@ -2,16 +2,13 @@ package com.nexachat.ops;
 
 import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class DockerComposeSpecTest {
+public class DockerComposeSpecTest {
 
   private static final String POSTGRES_16_ALPINE_AMD64_DIGEST =
       "ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5";
@@ -19,7 +16,7 @@ class DockerComposeSpecTest {
   private static final String APP_TMPFS_ENTRY = "/tmp:uid=10001,gid=10001,mode=1777";
 
   @Test
-  void composePinsPostgresHardensAppServiceAndProbesLiveness() throws Exception {
+  public void composePinsPostgresHardensAppServiceAndProbesLiveness() throws Exception {
     Path compose = resolveComposeFile();
     assertThat(compose).exists();
 

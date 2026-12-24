@@ -1,8 +1,7 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.SummaryLanguage;
-
+import com.nexachat.summary.model.SummaryLanguage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
@@ -10,13 +9,11 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-record RagRepresentativeCorpus(
+public record RagRepresentativeCorpus(
         int version, String split, long seed, List<Conversation> conversations, List<Question> questions) {
 
-    static RagRepresentativeCorpus load(String split) throws IOException {
+    public static RagRepresentativeCorpus load(String split) throws IOException {
         String path = "/rag/eval/" + split + "/v1/manifest.json";
         try (InputStream input = RagRepresentativeCorpus.class.getResourceAsStream(path)) {
             assertThat(input).as(path).isNotNull();
@@ -28,7 +25,7 @@ record RagRepresentativeCorpus(
         }
     }
 
-    void assertDisjointFrom(RagRepresentativeCorpus other) {
+    public void assertDisjointFrom(RagRepresentativeCorpus other) {
         assertThat(seed).isNotEqualTo(other.seed());
         assertThat(conversations).extracting(Conversation::id)
                 .doesNotContainAnyElementsOf(other.conversations().stream().map(Conversation::id).toList());
@@ -91,18 +88,18 @@ record RagRepresentativeCorpus(
         return text.strip().toLowerCase(Locale.ROOT);
     }
 
-    record Conversation(String id, int fillerCount, List<Message> messages) {}
+    public record Conversation(String id, int fillerCount, List<Message> messages) {}
 
-    record Message(String id, String speaker, String text, boolean edited, boolean optedOut) {}
+    public record Message(String id, String speaker, String text, boolean edited, boolean optedOut) {}
 
-    record Question(String id, String conversation, SummaryLanguage language, Category category, String text,
+    public record Question(String id, String conversation, SummaryLanguage language, Category category, String text,
                     List<String> gold, String answerContains) {
-        boolean answerable() {
+        public boolean answerable() {
             return category.answerable;
         }
     }
 
-    enum Category {
+    public enum Category {
         LOOKUP(true), EDITED(true), NICKNAME(true), UNACCENTED(true), LONG_HISTORY(true),
         AMBIGUOUS(false), DISTRACTOR(false), OPTED_OUT(false), UNSUPPORTED(false);
 

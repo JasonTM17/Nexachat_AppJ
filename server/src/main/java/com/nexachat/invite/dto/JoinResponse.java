@@ -1,7 +1,6 @@
 package com.nexachat.invite.dto;
 
 import java.util.UUID;
-
 /**
  * Outcome of a join attempt via an invite link.
  * Status values:

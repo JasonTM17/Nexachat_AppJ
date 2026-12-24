@@ -3,27 +3,31 @@ package com.nexachat.rag;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.Redactor;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class RagEmbeddingServiceConsentTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagEmbeddingServiceConsentTest {
 
     private static final int DIM = 16;
     private static final String MODEL = "gemini-embedding-001";
@@ -39,7 +43,7 @@ class RagEmbeddingServiceConsentTest {
     private UUID userId;
 
     @BeforeEach
-    void setUp() throws IOException {
+    public void setUp() throws IOException {
         requestCount = new AtomicInteger();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/embeddings", exchange -> {
@@ -82,12 +86,12 @@ class RagEmbeddingServiceConsentTest {
     }
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         server.stop(0);
     }
 
     @Test
-    void embedQuestionAbortsBeforeExternalCallWhenConsentRevoked() {
+    public void embedQuestionAbortsBeforeExternalCallWhenConsentRevoked() {
         when(consentRepository.isConsented(userId)).thenReturn(false);
 
         RagEmbeddingService.EmbeddingOutcome outcome =
@@ -101,7 +105,7 @@ class RagEmbeddingServiceConsentTest {
     }
 
     @Test
-    void embedForRetrievalRevertsAllVectorsToLocalIfConsentRevokedBeforeBatchCall() {
+    public void embedForRetrievalRevertsAllVectorsToLocalIfConsentRevokedBeforeBatchCall() {
         UUID conversationId = UUID.randomUUID();
         RagMessage message = RagTestSupport.message(
                 conversationId, UUID.randomUUID(), 1, UUID.randomUUID(), "User",
@@ -125,7 +129,7 @@ class RagEmbeddingServiceConsentTest {
     }
 
     @Test
-    void backfillNeverCallsExternalProviderEvenWhenConfigured() {
+    public void backfillNeverCallsExternalProviderEvenWhenConfigured() {
         UUID conversationId = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
         RagMessage message = RagTestSupport.message(

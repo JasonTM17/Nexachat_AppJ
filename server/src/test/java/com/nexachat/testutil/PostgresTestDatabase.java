@@ -1,7 +1,6 @@
 package com.nexachat.testutil;
 
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -12,7 +11,6 @@ import java.sql.Statement;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 /** Owns a uniquely named PostgreSQL database for one integration-test scope. */
 public final class PostgresTestDatabase implements AutoCloseable {
 

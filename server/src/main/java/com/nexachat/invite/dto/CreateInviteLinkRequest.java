@@ -1,7 +1,6 @@
 package com.nexachat.invite.dto;
 
 import java.time.Instant;
-
 /**
  * Request payload for creating or rotating a group invite link.
  */

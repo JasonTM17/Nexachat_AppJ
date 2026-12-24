@@ -3,14 +3,12 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The chat header avatar keeps its 36dp visual size but must expose a >=48dp
  * clickable node: a hit-area container wraps it and carries the click.
@@ -50,7 +48,7 @@ public final class ChatHeaderAvatarTouchContractTest {
     public void fragmentBindsClickToTheHitContainer() throws Exception {
         String source = new String(
                 java.nio.file.Files.readAllBytes(Path.of(
-                        "src/main/java/com/nexachat/feature/chat/ChatFragment.java")),
+                        "src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java")),
                 java.nio.charset.StandardCharsets.UTF_8);
         assertTrue("clicks and visibility must move to the hit container",
                 source.contains("binding.chatHeaderAvatarHit.setOnClickListener")

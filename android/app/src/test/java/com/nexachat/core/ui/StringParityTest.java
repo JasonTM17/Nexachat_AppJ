@@ -3,14 +3,11 @@ package com.nexachat.core.ui;
 import java.io.File;
 import java.util.HashSet;
 import java.util.Set;
-
 import javax.xml.parsers.DocumentBuilderFactory;
-
 import org.junit.Assert;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Regression test enforcing 100% string key parity between
  * res/values/strings.xml (English) and res/values-vi/strings.xml (Vietnamese).

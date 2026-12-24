@@ -1,5 +1,16 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment;
+import com.nexachat.feature.bot.owner.dto.FreshBotCredentialDto;
+import com.nexachat.feature.bot.owner.model.FreshTokenEvent;
+import com.nexachat.feature.bot.owner.repository.MyBotsRepository;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos;
+import com.nexachat.feature.bot.owner.support.TokenWindowGuard;
+import com.nexachat.feature.bot.owner.model.WebhookSecretDraft;
+import com.nexachat.feature.bot.owner.support.WebhookSecretEditorGuard;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -9,25 +20,25 @@ import static org.junit.Assert.assertTrue;
 import androidx.annotation.Nullable;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.R;
-import com.nexachat.feature.bot.owner.BotCommandsEditorRules.FieldError;
-import com.nexachat.feature.bot.owner.BotCommandsEditorRules.Row;
-import com.nexachat.feature.bot.owner.BotManageFragment.ActionOutcome;
-import com.nexachat.feature.bot.owner.BotManageFragment.Confirmation;
-import com.nexachat.feature.bot.owner.BotManageFragment.Controller;
-import com.nexachat.feature.bot.owner.BotManageFragment.SecretEditorSession;
-import com.nexachat.feature.bot.owner.BotManageFragment.Tab;
-import com.nexachat.feature.bot.owner.MyBotsViewModel.DeliveryDraft;
-import com.nexachat.feature.bot.owner.MyBotsViewModel.Mutation;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandsDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandsRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CreateBotRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.DeliveryDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.OwnerBotDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.OwnerBotPageDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.PatchBotRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.FieldError;
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.Row;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment.ActionOutcome;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment.Confirmation;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment.Controller;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment.SecretEditorSession;
+import com.nexachat.feature.bot.owner.ui.BotManageFragment.Tab;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel.DeliveryDraft;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel.Mutation;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandsDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandsRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CreateBotRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.DeliveryDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -473,7 +484,7 @@ public final class BotOwnerUiActionsTest {
         Document nav = parse("src/main/res/navigation/nav_main.xml");
         Element manage = byAndroidId(nav, "botManageFragment");
         assertNotNull("real botManageFragment destination", manage);
-        assertEquals("com.nexachat.feature.bot.owner.BotManageFragment",
+        assertEquals("com.nexachat.feature.bot.owner.ui.BotManageFragment",
                 manage.getAttributeNS(ANDROID, "name"));
         NodeList argumentNodes = manage.getElementsByTagName("argument");
         assertEquals("UUID-only argument", 1, argumentNodes.getLength());
@@ -653,11 +664,11 @@ public final class BotOwnerUiActionsTest {
 
     private static String combinedOwnerUiSource() throws Exception {
         return readOptionalSource(
-                "src/main/java/com/nexachat/feature/bot/owner/BotManageFragment.java")
+                "src/main/java/com/nexachat/feature/bot/owner/ui/BotManageFragment.java")
                 + readOptionalSource(
-                "src/main/java/com/nexachat/feature/bot/owner/WebhookSecretEditorGuard.java")
+                "src/main/java/com/nexachat/feature/bot/owner/support/WebhookSecretEditorGuard.java")
                 + readOptionalSource(
-                "src/main/java/com/nexachat/feature/bot/owner/BotCommandEditorAdapter.java");
+                "src/main/java/com/nexachat/feature/bot/owner/adapter/BotCommandEditorAdapter.java");
     }
 
     private static Element byAndroidId(Document doc, String id) {

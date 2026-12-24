@@ -3,9 +3,9 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.message.Message;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,13 +18,11 @@ import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.HandlerMapping;
-
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -36,13 +34,17 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.controller.FileController;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.AvatarVariantService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.MediaResponseHelper;
 /**
  * Controller-level coverage of the allowlisted avatar thumbnail variant on
  * {@code GET /api/v1/files/avatars/<uuid>.<ext>?w=96|160|320}.
  */
 @ExtendWith(MockitoExtension.class)
-class FileControllerAvatarVariantTest {
+public class FileControllerAvatarVariantTest {
 
     private static final String AVATAR_UUID = "123e4567-e89b-12d3-a456-426614174000";
     private static final String JPEG_KEY = "avatars/" + AVATAR_UUID + ".jpg";
@@ -61,7 +63,7 @@ class FileControllerAvatarVariantTest {
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         variantService = new AvatarVariantService();
         controller = new FileController(storageService, attachmentService, variantService);
         lenient().when(attachmentService.assertStorageKeyReadable(anyString(), any()))
@@ -109,7 +111,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_160w_resizesToJpegWithStrongEtagAndImmutableHeaders() throws Exception {
+    public void serveAvatarVariant_160w_resizesToJpegWithStrongEtagAndImmutableHeaders() throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
 
@@ -142,7 +144,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_otherAllowlistedWidthsRenderMatchingDimensions() throws Exception {
+    public void serveAvatarVariant_otherAllowlistedWidthsRenderMatchingDimensions() throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
 
@@ -160,7 +162,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_matchingIfNoneMatch_returns304WithoutOpeningStorage() {
+    public void serveAvatarVariant_matchingIfNoneMatch_returns304WithoutOpeningStorage() {
         lenient().when(storageService.open(JPEG_KEY))
                 .thenThrow(new AssertionError("storage must not be opened for a 304"));
         String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
@@ -190,7 +192,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_wildcardIfNoneMatchRendersBefore304WithRealVariantEtag() throws Exception {
+    public void serveAvatarVariant_wildcardIfNoneMatchRendersBefore304WithRealVariantEtag() throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
         String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
@@ -218,7 +220,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_wildcardOnNonRenderableSourceUsesActualFullSizeValidator() throws Exception {
+    public void serveAvatarVariant_wildcardOnNonRenderableSourceUsesActualFullSizeValidator() throws Exception {
         byte[] narrow = AvatarVariantFixtures.jpeg(160, 160);
         storeOpensWith(JPEG_KEY, narrow);
         String variantEtag = "\"" + JPEG_KEY + "-w160-v1\"";
@@ -250,7 +252,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_secondRequestUsesCacheWithoutStorageRead() throws Exception {
+    public void serveAvatarVariant_secondRequestUsesCacheWithoutStorageRead() throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
 
@@ -268,7 +270,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_invalidWidth_returnsValidationFailedAfterAccessCheckBeforeStorage() {
+    public void serveAvatarVariant_invalidWidth_returnsValidationFailedAfterAccessCheckBeforeStorage() {
         for (String invalid : new String[] {"0", "-160", "161", "480", "160px", "abc", "160.0"}) {
             ApiException error = catchThrowableOfType(ApiException.class,
                     () -> controller.serve(
@@ -283,7 +285,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_fullSizeEtagDoesNotValidateVariantAndVariantEtagDoesNotValidateFullSize()
+    public void serveAvatarVariant_fullSizeEtagDoesNotValidateVariantAndVariantEtagDoesNotValidateFullSize()
             throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
@@ -307,7 +309,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_absentOrBlankWidthServesFullSizeUnchanged() throws Exception {
+    public void serveAvatarVariant_absentOrBlankWidthServesFullSizeUnchanged() throws Exception {
         byte[] original = AvatarVariantFixtures.jpeg(640, 640);
         storeOpensWith(JPEG_KEY, original);
         String fullEtag = MediaResponseHelper.strongEtagForStorageKey(JPEG_KEY);
@@ -327,7 +329,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_anonymousRequestReturns401BeforeValidationOrStorage() {
+    public void serveAvatarVariant_anonymousRequestReturns401BeforeValidationOrStorage() {
         for (String width : new String[] {"160", "abc"}) {
             ApiException ex = catchThrowableOfType(ApiException.class,
                     () -> controller.serve(mappedToWidth("/api/v1/files/" + JPEG_KEY, width), null));
@@ -339,7 +341,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_existingPathAndAuthorizationChecksRunBeforeVariant() {
+    public void serveAvatarVariant_existingPathAndAuthorizationChecksRunBeforeVariant() {
         // Forbidden prefix check runs before width validation and storage.
         ApiException notes = catchThrowableOfType(ApiException.class,
                 () -> controller.serve(
@@ -366,7 +368,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_attachmentKeysKeepFullAttachmentResponseAndIgnoreWidth() throws Exception {
+    public void serveAvatarVariant_attachmentKeysKeepFullAttachmentResponseAndIgnoreWidth() throws Exception {
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
         MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
@@ -389,7 +391,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_legacyAvatarKeyFallsBackToFullLegacyResponse() throws Exception {
+    public void serveAvatarVariant_legacyAvatarKeyFallsBackToFullLegacyResponse() throws Exception {
         String legacyKey = "avatars/legacy.png";
         byte[] original = AvatarVariantFixtures.pngWithTransparency(640, 640);
         storeOpensWith(legacyKey, original);
@@ -408,7 +410,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_webpAvatarFallsBackToFullSizeWithoutVariantRead() throws Exception {
+    public void serveAvatarVariant_webpAvatarFallsBackToFullSizeWithoutVariantRead() throws Exception {
         byte[] original = AvatarVariantFixtures.bytes("RIFF----WEBP");
         storeOpensWith(WEBP_KEY, original);
 
@@ -427,7 +429,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_corruptJpegFallsBackToFullSizeResponse() throws Exception {
+    public void serveAvatarVariant_corruptJpegFallsBackToFullSizeResponse() throws Exception {
         byte[] corrupt = AvatarVariantFixtures.bytes("not an image at all");
         storeOpensWith(JPEG_KEY, corrupt);
 
@@ -446,7 +448,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_narrowJpegFallsBackToFullSizeResponse() throws Exception {
+    public void serveAvatarVariant_narrowJpegFallsBackToFullSizeResponse() throws Exception {
         byte[] narrow = AvatarVariantFixtures.jpeg(160, 160);
         storeOpensWith(JPEG_KEY, narrow);
 
@@ -463,7 +465,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_pngTransparencyIsFlattenedOntoWhiteJpeg() throws Exception {
+    public void serveAvatarVariant_pngTransparencyIsFlattenedOntoWhiteJpeg() throws Exception {
         byte[] original = AvatarVariantFixtures.pngWithTransparency(640, 640);
         storeOpensWith(PNG_KEY, original);
 
@@ -490,7 +492,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_attachmentRowOnAvatarPolicyKeyKeepsAttachmentBehavior() throws Exception {
+    public void serveAvatarVariant_attachmentRowOnAvatarPolicyKeyKeepsAttachmentBehavior() throws Exception {
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
         MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
@@ -511,7 +513,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void disappearingAttachmentWithWidthKeepsNoStoreNoEtagAndBypasses304() throws Exception {
+    public void disappearingAttachmentWithWidthKeepsNoStoreNoEtagAndBypasses304() throws Exception {
         UUID attachmentId = UUID.randomUUID();
         Instant createdAt = Instant.parse("2026-12-01T00:00:00Z");
         MessageAttachment row = attachment(attachmentId, createdAt, "image/jpeg");
@@ -536,7 +538,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_rangeRequestKeepsExistingFullSizeRangeBehavior() {
+    public void serveAvatarVariant_rangeRequestKeepsExistingFullSizeRangeBehavior() {
         byte[] original = AvatarVariantFixtures.bytes("0123456789");
         lenient().when(storageService.readPrefix(JPEG_KEY, 64 * 1024))
                 .thenReturn(new StorageService.PrefixRead(original, original.length));
@@ -559,7 +561,7 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveAvatarVariant_unknownAvatarKeyPropagatesFileNotFound() {
+    public void serveAvatarVariant_unknownAvatarKeyPropagatesFileNotFound() {
         lenient().when(storageService.open(JPEG_KEY)).thenThrow(ApiException.of(ApiErrorCode.FILE_NOT_FOUND));
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -571,9 +573,9 @@ class FileControllerAvatarVariantTest {
     }
 
     @Test
-    void serveNonAvatarFeedKeyIgnoresWidthAndKeepsExistingNoStoreResponse() throws Exception {
-        com.nexachat.feed.FeedImageAccess access = mock(com.nexachat.feed.FeedImageAccess.class);
-        com.nexachat.feed.FeedImageService feedService = mock(com.nexachat.feed.FeedImageService.class);
+    public void serveNonAvatarFeedKeyIgnoresWidthAndKeepsExistingNoStoreResponse() throws Exception {
+        com.nexachat.feed.support.FeedImageAccess access = mock(com.nexachat.feed.support.FeedImageAccess.class);
+        com.nexachat.feed.service.FeedImageService feedService = mock(com.nexachat.feed.service.FeedImageService.class);
         controller.setFeedImageAccess(access);
         controller.setFeedImageService(feedService);
         byte[] original = AvatarVariantFixtures.bytes("feed-bytes");

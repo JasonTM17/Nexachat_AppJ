@@ -1,7 +1,6 @@
 package com.nexachat.core.ui.components;
 
 import androidx.annotation.Nullable;
-
 /** Geometry and visibility rules for the presence dot on {@link AvatarView}. */
 public final class AvatarPresenceDotRules {
 

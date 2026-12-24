@@ -3,19 +3,15 @@ package com.nexachat.core.auth;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.GoogleNonceResponse;
-import com.nexachat.data.AuthRepository;
-import com.nexachat.data.AuthSessionResult;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.model.AuthSessionResult;
 import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
-
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
-
 /**
  * Orchestrates nonce -> Credential Manager -> server exchange for both sign-in
  * and account linking. Pure RxJava: no Android view state, so it is testable

@@ -1,11 +1,9 @@
 package com.nexachat.core.network.dto;
 
 import static org.junit.Assert.*;
-
 import com.nexachat.feature.feed.dto.FeedAuthorProfileDto;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
 public class ProfileCoverTest {
     private final Moshi moshi = new Moshi.Builder().build();
     private final String photo = "/api/v1/files/avatars/cover.jpg";

@@ -4,11 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import com.squareup.moshi.Moshi;
 import java.util.List;
 import org.junit.Test;
-
 /** Wire contract between Android translate DTOs and the server's JSON shapes. */
 public final class TranslateDtosTest {
     private final Moshi moshi = new Moshi.Builder().build();

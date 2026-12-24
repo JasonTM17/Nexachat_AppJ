@@ -1,11 +1,9 @@
 package com.nexachat.feed.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 /**
  * One feed post as the caller sees it. {@code mine} marks the caller's own
  * post; {@code reactions} is ordered by emoji; {@code video} is present only on

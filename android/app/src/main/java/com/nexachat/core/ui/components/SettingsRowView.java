@@ -17,7 +17,6 @@ import androidx.annotation.Nullable;
 import androidx.core.widget.ImageViewCompat;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
-
 /**
  * Single settings list row with a leading icon tile and chevron for Android XML layouts.
  * Reuses view_settings_row layout with Material 3 styling and destructive mode support.

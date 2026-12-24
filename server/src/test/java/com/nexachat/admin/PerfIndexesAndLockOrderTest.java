@@ -4,21 +4,19 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.admin.repository.AlertRepository;
 /**
  * Verifies Flyway V58-V59 migrations, non-unique shared device token index, V59 performance
  * indexes, and deterministic ORDER BY id locking in AlertRepository.bulkDismiss on real Postgres.
  */
-class PerfIndexesAndLockOrderTest {
+public class PerfIndexesAndLockOrderTest {
 
     @Test
-    void v59IndexesExistAndAlertBulkDismissAndSharedDeviceTokensSucceedOnPostgres() throws Exception {
+    public void v59IndexesExistAndAlertBulkDismissAndSharedDeviceTokensSucceedOnPostgres() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("p4-indexes")) {
             DataSource ds = testDatabase.dataSource();
             Flyway.configure()

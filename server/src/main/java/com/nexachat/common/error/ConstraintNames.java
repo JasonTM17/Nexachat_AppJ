@@ -1,7 +1,6 @@
 package com.nexachat.common.error;
 
 import org.hibernate.exception.ConstraintViolationException;
-
 /**
  * Extracts the violated constraint name from a Spring
  * {@code DataIntegrityViolationException} cause chain.

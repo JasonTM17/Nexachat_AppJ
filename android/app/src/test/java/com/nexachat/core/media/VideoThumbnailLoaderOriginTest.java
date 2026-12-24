@@ -2,10 +2,8 @@ package com.nexachat.core.media;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import okhttp3.HttpUrl;
 import org.junit.Test;
-
 /** The thumbnail loader sends the bearer token, so it may only talk to the API origin. */
 public final class VideoThumbnailLoaderOriginTest {
 

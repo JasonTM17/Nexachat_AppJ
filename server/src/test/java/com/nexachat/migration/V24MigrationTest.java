@@ -3,15 +3,12 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /** V24 drops the unused idx_conv_inbox; prove Flyway applies cleanly on a populated schema. */
 class V24MigrationTest {
 

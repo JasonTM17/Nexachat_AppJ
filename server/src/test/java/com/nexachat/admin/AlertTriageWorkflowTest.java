@@ -5,10 +5,10 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.GlobalExceptionHandler;
-import com.nexachat.config.ClientIpResolver;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.PostgresTestDatabase;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import jakarta.servlet.http.HttpServletRequest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -22,7 +22,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -30,7 +29,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,7 +39,17 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.controller.AlertController;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.admin.repository.ContentSafetySignalRepository;
+import com.nexachat.admin.repository.SafetySignalRepository;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.service.AdminStepUpService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.service.AlertService;
 /**
  * Alert triage completion against real PostgreSQL: date-range filtering,
  * staff assignee picker + revision-guarded assignment/unassignment, required
@@ -83,9 +91,9 @@ class AlertTriageWorkflowTest {
 
         AlertRepository alertRepository = new AlertRepository(jdbc);
         AdminAuditService auditService = new AdminAuditService(jdbc, new ObjectMapper());
-        com.nexachat.auth.QuotaStore quotaStore = mock(com.nexachat.auth.QuotaStore.class);
+        com.nexachat.auth.support.QuotaStore quotaStore = mock(com.nexachat.auth.support.QuotaStore.class);
         when(quotaStore.tryConsume(org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.anyLong(), any()))
-                .thenReturn(new com.nexachat.auth.RateLimitService.Consumption(true, 0));
+                .thenReturn(new com.nexachat.auth.service.RateLimitService.Consumption(true, 0));
         alertService = new AlertService(alertRepository,
                 new AlertRuleRepository(jdbc, properties), auditService, mock(AdminUserService.class),
                 mock(ConversationRepository.class), jdbc, properties,

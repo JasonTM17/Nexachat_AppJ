@@ -5,15 +5,15 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-
 import androidx.lifecycle.SavedStateHandle;
-import com.nexachat.data.ConversationRepository;
-import com.nexachat.data.MessageRepository;
+import com.nexachat.data.repository.ConversationRepository;
+import com.nexachat.data.repository.MessageRepository;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
+import com.nexachat.feature.group.repository.GroupInfoRepository;
+import com.nexachat.feature.group.viewmodel.GroupInfoViewModel;
 public final class GroupDescriptionDraftTest {
 
     @Test
@@ -47,7 +47,7 @@ public final class GroupDescriptionDraftTest {
 
     @Test
     public void rotationDismissalKeepsDraftAndExplicitCloseClearsIt() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/group/GroupInfoActions.java");
+        String source = read("src/main/java/com/nexachat/feature/group/service/GroupInfoActions.java");
         assertTrue(source.contains("model.openDescriptionEditor(text)"));
         assertTrue(source.contains("model.setDescriptionDraft("));
         assertTrue(source.contains("model.closeDescriptionEditor()"));

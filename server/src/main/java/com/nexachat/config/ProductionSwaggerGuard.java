@@ -5,9 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
-
 import java.util.List;
-
 /**
  * Fail-closed startup guard preventing OpenAPI/Swagger exposure under {@code prod} or
  * {@code render} profiles even if overridden via CLI arguments or environment variables.
@@ -23,7 +21,7 @@ public class ProductionSwaggerGuard {
     );
 
     @Bean
-    static BeanFactoryPostProcessor rejectSwaggerInProduction(Environment environment) {
+    public static BeanFactoryPostProcessor rejectSwaggerInProduction(Environment environment) {
         return beanFactory -> {
             for (String property : GUARDED_FLAGS) {
                 String value;

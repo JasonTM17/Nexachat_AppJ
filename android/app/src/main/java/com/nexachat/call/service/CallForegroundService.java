@@ -13,7 +13,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.core.IncomingCallPushAdmission;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallNotificationActionRouter;
@@ -22,7 +22,6 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
-
 /** Keeps an accepted or outgoing microphone call visible with a hang-up notification action. */
 @AndroidEntryPoint
 public class CallForegroundService extends Service {
@@ -70,7 +69,7 @@ public class CallForegroundService extends Service {
                 onSessionChanged(session);
             }
 
-            @Override public void onCallError(com.nexachat.call.core.CallError error) { }
+            @Override public void onCallError(com.nexachat.call.model.CallError error) { }
         };
         callManager.addListener(listener);
     }

@@ -1,21 +1,18 @@
 package com.nexachat.feature.summary;
 
 import org.junit.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 /** Portrait chat must inflate the unread banner children before ViewBinding binds. */
 public final class UnreadBannerViewLayoutTest {
 
     @Test
     public void unreadBannerViewInflatesIncludeBeforeBind() throws Exception {
         String source = new String(
-                Files.readAllBytes(Path.of("src/main/java/com/nexachat/feature/summary/UnreadBannerView.java")),
+                Files.readAllBytes(Path.of("src/main/java/com/nexachat/feature/summary/ui/UnreadBannerView.java")),
                 StandardCharsets.UTF_8);
         assertTrue(source.contains("IncludeUnreadBannerBinding.inflate"));
         assertFalse(

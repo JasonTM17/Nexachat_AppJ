@@ -1,8 +1,8 @@
 package com.nexachat.translate;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -12,15 +12,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.translate.repository.TranslateRequestLimitRepository;
 /**
  * The multi-window rate limiter refunds the minute window when the daily
  * window refuses. The refund must leave the table in a state the schema
@@ -31,10 +29,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class TranslateRequestLimitRepositoryIT {
+public class TranslateRequestLimitRepositoryIT {
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -58,21 +56,21 @@ class TranslateRequestLimitRepositoryIT {
             .truncatedTo(ChronoUnit.MINUTES);
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         user = userRepository.save(User.create(
                 ItPhoneRanges.nextPhone(TranslateRequestLimitRepositoryIT.class),
                 "x".repeat(60), "Rate limit refund"));
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (user != null) {
             jdbcTemplate.update("DELETE FROM users WHERE id = ?", user.getId());
         }
     }
 
     @Test
-    void refundThatWouldZeroTheRowDeletesIt() {
+    public void refundThatWouldZeroTheRowDeletesIt() {
         assertThat(repository.tryConsume(user.getId(), "MINUTE", windowStart, 30, 1)).isTrue();
 
         repository.refund(user.getId(), "MINUTE", windowStart, 1);
@@ -81,7 +79,7 @@ class TranslateRequestLimitRepositoryIT {
     }
 
     @Test
-    void refundLeavesTheUnrefundedTokens() {
+    public void refundLeavesTheUnrefundedTokens() {
         assertThat(repository.tryConsume(user.getId(), "MINUTE", windowStart, 30, 3)).isTrue();
 
         repository.refund(user.getId(), "MINUTE", windowStart, 1);
@@ -90,7 +88,7 @@ class TranslateRequestLimitRepositoryIT {
     }
 
     @Test
-    void refundNeverBlocksTheNextConsume() {
+    public void refundNeverBlocksTheNextConsume() {
         // The production failure mode: a daily-cap refusal refunded a fresh
         // minute row to zero, the CHECK rejected it, the transaction rolled
         // back — and the next attempt replayed the same 500.

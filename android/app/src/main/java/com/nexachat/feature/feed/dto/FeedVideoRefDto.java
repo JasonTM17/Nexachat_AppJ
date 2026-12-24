@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** One feed video as the server describes it; {@code url} is relative to the API base. */
 public final class FeedVideoRefDto {
     @Nullable private final String url;

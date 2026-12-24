@@ -6,14 +6,12 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.crypto.E2eeMessageMapping.Resolved;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.ReplyRefDto;
 import java.util.List;
 import java.util.Optional;
 import org.junit.Test;
-
 /**
  * Ingest mapping: plaintext passthrough, encrypted-flag detection from either
  * the envelope field or the wire prefix, and safe degradation to

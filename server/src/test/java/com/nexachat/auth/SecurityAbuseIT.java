@@ -1,19 +1,16 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -22,7 +19,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Adversarial probes against the HTTP surface: malformed and oversized bodies,
  * path traversal on the raw file endpoint, and cross-conversation access to
@@ -31,7 +27,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Every case asserts the exact status and error code so a regression that
  * turns a 403 into a 200 fails loudly.
  */
-class SecurityAbuseIT extends SecurityITBase {
+public class SecurityAbuseIT extends SecurityITBase {
 
     private static final String FILES_PREFIX = "/api/v1/files/";
     private static final String OUTSIDE_SECRET = "nexachat-traversal-secret.txt";
@@ -40,7 +36,7 @@ class SecurityAbuseIT extends SecurityITBase {
     private String storageRoot;
 
     @Test
-    void malformedJsonIsRejectedWithTheUniformEnvelope() throws Exception {
+    public void malformedJsonIsRejectedWithTheUniformEnvelope() throws Exception {
         postRaw("/api/v1/auth/login", "{not json", null, remoteAddr("10.30.0.1"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"))
@@ -52,7 +48,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void oversizedJsonBodyIsRejectedBeforeItIsParsed() throws Exception {
+    public void oversizedJsonBodyIsRejectedBeforeItIsParsed() throws Exception {
         String oversized = "{\"phone\":\"+84905551601\",\"password\":\""
                 + "x".repeat(2 * 1024 * 1024) + "\"}";
 
@@ -62,7 +58,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void oversizedMultipartUploadIsRejected() throws Exception {
+    public void oversizedMultipartUploadIsRejected() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(SecurityAbuseIT.class, "+84905551602"));
         byte[] oversized = new byte[25 * 1024 * 1024 + 1];
         System.arraycopy(PNG_BYTES, 0, oversized, 0, PNG_BYTES.length);
@@ -75,7 +71,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void filePathTraversalCannotReachFilesOutsideTheStorageRoot() throws Exception {
+    public void filePathTraversalCannotReachFilesOutsideTheStorageRoot() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(SecurityAbuseIT.class, "+84905551603"));
 
         // A real file just outside the storage root: any traversal that
@@ -111,7 +107,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void nonMemberCannotReadOrActOnAnotherConversation() throws Exception {
+    public void nonMemberCannotReadOrActOnAnotherConversation() throws Exception {
         Conversation conversation = conversationWithMessage();
 
         expectForbidden(mockMvc.perform(get("/api/v1/conversations/" + conversation.id() + "/messages")
@@ -153,7 +149,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void nonMemberCannotReadAnotherConversationsAttachment() throws Exception {
+    public void nonMemberCannotReadAnotherConversationsAttachment() throws Exception {
         Conversation conversation = conversationWithMessage();
 
         expectForbidden(mockMvc.perform(get("/api/v1/attachments/" + conversation.attachmentId() + "/content")
@@ -163,7 +159,7 @@ class SecurityAbuseIT extends SecurityITBase {
     }
 
     @Test
-    void unauthenticatedAbuseAttemptsAreRejected() throws Exception {
+    public void unauthenticatedAbuseAttemptsAreRejected() throws Exception {
         mockMvc.perform(get("/api/v1/conversations/" + UUID.randomUUID() + "/messages"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"));

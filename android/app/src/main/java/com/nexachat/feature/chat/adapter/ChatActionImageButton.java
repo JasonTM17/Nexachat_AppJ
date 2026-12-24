@@ -10,7 +10,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.AppCompatImageButton;
 import com.nexachat.R;
-
 /** Image button that fades between visible and hidden composer actions. */
 public final class ChatActionImageButton extends AppCompatImageButton {
 

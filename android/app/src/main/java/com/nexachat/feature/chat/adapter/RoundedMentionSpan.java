@@ -5,7 +5,6 @@ import android.graphics.Paint;
 import android.text.style.ReplacementSpan;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /**
  * Rounded, padded tag span for {@code @mention} tokens inside message bubbles.
  * Unlike {@code BackgroundColorSpan}, the pill has corner radius and horizontal

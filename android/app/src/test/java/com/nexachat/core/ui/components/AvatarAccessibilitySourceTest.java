@@ -1,12 +1,10 @@
 package com.nexachat.core.ui.components;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the AvatarView accessibility contract behind issue #254's
  * missing_desc_images findings (inbox/active-now/row/profile photos): the

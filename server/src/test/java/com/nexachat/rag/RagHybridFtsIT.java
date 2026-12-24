@@ -1,6 +1,6 @@
 package com.nexachat.rag;
 
-import com.nexachat.archive.ArchiveRepository;
+import com.nexachat.archive.repository.ArchiveRepository;
 import com.nexachat.archive.dto.ArchiveLinkRow;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.AfterEach;
@@ -8,16 +8,15 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class RagHybridFtsIT extends FeatureItSupport {
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.support.HybridRagRetriever;
+public class RagHybridFtsIT extends FeatureItSupport {
 
     @Autowired
     private HybridRagRetriever hybridRagRetriever;
@@ -33,7 +32,7 @@ class RagHybridFtsIT extends FeatureItSupport {
     private UUID e2eeConversationId;
 
     @BeforeEach
-    void setUp() throws Exception {
+    public void setUp() throws Exception {
         caller = newUser("Hybrid caller");
         peer = newUser("Hybrid peer");
         optedOutUser = newUser("Hybrid optedout");
@@ -46,7 +45,7 @@ class RagHybridFtsIT extends FeatureItSupport {
     }
 
     @AfterEach
-    void cleanUp() {
+    public void cleanUp() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -61,7 +60,7 @@ class RagHybridFtsIT extends FeatureItSupport {
     }
 
     @Test
-    void v61PartialGinIndexExistsAndFtsEnforcesAllAclAndPrivacyInvariants() {
+    public void v61PartialGinIndexExistsAndFtsEnforcesAllAclAndPrivacyInvariants() {
         Integer indexCount = jdbcTemplate.queryForObject("""
                 SELECT count(*) FROM pg_indexes
                 WHERE schemaname = 'public'

@@ -1,7 +1,6 @@
 package com.nexachat.core.storage;
 
 import java.util.Objects;
-
 /** Session-scoped message recall settings received from the server. */
 public final class RecallWindowConfig {
     public static final long DEFAULT_RECALL_WINDOW_SECONDS = 24L * 60L * 60L;

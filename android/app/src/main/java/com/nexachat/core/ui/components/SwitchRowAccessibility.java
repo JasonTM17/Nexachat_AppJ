@@ -5,7 +5,6 @@ import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.StringRes;
 import com.nexachat.R;
-
 /**
  * Accessibility label contract for a clickable settings row that wraps a
  * {@code MaterialSwitch}.

@@ -10,10 +10,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.AppForegroundState;
-import com.nexachat.core.network.NetworkMonitor;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.AppForegroundState;
+import com.nexachat.core.network.client.NetworkMonitor;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.Moshi;
@@ -29,7 +28,6 @@ import java.util.Collections;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
-
 /**
  * Pins the open-conversation contract: the topic subscription exists while a
  * conversation is open, survives reconnects, and MESSAGE_CREATED frames reach

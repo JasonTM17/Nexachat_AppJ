@@ -10,14 +10,12 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.inbox.model.InboxFilterChipColourRules;
 /** Extra contrast pairs for the extended shared theme surface and inbox accents. */
 public final class InboxThemeContrastTest {
 

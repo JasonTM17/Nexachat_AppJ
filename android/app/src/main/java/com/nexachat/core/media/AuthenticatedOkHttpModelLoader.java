@@ -21,7 +21,6 @@ import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
-
 /** Routes remote Glide URLs through the authenticated and media-cache-scoped OkHttp client. */
 public final class AuthenticatedOkHttpModelLoader implements ModelLoader<String, InputStream> {
 

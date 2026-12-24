@@ -1,7 +1,6 @@
 package com.nexachat.message.dto;
 
 import java.util.List;
-
 /**
  * Cursor page for {@code GET /conversations/{id}/messages} (plan 10.3).
  * With {@code beforeSeq} (or no cursor), {@code items} arrive newest-first

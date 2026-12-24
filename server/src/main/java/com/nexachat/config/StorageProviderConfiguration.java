@@ -5,16 +5,14 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
-
 import java.util.ArrayList;
 import java.util.List;
-
 /** Rejects misspelled storage providers before application services are created. */
 @Configuration(proxyBeanMethods = false)
 public class StorageProviderConfiguration {
 
     @Bean
-    static BeanFactoryPostProcessor validateStorageProvider(Environment environment) {
+    public static BeanFactoryPostProcessor validateStorageProvider(Environment environment) {
         String provider = environment.getProperty("nexachat.storage.provider", "local");
         if (!"local".equals(provider) && !"s3".equals(provider) && !"azure".equals(provider)) {
             throw new IllegalStateException(

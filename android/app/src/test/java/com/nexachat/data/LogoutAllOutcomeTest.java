@@ -4,13 +4,16 @@ import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
-
 import com.nexachat.core.common.Result;
 import com.nexachat.core.media.MediaCacheCleaner;
 import com.nexachat.core.network.*;
+import com.nexachat.core.network.api.*;
+import com.nexachat.core.network.client.*;
+import com.nexachat.core.network.di.*;
+import com.nexachat.core.network.interceptor.*;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.feature.auth.LoginNotice;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.feature.auth.model.LoginNotice;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import java.io.IOException;
@@ -20,7 +23,8 @@ import okhttp3.ResponseBody;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.support.AccountDataCleaner;
 public final class LogoutAllOutcomeTest {
     @Test public void httpFailureClearsHereAndNotifiesBeforeLogin() throws Exception {
         exercise(Response.error(503, ResponseBody.create(null, "unavailable")), null, true);

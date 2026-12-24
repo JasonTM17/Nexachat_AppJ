@@ -1,12 +1,10 @@
 package com.nexachat.feature.archive;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the archive-screen fixes for issue #254's second sweep: the tab rail
  * (a TabLayout, i.e. a HorizontalScrollView), the filter rail and the archive
@@ -18,7 +16,7 @@ public final class ArchiveContainerAccessibilitySourceTest {
 
     @Test
     public void archiveFragment_suppressesLabelFreeContainers() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/archive/ArchiveFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/archive/ui/ArchiveFragment.java");
         assertSuppressedNear(source, "private void configureTabs()", "binding.archiveTabs");
         assertSuppressedNear(source, "private void configureFilters()", "binding.archiveFiltersScroll");
         assertSuppressedNear(source, "private void configurePaging()", "binding.archiveList");

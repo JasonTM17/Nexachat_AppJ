@@ -2,7 +2,6 @@ package com.nexachat.auth.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nexachat.user.dto.UserResponse;
-
 /**
  * Token payload returned by register/login/refresh (plan §10.3), including
  * additive client policy fields for the effective recall window and group-admin

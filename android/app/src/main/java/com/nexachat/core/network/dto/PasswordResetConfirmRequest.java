@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** {@code POST /api/v1/auth/password-reset/confirm}: names the account by phone or by verified email. */
 public final class PasswordResetConfirmRequest {
     private final String phone;

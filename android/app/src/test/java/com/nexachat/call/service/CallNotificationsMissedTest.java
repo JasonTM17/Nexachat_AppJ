@@ -2,13 +2,11 @@ package com.nexachat.call.service;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.call.core.CallEndReason;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import org.junit.Test;
-
 /**
  * The missed-call alert fires only for the terminal state of an incoming call
  * nobody answered; every other end path - the caller's own unanswered ring,

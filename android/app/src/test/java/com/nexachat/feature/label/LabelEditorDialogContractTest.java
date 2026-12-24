@@ -2,13 +2,11 @@ package com.nexachat.feature.label;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /**
  * The label create/edit dialog must fit its window: the form scrolls when it
  * is taller than the visible band, the colour chips wrap instead of running
@@ -22,10 +20,10 @@ public final class LabelEditorDialogContractTest {
 
     @Test
     public void editorIsARealDialogFragmentSoRotationKeepsIt() throws Exception {
-        String source = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
+        String source = read("com/nexachat/feature/label/ui/LabelEditorDialogFragment.java");
         assertTrue(source.contains("extends DialogFragment"));
         assertTrue(source.contains("onSaveInstanceState"));
-        String parent = read("com/nexachat/feature/label/LabelDialogFragment.java");
+        String parent = read("com/nexachat/feature/label/ui/LabelDialogFragment.java");
         assertTrue(parent.contains("LabelEditorDialogFragment.show("));
     }
 
@@ -33,7 +31,7 @@ public final class LabelEditorDialogContractTest {
     public void editorFormScrollsVertically() throws Exception {
         String onCreateDialog = methodBody("public Dialog onCreateDialog");
         assertTrue(onCreateDialog.contains("FormDialogs.scrollableBody(form)"));
-        String helper = read("com/nexachat/feature/ui/FormDialogs.java");
+        String helper = read("com/nexachat/feature/ui/model/FormDialogs.java");
         assertTrue(helper.contains("new ScrollView"));
         assertTrue(helper.contains("ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT"));
     }
@@ -56,7 +54,7 @@ public final class LabelEditorDialogContractTest {
 
     @Test
     public void editorDismissesOnlyAfterConfirmedSaveAndShowsAsyncErrorsInField() throws Exception {
-        String source = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
+        String source = read("com/nexachat/feature/label/ui/LabelEditorDialogFragment.java");
         assertTrue(source.contains("this::onSaveOutcome"));
         assertTrue(source.contains("dismissAllowingStateLoss()"));
         assertTrue(source.contains("saveInFlight"));
@@ -64,12 +62,12 @@ public final class LabelEditorDialogContractTest {
         outcome = outcome.substring(0, outcome.indexOf("\n    private ", 10));
         assertTrue(outcome.contains("nameLayout.setError(getString(LabelText.errorMessage(outcome)))"));
         assertTrue("assignment rows update in place to preserve scroll and TalkBack focus",
-                read("com/nexachat/feature/label/LabelDialogFragment.java")
+                read("com/nexachat/feature/label/ui/LabelDialogFragment.java")
                         .contains("void renderAssignmentRows(@NonNull LabelUiState state)"));
     }
 
     private static String methodBody(String signature) throws Exception {
-        String source = read("com/nexachat/feature/label/LabelEditorDialogFragment.java");
+        String source = read("com/nexachat/feature/label/ui/LabelEditorDialogFragment.java");
         int start = source.indexOf(signature);
         assertTrue("missing " + signature, start >= 0);
         int end = source.indexOf("\n    private ", start + signature.length());

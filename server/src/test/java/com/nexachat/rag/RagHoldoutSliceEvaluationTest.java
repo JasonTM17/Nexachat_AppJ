@@ -1,13 +1,11 @@
 package com.nexachat.rag;
 
 import org.junit.jupiter.api.Test;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class RagHoldoutSliceEvaluationTest {
+public class RagHoldoutSliceEvaluationTest {
 
     @Test
-    void reportDisjointHoldoutWithoutQualityThresholds() throws Exception {
+    public void reportDisjointHoldoutWithoutQualityThresholds() throws Exception {
         RagRepresentativeCorpus holdout = RagRepresentativeCorpus.load("holdout");
         holdout.assertDisjointFrom(RagRepresentativeCorpus.load("dev"));
         var report = RagRepresentativeEvaluation.run(holdout);

@@ -13,10 +13,9 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.common.PersonContactSubtitle;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.Contact;
-import com.nexachat.feature.contacts.ContactSections;
+import com.nexachat.data.support.Contact;
+import com.nexachat.feature.contacts.model.ContactSections;
 import java.util.List;
-
 /**
  * Contact rows grouped under initial-letter badge headers. Each section forms
  * one rounded tonal band built from the first/middle/last row backgrounds.

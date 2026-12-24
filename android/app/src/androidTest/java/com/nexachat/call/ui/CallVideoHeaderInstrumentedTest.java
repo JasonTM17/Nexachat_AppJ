@@ -3,7 +3,6 @@ package com.nexachat.call.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -29,7 +28,6 @@ import com.google.android.material.button.MaterialButton;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
 public final class CallVideoHeaderInstrumentedTest {
     @Test

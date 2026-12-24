@@ -1,17 +1,15 @@
 package com.nexachat.rag;
 
-import com.nexachat.message.MessageDeletedEvent;
-import com.nexachat.message.MessageUpdatedEvent;
+import com.nexachat.message.event.MessageDeletedEvent;
+import com.nexachat.message.event.MessageUpdatedEvent;
 import com.nexachat.message.dto.MessageDeletedPayload;
 import com.nexachat.message.dto.MessageResponse;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -19,11 +17,15 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class VectorCacheEvictionTest {
+import com.nexachat.rag.listener.MessageEditRagInvalidationListener;
+import com.nexachat.rag.listener.MessageRecallAskCacheListener;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.RagMessageIndex;
+import com.nexachat.rag.support.VectorCache;
+public class VectorCacheEvictionTest {
 
     @Test
-    void editRecallAndExpiryEvictMessageVectorsFromCacheAndIndex() {
+    public void editRecallAndExpiryEvictMessageVectorsFromCacheAndIndex() {
         RagQuestionCache askCache = mock(RagQuestionCache.class);
         RagMessageIndex index = mock(RagMessageIndex.class);
         VectorCache vectorCache = new VectorCache(16);
@@ -66,7 +68,7 @@ class VectorCacheEvictionTest {
     }
 
     @Test
-    void accountDeletionScrubEvictsDeletedUsersMessageVectors() {
+    public void accountDeletionScrubEvictsDeletedUsersMessageVectors() {
         VectorCache vectorCache = new VectorCache(16);
         UUID deletedUserId = UUID.randomUUID();
         UUID userMsgId = UUID.randomUUID();

@@ -3,7 +3,6 @@ package com.nexachat.feature.feed.dto;
 import androidx.annotation.Nullable;
 import com.squareup.moshi.Json;
 import java.util.List;
-
 /** Cursor-paged feed page, newest first. */
 public final class FeedPostPageDto {
     @Nullable private final List<FeedPostDto> items;

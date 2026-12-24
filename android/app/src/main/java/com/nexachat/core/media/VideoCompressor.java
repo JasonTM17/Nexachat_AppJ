@@ -39,7 +39,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Logger;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /**
  * Compresses picked or recorded videos to 720p H.264 (~1.25 Mbps) + AAC on-device using Media3
  * {@link Transformer} into an app cache {@link File} with zero full-file {@code byte[]} heap buffers.

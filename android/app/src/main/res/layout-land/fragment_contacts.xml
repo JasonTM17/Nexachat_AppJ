@@ -164,7 +164,7 @@
         </FrameLayout>
     </LinearLayout>
 
-    <com.nexachat.feature.contacts.ContactLetterRailView
+    <com.nexachat.feature.contacts.ui.ContactLetterRailView
         android:id="@+id/letterRail"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="match_parent"
@@ -172,7 +172,7 @@
         android:orientation="vertical"
         android:paddingVertical="@dimen/space_sm"
         android:visibility="gone"
-        app:layout_behavior="com.nexachat.feature.contacts.ContactLetterRailBehavior" />
+        app:layout_behavior="com.nexachat.feature.contacts.ui.ContactLetterRailBehavior" />
 
     <TextView
         android:id="@+id/letterBubble"

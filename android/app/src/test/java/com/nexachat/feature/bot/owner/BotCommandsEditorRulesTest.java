@@ -1,17 +1,19 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.nexachat.feature.bot.owner.BotCommandsEditorRules.FieldError;
-import com.nexachat.feature.bot.owner.BotCommandsEditorRules.Result;
-import com.nexachat.feature.bot.owner.BotCommandsEditorRules.Row;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandsRequest;
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.FieldError;
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.Result;
+import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules.Row;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandsRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;

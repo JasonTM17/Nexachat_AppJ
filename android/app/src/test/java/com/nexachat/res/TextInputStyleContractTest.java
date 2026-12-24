@@ -1,7 +1,6 @@
 package com.nexachat.res;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
-
 /**
  * Text-field style contract: every form field uses the shared filled
  * {@code Widget.NexaChat.TextInputLayout} routed through the

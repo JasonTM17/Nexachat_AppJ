@@ -2,12 +2,10 @@ package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /**
  * Locks the sweep fix for unreachable message actions: a clickable media, file,
  * link-preview or location child consumes the touch stream, so each one must
@@ -110,7 +108,7 @@ public final class MessageBubbleLongPressContractTest {
 
     @Test
     public void waveformRecognizesLongPressBeforeSeeking() throws Exception {
-        String source = readSource("feature/chat/voice/WaveformView.java");
+        String source = readSource("feature/chat/voice/ui/WaveformView.java");
         assertTrue("the waveform must invoke its long-click listener after a hold",
                 source.contains("performLongClick()"));
         assertTrue("long press scheduling must be cancelled by drag or up/cancel",

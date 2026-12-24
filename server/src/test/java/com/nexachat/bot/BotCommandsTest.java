@@ -1,5 +1,8 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.support.BotCatalog;
+import com.nexachat.bot.support.BotCommands;
 import org.junit.jupiter.api.Test;
 import java.time.Instant;
 import java.util.List;

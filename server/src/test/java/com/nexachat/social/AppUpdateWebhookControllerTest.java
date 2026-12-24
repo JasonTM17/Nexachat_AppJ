@@ -1,6 +1,11 @@
 package com.nexachat.social;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.social.config.AppUpdateWebhookProperties;
+import com.nexachat.social.controller.AppUpdateWebhookController;
+import com.nexachat.social.service.AppUpdateEmailAnnouncer;
+import com.nexachat.social.service.AppUpdateReleaseAnnouncer;
+import com.nexachat.social.service.AppUpdateStateService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 

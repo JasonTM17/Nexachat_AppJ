@@ -1,13 +1,10 @@
 package com.nexachat.feature.chat.adapter;
 
 import org.junit.Test;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-
 import static org.junit.Assert.assertTrue;
-
 public final class MessageBubbleAccessibilityContractTest {
 
     @Test

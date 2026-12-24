@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.test.core.app.ActivityScenario;
@@ -19,7 +18,8 @@ import com.nexachat.core.ui.components.AvatarView;
 import java.lang.reflect.Method;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.ui.activity.NexaHostActivity;
+import com.nexachat.core.ui.theme.DockProfile;
 @RunWith(AndroidJUnit4.class)
 public final class NavigationDockInstrumentedTest {
     @Test public void profileIdentityIsClearedOnAccountSwitchAndLogout() {

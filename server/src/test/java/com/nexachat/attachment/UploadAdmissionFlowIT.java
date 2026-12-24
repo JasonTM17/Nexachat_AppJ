@@ -1,7 +1,6 @@
 package com.nexachat.attachment;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.error.ApiErrorCode;
@@ -25,7 +24,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
-
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -34,7 +32,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -46,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.attachment.service.StorageService;
 /**
  * API-level proof of the upload admission gate: with a one-slot gate the
  * second concurrent upload gets the standard {@code 429 RATE_LIMITED}
@@ -61,7 +58,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class UploadAdmissionFlowIT {
+public class UploadAdmissionFlowIT {
 
     private static final AtomicInteger PHONE_SEQ = new AtomicInteger(55_000);
 
@@ -70,7 +67,7 @@ class UploadAdmissionFlowIT {
             + "0000000D4948445200000010000000100806000000");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -108,7 +105,7 @@ class UploadAdmissionFlowIT {
     private String accessToken;
 
     @BeforeAll
-    void registerUploader() throws Exception {
+    public void registerUploader() throws Exception {
         deleteUploaders();
         String phone = ItPhoneRanges.nextPhone(UploadAdmissionFlowIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -123,7 +120,7 @@ class UploadAdmissionFlowIT {
     }
 
     @AfterAll
-    void deleteUploader() {
+    public void deleteUploader() {
         deleteUploaders();
     }
 
@@ -132,7 +129,7 @@ class UploadAdmissionFlowIT {
     }
 
     @BeforeEach
-    void resetStorage() {
+    public void resetStorage() {
         Mockito.reset(storageService);
         lenient().when(storageService.resolveUrl(anyString()))
                 .thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
@@ -158,7 +155,7 @@ class UploadAdmissionFlowIT {
     }
 
     @Test
-    void secondConcurrentUpload_isRejectedWithTheRateLimitEnvelope() throws Exception {
+    public void secondConcurrentUpload_isRejectedWithTheRateLimitEnvelope() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         when(storageService.store(anyString(), anyString(), anyString(), any(byte[].class)))
@@ -194,7 +191,7 @@ class UploadAdmissionFlowIT {
     }
 
     @Test
-    void successfulUpload_returnsTheSlotForTheNextCall() throws Exception {
+    public void successfulUpload_returnsTheSlotForTheNextCall() throws Exception {
         stubSuccessfulStore();
 
         mockMvc.perform(attachmentUpload()).andExpect(status().isCreated());
@@ -202,7 +199,7 @@ class UploadAdmissionFlowIT {
     }
 
     @Test
-    void validationFailure_returnsTheSlot() throws Exception {
+    public void validationFailure_returnsTheSlot() throws Exception {
         mockMvc.perform(multipart("/api/v1/attachments")
                         .file(new MockMultipartFile("file", "note.txt", "text/plain",
                                 "not an image".getBytes()))
@@ -216,7 +213,7 @@ class UploadAdmissionFlowIT {
     }
 
     @Test
-    void storageFailure_returnsTheSlot() throws Exception {
+    public void storageFailure_returnsTheSlot() throws Exception {
         when(storageService.store(anyString(), anyString(), anyString(), any(byte[].class)))
                 .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file"));
 
@@ -229,7 +226,7 @@ class UploadAdmissionFlowIT {
     }
 
     @Test
-    void avatarUploadAndAttachmentUploadShareTheSameGate() throws Exception {
+    public void avatarUploadAndAttachmentUploadShareTheSameGate() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         // This fixture stores no real file: expose the returned avatar key to

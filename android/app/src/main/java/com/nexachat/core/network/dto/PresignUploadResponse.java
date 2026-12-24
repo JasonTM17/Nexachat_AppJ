@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.Nullable;
 import java.util.Collections;
 import java.util.Map;
-
 /** Reflective Moshi response for direct-to-object-store presigned upload initialization. */
 public final class PresignUploadResponse {
 

@@ -23,7 +23,6 @@ import java.util.UUID;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
-
 /**
  * Pure-Java E2EE v1 primitives (no Android types). Wire formats:
  *

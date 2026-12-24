@@ -1,22 +1,24 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.support.BotCatalog;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.contact.ContactService;
-import com.nexachat.conversation.ConversationService;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.contact.service.ContactService;
+import com.nexachat.conversation.service.ConversationService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.conversation.dto.OpenDirectRequest;
-import com.nexachat.invite.InviteService;
+import com.nexachat.invite.service.InviteService;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
 import com.nexachat.invite.dto.InviteLinkResponse;
 import com.nexachat.invite.dto.JoinResponse;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.user.UserBlockService;
-import com.nexachat.user.UserService;
-import com.nexachat.user.UserSettingsService;
+import com.nexachat.user.service.UserBlockService;
+import com.nexachat.user.service.UserService;
+import com.nexachat.user.service.UserSettingsService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 

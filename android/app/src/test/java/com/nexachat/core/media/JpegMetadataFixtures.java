@@ -3,7 +3,6 @@ package com.nexachat.core.media;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-
 /** Generated JPEG metadata fixtures; no image content or personal data is checked in. */
 final class JpegMetadataFixtures {
 

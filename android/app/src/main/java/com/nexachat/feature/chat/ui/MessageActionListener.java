@@ -2,8 +2,7 @@ package com.nexachat.feature.chat.ui;
 
 import androidx.annotation.NonNull;
 import com.nexachat.core.network.dto.AttachmentDto;
-import com.nexachat.feature.chat.SharedContent;
-
+import com.nexachat.feature.chat.model.SharedContent;
 /**
  * Tap and long-press callbacks from {@link com.nexachat.feature.chat.adapter.MessageListAdapter}.
  */

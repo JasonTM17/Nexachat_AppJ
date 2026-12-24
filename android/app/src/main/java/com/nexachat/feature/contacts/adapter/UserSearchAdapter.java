@@ -13,7 +13,6 @@ import com.nexachat.R;
 import com.nexachat.core.common.PersonContactSubtitle;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.core.network.dto.UserDto;
-
 /**
  * User discovery search result rows.
  */

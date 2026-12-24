@@ -1,9 +1,8 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -13,9 +12,17 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagBackfillState;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.EmbeddingProvider;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagMessageIndex;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
 /** Regressions for the resumable RAG embedding backfill checkpoint (audit M3). */
 class RagBackfillCheckpointTest {
 
@@ -161,7 +168,7 @@ class RagBackfillCheckpointTest {
         return new RagEmbeddingService(providers, index, new VectorCache(1024), properties,
                 new RagStats(), new Redactor(), new CircuitBreaker(clock), null, clock) {
             @Override
-            EmbeddingProvider backfillProvider() {
+            public EmbeddingProvider backfillProvider() {
                 return backfillProvider;
             }
         };

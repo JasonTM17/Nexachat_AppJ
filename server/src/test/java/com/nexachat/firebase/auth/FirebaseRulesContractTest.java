@@ -3,18 +3,15 @@ package com.nexachat.firebase.auth;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class FirebaseRulesContractTest {
+public class FirebaseRulesContractTest {
 
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
-    void candidateRulesAreValidAndKeepServerOnlyMirrorsPrivate() throws Exception {
+    public void candidateRulesAreValidAndKeepServerOnlyMirrorsPrivate() throws Exception {
         JsonNode root = objectMapper.readTree(Files.readString(rulesPath()));
         JsonNode rules = root.path("rules");
 
@@ -27,7 +24,7 @@ class FirebaseRulesContractTest {
     }
 
     @Test
-    void candidateRulesAuthorizeOnlyLeasedPresenceTypingAndParticipantCallReads() throws Exception {
+    public void candidateRulesAuthorizeOnlyLeasedPresenceTypingAndParticipantCallReads() throws Exception {
         JsonNode rules = objectMapper.readTree(Files.readString(rulesPath())).path("rules");
 
         String presenceRead = rules.path("presence").path("$uid").path(".read").asText();

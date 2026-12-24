@@ -20,29 +20,29 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.event.MessageDeliveredEvent;
+import com.nexachat.message.event.MessageReadEvent;
+import com.nexachat.message.service.MessageService;
 /** V38 regression: suppressed rows must not advance peer-visible seq/receipt bounds. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @RecordApplicationEvents
-class SuppressedMessagePrivacyIT {
+public class SuppressedMessagePrivacyIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -68,7 +68,7 @@ class SuppressedMessagePrivacyIT {
     private TestUser other;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, SuppressedMessagePrivacyIT.class);
         blocker = registerUser("Privacy Blocker");
         blocked = registerUser("Privacy Blocked");
@@ -76,14 +76,14 @@ class SuppressedMessagePrivacyIT {
     }
 
     @BeforeEach
-    void resetFixture() {
+    public void resetFixture() {
         jdbcTemplate.update("DELETE FROM conversations WHERE created_by = ?", blocker.id());
         jdbcTemplate.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?",
                 blocker.id(), blocker.id());
     }
 
     @Test
-    void v1SingleSyncHidesSuppressedMaxSeqButSenderKeepsOwnRow() throws Exception {
+    public void v1SingleSyncHidesSuppressedMaxSeqButSenderKeepsOwnRow() throws Exception {
         MessageFixture hidden = suppressedFixture();
 
         JsonNode history = objectMapper.readTree(mockMvc.perform(get(
@@ -102,7 +102,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void v1BatchSyncUsesViewerVisibleMaxSeq() throws Exception {
+    public void v1BatchSyncUsesViewerVisibleMaxSeq() throws Exception {
         MessageFixture hidden = suppressedFixture();
         MessageFixture visible = visibleFixture();
 
@@ -114,7 +114,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void visibleRowBeforeSuppressedRowKeepsVisibleBound() throws Exception {
+    public void visibleRowBeforeSuppressedRowKeepsVisibleBound() throws Exception {
         UUID conversationId = openDirect(blocker, blocked);
         send(blocker, conversationId, "visible-before-block");
         MessageFixture visible = latestMessage(conversationId);
@@ -133,7 +133,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void v2FencesScopeMaxSeqButKeepGlobalChangeHighWater() throws Exception {
+    public void v2FencesScopeMaxSeqButKeepGlobalChangeHighWater() throws Exception {
         MessageFixture hidden = suppressedFixture();
         MessageFixture visible = visibleFixture();
 
@@ -158,7 +158,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void readRejectsHiddenSeqWithoutAdvancingReceipt() throws Exception {
+    public void readRejectsHiddenSeqWithoutAdvancingReceipt() throws Exception {
         MessageFixture hidden = suppressedFixture();
 
         assertThat(receipt("read", blocker, hidden.conversationId(), 0L)).isEqualTo(204);
@@ -175,7 +175,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void deliveredRejectsHiddenSeqWithoutAdvancingReceipt() throws Exception {
+    public void deliveredRejectsHiddenSeqWithoutAdvancingReceipt() throws Exception {
         MessageFixture hidden = suppressedFixture();
 
         assertThat(receipt("delivered", blocker, hidden.conversationId(), 0L)).isEqualTo(204);
@@ -191,7 +191,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void senderCanDeliverOwnSuppressedSeq() throws Exception {
+    public void senderCanDeliverOwnSuppressedSeq() throws Exception {
         MessageFixture hidden = suppressedFixture();
 
         assertThat(receipt("delivered", blocked, hidden.conversationId(), hidden.seq())).isEqualTo(204);
@@ -199,7 +199,7 @@ class SuppressedMessagePrivacyIT {
     }
 
     @Test
-    void legacyWatermarkCanBeReplayedButNotExceeded() throws Exception {
+    public void legacyWatermarkCanBeReplayedButNotExceeded() throws Exception {
         MessageFixture hidden = suppressedFixture();
         jdbcTemplate.update(
                 "UPDATE conversation_members SET last_read_seq = ?, last_delivered_seq = ? "

@@ -2,7 +2,6 @@ package com.nexachat.conversation.dto;
 
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Payload of the {@code CONVERSATION_UPDATED} frame (plan §11.2), sent on the
  * conversation topic and to every affected {@code /user/queue/inbox}: a full

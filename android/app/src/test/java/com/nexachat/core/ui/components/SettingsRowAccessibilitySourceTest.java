@@ -1,12 +1,10 @@
 package com.nexachat.core.ui.components;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the SettingsRowView accessibility contract behind issue #254's
  * unlabeled_interactive findings (profile {@code languageRow}/{@code themeRow},
@@ -49,14 +47,14 @@ public final class SettingsRowAccessibilitySourceTest {
 
     @Test
     public void profileRows_andContactsEntries_areComposedThroughTheSetters() throws Exception {
-        String profile = read("src/main/java/com/nexachat/feature/profile/ProfileFragment.java");
+        String profile = read("src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java");
         assertTrue("the language row title reaches the compose via setTitle",
                 profile.contains("binding.languageRow.setTitle(getString(R.string.settings_language))"));
         assertTrue("the language row's trailing value stays part of the description",
                 profile.contains("binding.languageRow.setTrailingValue("));
         assertTrue("the theme row title reaches the compose via setTitle",
                 profile.contains("binding.themeRow.setTitle(getString(R.string.settings_theme_title))"));
-        String contacts = read("src/main/java/com/nexachat/feature/contacts/ContactsFragment.java");
+        String contacts = read("src/main/java/com/nexachat/feature/contacts/ui/ContactsFragment.java");
         assertTrue("the add-contact entry title reaches the compose via setTitle",
                 contacts.contains("binding.addContactEntry.setTitle(getString(R.string.add_contact_title))"));
         assertTrue("the create-group entry title reaches the compose via setTitle",

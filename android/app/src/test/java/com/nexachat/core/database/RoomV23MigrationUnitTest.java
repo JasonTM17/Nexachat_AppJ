@@ -5,13 +5,11 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Room 23 adds the messages.replyToId index; additive index only. */
 public final class RoomV23MigrationUnitTest {
 

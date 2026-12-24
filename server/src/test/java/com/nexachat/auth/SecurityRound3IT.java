@@ -1,34 +1,32 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
-
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
 /**
  * Round-3 adversarial cases: bcrypt's 72-byte input, audience-unbound access
  * tokens, off-origin group avatars, and HTML/SVG disguised as text.
  */
-class SecurityRound3IT extends SecurityITBase {
+public class SecurityRound3IT extends SecurityITBase {
 
     @Autowired
     private JwtProperties jwtProperties;
 
     @Test
-    void registerRejectsPasswordWhoseUtf8FormExceedsBcryptLimit() throws Exception {
+    public void registerRejectsPasswordWhoseUtf8FormExceedsBcryptLimit() throws Exception {
         // 40 code points, 80 UTF-8 bytes. Bean validation allows it (max 72 chars)
         // but bcrypt only hashes the first 72 bytes.
         String password = "é".repeat(40);
@@ -41,7 +39,7 @@ class SecurityRound3IT extends SecurityITBase {
     }
 
     @Test
-    void accessTokenWithoutAudienceIsRejected() throws Exception {
+    public void accessTokenWithoutAudienceIsRejected() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400012"));
         SecretKey key = Keys.hmacShaKeyFor(jwtProperties.secret().getBytes(StandardCharsets.UTF_8));
         String unbound = Jwts.builder()
@@ -58,7 +56,7 @@ class SecurityRound3IT extends SecurityITBase {
     }
 
     @Test
-    void groupAvatarRejectsOffOriginUrl() throws Exception {
+    public void groupAvatarRejectsOffOriginUrl() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400013"));
         Registered member = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400014"));
         Registered spectator = register(ItPhoneRanges.nextPhone(SecurityRound3IT.class));
@@ -78,7 +76,7 @@ class SecurityRound3IT extends SecurityITBase {
     }
 
     @Test
-    void textPlainHtmlAndSvgUploadsAreRejected() throws Exception {
+    public void textPlainHtmlAndSvgUploadsAreRejected() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400015"));
         byte[] svg = "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"
                 .getBytes(StandardCharsets.UTF_8);
@@ -97,7 +95,7 @@ class SecurityRound3IT extends SecurityITBase {
     }
 
     @Test
-    void loginWithNulInPasswordDoesNotAuthenticate() throws Exception {
+    public void loginWithNulInPasswordDoesNotAuthenticate() throws Exception {
         register(ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400016"), "secret123");
         postJson("/api/v1/auth/login", Map.of(
                 "phone", ItPhoneRanges.phoneFor(SecurityRound3IT.class, "+84924400016"),

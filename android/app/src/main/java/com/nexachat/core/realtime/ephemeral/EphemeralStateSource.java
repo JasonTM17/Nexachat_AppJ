@@ -1,9 +1,8 @@
 package com.nexachat.core.realtime.ephemeral;
 
 import androidx.annotation.NonNull;
-import com.nexachat.data.TypingEvent;
+import com.nexachat.data.model.TypingEvent;
 import io.reactivex.rxjava3.core.Flowable;
-
 /** Fakeable transport boundary for ephemeral presence and typing signals. */
 public interface EphemeralStateSource {
     @NonNull Flowable<Stamped<PresenceUpdate>> presenceUpdates();

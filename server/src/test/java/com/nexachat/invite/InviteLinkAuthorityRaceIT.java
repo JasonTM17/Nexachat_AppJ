@@ -11,23 +11,21 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class InviteLinkAuthorityRaceIT extends ConcurrentDatabaseITSupport {
+import com.nexachat.invite.service.InviteService;
+public class InviteLinkAuthorityRaceIT extends ConcurrentDatabaseITSupport {
     @Autowired private InviteService invites;
     @Autowired private EntityManager entityManager;
     @Autowired private PlatformTransactionManager transactions;
-    enum Mutation { PATCH, REVOKE }
+    public enum Mutation { PATCH, REVOKE }
 
     @ParameterizedTest
     @CsvSource({"PATCH,false", "PATCH,true", "REVOKE,false", "REVOKE,true"})
-    void authorityRevokedWhileWaitingForTheUserLockDeniesTheLinkMutation(Mutation mutation, boolean removed) throws Exception {
+    public void authorityRevokedWhileWaitingForTheUserLockDeniesTheLinkMutation(Mutation mutation, boolean removed) throws Exception {
         var owner = user("Owner");
         var admin = user("Admin");
         UUID conversation = group(owner, admin);
@@ -54,7 +52,7 @@ class InviteLinkAuthorityRaceIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void membershipRemovalWaitsForAnAlreadyAuthorizedLinkMutation(Mutation mutation) throws Exception {
+    public void membershipRemovalWaitsForAnAlreadyAuthorizedLinkMutation(Mutation mutation) throws Exception {
         var owner = user("Owner");
         var admin = user("Admin");
         UUID conversation = group(owner, admin);

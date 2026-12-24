@@ -1,26 +1,23 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.notification.MockFcmGateway;
+import com.nexachat.notification.service.MockFcmGateway;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Integration coverage for P3.10 data-subject, notification and retention tools. */
 class AdminOpsToolsIT extends SecurityITBase {
 

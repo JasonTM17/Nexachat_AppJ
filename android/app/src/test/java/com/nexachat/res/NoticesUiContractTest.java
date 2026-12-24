@@ -3,7 +3,6 @@ package com.nexachat.res;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,7 +16,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract for the F-3 staff-notices reader: shared loading/empty/error
  * states, an explicit acknowledge action with a 48dp target, localized copy,
@@ -106,10 +104,10 @@ public final class NoticesUiContractTest {
         Element destination = findById(nav.getDocumentElement(), "noticesFragment");
         assertNotNull("nav_main.xml missing noticesFragment", destination);
         assertEquals("@+id/noticesFragment", attr(destination, "id"));
-        assertEquals("com.nexachat.feature.notices.NoticesFragment", attr(destination, "name"));
+        assertEquals("com.nexachat.feature.notices.ui.NoticesFragment", attr(destination, "name"));
         assertEquals("@string/notices_title", attr(destination, "label"));
 
-        String profileSource = readSource("feature/profile/ProfileFragment.java").replaceAll("\\s+", " ");
+        String profileSource = readSource("feature/profile/ui/ProfileFragment.java").replaceAll("\\s+", " ");
         assertTrue("ProfileFragment must navigate to the notices destination",
                 profileSource.contains("safeNavigate(R.id.noticesFragment)"));
         assertTrue("ProfileFragment must refresh the notices badge on resume",
@@ -117,12 +115,12 @@ public final class NoticesUiContractTest {
         assertTrue("ProfileFragment must render the notices unread badge",
                 profileSource.contains("R.plurals.notices_unread_badge"));
 
-        String fragmentSource = readSource("feature/notices/NoticesFragment.java").replaceAll("\\s+", " ");
+        String fragmentSource = readSource("feature/notices/ui/NoticesFragment.java").replaceAll("\\s+", " ");
         assertTrue("NoticesFragment must acknowledge via the view model",
                 fragmentSource.contains("new NoticeAdapter(viewModel::markRead)"));
         assertTrue("NoticesFragment must surface failed acknowledgements",
                 fragmentSource.contains("R.string.notices_mark_read_failed"));
-        String adapterSource = readSource("feature/notices/NoticeAdapter.java").replaceAll("\\s+", " ");
+        String adapterSource = readSource("feature/notices/adapter/NoticeAdapter.java").replaceAll("\\s+", " ");
         assertTrue("unread state must drive the badge and bold title",
                 adapterSource.contains("holder.badge.setVisibility(unread ? View.VISIBLE : View.GONE)"));
         assertTrue("unread state must show the acknowledge button",

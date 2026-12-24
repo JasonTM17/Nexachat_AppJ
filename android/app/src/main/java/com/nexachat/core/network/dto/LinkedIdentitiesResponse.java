@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import java.util.Collections;
 import java.util.List;
-
 /** Own linked accounts. */
 public final class LinkedIdentitiesResponse {
     private List<LinkedIdentityDto> identities;

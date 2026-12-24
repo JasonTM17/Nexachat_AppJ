@@ -3,7 +3,6 @@ package com.nexachat.feature.auth;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,7 +12,6 @@ import org.junit.Before;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The sign-in/create-account mode switch keeps a plain {@code LinearLayout} track
  * with its own corners, while each
@@ -91,10 +89,10 @@ public final class AuthModeSwitchLayoutContractTest {
     @Test
     public void activeModeIsMarkedCheckedByItsFragment() throws Exception {
         assertTrue("LoginFragment must mark authModeLogin checked",
-                source("feature/auth/LoginFragment.java")
+                source("feature/auth/ui/LoginFragment.java")
                         .contains("authModeLogin.setChecked(true)"));
         assertTrue("RegisterFragment must mark authModeRegister checked",
-                source("feature/auth/RegisterFragment.java")
+                source("feature/auth/ui/RegisterFragment.java")
                         .contains("authModeRegister.setChecked(true)"));
     }
 

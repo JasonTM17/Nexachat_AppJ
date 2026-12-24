@@ -7,20 +7,19 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.common.Result;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.media.MediaCacheCleaner;
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.ServerWakeGate;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.core.network.UserApi;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.ServerWakeGate;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.api.UserApi;
 import com.nexachat.core.network.dto.LogoutRequest;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
-import com.nexachat.feature.auth.LoginNotice;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.feature.auth.model.LoginNotice;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -30,7 +29,8 @@ import org.junit.Test;
 import org.mockito.InOrder;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.support.AccountDataCleaner;
 /**
  * Logout must revoke the bearer/refresh token on the server BEFORE the local
  * refresher is closed and the token store cleared: shutting the refresher down

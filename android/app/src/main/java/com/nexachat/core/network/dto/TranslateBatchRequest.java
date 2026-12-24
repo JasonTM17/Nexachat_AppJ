@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import java.util.List;
-
 /** Reflective Moshi bean for {@code POST /conversations/{id}/translate-batch}. */
 public final class TranslateBatchRequest {
     private final List<String> messageIds;

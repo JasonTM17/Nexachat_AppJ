@@ -3,9 +3,8 @@ package com.nexachat.call;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.ui.CallActivity;
-
 /** Public entry point for opening an outgoing one-to-one call screen. */
 public final class CallLauncher {
     public static final String EXTRA_CONVERSATION_ID = "com.nexachat.call.CONVERSATION_ID";

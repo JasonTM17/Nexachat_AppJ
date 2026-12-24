@@ -3,7 +3,6 @@ package com.nexachat.security;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.network.dto.FirebaseBridgeResponse;
 import com.nexachat.core.network.dto.FirebaseLeaseRequest;
 import com.nexachat.core.network.dto.FirebaseLeaseResponse;
@@ -29,7 +28,6 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /**
  * Fails when a reflective Moshi model can lose the field names or no-arg
  * constructor R8 must preserve. Gson {@code @SerializedName} and Moshi

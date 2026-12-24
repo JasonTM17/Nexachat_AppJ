@@ -3,7 +3,6 @@ package com.nexachat.core.network.stomp;
 import androidx.annotation.NonNull;
 import java.util.ArrayList;
 import java.util.List;
-
 /**
  * Incremental STOMP decoder. WebSocket text messages can split a frame or
  * carry several frames. Bare newlines between frames are server heartbeats.

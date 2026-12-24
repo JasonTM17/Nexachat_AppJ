@@ -7,30 +7,27 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * CORS contract of the admin console routes. The console is served from a
  * dedicated origin, so the session-issue routes and logout revocation route
  * are registered separately from the broad application CORS configuration.
  */
-class AdminConsoleCorsIT extends SecurityITBase {
+public class AdminConsoleCorsIT extends SecurityITBase {
 
     private static final String ADMIN_ORIGIN = "https://admin.nexachat.test";
 
     @DynamicPropertySource
-    static void adminConsoleCorsProperties(DynamicPropertyRegistry registry) {
+    public static void adminConsoleCorsProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.admin.allowed-origins", () -> ADMIN_ORIGIN);
     }
 
     @Test
-    void logoutPreflightAllowsTheAdminConsoleToRevokeItsHttpOnlyCookie() throws Exception {
+    public void logoutPreflightAllowsTheAdminConsoleToRevokeItsHttpOnlyCookie() throws Exception {
         preflight("/api/v1/auth/logout", ADMIN_ORIGIN, "POST", "authorization,content-type")
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN))
@@ -38,7 +35,7 @@ class AdminConsoleCorsIT extends SecurityITBase {
     }
 
     @Test
-    void sessionPreflightsRejectUnregisteredOriginsAndUnexpectedMethods() throws Exception {
+    public void sessionPreflightsRejectUnregisteredOriginsAndUnexpectedMethods() throws Exception {
         for (String path : new String[]{"/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout"}) {
             for (String origin : new String[]{"https://evil.example.com", ADMIN_ORIGIN + ".example.com", "null"}) {
                 preflight(path, origin, "POST", "content-type")
@@ -53,7 +50,7 @@ class AdminConsoleCorsIT extends SecurityITBase {
     }
 
     @Test
-    void adminDataRoutesRemainBearerOnly() throws Exception {
+    public void adminDataRoutesRemainBearerOnly() throws Exception {
         preflight("/api/v1/admin/me", ADMIN_ORIGIN, "GET", "authorization")
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN, ADMIN_ORIGIN))
@@ -61,7 +58,7 @@ class AdminConsoleCorsIT extends SecurityITBase {
     }
 
     @Test
-    void loginAndRefreshPreflightsAdmitTheProtectedBrowserSessionHeaders() throws Exception {
+    public void loginAndRefreshPreflightsAdmitTheProtectedBrowserSessionHeaders() throws Exception {
         for (String path : new String[]{"/api/v1/auth/login", "/api/v1/auth/refresh"}) {
             String custom = path.endsWith("/login") ? "x-nexachat-admin-session" : "idempotency-key";
             preflight(path, ADMIN_ORIGIN, "POST", "content-type," + custom)
@@ -74,7 +71,7 @@ class AdminConsoleCorsIT extends SecurityITBase {
     }
 
     @Test
-    void realLogoutFromAdminConsoleOriginRevokesTheRefreshToken() throws Exception {
+    public void realLogoutFromAdminConsoleOriginRevokesTheRefreshToken() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AdminConsoleCorsIT.class, "+84377001001-key"));
 
         mockMvc.perform(post("/api/v1/auth/logout")

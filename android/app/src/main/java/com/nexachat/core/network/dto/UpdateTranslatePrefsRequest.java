@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi bean for the translate-prefs PUT body. */
 public final class UpdateTranslatePrefsRequest {
     private final boolean autoTranslate;

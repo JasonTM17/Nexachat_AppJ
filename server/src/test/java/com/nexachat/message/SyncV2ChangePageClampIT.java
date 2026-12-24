@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -17,7 +16,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,7 +24,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * V2 change pages are capped at fifty rows even when the client asks for up to one hundred;
  * client asks for the legacy 1–100 ceiling; legacy negotiation keeps the 100-row cap.
@@ -35,14 +33,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SyncV2ChangePageClampIT {
+public class SyncV2ChangePageClampIT {
 
     private static final int MUTATION_COUNT = 210;
     private static final int REQUESTED_LIMIT = 500;
     private static final int V2_CHANGE_PAGE_MAX = 200;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -65,14 +63,14 @@ class SyncV2ChangePageClampIT {
     private TestUser bob;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "SYNCV2CLAMP" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
     }
 
     @Test
-    void v2ChangePageClampsToServerMaxAndContinuesWithoutGapOrDuplicate() throws Exception {
+    public void v2ChangePageClampsToServerMaxAndContinuesWithoutGapOrDuplicate() throws Exception {
         UUID conversationId = createGroup("v2-clamp-" + System.nanoTime());
         List<UUID> messageIds = seedMessages(conversationId, MUTATION_COUNT);
 
@@ -117,7 +115,7 @@ class SyncV2ChangePageClampIT {
     }
 
     @Test
-    void legacySyncStillHonorsLimitUpToOneHundred() throws Exception {
+    public void legacySyncStillHonorsLimitUpToOneHundred() throws Exception {
         UUID conversationId = createGroup("v1-clamp-" + System.nanoTime());
         int userMessages = 60;
         seedMessages(conversationId, userMessages);

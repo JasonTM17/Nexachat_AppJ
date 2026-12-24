@@ -9,22 +9,19 @@ import ch.qos.logback.core.ConsoleAppender;
 import ch.qos.logback.core.encoder.LayoutWrappingEncoder;
 import ch.qos.logback.core.status.Status;
 import ch.qos.logback.core.status.StatusManager;
-import com.nexachat.observability.RedactingJsonLayout;
+import com.nexachat.observability.metrics.RedactingJsonLayout;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.logging.LoggingInitializationContext;
 import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.mock.env.MockEnvironment;
-
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class LogbackConfigurationTest {
+public class LogbackConfigurationTest {
 
     @AfterEach
-    void resetLoggingSystem() {
+    public void resetLoggingSystem() {
         LoggingSystem loggingSystem = LoggingSystem.get(getClass().getClassLoader());
         loggingSystem.cleanUp();
         loggingSystem.initialize(new LoggingInitializationContext(new MockEnvironment()), null, null);
@@ -45,7 +42,7 @@ class LogbackConfigurationTest {
     }
 
     @Test
-    void defaultProfileConfiguresPatternConsoleWithoutWarnings() {
+    public void defaultProfileConfiguresPatternConsoleWithoutWarnings() {
         configureLogging();
 
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();
@@ -74,7 +71,7 @@ class LogbackConfigurationTest {
     }
 
     @Test
-    void jsonLogsProfileConfiguresRedactingJsonConsoleWithoutWarnings() {
+    public void jsonLogsProfileConfiguresRedactingJsonConsoleWithoutWarnings() {
         configureLogging("json-logs");
 
         LoggerContext context = (LoggerContext) LoggerFactory.getILoggerFactory();

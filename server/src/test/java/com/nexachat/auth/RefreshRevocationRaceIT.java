@@ -1,11 +1,10 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.recovery.EmailOtpService;
-import com.nexachat.recovery.OtpMail;
-import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.recovery.service.EmailOtpService;
+import com.nexachat.recovery.model.OtpMail;
+import com.nexachat.recovery.model.OtpPurpose;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,7 +12,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -31,15 +29,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.RefreshReplayConfiguration;
+import com.nexachat.auth.config.RefreshReplayProperties;
+import com.nexachat.auth.service.TokenService;
 /** Deterministic PostgreSQL schedules for cross-session revocation and lineage. */
 @Import(RefreshRotationReplayIT.ReplayTestConfiguration.class)
-class RefreshRevocationRaceIT extends SecurityITBase {
+public class RefreshRevocationRaceIT extends SecurityITBase {
 
     private static final String TEST_KEY = syntheticReplayKey();
 
@@ -58,20 +57,20 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @BeforeEach
-    void configureDeterministicBoundaries() {
+    public void configureDeterministicBoundaries() {
         boundaryProbe.clear();
         replayClock.set(Instant.now().plusSeconds(5).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         replayProperties.setKey(TEST_KEY);
     }
 
     @AfterEach
-    void clearBoundaries() {
+    public void clearBoundaries() {
         boundaryProbe.clear();
         replayProperties.setKey(TEST_KEY);
     }
 
     @Test
-    void legacyBulkUpdateScheduleDemonstratesThePreFixInvisibleChild() throws Exception {
+    public void legacyBulkUpdateScheduleDemonstratesThePreFixInvisibleChild() throws Exception {
         Registered first = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552801"));
         Registered rotating = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552801"));
         UUID childId = UUID.randomUUID();
@@ -152,7 +151,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void sharedUserLockMakesLogoutAllRevokeAChildCommittedByAnotherRotation() throws Exception {
+    public void sharedUserLockMakesLogoutAllRevokeAChildCommittedByAnotherRotation() throws Exception {
         Registered first = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552802"));
         Registered rotating = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552802"));
         String key = UUID.randomUUID().toString();
@@ -191,7 +190,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void passwordResetHoldingUserLockMakesConcurrentRefreshFailAfterRevocation() throws Exception {
+    public void passwordResetHoldingUserLockMakesConcurrentRefreshFailAfterRevocation() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552813"));
         jdbcTemplate.update("UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?",
                 "reset-race@example.com", Timestamp.from(Instant.now()), user.userId());
@@ -241,7 +240,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void reuseRevocationWaitsForOtherSessionRotationAndIncludesItsChild() throws Exception {
+    public void reuseRevocationWaitsForOtherSessionRotationAndIncludesItsChild() throws Exception {
         Registered reused = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552803"));
         assertThat(postRefresh(reused.refreshToken(), null).andReturn().getResponse().getStatus()).isEqualTo(200);
         Registered rotating = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552803"));
@@ -282,7 +281,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void stalePredecessorLogoutRevokesItsFullChainAndPreservesAnotherDevice() throws Exception {
+    public void stalePredecessorLogoutRevokesItsFullChainAndPreservesAnotherDevice() throws Exception {
         Registered first = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552804"));
         Registered otherDevice = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552804"));
         JsonNode second = response(postRefresh(first.refreshToken(), null).andExpect(status().isOk()).andReturn());
@@ -299,7 +298,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void logoutOnDistinctDevicePreservesCommittedReplayForSurvivingLineage() throws Exception {
+    public void logoutOnDistinctDevicePreservesCommittedReplayForSurvivingLineage() throws Exception {
         Registered rotatingDevice = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552812"));
         Registered logoutDevice = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552812"));
         String requestKey = UUID.randomUUID().toString();
@@ -317,7 +316,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentRotateAndStaleLogoutSerializeBeforeInvalidatingReplay() throws Exception {
+    public void concurrentRotateAndStaleLogoutSerializeBeforeInvalidatingReplay() throws Exception {
         Registered first = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552805"));
         Registered otherDevice = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552805"));
         String key = UUID.randomUUID().toString();
@@ -366,7 +365,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void unknownOrForeignLogoutTokenRemainsAnOwnershipCheckedNoOp() throws Exception {
+    public void unknownOrForeignLogoutTokenRemainsAnOwnershipCheckedNoOp() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552806"));
         Registered foreign = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552807"));
 
@@ -377,7 +376,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void passwordRetryWithOldBodyPreservesRotatedDescendantAndRevokesOtherDevices() throws Exception {
+    public void passwordRetryWithOldBodyPreservesRotatedDescendantAndRevokesOtherDevices() throws Exception {
         Registered current = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552808"));
         Registered otherDevice = login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552808"));
         JsonNode rotated = response(postRefresh(current.refreshToken(), UUID.randomUUID().toString())
@@ -395,7 +394,7 @@ class RefreshRevocationRaceIT extends SecurityITBase {
     }
 
     @Test
-    void unknownOrForeignPasswordKeepValueExemptsNoSession() throws Exception {
+    public void unknownOrForeignPasswordKeepValueExemptsNoSession() throws Exception {
         Registered unknown = register(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552809"));
         login(ItPhoneRanges.phoneFor(RefreshRevocationRaceIT.class, "+84905552809"));
         patchWithAuth("/api/v1/auth/password", Map.of(

@@ -5,11 +5,9 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertTrue;
-
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import org.junit.Test;
-
 public final class ImageAttachmentBindingTest {
 
     @Test

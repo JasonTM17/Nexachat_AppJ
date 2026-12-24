@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** Result of {@code POST /feed/images}: an author-owned, still unbound upload. */
 public final class FeedImageUploadDto {
     @Nullable private final String imageId;

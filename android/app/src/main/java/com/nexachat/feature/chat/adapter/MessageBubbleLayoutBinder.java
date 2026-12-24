@@ -5,7 +5,6 @@ import androidx.annotation.NonNull;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.constraintlayout.widget.Guideline;
 import com.nexachat.R;
-
 /**
  * Applies {@link MessageBubbleLayoutRules} after measurement and again when the
  * row's width or configuration changes. Rows without the guideline pair are skipped.

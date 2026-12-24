@@ -2,13 +2,11 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Android 13+ POST_NOTIFICATIONS runtime prompt must be tracked by the single
  * SettingsRepository cooldown ledger; Profile used to keep a separate
@@ -19,10 +17,10 @@ public final class NotificationPermissionPromptContractTest {
 
     @Test
     public void inboxAndProfileShareOnePromptLedger() throws IOException {
-        String inbox = read("src/main/java/com/nexachat/feature/inbox/InboxFragment.java");
-        String profile = read("src/main/java/com/nexachat/feature/profile/ProfileFragment.java");
-        String profileViewModel = read("src/main/java/com/nexachat/feature/profile/ProfileViewModel.java");
-        String repository = read("src/main/java/com/nexachat/data/SettingsRepository.java");
+        String inbox = read("src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java");
+        String profile = read("src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java");
+        String profileViewModel = read("src/main/java/com/nexachat/feature/profile/viewmodel/ProfileViewModel.java");
+        String repository = read("src/main/java/com/nexachat/data/repository/SettingsRepository.java");
 
         assertTrue("SettingsRepository owns the shared prompt cooldown",
                 repository.contains("KEY_NOTIFICATION_PROMPT_AT")

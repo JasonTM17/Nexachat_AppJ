@@ -1,10 +1,8 @@
 package com.nexachat.core.ui.components;
 
-import com.nexachat.data.ChatMessage;
-
+import com.nexachat.data.support.ChatMessage;
 import java.util.List;
 import java.util.Objects;
-
 /**
  * Pure presentation rules for grouping adjacent chat messages.
  */

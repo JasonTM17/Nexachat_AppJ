@@ -26,7 +26,6 @@ import org.springframework.test.context.support.DirtiesContextTestExecutionListe
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,7 +42,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -51,7 +49,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.poll.service.PollService;
 /**
  * End-to-end coverage of group polls against a real PostgreSQL: authz matrix,
  * single vs multiple choice, anonymous results, expiry, close/delete,
@@ -75,13 +73,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 DirtiesContextTestExecutionListener.class,
                 EventPublishingTestExecutionListener.class
         })
-class PollFlowTest {
+public class PollFlowTest {
 
     private static final PostgresTestDatabase TEST_DATABASE =
             PostgresTestDatabase.create("poll-flow");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", TEST_DATABASE::jdbcUrl);
         registry.add("spring.datasource.username", TEST_DATABASE::username);
         registry.add("spring.datasource.password", TEST_DATABASE::password);
@@ -96,7 +94,7 @@ class PollFlowTest {
     }
 
     @AfterAll
-    void dropDatabase() {
+    public void dropDatabase() {
         try {
             javax.sql.DataSource dataSource = jdbcTemplate.getDataSource();
             if (dataSource instanceof com.zaxxer.hikari.HikariDataSource hikari) {
@@ -127,7 +125,7 @@ class PollFlowTest {
     private TestUser dave;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         cleanupFixtures();
         String tag = "ITP" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -294,7 +292,7 @@ class PollFlowTest {
     // --------------------------------------------------------------- authz
 
     @Test
-    void nonMembersAreRejectedEverywhere() throws Exception {
+    public void nonMembersAreRejectedEverywhere() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Authz group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Lunch?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -328,7 +326,7 @@ class PollFlowTest {
     }
 
     @Test
-    void directConversationsAreRejectedWithNotAGroup() throws Exception {
+    public void directConversationsAreRejectedWithNotAGroup() throws Exception {
         UUID direct = openDirect(alice, carol);
 
         postJson(pollsPath(direct), alice.accessToken(),
@@ -359,7 +357,7 @@ class PollFlowTest {
     }
 
     @Test
-    void unknownConversationsAndForeignPollsAreNotFound() throws Exception {
+    public void unknownConversationsAndForeignPollsAreNotFound() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Lookup group " + System.nanoTime());
         UUID other = createGroup(alice, List.of(bob), "Other group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Pick", List.of("A", "B"), false, false, null);
@@ -378,7 +376,7 @@ class PollFlowTest {
     // ---------------------------------------------------------- creation
 
     @Test
-    void createValidatesQuestionOptionsAndExpiry() throws Exception {
+    public void createValidatesQuestionOptionsAndExpiry() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Validation group " + System.nanoTime());
         String path = pollsPath(group);
 
@@ -424,7 +422,7 @@ class PollFlowTest {
     }
 
     @Test
-    void listIsNewestFirstAndCursorPaged() throws Exception {
+    public void listIsNewestFirstAndCursorPaged() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Paging group " + System.nanoTime());
         // The members joined before the stamped poll dates, so every poll
         // stays inside their admission window.
@@ -463,7 +461,7 @@ class PollFlowTest {
     // ------------------------------------------------------------- voting
 
     @Test
-    void singleChoiceVoteReplacesAndRetractIsIdempotent() throws Exception {
+    public void singleChoiceVoteReplacesAndRetractIsIdempotent() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Single group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "One?", List.of("A", "B", "C"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -506,7 +504,7 @@ class PollFlowTest {
     }
 
     @Test
-    void multipleChoiceReplacesTheWholeSetAtomically() throws Exception {
+    public void multipleChoiceReplacesTheWholeSetAtomically() throws Exception {
         UUID group = createGroup(alice, List.of(bob, carol), "Multi group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Many?", List.of("A", "B", "C"), true, false, null);
         UUID pollId = id(poll.get("id"));
@@ -557,7 +555,7 @@ class PollFlowTest {
     }
 
     @Test
-    void voteValidatesOptionOwnershipAndChoiceArity() throws Exception {
+    public void voteValidatesOptionOwnershipAndChoiceArity() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Vote validation " + System.nanoTime());
         UUID other = createGroup(alice, List.of(bob), "Vote validation other " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Pick", List.of("A", "B"), false, false, null);
@@ -581,7 +579,7 @@ class PollFlowTest {
     }
 
     @Test
-    void anonymousResultsNeverExposeVoterIds() throws Exception {
+    public void anonymousResultsNeverExposeVoterIds() throws Exception {
         UUID group = createGroup(alice, List.of(bob, carol), "Anon group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Secret?", List.of("A", "B"), true, true, null);
         UUID pollId = id(poll.get("id"));
@@ -623,7 +621,7 @@ class PollFlowTest {
     }
 
     @Test
-    void mixedPollPageBoundsAnonymousVoteReadRowsWithoutChangingResults() throws Exception {
+    public void mixedPollPageBoundsAnonymousVoteReadRowsWithoutChangingResults() throws Exception {
         UUID group = createGroup(alice, List.of(bob, carol, dave), "Vote read budget " + System.nanoTime());
         JsonNode secret = createPoll(alice, group, "Secret", List.of("A", "B", "C", "D"), true, true, null);
         JsonNode open = createPoll(alice, group, "Public", List.of("A", "B"), true, false, null);
@@ -701,7 +699,7 @@ class PollFlowTest {
     }
 
     @Test
-    void nonAnonymousResultsExposeSortedVoterIds() throws Exception {
+    public void nonAnonymousResultsExposeSortedVoterIds() throws Exception {
         UUID group = createGroup(alice, List.of(bob, carol), "Voters group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Voters?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -721,7 +719,7 @@ class PollFlowTest {
     // -------------------------------------------------------- close/delete
 
     @Test
-    void closeRequiresCreatorOrAdminAndBlocksVoting() throws Exception {
+    public void closeRequiresCreatorOrAdminAndBlocksVoting() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Close group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Close me?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -773,7 +771,7 @@ class PollFlowTest {
     }
 
     @Test
-    void expiryBlocksVotingButKeepsResultsReadable() throws Exception {
+    public void expiryBlocksVotingButKeepsResultsReadable() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Expiry group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Expires?", List.of("A", "B"), false, false,
                 Instant.now().plus(Duration.ofHours(1)));
@@ -800,7 +798,7 @@ class PollFlowTest {
     }
 
     @Test
-    void deleteIsManageOnlyIdempotentAndHidesThePoll() throws Exception {
+    public void deleteIsManageOnlyIdempotentAndHidesThePoll() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Delete group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Delete me?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -835,7 +833,7 @@ class PollFlowTest {
     }
 
     @Test
-    void closeAndDeleteByNonCreatorAdminWorkAfterPromotion() throws Exception {
+    public void closeAndDeleteByNonCreatorAdminWorkAfterPromotion() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Promoted group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Promoted?", List.of("A", "B"), false, false, null);
         jdbcTemplate.update("UPDATE conversation_members SET role = 'ADMIN'"
@@ -847,7 +845,7 @@ class PollFlowTest {
     // ----------------------------------------------------- removed members
 
     @Test
-    void removedMemberVotesStayCountedButTheyCannotVote() throws Exception {
+    public void removedMemberVotesStayCountedButTheyCannotVote() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Removed group " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Who?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -875,7 +873,7 @@ class PollFlowTest {
     // ------------------------------------------------------- concurrency
 
     @Test
-    void concurrentSingleChoiceVotesByOneUserNeverDoubleCount() throws Exception {
+    public void concurrentSingleChoiceVotesByOneUserNeverDoubleCount() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Concurrent single " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Race?", List.of("A", "B"), false, false, null);
         UUID pollId = id(poll.get("id"));
@@ -907,7 +905,7 @@ class PollFlowTest {
     }
 
     @Test
-    void concurrentMultipleChoiceSetsReplaceAtomically() throws Exception {
+    public void concurrentMultipleChoiceSetsReplaceAtomically() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Concurrent multi " + System.nanoTime());
         JsonNode poll = createPoll(alice, group, "Race set?", List.of("A", "B", "C"), true, false, null);
         UUID pollId = id(poll.get("id"));
@@ -963,7 +961,7 @@ class PollFlowTest {
     // ----------------------------------------------------------- change feed
 
     @Test
-    void changeFeedReportsCurrentStateAndDeleteTombstones() throws Exception {
+    public void changeFeedReportsCurrentStateAndDeleteTombstones() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Delta group " + System.nanoTime());
         JsonNode first = createPoll(alice, group, "Delta one?", List.of("A", "B"),
                 false, false, null);
@@ -1046,7 +1044,7 @@ class PollFlowTest {
     }
 
     @Test
-    void changeFeedRejectsInvalidCursorsAndLimits() throws Exception {
+    public void changeFeedRejectsInvalidCursorsAndLimits() throws Exception {
         UUID group = createGroup(alice, List.of(bob), "Delta validation " + System.nanoTime());
         getJson(pollsPath(group) + "/changes?since=-1", alice.accessToken())
                 .andExpect(status().isBadRequest())

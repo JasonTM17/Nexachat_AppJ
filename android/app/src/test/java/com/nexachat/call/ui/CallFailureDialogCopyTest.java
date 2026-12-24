@@ -1,12 +1,10 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallError;
+import com.nexachat.call.model.CallError;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
-
 public class CallFailureDialogCopyTest {
     @Test public void busyUsesStableTitleAndBusyReason() {
         assertCopy(CallError.Code.BUSY, R.string.call_state_busy);

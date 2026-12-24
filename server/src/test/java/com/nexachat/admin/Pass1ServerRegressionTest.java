@@ -1,30 +1,28 @@
 package com.nexachat.admin;
 
-import com.nexachat.auth.AccessTokenRevocationService;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.auth.TokenService;
+import com.nexachat.auth.service.AccessTokenRevocationService;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.auth.service.TokenService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.feed.admin.AdminFeedService;
-import com.nexachat.report.Report;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompRevocationFence;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.feed.admin.service.AdminFeedService;
+import com.nexachat.report.entity.Report;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.support.StompRevocationFence;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,12 +33,19 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.service.AlertService;
+import com.nexachat.admin.support.AdminUserNoticeText;
 /** Pass-1 server regression guards for R-5 (lock ordering) and R-7 (warn body parity). */
-class Pass1ServerRegressionTest {
+public class Pass1ServerRegressionTest {
 
     @Test
-    void adminUserWarnReturnsPersistedBodyMatchingDatabaseInsert() {
+    public void adminUserWarnReturnsPersistedBodyMatchingDatabaseInsert() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         UserRepository userRepository = mock(UserRepository.class);
         AdminAuditService auditService = mock(AdminAuditService.class);
@@ -85,7 +90,7 @@ class Pass1ServerRegressionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void adminFeedAssignLocksUsersBeforeReportsAndPreservesNotFoundPrecedence() throws Exception {
+    public void adminFeedAssignLocksUsersBeforeReportsAndPreservesNotFoundPrecedence() throws Exception {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         AdminAuthorityService authority = mock(AdminAuthorityService.class);
         AdminFeedService feedService = new AdminFeedService(
@@ -120,7 +125,7 @@ class Pass1ServerRegressionTest {
         UUID validStaffId = UUID.randomUUID();
         when(authority.lockActiveStaffWithUser(eq(actorId), eq(validStaffId), eq(false),
                 any(User.Role[].class))).thenReturn(User.Role.ADMIN);
-        Class<?> lockedReportClass = Class.forName("com.nexachat.feed.admin.AdminFeedService$LockedReport");
+        Class<?> lockedReportClass = Class.forName("com.nexachat.feed.admin.service.AdminFeedService$LockedReport");
         var ctor = lockedReportClass.getDeclaredConstructor(
                 UUID.class, Report.TargetType.class, Report.Status.class, Integer.class, UUID.class, long.class);
         ctor.setAccessible(true);
@@ -200,7 +205,7 @@ class Pass1ServerRegressionTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void alertServiceUpdateLocksUsersForShareBeforeAssigningAlert() {
+    public void alertServiceUpdateLocksUsersForShareBeforeAssigningAlert() {
         AlertRepository alertRepository = mock(AlertRepository.class);
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         AdminAuthorityService authority = mock(AdminAuthorityService.class);

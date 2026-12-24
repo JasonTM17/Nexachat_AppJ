@@ -3,7 +3,6 @@ package com.nexachat.core.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -20,11 +19,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.SettingsRowView;
-import com.nexachat.feature.chat.ChatInteractionsViews;
+import com.nexachat.feature.chat.model.ChatInteractionsViews;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.ui.support.PreviewText;
 /** Typography and navigation regressions at the narrow phone width. */
 @RunWith(AndroidJUnit4.class)
 public final class PreviewAccessibilityInstrumentedTest {

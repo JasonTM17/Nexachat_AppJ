@@ -1,9 +1,8 @@
 package com.nexachat.core.realtime.ephemeral;
 
 import androidx.annotation.Nullable;
-import com.nexachat.data.PeerPresence;
+import com.nexachat.data.support.PeerPresence;
 import java.util.Collection;
-
 /** Pure Firebase presence/typing rules shared by the SDK adapter and JVM tests. */
 public final class EphemeralTimeRules {
     public static final long TYPING_THROTTLE_MS = 3_000L;

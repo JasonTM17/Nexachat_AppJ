@@ -2,14 +2,14 @@ package com.nexachat.attachment;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.attachment.dto.PresignUploadDto;
-import com.nexachat.auth.JwtProperties;
+import com.nexachat.auth.config.JwtProperties;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,13 +18,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
-
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -35,7 +33,11 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.PresignTokenService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.PendingPresignStore;
+import com.nexachat.attachment.support.UploadAdmission;
 /**
  * B-H1 regression coverage for the persistent presigned-upload reservation:
  * {@code presignUpload} must count active pending presigns against the unbound
@@ -44,7 +46,7 @@ import static org.mockito.Mockito.when;
  * transaction while excluding the finalizing upload from the quota count.
  */
 @ExtendWith(MockitoExtension.class)
-class AttachmentPresignTest {
+public class AttachmentPresignTest {
 
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
     private static final int MAX_UNBOUND = 2;
@@ -66,7 +68,7 @@ class AttachmentPresignTest {
     private AttachmentService service;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         tokens = new PresignTokenService(
                 new JwtProperties("01234567890123456789012345678901", 900, 14),
                 new ObjectMapper().findAndRegisterModules());
@@ -90,7 +92,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void presignUpload_reservesPendingRowBeforeReturningUrl() {
+    public void presignUpload_reservesPendingRowBeforeReturningUrl() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(0L);
 
@@ -104,7 +106,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void presignUpload_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
+    public void presignUpload_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
         // Precheck sees 1 unbound row (under the cap of 2); the locked reservation
         // re-counts and now finds 1 unbound row + 1 active pending presign = cap.
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(1L);
@@ -121,7 +123,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void presignUpload_reclaimsExpiredReservationsBeforeCountingQuota() {
+    public void presignUpload_reclaimsExpiredReservationsBeforeCountingQuota() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         UUID expiredId = UUID.randomUUID();
         when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("ATTACHMENT"), any(), anyInt()))
@@ -140,7 +142,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void expiredReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
+    public void expiredReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         UUID expiredId = UUID.randomUUID();
         when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("ATTACHMENT"), any(), anyInt()))
@@ -162,7 +164,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void replayNeverDeletesOrCopiesAnAttachmentBoundByAnOlderServer() {
+    public void replayNeverDeletesOrCopiesAnAttachmentBoundByAnOlderServer() {
         var upload = service.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
                 "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
         var legacy = MessageAttachment.upload(user(ownerId), PRESIGNED_KEY, "clip.png", "image/png",
@@ -176,7 +178,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void finalizeUpload_deletesPendingRowInsideBindAndExcludesItFromQuota() {
+    public void finalizeUpload_deletesPendingRowInsideBindAndExcludesItFromQuota() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
@@ -213,7 +215,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void finalizeUpload_atCapFromOtherUploads_rejectsAndKeepsReservation() {
+    public void finalizeUpload_atCapFromOtherUploads_rejectsAndKeepsReservation() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
@@ -235,7 +237,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void finalizeUpload_rollbackRetainsObjectWhenConcurrentCommitAlreadyReferencedKey() {
+    public void finalizeUpload_rollbackRetainsObjectWhenConcurrentCommitAlreadyReferencedKey() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(1L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
@@ -275,7 +277,7 @@ class AttachmentPresignTest {
     }
 
     @Test
-    void finalizeUpload_storesServerOwnedCopySoOverwritingPresignedKeyCannotChangeServedBytes() {
+    public void finalizeUpload_storesServerOwnedCopySoOverwritingPresignedKeyCannotChangeServedBytes() {
         when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
         when(pendingPresignStore.countOutstanding(ownerId, "ATTACHMENT")).thenReturn(0L);
         PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,

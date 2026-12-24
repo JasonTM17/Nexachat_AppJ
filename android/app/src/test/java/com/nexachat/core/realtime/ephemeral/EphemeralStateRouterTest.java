@@ -7,13 +7,12 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
-import com.nexachat.data.PeerPresence;
-import com.nexachat.data.TypingEvent;
+import com.nexachat.data.support.PeerPresence;
+import com.nexachat.data.model.TypingEvent;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.processors.PublishProcessor;
 import java.util.ArrayList;
@@ -24,7 +23,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 public final class EphemeralStateRouterTest {
     private static final long FIRST_EPOCH = 41L;
 

@@ -1,7 +1,6 @@
 package com.nexachat.call.media;
 
 import android.media.AudioManager;
-
 /**
  * Pure policy for reacting to system audio-focus changes during a call. A lost or
  * transient focus mutes the microphone instead of failing the call, a duck request

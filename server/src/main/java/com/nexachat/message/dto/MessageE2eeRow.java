@@ -1,7 +1,6 @@
 package com.nexachat.message.dto;
 
 import java.util.UUID;
-
 /**
  * Encryption sidecar for {@link MessageRow}: the {@code encryption} scheme tag
  * and the raw JSONB envelope array, batch-fetched by message id during

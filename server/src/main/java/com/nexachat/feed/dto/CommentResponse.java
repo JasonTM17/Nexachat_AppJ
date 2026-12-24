@@ -2,7 +2,6 @@ package com.nexachat.feed.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * An author editing a comment after losing access receives null post and parent
  * fields and an empty reaction list. Visible threads include the usual context.

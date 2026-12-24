@@ -5,16 +5,13 @@ import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.fail;
-
 /**
  * The video bubble exposes exactly one action to accessibility services: the play button.
  * The thumbnail is a preview with no click listener, so it must stay out of the accessibility

@@ -2,7 +2,6 @@ package com.nexachat.common.dto;
 
 import java.util.UUID;
 import java.time.Instant;
-
 /**
  * Authenticated-user principal stored in the {@code SecurityContext} by the JWT filter.
  *

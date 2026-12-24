@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 /** Small synchronized access-order cache shared by decoded media helpers. */
 public final class BoundedLruCache<K, V> {
 

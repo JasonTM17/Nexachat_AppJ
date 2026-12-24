@@ -2,7 +2,6 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the chat-screen fixes for issue #254's second sweep: message rows and
  * the reply quote carry their own descriptions (the #260 merged-row pattern —
@@ -99,14 +97,14 @@ public final class ChatRowAccessibilitySourceTest {
         assertCallsContainerSuppression(source,
                 "A11yContainerRules.suppressFocusTarget(\n                binding.chatToolbarActions)");
         assertTrue(source.contains("composer.bind();"));
-        String composer = read("src/main/java/com/nexachat/feature/chat/ChatComposer.java");
+        String composer = read("src/main/java/com/nexachat/feature/chat/model/ChatComposer.java");
         assertTrue("the mention picker suppression must stay",
                 composer.contains("binding.mentionPicker.setFocusable(false)"));
     }
 
     @Test
     public void unreadBanner_namesItselfFromItsOwnText() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/summary/UnreadBannerView.java");
+        String source = read("src/main/java/com/nexachat/feature/summary/ui/UnreadBannerView.java");
         assertTrue("the banner tap target must announce the unread-count text it shows",
                 source.contains("setContentDescription(bannerText)"));
     }
@@ -198,7 +196,7 @@ public final class ChatRowAccessibilitySourceTest {
     }
 
     private static String readFragment() throws Exception {
-        return read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        return read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
     }
 
     private static Path locateLayout() {

@@ -4,22 +4,21 @@ import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
-
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.auth.google.config.GoogleSignInConfiguration;
+import com.nexachat.auth.google.config.GoogleSignInProperties;
 /**
  * JWKS fetch discipline of the production decoder: the key set is fetched once
  * and reused across verifications, a token naming an unknown {@code kid} forces
  * exactly one refresh (Google key rotation), and a key that stays unpublished
  * keeps failing closed instead of retrying forever.
  */
-class GoogleIdTokenJwksCacheTest {
+public class GoogleIdTokenJwksCacheTest {
 
     @Test
-    void repeatedVerificationFetchesTheKeySetOnce() {
+    public void repeatedVerificationFetchesTheKeySetOnce() {
         try (JwksServer jwks = JwksServer.start(List.of(GoogleTestKeys.keyA()))) {
             JwtDecoder decoder = decoder(jwks);
 
@@ -36,7 +35,7 @@ class GoogleIdTokenJwksCacheTest {
     }
 
     @Test
-    void anUnknownKeyIdRefreshesOnceAndAcceptsTheRotatedKey() {
+    public void anUnknownKeyIdRefreshesOnceAndAcceptsTheRotatedKey() {
         try (JwksServer jwks = JwksServer.start(List.of(GoogleTestKeys.keyA()))) {
             JwtDecoder decoder = decoder(jwks);
             decoder.decode(GoogleTestKeys.token("nonce-0"));
@@ -56,7 +55,7 @@ class GoogleIdTokenJwksCacheTest {
     }
 
     @Test
-    void aKeyThatStaysUnpublishedKeepsFailingClosed() {
+    public void aKeyThatStaysUnpublishedKeepsFailingClosed() {
         try (JwksServer jwks = JwksServer.start(List.of(GoogleTestKeys.keyA(), GoogleTestKeys.keyB()))) {
             JwtDecoder decoder = decoder(jwks);
             decoder.decode(GoogleTestKeys.token("nonce-0"));
@@ -76,7 +75,7 @@ class GoogleIdTokenJwksCacheTest {
     }
 
     @Test
-    void aFailedRefreshDuringRotationFailsClosedAndRecovers() {
+    public void aFailedRefreshDuringRotationFailsClosedAndRecovers() {
         try (JwksServer jwks = JwksServer.start(List.of(GoogleTestKeys.keyA()))) {
             JwtDecoder decoder = decoder(jwks);
             decoder.decode(GoogleTestKeys.token("nonce-0"));

@@ -1,10 +1,8 @@
 package com.nexachat.core.ui.components;
 
-import com.nexachat.data.ChatMessage;
-
+import com.nexachat.data.support.ChatMessage;
 import java.util.List;
 import java.util.Locale;
-
 /**
  * Pure UI presentation rules for chat message grouping, date separators, and
  * relative timestamps.

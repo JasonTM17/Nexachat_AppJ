@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Static layout, navigation, and layering contracts for the People parity screen. */
 public final class PeopleLayoutContractTest {
 
@@ -96,23 +94,23 @@ public final class PeopleLayoutContractTest {
 
         Document nav = parse("navigation/nav_main.xml");
         Element destination = findById(nav, "peopleFragment");
-        assertEquals("com.nexachat.feature.people.PeopleFragment", attr(destination, ANDROID, "name"));
+        assertEquals("com.nexachat.feature.people.ui.PeopleFragment", attr(destination, ANDROID, "name"));
         assertEquals("@string/people_title", attr(destination, ANDROID, "label"));
 
-        String contactsSource = read("java/com/nexachat/feature/contacts/ContactsFragment.java");
+        String contactsSource = read("java/com/nexachat/feature/contacts/ui/ContactsFragment.java");
         assertTrue(contactsSource.contains("R.id.peopleFragment"));
         assertTrue(contactsSource.contains("R.string.people_entry_title"));
-        String activitySource = read("java/com/nexachat/feature/activity/ActivityFragment.java");
+        String activitySource = read("java/com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue(activitySource.contains("R.id.peopleFragment"));
     }
 
     @Test
     public void peopleRefreshesAfterFriendRequestFromProfileSheet() throws Exception {
-        String sheet = read("java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertTrue(sheet.contains("RESULT_FRIEND_REQUESTED"));
         assertTrue(sheet.contains("setFragmentResult(\n                                RESULT_FRIEND_REQUESTED"));
         assertTrue(sheet.contains("Friendship.OUTGOING_PENDING"));
-        String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
+        String fragment = read("java/com/nexachat/feature/people/ui/PeopleFragment.java");
         assertTrue(fragment.contains("getChildFragmentManager().setFragmentResultListener("));
         assertTrue(fragment.contains("AuthorProfileSheetFragment.RESULT_FRIEND_REQUESTED"));
         assertTrue(fragment.contains("viewModel.refresh()"));
@@ -120,7 +118,7 @@ public final class PeopleLayoutContractTest {
 
     @Test
     public void peopleScreenKeepsLayeringAndSessionBoundaries() throws Exception {
-        String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
+        String fragment = read("java/com/nexachat/feature/people/ui/PeopleFragment.java");
         assertFalse(fragment.contains("@Inject"));
         assertFalse(fragment.contains("core.network.dto"));
         assertFalse(fragment.contains("FriendsRepository friendsRepository"));
@@ -128,16 +126,16 @@ public final class PeopleLayoutContractTest {
         assertTrue(fragment.contains("SafeNavigation.navigateIfAt"));
         assertTrue(fragment.contains("A11yContainerRules.suppressFocusTarget"));
 
-        String viewModel = read("java/com/nexachat/feature/people/PeopleViewModel.java");
+        String viewModel = read("java/com/nexachat/feature/people/viewmodel/PeopleViewModel.java");
         assertFalse(viewModel.contains("core.network.dto"));
         assertTrue(viewModel.contains("people_done_request"));
         assertTrue(viewModel.contains("LoadFailure.STALE"));
 
-        String repository = read("java/com/nexachat/feature/people/FriendsRepository.java");
+        String repository = read("java/com/nexachat/feature/people/repository/FriendsRepository.java");
         assertTrue(repository.contains("SessionBoundRequest"));
         assertTrue(repository.contains("operations.track"));
         assertTrue(repository.contains("isSessionCurrent"));
-        assertTrue(read("java/com/nexachat/feature/people/FriendsApi.java").contains("@Tag"));
+        assertTrue(read("java/com/nexachat/feature/people/api/FriendsApi.java").contains("@Tag"));
 
         String adapter = read("java/com/nexachat/feature/people/adapter/PeopleAdapter.java");
         assertTrue(adapter.contains("people_view_profile"));
@@ -147,13 +145,13 @@ public final class PeopleLayoutContractTest {
 
     @Test
     public void contactDetailOffersFriendRequestAndScrollsAboveIme() throws Exception {
-        String binder = read("java/com/nexachat/feature/contacts/ContactDetailBinder.java");
+        String binder = read("java/com/nexachat/feature/contacts/ui/ContactDetailBinder.java");
         assertTrue(binder.contains("R.string.people_action_request"));
         assertTrue(binder.contains("viewModel.requestSelectedFriend()"));
         assertTrue(binder.contains("FormDialogs.resizeAboveIme(dialog)"));
         assertTrue(binder.contains("FormDialogs.fitScrollableContent(dialog, scroll)"));
         assertTrue(binder.contains("FormDialogs.dialogContext(fragment.requireContext())"));
-        String viewModel = read("java/com/nexachat/feature/contacts/ContactsViewModel.java");
+        String viewModel = read("java/com/nexachat/feature/contacts/viewmodel/ContactsViewModel.java");
         assertTrue(viewModel.contains("requestSelectedFriend()"));
         assertTrue(viewModel.contains("FriendsRepository.Action.REQUEST"));
     }
@@ -194,7 +192,7 @@ public final class PeopleLayoutContractTest {
         findById(menu, "action_people_info");
         findById(menu, "action_people_qr");
 
-        String fragment = read("java/com/nexachat/feature/people/PeopleFragment.java");
+        String fragment = read("java/com/nexachat/feature/people/ui/PeopleFragment.java");
         for (String required : new String[] {
                 "inflateMenu(R.menu.menu_people)", "showInfoDialog()", "openQrScanner()",
                 "QrFriendSheetFragment.newInstance(null, null, true)",

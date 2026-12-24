@@ -1,25 +1,23 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.notification.FcmGateway;
-import com.nexachat.retention.RetentionJobRunner;
-import com.nexachat.retention.RetentionProperties;
-import com.nexachat.user.User;
+import com.nexachat.notification.service.FcmGateway;
+import com.nexachat.retention.service.RetentionJobRunner;
+import com.nexachat.retention.config.RetentionProperties;
+import com.nexachat.user.entity.User;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,7 +30,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminNotificationService;
+import com.nexachat.admin.service.AdminRetentionService;
+import com.nexachat.admin.service.AdminUserDataService;
 /** Unit validation/audit contract for P3.10 admin ops services. */
 class AdminOpsServicesTest {
 

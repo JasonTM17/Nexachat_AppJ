@@ -1,10 +1,8 @@
 package com.nexachat.poll.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.util.List;
 import java.util.UUID;
-
 /**
  * One option of a poll. {@code voterIds} is present only for a non-anonymous
  * poll; on an anonymous poll it is {@code null} and therefore omitted from the

@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** {@code POST /api/v1/users/me/email/verify} success body. */
 public final class VerifyRecoveryEmailResponse {
     @Nullable private final String email;

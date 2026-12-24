@@ -2,7 +2,6 @@ package com.nexachat.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -10,9 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Pins the render profile's fallback for the admin console browser origin.
  *
@@ -29,7 +26,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * assertion fails if the default line disappears or drifts from the site
  * origin.
  */
-class RenderAdminOriginDefaultTest {
+public class RenderAdminOriginDefaultTest {
 
     /** {@code nexachat.admin.allowed-origins} including its same-site fallback. */
     private static final String EXPECTED_ALLOWED_ORIGINS =
@@ -41,7 +38,7 @@ class RenderAdminOriginDefaultTest {
             Pattern.compile("^allowed-origins\\s*:(?:\\s+(.*))?$");
 
     @Test
-    void renderProfileDefaultsAdminBrowserOriginToTheSiteOrigin() throws IOException {
+    public void renderProfileDefaultsAdminBrowserOriginToTheSiteOrigin() throws IOException {
         assertThat(adminAllowedOriginsValues(renderProfileYaml()))
                 .as("nexachat.admin.allowed-origins values in application-render.yml")
                 .containsExactly(EXPECTED_ALLOWED_ORIGINS);

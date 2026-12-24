@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.GlobalExceptionHandler;
 import com.nexachat.testutil.PostgresTestDatabase;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -18,7 +18,6 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -26,13 +25,13 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.admin.controller.SafetySignalController;
+import com.nexachat.admin.repository.SafetySignalRepository;
 /**
  * ADMIN-only paged reference-only message safety signals: visibility mirrors
  * the alert preview (seven days, current edit, live plaintext/non-E2EE/no

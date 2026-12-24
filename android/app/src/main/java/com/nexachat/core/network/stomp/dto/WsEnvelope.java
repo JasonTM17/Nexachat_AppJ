@@ -3,7 +3,6 @@ package com.nexachat.core.network.stomp.dto;
 import androidx.annotation.Nullable;
 import java.util.Map;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class WsEnvelope {
     @Nullable private final String eventType;

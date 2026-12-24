@@ -23,7 +23,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import kotlinx.coroutines.ExperimentalCoroutinesApi;
-
 /**
  * Session token persistence. Preferences store Base64 of {@code IV || AES-GCM
  * ciphertext} for both opaque tokens; only the expiry timestamp remains plain.

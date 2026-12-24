@@ -4,7 +4,6 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.zip.CRC32;
-
 /** A complete 16x16 RGBA image with no metadata. */
 public final class FeedImageFixtures {
     private FeedImageFixtures() {}

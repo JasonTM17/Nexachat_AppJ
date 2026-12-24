@@ -4,14 +4,12 @@ import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class GroupInfoIT extends FeatureItSupport {
+public class GroupInfoIT extends FeatureItSupport {
     @Test
-    void descriptionRequiresAdminAndSettingsAndStarsArePersonal() throws Exception {
+    public void descriptionRequiresAdminAndSettingsAndStarsArePersonal() throws Exception {
         Actor owner = newUser("Owner"), other = newUser("Other"), member = newUser("Member");
         UUID group = createGroup(owner, "First group", member, other);
         String path = "/api/v1/conversations/" + group + "/group-info";
@@ -45,7 +43,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void roomRejectsOverCapacityAndDoesNotDeliverAcrossBlocks() throws Exception {
+    public void roomRejectsOverCapacityAndDoesNotDeliverAcrossBlocks() throws Exception {
         Actor host = newUser("Host"), guest = newUser("Guest"), late = newUser("Late");
         Actor a = newUser("A"), b = newUser("B"), c = newUser("C"), d = newUser("D");
         UUID room = createGroup(host, "Room", guest, a, b, c, d, late);
@@ -75,7 +73,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void groupInfoRejectsDirectConversationsAsNotAGroupButKeepsNonMembersForbidden() throws Exception {
+    public void groupInfoRejectsDirectConversationsAsNotAGroupButKeepsNonMembersForbidden() throws Exception {
         Actor a = newUser("A"), b = newUser("B"), outsider = newUser("Outsider");
         UUID direct = openDirect(a, b);
         String directPath = "/api/v1/conversations/" + direct + "/group-info";
@@ -102,7 +100,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void mediaCountMatchesArchiveMediaSemantics() throws Exception {
+    public void mediaCountMatchesArchiveMediaSemantics() throws Exception {
         Actor owner = newUser("Owner"), member = newUser("Member");
         UUID group = createGroup(owner, "Media group", member);
         UUID image = seedAttachmentMessage(group, owner.id(), "IMAGE", "image/png", "photo.png");
@@ -125,7 +123,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void pollFiltersDeadAndBlockedSendersBeforeTheSignalLimit() throws Exception {
+    public void pollFiltersDeadAndBlockedSendersBeforeTheSignalLimit() throws Exception {
         Actor owner = newUser("Owner"), peer = newUser("Peer"), spammer = newUser("Spammer"),
                 blockedSender = newUser("Blocked");
         UUID group = createGroup(owner, "Signal filter", peer, spammer, blockedSender);
@@ -193,7 +191,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void groupInfoCallStateTracksAudioVideoLeaveAndExpiry() throws Exception {
+    public void groupInfoCallStateTracksAudioVideoLeaveAndExpiry() throws Exception {
         Actor owner = newUser("Owner"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Call flags", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -241,7 +239,7 @@ class GroupInfoIT extends FeatureItSupport {
     }
 
     @Test
-    void roomSessionsArePrivateScopedAndRevokedOnRemovalOrExpiry() throws Exception {
+    public void roomSessionsArePrivateScopedAndRevokedOnRemovalOrExpiry() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Guest"), other = newUser("Visitor");
         UUID group = createGroup(owner, "Video", peer, other);
         String root = "/api/v1/conversations/" + group + "/group-call/";

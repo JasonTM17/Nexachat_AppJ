@@ -2,16 +2,15 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.LlmClient;
-import com.nexachat.summary.llm.LlmProperties;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -19,12 +18,25 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class RagOptOutTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagOptOutTest {
 
     private final InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
     private final RagProperties properties = new RagProperties();
@@ -40,7 +52,7 @@ class RagOptOutTest {
     private UUID optedOutSender;
 
     @AfterEach
-    void closeResources() {
+    public void closeResources() {
         if (client != null) {
             client.close();
         }
@@ -50,7 +62,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void retrievalExcludesMessagesFromAnOptedOutAuthor() {
+    public void retrievalExcludesMessagesFromAnOptedOutAuthor() {
         UUID safeSender = UUID.randomUUID();
         optedOutSender = UUID.randomUUID();
         RagMessage safe = message(safeSender, 1, "We discussed the release notes.");
@@ -69,7 +81,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void embeddingBatchDropsMessagesOptedOutAfterSelection() {
+    public void embeddingBatchDropsMessagesOptedOutAfterSelection() {
         optedOutSender = UUID.randomUUID();
         RagMessage message = message(optedOutSender, 1, "The other secret is alpha-bravo.");
         index.add(message);
@@ -85,7 +97,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void cacheCitationsFromAnOptedOutAuthorAreNotReplayable() {
+    public void cacheCitationsFromAnOptedOutAuthorAreNotReplayable() {
         optedOutSender = UUID.randomUUID();
         RagMessage message = message(optedOutSender, 1, "The budget is 1,200 dollars.");
         index.add(message);
@@ -99,7 +111,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void llmContextRechecksOptOutImmediatelyBeforeThePromptIsBuilt() throws Exception {
+    public void llmContextRechecksOptOutImmediatelyBeforeThePromptIsBuilt() throws Exception {
         startServer("{\"answer\":\"Safe answer.\",\"citations\":[2]}");
         UUID safeSender = UUID.randomUUID();
         optedOutSender = UUID.randomUUID();
@@ -129,7 +141,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void noExternalCallIsMadeWhenEveryContextMessageIsOptedOut() throws Exception {
+    public void noExternalCallIsMadeWhenEveryContextMessageIsOptedOut() throws Exception {
         startServer("{\"answer\":\"Unused.\",\"citations\":[1]}");
         optedOutSender = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
@@ -147,7 +159,7 @@ class RagOptOutTest {
     }
 
     @Test
-    void revokedConsentAtPromptBuildSkipsTheExternalCall() throws Exception {
+    public void revokedConsentAtPromptBuildSkipsTheExternalCall() throws Exception {
         startServer("{\"answer\":\"Unused.\",\"citations\":[1]}");
         UUID messageId = UUID.randomUUID();
         RagContextItem item = new RagContextItem(1, List.of(messageId), 1, "U1",

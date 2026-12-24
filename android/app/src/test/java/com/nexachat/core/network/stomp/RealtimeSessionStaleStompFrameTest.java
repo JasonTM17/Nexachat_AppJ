@@ -6,10 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.AppForegroundState;
-import com.nexachat.core.network.NetworkMonitor;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.AppForegroundState;
+import com.nexachat.core.network.client.NetworkMonitor;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import com.squareup.moshi.Moshi;
@@ -29,7 +28,6 @@ import okhttp3.WebSocketListener;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 /** Stale sockets must not reach {@link RealtimeSession} dispatch via {@link StompClient#getFrames()}. */
 public final class RealtimeSessionStaleStompFrameTest {
 

@@ -1,5 +1,7 @@
 package com.nexachat.feature.contacts;
 
+
+import com.nexachat.feature.contacts.viewmodel.ContactDirectoryViewModel;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -7,9 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import com.nexachat.core.common.Result;
-import com.nexachat.data.ContactsRepository;
-import com.nexachat.data.Contact;
-import com.nexachat.data.ContactDirectory;
+import com.nexachat.data.repository.ContactsRepository;
+import com.nexachat.data.support.Contact;
+import com.nexachat.data.support.ContactDirectory;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;

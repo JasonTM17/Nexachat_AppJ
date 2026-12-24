@@ -11,7 +11,6 @@ import androidx.annotation.Nullable;
 import androidx.core.widget.NestedScrollView;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
-
 /**
  * Full-surface error placeholder with an optional retry action. Scrolls when the viewport is
  * too short (landscape, large fonts) so the Retry button stays reachable.

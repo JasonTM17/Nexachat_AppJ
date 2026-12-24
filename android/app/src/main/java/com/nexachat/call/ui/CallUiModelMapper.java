@@ -1,13 +1,12 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallEndReason;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.CallStatusDisplay;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.State;
-
 /** Maps the manager snapshot into localized view resources and control visibility. */
 public final class CallUiModelMapper {
     private CallUiModelMapper() { }

@@ -5,21 +5,20 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.dto.LoginRequest;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
+import com.nexachat.data.repository.AuthRepository;
 public final class AuthRepositoryLoginRequestTest {
 
     private static AuthRepository repository() {
         return new AuthRepository(
-                mock(com.nexachat.core.network.AuthApi.class),
+                mock(com.nexachat.core.network.api.AuthApi.class),
                 mock(TokenStore.class),
-                mock(com.nexachat.core.network.SessionEvents.class),
+                mock(com.nexachat.core.network.client.SessionEvents.class),
                 mock(TokenRefresher.class),
                 mock(DeviceTokenRegistrationManager.class));
     }

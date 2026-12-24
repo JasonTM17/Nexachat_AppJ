@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,7 +14,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 /**
  * Source contract for the bounded composer preview: the layout must not rely on drawable-driven
  * {@code adjustViewBounds}/{@code maxHeight} sizing, Glide must be pinned to the policy target,
@@ -45,7 +43,7 @@ public final class ComposePreviewWiringContractTest {
 
     @Test
     public void fragmentBoundsGlideToPolicyTargetAndKeepsPreviewAffordances() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/feed/PostComposeFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/PostComposeFragment.java");
 
         assertTrue(source.contains("ComposePreviewSizing.maxPreviewHeightPx("));
         assertTrue(source.contains("ComposePreviewSizing.forImage(width, maxHeight, previewSource)"));
@@ -127,7 +125,7 @@ public final class ComposePreviewWiringContractTest {
         assertEquals("parent", flow.getAttributeNS(NS_APP, "layout_constraintTop_toTopOf"));
         assertEquals("no", flow.getAttributeNS(NS_ANDROID, "importantForAccessibility"));
 
-        String compose = read("src/main/java/com/nexachat/feature/feed/PostComposeFragment.java");
+        String compose = read("src/main/java/com/nexachat/feature/feed/ui/PostComposeFragment.java");
         assertTrue(compose.contains("binding.composeAddImage.setOnClickListener("));
         assertTrue(compose.contains("binding.composeAddVideo.setOnClickListener("));
         assertTrue(compose.contains("binding.composeAddCamera.setOnClickListener("));
@@ -140,7 +138,7 @@ public final class ComposePreviewWiringContractTest {
         // Glide's DownsampleStrategy cannot be class-loaded in JVM unit tests (Android stubs in
         // its static initializer), so the wiring is pinned here while decodeScale math is
         // covered by ComposePreviewSizingTest.
-        String policy = read("src/main/java/com/nexachat/feature/feed/ComposePreviewSizing.java");
+        String policy = read("src/main/java/com/nexachat/feature/feed/model/ComposePreviewSizing.java");
         assertTrue(policy.contains("private static final class BoundedDownsample extends DownsampleStrategy"));
         assertTrue(policy.contains("return decodeScale(sourceWidth, sourceHeight, requestedWidth, requestedHeight);"));
         assertTrue(policy.contains("return SampleSizeRounding.QUALITY;"));
@@ -150,7 +148,7 @@ public final class ComposePreviewWiringContractTest {
 
     @Test
     public void sourceDimensionsAreReadOffMainThreadWithoutPixelDecode() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/feed/PostComposeFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/PostComposeFragment.java");
         assertTrue(fragment.contains("Single.fromCallable("));
         assertTrue(fragment.contains(".subscribeOn(Schedulers.io())"));
         assertTrue(fragment.contains(".observeOn(AndroidSchedulers.mainThread())"));
@@ -161,7 +159,7 @@ public final class ComposePreviewWiringContractTest {
         assertTrue("view teardown must cancel any in-flight header read",
                 fragment.substring(destroyStart).contains("cancelPreviewWork();"));
 
-        String reader = read("src/main/java/com/nexachat/feature/feed/ComposePreviewImageSource.java");
+        String reader = read("src/main/java/com/nexachat/feature/feed/repository/ComposePreviewImageSource.java");
         assertTrue(reader.contains("bounds.inJustDecodeBounds = true;"));
         assertTrue(reader.contains("BitmapFactory.decodeStream(stream, null, bounds);"));
         assertTrue(reader.contains("new ExifInterface(stream)"));

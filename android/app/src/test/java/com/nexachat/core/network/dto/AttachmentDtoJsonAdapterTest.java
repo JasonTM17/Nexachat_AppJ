@@ -3,12 +3,10 @@ package com.nexachat.core.network.dto;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
 public final class AttachmentDtoJsonAdapterTest {
 
     @Test

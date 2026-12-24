@@ -3,25 +3,25 @@ package com.nexachat.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-
 import java.lang.reflect.RecordComponent;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskProvenance;
 /**
  * Contract pin for {@link AskResponse#contextOmitted()}: the flag is a neutral
  * caller-facing boolean — not-found responses can carry {@code true}, the
  * compatibility constructor keeps it {@code false}, and the flag never
  * identifies which member opted out of AI processing.
  */
-class AskResponseContextOmittedContractTest {
+public class AskResponseContextOmittedContractTest {
 
     @Test
-    void notFoundCanCarryContextOmittedTrue() {
+    public void notFoundCanCarryContextOmittedTrue() {
         AskResponse response = AskResponse.notFound(true);
 
         assertThat(response.contextOmitted()).isTrue();
@@ -30,7 +30,7 @@ class AskResponseContextOmittedContractTest {
     }
 
     @Test
-    void compatibilityConstructorKeepsContextOmittedFalse() {
+    public void compatibilityConstructorKeepsContextOmittedFalse() {
         AskResponse response = new AskResponse("answer", List.of(), AskMode.EXTRACTIVE,
                 new AskResponse.Usage(0, 0, false));
 
@@ -38,7 +38,7 @@ class AskResponseContextOmittedContractTest {
     }
 
     @Test
-    void flagDoesNotIdentifyAMember() throws Exception {
+    public void flagDoesNotIdentifyAMember() throws Exception {
         RecordComponent[] components = AskResponse.class.getRecordComponents();
         assertThat(components).isNotNull();
         Set<String> names = java.util.Arrays.stream(components)
@@ -71,7 +71,7 @@ class AskResponseContextOmittedContractTest {
     }
 
     @Test
-    void guidanceFieldsAreAdditiveAndPreservedAcrossMetadataUpdates() {
+    public void guidanceFieldsAreAdditiveAndPreservedAcrossMetadataUpdates() {
         AskResponse base = AskResponse.notFound(true);
         AskResponse guided = base.withGuidance(
                 List.of("one", "two", "three", "four"), "Thử nêu tên người gửi hoặc sự kiện.");

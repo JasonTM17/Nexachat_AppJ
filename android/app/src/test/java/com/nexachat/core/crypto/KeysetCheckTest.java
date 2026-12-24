@@ -6,7 +6,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.crypto.KeysetCheck.Device;
 import com.nexachat.core.crypto.KeysetCheck.InvalidKeysetException;
 import com.nexachat.core.crypto.KeysetCheck.ParsedPayload;
@@ -18,7 +17,6 @@ import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
 import org.junit.Test;
-
 /** Canonical layout, ordering, rejection and QR round-trip rules for the NC1 keyset code. */
 public final class KeysetCheckTest {
 

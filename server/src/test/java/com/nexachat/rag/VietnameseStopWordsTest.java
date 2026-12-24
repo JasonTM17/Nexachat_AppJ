@@ -2,21 +2,20 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.engine.LanguageDetector;
-import com.nexachat.summary.engine.StopWords;
-import com.nexachat.summary.engine.SummaryMessage;
-import com.nexachat.summary.engine.SummaryWindow;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.LanguageCheck;
-import com.nexachat.summary.llm.LlmClient;
-import com.nexachat.summary.llm.LlmFallbackProperties;
-import com.nexachat.summary.llm.LlmProperties;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.engine.support.LanguageDetector;
+import com.nexachat.summary.engine.support.StopWords;
+import com.nexachat.summary.engine.model.SummaryMessage;
+import com.nexachat.summary.engine.model.SummaryWindow;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.LanguageCheck;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.config.LlmFallbackProperties;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
@@ -24,16 +23,23 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class VietnameseStopWordsTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.support.RagQuestionTerms;
+import com.nexachat.rag.support.RagStats;
+public class VietnameseStopWordsTest {
 
     @Test
-    void accentedVietnameseContentWordsAreNotFoldedIntoStopwords() {
+    public void accentedVietnameseContentWordsAreNotFoldedIntoStopwords() {
         List<String> viContent = List.of("số", "ăn", "tổ", "mẹ", "bàn", "tư", "mai", "đá", "tài");
         for (String word : viContent) {
             List<String> terms = RagQuestionTerms.contentTerms(word, SummaryLanguage.VI);
@@ -41,13 +47,13 @@ class VietnameseStopWordsTest {
                     .as("Vietnamese content word '%s' must survive stopword filtering", word)
                     .isNotEmpty();
         }
-        assertThat(StopWords.contains("của", "cua", com.nexachat.summary.engine.SummaryLanguage.VI)).isTrue();
-        assertThat(StopWords.contains("số", "so", com.nexachat.summary.engine.SummaryLanguage.VI)).isFalse();
-        assertThat(StopWords.contains("ăn", "an", com.nexachat.summary.engine.SummaryLanguage.VI)).isFalse();
+        assertThat(StopWords.contains("của", "cua", com.nexachat.summary.engine.model.SummaryLanguage.VI)).isTrue();
+        assertThat(StopWords.contains("số", "so", com.nexachat.summary.engine.model.SummaryLanguage.VI)).isFalse();
+        assertThat(StopWords.contains("ăn", "an", com.nexachat.summary.engine.model.SummaryLanguage.VI)).isFalse();
     }
 
     @Test
-    void englishModeDoesNotApplyVietnameseStopwordsToEnglishContentWords() {
+    public void englishModeDoesNotApplyVietnameseStopwordsToEnglishContentWords() {
         for (String enWord : List.of("ban", "rat", "den", "hay")) {
             assertThat(RagQuestionTerms.contentTerms(enWord, SummaryLanguage.EN))
                     .as("English word '%s' must not be dropped as a Vietnamese stopword", enWord)
@@ -56,20 +62,20 @@ class VietnameseStopWordsTest {
     }
 
     @Test
-    void unaccentedVietnameseAndLocaleHintAreDetectedAccurately() {
+    public void unaccentedVietnameseAndLocaleHintAreDetectedAccurately() {
         var window = new SummaryWindow(List.of(
                 new SummaryMessage("m1", 1, "u1", "An", "Mai an gi o room A302?")));
         assertThat(LanguageDetector.detect(window))
-                .isEqualTo(com.nexachat.summary.engine.SummaryLanguage.VI);
+                .isEqualTo(com.nexachat.summary.engine.model.SummaryLanguage.VI);
 
         var neutral = new SummaryWindow(List.of(
                 new SummaryMessage("m2", 1, "u1", "An", "Project Alpha status")));
         assertThat(LanguageDetector.detect(neutral, Locale.forLanguageTag("vi-VN")))
-                .isEqualTo(com.nexachat.summary.engine.SummaryLanguage.VI);
+                .isEqualTo(com.nexachat.summary.engine.model.SummaryLanguage.VI);
     }
 
     @Test
-    void shortNumericAndCodeAnswersPassLanguageCheckAndNeverTripBreakerOnMismatch() throws Exception {
+    public void shortNumericAndCodeAnswersPassLanguageCheckAndNeverTripBreakerOnMismatch() throws Exception {
         assertThat(LanguageCheck.matches("14:30", SummaryLanguage.VI)).isTrue();
         assertThat(LanguageCheck.matches("Room A302", SummaryLanguage.VI)).isTrue();
         assertThat(LanguageCheck.matches("Alice", SummaryLanguage.VI)).isTrue();
@@ -124,7 +130,7 @@ class VietnameseStopWordsTest {
     }
 
     @Test
-    void primaryFailureStillCountsWhenFallbackReturnsLanguageMismatch() throws Exception {
+    public void primaryFailureStillCountsWhenFallbackReturnsLanguageMismatch() throws Exception {
         try (FakeOpenAiServer primary = new FakeOpenAiServer();
              FakeOpenAiServer fallback = new FakeOpenAiServer()) {
             primary.handle((exchange, body, auth) -> FakeOpenAiServer.respond(exchange, 500, "down"));

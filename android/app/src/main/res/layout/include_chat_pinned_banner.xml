@@ -53,7 +53,7 @@
                 android:textAppearance="?attr/textAppearanceLabelSmall"
                 android:textColor="?attr/colorPrimary" />
 
-            <com.nexachat.feature.chat.PinnedPreviewScrollView
+            <com.nexachat.feature.chat.ui.PinnedPreviewScrollView
                 android:id="@+id/pinnedViewport"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -70,7 +70,7 @@
                     android:importantForAccessibility="no"
                     android:textAppearance="?attr/textAppearanceBodyMedium"
                     android:textColor="?attr/colorOnSecondaryContainer" />
-            </com.nexachat.feature.chat.PinnedPreviewScrollView>
+            </com.nexachat.feature.chat.ui.PinnedPreviewScrollView>
         </LinearLayout>
 
         <TextView

@@ -1,16 +1,16 @@
 package com.nexachat.attachment;
 
-import com.nexachat.activity.ActivityService;
+import com.nexachat.activity.service.ActivityService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationService;
-import com.nexachat.message.MessageService;
-import com.nexachat.notes.NotesController;
-import com.nexachat.notes.NotesImageVariantService;
-import com.nexachat.notes.NotesModels;
-import com.nexachat.notes.NotesRepository;
-import com.nexachat.notes.NotesService;
+import com.nexachat.conversation.service.ConversationService;
+import com.nexachat.message.service.MessageService;
+import com.nexachat.notes.controller.NotesController;
+import com.nexachat.notes.service.NotesImageVariantService;
+import com.nexachat.notes.dto.NotesModels;
+import com.nexachat.notes.repository.NotesRepository;
+import com.nexachat.notes.service.NotesService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,13 +19,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,7 +31,8 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.UploadAdmission;
 /**
  * B2 bug 1 regression: {@code POST /api/v1/notes/me/image} must hold exactly
  * one {@link UploadAdmission} permit from controller through service, not two.
@@ -41,7 +40,7 @@ import static org.mockito.Mockito.when;
  * of a two-permit gate for one upload.
  */
 @ExtendWith(MockitoExtension.class)
-class NotesUploadAdmissionTest {
+public class NotesUploadAdmissionTest {
 
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A"
             + "0000000D4948445200000010000000100806000000");
@@ -60,7 +59,7 @@ class NotesUploadAdmissionTest {
     private NotesController controller;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         admission = new UploadAdmission(2, 250);
         @SuppressWarnings("unchecked")
         ObjectProvider<UploadAdmission> admissionProvider = mock(ObjectProvider.class);
@@ -78,7 +77,7 @@ class NotesUploadAdmissionTest {
     }
 
     @Test
-    void attachImageConsumesExactlyOnePermitThroughControllerAndService() {
+    public void attachImageConsumesExactlyOnePermitThroughControllerAndService() {
         NotesModels.Note active = new NotesModels.Note(
                 UUID.randomUUID(), viewerId, "Minh", null, "Hello",
                 Instant.now().plusSeconds(3600), NotesModels.Audience.FRIENDS,
@@ -105,7 +104,7 @@ class NotesUploadAdmissionTest {
     }
 
     @Test
-    void failedAttachImageReleasesTheSinglePermit() {
+    public void failedAttachImageReleasesTheSinglePermit() {
         when(storage.store(eq("notes"), any(), eq("image/png"), any(byte[].class)))
                 .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "storage down"));
 

@@ -2,17 +2,17 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageService;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.user.UserSettingsService;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.user.service.UserSettingsService;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import jakarta.servlet.http.HttpServletResponseWrapper;
@@ -39,7 +39,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -62,7 +61,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -73,14 +71,25 @@ import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskExecution;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.AskResponseWriter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.support.AskHistoryReceiptCodec;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagHashes;
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AskApiIT {
+public class AskApiIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -129,7 +138,7 @@ class AskApiIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = createUser("Ask caller");
         peer = createUser("Ask peer");
         outsider = createUser("Ask outsider");
@@ -140,7 +149,7 @@ class AskApiIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -150,14 +159,14 @@ class AskApiIT {
     }
 
     @Test
-    void nonMemberIsRejectedWithUniformNotFound() throws Exception {
+    public void nonMemberIsRejectedWithUniformNotFound() throws Exception {
         postAsk(outsider, "{\"question\":\"What did we decide?\"}")
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test
-    void unknownConversationIsRejected() throws Exception {
+    public void unknownConversationIsRejected() throws Exception {
         String token = jwtService.generateAccessToken(caller);
         mockMvc.perform(post("/api/v1/conversations/" + UUID.randomUUID() + "/ask")
                         .header("Authorization", "Bearer " + token)
@@ -168,7 +177,7 @@ class AskApiIT {
     }
 
     @Test
-    void invalidQuestionsAreRejected() throws Exception {
+    public void invalidQuestionsAreRejected() throws Exception {
         postAsk(caller, "{\"question\":\"\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
@@ -178,7 +187,7 @@ class AskApiIT {
     }
 
     @Test
-    void lookupQuestionReturnsAnExtractiveAnswerWithCitations() throws Exception {
+    public void lookupQuestionReturnsAnExtractiveAnswerWithCitations() throws Exception {
         TestMessage fact = addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         addMessage(caller.getId(), "We agreed to ship the release on Friday.");
 
@@ -199,7 +208,7 @@ class AskApiIT {
     }
 
     @Test
-    void englishOpeningLocationNeedsEvidenceForThatAction() throws Exception {
+    public void englishOpeningLocationNeedsEvidenceForThatAction() throws Exception {
         addMessage(peer.getId(), "The pastry stall oven is by the south entrance.");
         String request = objectMapper.writeValueAsString(
                 new AskRequest("Where should the pastry stall open?", SummaryLanguage.EN));
@@ -222,7 +231,7 @@ class AskApiIT {
 
     @ParameterizedTest
     @EnumSource(ResponseMutation.class)
-    void sourceMutationAfterExecutionSuppressesSerializedAnswer(ResponseMutation mutation) throws Exception {
+    public void sourceMutationAfterExecutionSuppressesSerializedAnswer(ResponseMutation mutation) throws Exception {
         addMessage(caller.getId(), "The server migration is scheduled for March 14 at 02:00.");
         TestMessage uncited = addMessage(peer.getId(), "Lunch for the workshop is in the west room.");
         Instant expiry = Instant.now().plusSeconds(300).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
@@ -262,7 +271,7 @@ class AskApiIT {
     }
 
     @Test
-    void unchangedExecutionStillSerializesItsAnswer() throws Exception {
+    public void unchangedExecutionStillSerializesItsAnswer() throws Exception {
         addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         AskExecution execution = askService.askForResponse(conversationId, caller.getId(),
                 new AskRequest("When is the server migration scheduled?", null));
@@ -274,7 +283,7 @@ class AskApiIT {
     }
 
     @Test
-    void expiryCrossingJsonSerializationSuppressesCandidateBytes() throws Exception {
+    public void expiryCrossingJsonSerializationSuppressesCandidateBytes() throws Exception {
         TestMessage fact = addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         Instant expiry = Instant.now().plusSeconds(300).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         jdbcTemplate.update("UPDATE messages SET expires_at = ? WHERE id = ?",
@@ -299,7 +308,7 @@ class AskApiIT {
     private enum ResponseMutation { EDIT, RECALL, OPT_OUT, EXPIRY, E2EE }
 
     @Test
-    void theSameQuestionIsReplayedFromTheCache() throws Exception {
+    public void theSameQuestionIsReplayedFromTheCache() throws Exception {
         grantAiConsent(caller);
         addMessage(peer.getId(), "The budget was approved at 1,200 dollars.");
 
@@ -315,7 +324,7 @@ class AskApiIT {
     }
 
     @Test
-    void replyWithdrawingARecordedLocationInvalidatesCacheAndOnlyLaterConfirmationMayAnswer() throws Exception {
+    public void replyWithdrawingARecordedLocationInvalidatesCacheAndOnlyLaterConfirmationMayAnswer() throws Exception {
         grantAiConsent(caller);
         String place = "Túi cờ số bảy ở hộc dưới bàn trực.";
         String question = """
@@ -355,7 +364,7 @@ class AskApiIT {
     @ValueSource(strings = {"ask-grounding-v2:", "ask-grounding-v3:", "ask-grounding-v5:", "ask-grounding-v6:",
             "ask-grounding-v7:", "ask-grounding-v8:", "ask-grounding-v9:", "ask-grounding-v10:", "ask-grounding-v11:",
             "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:", "ask-grounding-v16:", "ask-grounding-v17:"})
-    void olderPolicyCacheCannotReplayOneSideOfAConflictingCount(String policy) throws Exception {
+    public void olderPolicyCacheCannotReplayOneSideOfAConflictingCount(String policy) throws Exception {
         grantAiConsent(caller);
         String firstClaim = "The Juniper hall can seat 48 people.";
         TestMessage first = addMessage(peer.getId(), firstClaim);
@@ -393,7 +402,7 @@ class AskApiIT {
     }
 
     @Test
-    void conditionalVenueDoesNotOverrideALaterConfirmedVenue() throws Exception {
+    public void conditionalVenueDoesNotOverrideALaterConfirmedVenue() throws Exception {
         grantAiConsent(caller);
         addMessage(peer.getId(), "The rehearsal is in the north studio if the manager approves.");
         String request = objectMapper.writeValueAsString(new AskRequest("Where is the rehearsal?", SummaryLanguage.EN));
@@ -421,7 +430,7 @@ class AskApiIT {
             "VI | Điểm nhận áo mưa ở đâu? | Bảng thông tin cho điểm nhận áo mưa đã được chuyển đi."
                     + " | Điểm nhận áo mưa chuyển sang Nhà văn hóa Hoa Sen. | Nhà văn hóa Hoa Sen"
     })
-    void directLocationCitesAConfirmedPlaceForTheRequestedSubject(
+    public void directLocationCitesAConfirmedPlaceForTheRequestedSubject(
             SummaryLanguage language, String question, String unrelated, String confirmed, String expected) throws Exception {
         grantAiConsent(caller);
         String request = objectMapper.writeValueAsString(new AskRequest(question, language));
@@ -444,7 +453,7 @@ class AskApiIT {
     }
 
     @Test
-    void politeLocationBypassesAnOldCacheEntryAndCachesOnlyTheBoundLocation() throws Exception {
+    public void politeLocationBypassesAnOldCacheEntryAndCachesOnlyTheBoundLocation() throws Exception {
         grantAiConsent(caller);
         String question = "Where, by any chance, is the Alder print room?";
         String signLocation = "The sign for the Alder print room is beside the loading lift.";
@@ -475,7 +484,7 @@ class AskApiIT {
     }
 
     @Test
-    void questionsWithNoSupportingStatementDoNotAnswerOrPublishCitations() throws Exception {
+    public void questionsWithNoSupportingStatementDoNotAnswerOrPublishCitations() throws Exception {
         grantAiConsent(caller);
         String question = "What is the lighthouse gate code?";
         addMessage(peer.getId(), question);
@@ -499,7 +508,7 @@ class AskApiIT {
     }
 
     @Test
-    void clockLookupUsesTheConfirmedTimeOfTheRequestedEvent() throws Exception {
+    public void clockLookupUsesTheConfirmedTimeOfTheRequestedEvent() throws Exception {
         grantAiConsent(caller);
         String question = "What time does the Maple workshop start?";
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
@@ -523,7 +532,7 @@ class AskApiIT {
     }
 
     @Test
-    void capacityLookupUsesTheConfirmedVenueAndPeopleUnit() throws Exception {
+    public void capacityLookupUsesTheConfirmedVenueAndPeopleUnit() throws Exception {
         grantAiConsent(caller);
         String question = "Sảnh Muồng chứa được bao nhiêu người?";
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.VI));
@@ -547,7 +556,7 @@ class AskApiIT {
     }
 
     @Test
-    void currentCapacityUsesAContemporarySourceWithASpokenCount() throws Exception {
+    public void currentCapacityUsesAContemporarySourceWithASpokenCount() throws Exception {
         grantAiConsent(caller);
         String question = "How many people can the Cedar Annex hold now?";
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
@@ -575,7 +584,7 @@ class AskApiIT {
             EN | What is the warranty term for the Rowan seal press? | The Rowan seal press Pro warranty is 20 months. | The Rowan seal press warranty is 12 months. | 12 months
             VI | Ai phụ trách đóng gói ở kho Lựu? | Đóng gói ở kho Mận đã giao cho Trúc Lan. | Đóng gói ở kho Lựu đã giao cho Phương Thảo. | Phương Thảo
             """)
-    void closedRelationUsesTheExactSubjectAndItsAssertion(
+    public void closedRelationUsesTheExactSubjectAndItsAssertion(
             SummaryLanguage language, String question, String wrong, String right, String expected) throws Exception {
         grantAiConsent(caller);
         String request = objectMapper.writeValueAsString(new AskRequest(question, language));
@@ -598,7 +607,7 @@ class AskApiIT {
     }
 
     @Test
-    void numberedLocationLookupBindsFloorAndRoomBeforeCiting() throws Exception {
+    public void numberedLocationLookupBindsFloorAndRoomBeforeCiting() throws Exception {
         grantAiConsent(caller);
         String question = "Máy đo ẩm ở phòng 17 tầng 4 đặt ở đâu?";
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.VI));
@@ -621,7 +630,7 @@ class AskApiIT {
     }
 
     @Test
-    void namedAskRechecksTheCurrentSpeakerBeforePublishingAReply() throws Exception {
+    public void namedAskRechecksTheCurrentSpeakerBeforePublishingAReply() throws Exception {
         grantAiConsent(caller);
         TestMessage fact = addMessage(peer.getId(), "The lighthouse gate code is 3842.");
         var original = new AskRequest("According to Ask peer, what is the lighthouse gate code?", SummaryLanguage.EN);
@@ -648,7 +657,7 @@ class AskApiIT {
     }
 
     @Test
-    void namedAskResolvesOnlyAdmittedNonOptedOutSenders() throws Exception {
+    public void namedAskResolvesOnlyAdmittedNonOptedOutSenders() throws Exception {
         jdbcTemplate.update("UPDATE users SET display_name = ? WHERE id = ?", "Uyên", peer.getId());
         jdbcTemplate.update("UPDATE users SET display_name = ? WHERE id = ?", "Uye\u0302n", outsider.getId());
         addMember(outsider.getId());
@@ -671,14 +680,14 @@ class AskApiIT {
     }
 
     @Test
-    void memberWithoutConsentCannotReplayAnotherMembersCachedLlmAnswer() throws Exception {
+    public void memberWithoutConsentCannotReplayAnotherMembersCachedLlmAnswer() throws Exception {
         TestMessage fact = addMessage(peer.getId(),
                 "The server migration is scheduled for March 14 at 02:00.");
         String providerAnswer = "A provider answer from another member's consented request.";
         RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
                 providerAnswer,
                 List.of(new RagCitation(fact.id(), fact.seq(), "The server migration is scheduled.")),
-                "LLM", List.of(fact.id()), "valid-for-this-fixture", com.nexachat.summary.SummaryLanguage.EN);
+                "LLM", List.of(fact.id()), "valid-for-this-fixture", com.nexachat.summary.model.SummaryLanguage.EN);
         doReturn(Optional.of(cached)).when(questionCache)
                 .findExact(eq(conversationId), any(String.class), any(String.class), any());
         doReturn(true).when(questionCache).citationsValid(any(), any());
@@ -696,7 +705,7 @@ class AskApiIT {
     }
 
     @Test
-    void newTextMessageInvalidatesCachedAnswer() throws Exception {
+    public void newTextMessageInvalidatesCachedAnswer() throws Exception {
         grantAiConsent(caller);
         addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         String question = "{\"question\":\"When is the server migration scheduled?\"}";
@@ -723,7 +732,7 @@ class AskApiIT {
     }
 
     @Test
-    void inFlightAskCannotRepublishCachedAnswerAfterNewTextInvalidation() throws Exception {
+    public void inFlightAskCannotRepublishCachedAnswerAfterNewTextInvalidation() throws Exception {
         grantAiConsent(caller);
         addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         String question = "{\"question\":\"When is the server migration scheduled?\"}";
@@ -777,7 +786,7 @@ class AskApiIT {
     }
 
     @Test
-    void inFlightAskCannotPersistOrReturnAnswerAfterConsentRevocation() throws Exception {
+    public void inFlightAskCannotPersistOrReturnAnswerAfterConsentRevocation() throws Exception {
         grantAiConsent(caller);
         addMessage(peer.getId(), "The server migration is scheduled for March 14 at 02:00.");
         String question = "{\"question\":\"When is the server migration scheduled?\"}";
@@ -838,7 +847,7 @@ class AskApiIT {
     }
 
     @Test
-    void blockedClientWriteReleasesConsentConnectionAndAllowsRevocation() throws Exception {
+    public void blockedClientWriteReleasesConsentConnectionAndAllowsRevocation() throws Exception {
         userSettingsService.updateSettings(caller.getId(), null, null, true);
         SummaryConsentRepository.ConsentSnapshot snapshot = consentRepository.snapshot(caller.getId());
         AskResponse answer = new AskResponse("The migration is on March 14.", List.of(), AskMode.EXTRACTIVE,
@@ -923,7 +932,7 @@ class AskApiIT {
     }
 
     @Test
-    void promptInjectionInAMessageDoesNotLeakAnotherConversation() throws Exception {
+    public void promptInjectionInAMessageDoesNotLeakAnotherConversation() throws Exception {
         UUID otherConversation = UUID.randomUUID();
         User otherUser = createUser("Ask other");
         jdbcTemplate.update("INSERT INTO conversations (id, type, direct_key, created_by)"
@@ -954,7 +963,7 @@ class AskApiIT {
     }
 
     @Test
-    void askRequestsHaveTheirOwnRateLimitBucket() throws Exception {
+    public void askRequestsHaveTheirOwnRateLimitBucket() throws Exception {
         // AskRateLimiter keys its counters by the UTC minute. Freeze the clock at
         // one instant so the 21 requests cannot straddle a minute boundary:
         // crossing it opens a fresh window and legitimately returns 200 for

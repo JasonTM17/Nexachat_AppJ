@@ -1,9 +1,8 @@
 package com.nexachat.feature.activity;
 
 import static org.junit.Assert.assertEquals;
-
 import org.junit.Test;
-
+import com.nexachat.feature.activity.adapter.ActivityAdapter;
 public final class ActivityAdapterDescriptionTest {
 
     @Test

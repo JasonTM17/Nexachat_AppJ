@@ -5,30 +5,27 @@ import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Regression coverage for H-02 and M-01: a phone number must not leak through
  * conversation member payloads, the blocked list, contacts, public profiles or
  * search, and a block edge in either direction must close the add-contact path.
  */
-class PhonePrivacyBlockIT extends SecurityITBase {
+public class PhonePrivacyBlockIT extends SecurityITBase {
 
     // ------------------------------------------------------------------ H-02
 
     @Test
-    void conversationMemberPayloadsNeverIncludePhone() throws Exception {
+    public void conversationMemberPayloadsNeverIncludePhone() throws Exception {
         String ownerPhone = nextPhone();
         String memberPhone = nextPhone();
         String spectatorPhone = nextPhone();
@@ -80,7 +77,7 @@ class PhonePrivacyBlockIT extends SecurityITBase {
     // ------------------------------------------------------------------ M-01
 
     @Test
-    void blockedListNeverIncludesPhone() throws Exception {
+    public void blockedListNeverIncludesPhone() throws Exception {
         String blockedPhone = nextPhone();
         Registered blocker = register(nextPhone());
         Registered blocked = register(blockedPhone);
@@ -100,7 +97,7 @@ class PhonePrivacyBlockIT extends SecurityITBase {
     }
 
     @Test
-    void contactAddIsRejectedOnBlockEdgeBothDirections() throws Exception {
+    public void contactAddIsRejectedOnBlockEdgeBothDirections() throws Exception {
         String targetPhone = nextPhone();
         Registered owner = register(nextPhone());
         Registered target = register(targetPhone);
@@ -148,7 +145,7 @@ class PhonePrivacyBlockIT extends SecurityITBase {
     }
 
     @Test
-    void uuidContactRequiresBothEdgesForPhoneAndRevokesOnRemoval() throws Exception {
+    public void uuidContactRequiresBothEdgesForPhoneAndRevokesOnRemoval() throws Exception {
         String ownerPhone = nextPhone();
         String targetPhone = nextPhone();
         Registered owner = register(ownerPhone);
@@ -203,7 +200,7 @@ class PhonePrivacyBlockIT extends SecurityITBase {
     }
 
     @Test
-    void blockEdgeHidesPhoneAcrossContactProfileAndSearchSurfaces() throws Exception {
+    public void blockEdgeHidesPhoneAcrossContactProfileAndSearchSurfaces() throws Exception {
         String targetPhone = nextPhone();
         String targetName = "PrivTarget" + UUID.randomUUID().toString().substring(0, 8);
         String targetEmail = "privtarget-" + UUID.randomUUID() + "@example.com";

@@ -11,10 +11,9 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentSplashBinding;
-import com.nexachat.feature.auth.SplashNavEvent;
-import com.nexachat.feature.auth.SplashViewModel;
+import com.nexachat.feature.auth.model.SplashNavEvent;
+import com.nexachat.feature.auth.viewmodel.SplashViewModel;
 import dagger.hilt.android.AndroidEntryPoint;
-
 @AndroidEntryPoint
 public final class SplashFragment extends Fragment {
     private FragmentSplashBinding binding;
@@ -45,7 +44,7 @@ public final class SplashFragment extends Fragment {
     private void dispatchOrDeferNav(@Nullable SplashNavEvent event) {
         if (event == null) return;
         // Let the short intro finish so a fast session check does not cut it off.
-        boolean notification = getActivity() instanceof com.nexachat.core.ui.NexaHostActivity host
+        boolean notification = getActivity() instanceof com.nexachat.core.ui.activity.NexaHostActivity host
                 && host.hasPendingNotification();
         long wait = notification ? 0L : introEndUptime - android.os.SystemClock.uptimeMillis();
         if (wait > 0 && binding != null) {

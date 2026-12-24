@@ -5,7 +5,6 @@ import android.os.Looper;
 import com.nexachat.call.core.IceConfig;
 import com.nexachat.call.core.CallMediaEngine;
 import com.nexachat.call.core.CallSignal;
-
 /** Explicit signaling-only fallback used when the native WebRTC runtime is unavailable. */
 public final class NoopMediaEngine implements CallMediaEngine {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());

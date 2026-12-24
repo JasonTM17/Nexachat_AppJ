@@ -2,7 +2,6 @@ package com.nexachat.feature.chat.system;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /** Parsed system-message body: either a known type with arguments or unknown free text. */
 public final class SystemEventPayload {
 

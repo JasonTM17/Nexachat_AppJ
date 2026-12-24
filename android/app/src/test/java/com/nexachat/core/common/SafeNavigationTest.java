@@ -8,12 +8,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import androidx.navigation.NavController;
 import androidx.navigation.NavDestination;
 import androidx.navigation.NavGraph;
 import org.junit.Test;
-
 /** Verifies AN-9 double-tap safe navigation guards. */
 public final class SafeNavigationTest {
 

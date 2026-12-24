@@ -11,9 +11,8 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import java.util.Objects;
-
 /**
  * Conversation and group search rows inside unified inbox search (R4).
  */

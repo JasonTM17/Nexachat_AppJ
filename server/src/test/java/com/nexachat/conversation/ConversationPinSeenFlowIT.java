@@ -1,7 +1,6 @@
 package com.nexachat.conversation;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterEach;
@@ -34,7 +33,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -47,7 +45,6 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -57,7 +54,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.service.ConversationPinService;
 /**
  * End-to-end coverage of the per-member conversation pin and the "seen"
  * privacy switch against a real PostgreSQL and a real STOMP connection:
@@ -72,14 +71,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ConversationPinSeenFlowIT {
+public class ConversationPinSeenFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
     private static final long NEGATIVE_POLL_MS = 2_000;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -124,7 +123,7 @@ class ConversationPinSeenFlowIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ConversationPinSeenFlowIT.class);
         String tag = "ITPS" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -136,7 +135,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @BeforeEach
-    void cleanState() {
+    public void cleanState() {
         deleteConversationsForTestUsers();
         String placeholders = String.join(",", java.util.Collections.nCopies(6, "?"));
         jdbcTemplate.update("UPDATE users SET show_seen = TRUE WHERE id IN (" + placeholders + ")",
@@ -144,7 +143,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @AfterEach
-    void closeStomp() {
+    public void closeStomp() {
         stompSessions.forEach(session -> {
             if (session.isConnected()) {
                 session.disconnect();
@@ -419,7 +418,7 @@ class ConversationPinSeenFlowIT {
     // ================================================================== pins
 
     @Test
-    void pinAuthzCapAndIdempotency() throws Exception {
+    public void pinAuthzCapAndIdempotency() throws Exception {
         UUID first = openDirectConversation(alice, bob);
         UUID second = openDirectConversation(alice, carol);
         UUID third = openDirectConversation(alice, dave);
@@ -477,12 +476,12 @@ class ConversationPinSeenFlowIT {
     }
 
     @Test
-    void pinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+    public void pinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
         assertPinMutationPreservesReceipts(true);
     }
 
     @Test
-    void unpinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+    public void unpinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
         assertPinMutationPreservesReceipts(false);
     }
 
@@ -532,7 +531,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @Test
-    void concurrentPinsCannotExceedThePerUserCeiling() throws Exception {
+    public void concurrentPinsCannotExceedThePerUserCeiling() throws Exception {
         List<UUID> conversations = new ArrayList<>();
         conversations.add(openDirectConversation(alice, bob));
         conversations.add(openDirectConversation(alice, carol));
@@ -576,7 +575,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @Test
-    void inboxOrdersPinnedFirstThenByActivityAndCarriesCallerFlags() throws Exception {
+    public void inboxOrdersPinnedFirstThenByActivityAndCarriesCallerFlags() throws Exception {
         UUID older = openDirectConversation(alice, bob);
         sendMessage(older, alice, "older");
         UUID newer = openDirectConversation(alice, carol);
@@ -630,7 +629,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @Test
-    void deltaSyncCarriesTheCallerPinFlags() throws Exception {
+    public void deltaSyncCarriesTheCallerPinFlags() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         sendMessage(conversationId, alice, "delta pin");
 
@@ -675,7 +674,7 @@ class ConversationPinSeenFlowIT {
     // ============================================================== seen privacy
 
     @Test
-    void seenPrivacyIsReciprocalAndNeverChangesOwnUnreadCount() throws Exception {
+    public void seenPrivacyIsReciprocalAndNeverChangesOwnUnreadCount() throws Exception {
         UUID groupId = createGroup(alice, "Seen privacy", List.of(bob, carol));
         long seedSeq = sendMessage(groupId, alice, "seed");
 
@@ -735,7 +734,7 @@ class ConversationPinSeenFlowIT {
     // ========================================================== STOMP negatives
 
     @Test
-    void nonMemberCannotSendTypingReadOrSubscribe() throws Exception {
+    public void nonMemberCannotSendTypingReadOrSubscribe() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         long latestSeq = sendMessage(conversationId, alice, "seed");
 
@@ -768,7 +767,7 @@ class ConversationPinSeenFlowIT {
     }
 
     @Test
-    void removedMemberLosesTheConversationSubscription() throws Exception {
+    public void removedMemberLosesTheConversationSubscription() throws Exception {
         UUID groupId = createGroup(alice, "Revoked subscription", List.of(bob, carol));
         StompSession bobSession = connect(bob);
         StompSession carolSession = connect(carol);

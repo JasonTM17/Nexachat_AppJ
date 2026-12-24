@@ -1,8 +1,7 @@
 package com.nexachat.feature.chat.adapter;
 
 import androidx.annotation.Nullable;
-import com.nexachat.data.ChatMessage;
-
+import com.nexachat.data.support.ChatMessage;
 /** Meta row visibility for system and ordinary chat rows. */
 public final class MessageBubbleMetaRules {
 

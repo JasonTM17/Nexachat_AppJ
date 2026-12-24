@@ -9,7 +9,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.web.servlet.MvcResult;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -21,11 +20,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.conversation.event.GroupCallStateEvent;
 /**
  * Server-side group-call stability regressions: a lease that vanishes between
  * the idempotent-join lookup and renewal must yield a fresh seat (not a dead
@@ -34,7 +32,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * change after the membership cascade commits.
  */
 @RecordApplicationEvents
-class GroupCallStabilityIT extends FeatureItSupport {
+public class GroupCallStabilityIT extends FeatureItSupport {
 
     @Autowired
     private DataSource dataSource;
@@ -44,7 +42,7 @@ class GroupCallStabilityIT extends FeatureItSupport {
     private ApplicationEvents events;
 
     @Test
-    void idempotentJoinAcquiresFreshSeatWhenExistingSessionDisappears() throws Exception {
+    public void idempotentJoinAcquiresFreshSeatWhenExistingSessionDisappears() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Rejoin room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -94,7 +92,7 @@ class GroupCallStabilityIT extends FeatureItSupport {
     }
 
     @Test
-    void leaveSerializesOnTheConversationSeatTransitionLock() throws Exception {
+    public void leaveSerializesOnTheConversationSeatTransitionLock() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Locked room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -130,7 +128,7 @@ class GroupCallStabilityIT extends FeatureItSupport {
     }
 
     @Test
-    void removingTheLastSeatedMemberPublishesEndedRoomState() throws Exception {
+    public void removingTheLastSeatedMemberPublishesEndedRoomState() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Removal room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -158,7 +156,7 @@ class GroupCallStabilityIT extends FeatureItSupport {
     }
 
     @Test
-    void removingASeatedMemberWhileOthersRemainPublishesUpdatedRoomState() throws Exception {
+    public void removingASeatedMemberWhileOthersRemainPublishesUpdatedRoomState() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Shared room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -188,7 +186,7 @@ class GroupCallStabilityIT extends FeatureItSupport {
     }
 
     @Test
-    void removingAMemberWithoutALiveSeatPublishesNoCallStateEvent() throws Exception {
+    public void removingAMemberWithoutALiveSeatPublishesNoCallStateEvent() throws Exception {
         Actor owner = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Idle room", peer, third);
 

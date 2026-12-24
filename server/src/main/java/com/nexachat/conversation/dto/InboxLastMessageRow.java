@@ -1,10 +1,8 @@
 package com.nexachat.conversation.dto;
 
-import com.nexachat.message.Message;
-
+import com.nexachat.message.entity.Message;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Inbox last-message preview projection: the message fields the entry needs
  * plus the encryption flag, fetched in one batched IN query for the page

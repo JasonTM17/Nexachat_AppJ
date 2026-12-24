@@ -1,7 +1,6 @@
 package com.nexachat.disappearing.dto;
 
 import jakarta.validation.constraints.NotNull;
-
 /**
  * {@code PUT /conversations/{id}/disappearing} body. {@code seconds} is the
  * per-conversation disappearing-message timer; {@code 0} clears it. Only the

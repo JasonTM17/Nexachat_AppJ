@@ -1,6 +1,6 @@
 package com.nexachat.config;
 
-import com.nexachat.auth.BcryptBoundedPasswordEncoder;
+import com.nexachat.auth.support.BcryptBoundedPasswordEncoder;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
 

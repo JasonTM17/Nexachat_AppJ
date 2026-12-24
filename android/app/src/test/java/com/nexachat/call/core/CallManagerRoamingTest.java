@@ -10,7 +10,10 @@ import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallEvent;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.repository.CallRepository;
 public final class CallManagerRoamingTest {
     private ManualScheduler scheduler;
     private FakeSignaling signaling;
@@ -381,7 +384,7 @@ public final class CallManagerRoamingTest {
         private final Clock clock;
         private final TimeAdvancer timeAdvancer;
 
-        ManualScheduler(Clock clock, TimeAdvancer timeAdvancer) {
+        public ManualScheduler(Clock clock, TimeAdvancer timeAdvancer) {
             this.clock = clock;
             this.timeAdvancer = timeAdvancer;
         }
@@ -398,7 +401,7 @@ public final class CallManagerRoamingTest {
             return () -> entry.cancelled = true;
         }
 
-        void runCurrent() {
+        public void runCurrent() {
             while (!immediate.isEmpty()) {
                 List<Runnable> batch = new ArrayList<>(immediate);
                 immediate.clear();
@@ -406,7 +409,7 @@ public final class CallManagerRoamingTest {
             }
         }
 
-        void advanceBy(long millis) {
+        public void advanceBy(long millis) {
             timeAdvancer.advanceBy(millis);
             for (Scheduled entry : scheduled) {
                 if (!entry.cancelled && entry.dueAt <= clock.now()) {
@@ -418,11 +421,11 @@ public final class CallManagerRoamingTest {
         }
 
         private static final class Scheduled {
-            final Runnable task;
-            final long dueAt;
-            boolean cancelled;
+            public final Runnable task;
+            public final long dueAt;
+            public boolean cancelled;
 
-            Scheduled(Runnable task, long dueAt) {
+            public Scheduled(Runnable task, long dueAt) {
                 this.task = task;
                 this.dueAt = dueAt;
             }
@@ -430,9 +433,9 @@ public final class CallManagerRoamingTest {
     }
 
     private static final class FakeSignaling implements CallSignalingClient {
-        CallSignalingClient.Listener listener;
-        final List<CallSignal> sent = new ArrayList<>();
-        boolean connected = true;
+        public CallSignalingClient.Listener listener;
+        public final List<CallSignal> sent = new ArrayList<>();
+        public boolean connected = true;
 
         @Override
         public void start(Listener listener) {
@@ -453,16 +456,16 @@ public final class CallManagerRoamingTest {
             return connected;
         }
 
-        void emit(CallEvent event) {
+        public void emit(CallEvent event) {
             listener.onEvent(event);
         }
 
-        void disconnect() {
+        public void disconnect() {
             connected = false;
             listener.onDisconnected();
         }
 
-        void connect() {
+        public void connect() {
             connected = true;
             listener.onConnected();
         }
@@ -481,10 +484,10 @@ public final class CallManagerRoamingTest {
     }
 
     private static final class FakeMediaEngine implements CallMediaEngine {
-        int restartIceCount;
-        int startCount;
-        final List<CallSignal.IceCandidate> remoteIce = new ArrayList<>();
-        Listener listener;
+        public int restartIceCount;
+        public int startCount;
+        public final List<CallSignal.IceCandidate> remoteIce = new ArrayList<>();
+        public Listener listener;
 
         @Override
         public void start(boolean isCaller, IceConfig config, Listener listener) {

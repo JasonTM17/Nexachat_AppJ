@@ -3,7 +3,7 @@ package com.nexachat.invite;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -12,20 +12,18 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
+import com.nexachat.invite.service.InviteService;
+public class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
     @Autowired private InviteService invites;
     @Autowired private PlatformTransactionManager transactions;
     @Autowired private EntityManager entityManager;
 
-    enum Invalidation { REVOKE, EXPIRE, ROTATE, PATCH }
+    public enum Invalidation { REVOKE, EXPIRE, ROTATE, PATCH }
     private record Fixture(User owner, User applicant, UUID conversation, UUID link, String token, UUID request) { }
 
     private Fixture pending(int maxUses) {
@@ -40,7 +38,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @CsvSource({"true,true", "true,false", "false,true", "false,false"})
-    void competingDecisionsSerializeAndNeverOverwriteATerminalState(boolean approveFirst, boolean approveSecond)
+    public void competingDecisionsSerializeAndNeverOverwriteATerminalState(boolean approveFirst, boolean approveSecond)
             throws Exception {
         Fixture fixture = pending(3);
         CountDownLatch firstReady = new CountDownLatch(1);
@@ -75,7 +73,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @EnumSource(value = Invalidation.class, names = {"REVOKE", "EXPIRE", "ROTATE"})
-    void linkInvalidationCommittedBeforeApprovalPreventsAdmission(Invalidation invalidation) throws Exception {
+    public void linkInvalidationCommittedBeforeApprovalPreventsAdmission(Invalidation invalidation) throws Exception {
         Fixture fixture = pending(2);
         try (Workers workers = new Workers(); Gate gate = gate("conversations", fixture.conversation)) {
             var approval = workers.submit(() -> decide(fixture, true));
@@ -110,7 +108,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @EnumSource(Invalidation.class)
-    void approvalCommittedBeforeInvalidationPreservesTheConsumedUse(Invalidation invalidation) throws Exception {
+    public void approvalCommittedBeforeInvalidationPreservesTheConsumedUse(Invalidation invalidation) throws Exception {
         Fixture fixture = pending(2);
         CountDownLatch approved = new CountDownLatch(1);
         CountDownLatch commit = new CountDownLatch(1);
@@ -151,7 +149,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void exhaustedOneUseLinkStillAcknowledgesTheSameDirectJoin() {
+    public void exhaustedOneUseLinkStillAcknowledgesTheSameDirectJoin() {
         User owner = user("Owner");
         User applicant = user("Applicant");
         UUID conversation = group(owner, user("Member"));
@@ -164,7 +162,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @EnumSource(value = Invalidation.class, names = {"REVOKE", "EXPIRE", "ROTATE"})
-    void linkInvalidationCommittedWhileDirectJoinWaitsPreventsAdmission(Invalidation invalidation) throws Exception {
+    public void linkInvalidationCommittedWhileDirectJoinWaitsPreventsAdmission(Invalidation invalidation) throws Exception {
         User owner = user("Owner");
         User applicant = user("Applicant");
         UUID conversation = group(owner, user("Member"));
@@ -194,7 +192,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void oneUseApprovalRetryDoesNotConsumeAgain() {
+    public void oneUseApprovalRetryDoesNotConsumeAgain() {
         Fixture fixture = pending(1);
         assertThat(decide(fixture, true)).isEqualTo("APPROVED");
         assertThat(decide(fixture, true)).isEqualTo("APPROVED");
@@ -202,7 +200,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void duplicatePendingJoinsShareOneRequestWithoutConsumingTheLink() throws Exception {
+    public void duplicatePendingJoinsShareOneRequestWithoutConsumingTheLink() throws Exception {
         User owner = user("Owner");
         User applicant = user("Applicant");
         UUID conversation = group(owner, user("Member"));
@@ -220,7 +218,7 @@ class InviteTransitionRaceIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void differentPendingRequestsCompeteForTheLastUse() throws Exception {
+    public void differentPendingRequestsCompeteForTheLastUse() throws Exception {
         Fixture fixture = pending(1);
         User other = user("Other applicant");
         UUID otherRequest = invites.join(other.getId(), fixture.token, clientIp).requestId();

@@ -13,7 +13,6 @@ import java.io.IOException;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.util.Set;
-
 /**
  * Validates BlurHash on the way in and keeps it in the persisted attachment JSON.
  *

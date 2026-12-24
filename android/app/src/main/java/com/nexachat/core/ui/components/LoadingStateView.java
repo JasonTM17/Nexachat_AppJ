@@ -13,7 +13,6 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.Nullable;
 import com.nexachat.R;
-
 /**
  * Centered loading spinner (or animated skeleton rows for feeds/lists) with an optional label.
  */

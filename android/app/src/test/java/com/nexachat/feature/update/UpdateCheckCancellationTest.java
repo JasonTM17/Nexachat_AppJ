@@ -4,8 +4,7 @@ import static org.junit.Assert.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.feature.feed.FeedApi;
+import com.nexachat.feature.feed.api.FeedApi;
 import com.nexachat.feature.feed.dto.FeedSocialConfigDto;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
@@ -16,7 +15,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.feature.update.service.AppUpdateCoordinator;
 public final class UpdateCheckCancellationTest {
     private final FeedApi api = mock(FeedApi.class);
     @SuppressWarnings("unchecked")

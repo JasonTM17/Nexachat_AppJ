@@ -2,7 +2,6 @@ package com.nexachat.core.network.stomp.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** Reflective Moshi bean for a {@code GROUP_CALL_UPDATED} realtime payload. */
 public final class GroupCallUpdateDto {
     @Nullable private final Boolean active;

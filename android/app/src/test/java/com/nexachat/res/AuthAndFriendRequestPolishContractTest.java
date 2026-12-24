@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * UI-15 residual polish: auth screens stay tagline-free and friend-request
  * confirmations use a short title, actor sentence body, and a filled tonal
@@ -63,7 +61,7 @@ public final class AuthAndFriendRequestPolishContractTest {
 
     @Test
     public void friendRequestDetailDialogUsesShortTitleActorBodyAndTonalAccept() throws Exception {
-        String source = readSource("com/nexachat/feature/activity/ActivityFragment.java");
+        String source = readSource("com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue("detail dialog must opt into the emphasized dialog overlay",
                 source.contains("R.style.ThemeOverlay_NexaChat_MaterialAlertDialog_Emphasized"));
         assertTrue("detail dialog title must be the short friend-request label",
@@ -84,7 +82,7 @@ public final class AuthAndFriendRequestPolishContractTest {
 
     @Test
     public void hostFriendRequestAlertUsesEmphasizedPrimaryAction() throws Exception {
-        String source = readSource("com/nexachat/core/ui/NexaHostActivity.java");
+        String source = readSource("com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue("foreground alert must opt into the emphasized dialog overlay",
                 source.contains("R.style.ThemeOverlay_NexaChat_MaterialAlertDialog_Emphasized"));
         assertTrue("foreground alert keeps the short request title",

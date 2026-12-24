@@ -1,14 +1,13 @@
 package com.nexachat.user;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
-import com.nexachat.message.MessageService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.testutil.TestWaits;
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +24,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -38,11 +36,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.AccountDeletionJdbcSupport;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.user.service.AccountDeletionService;
 /**
  * Deterministic two-transaction proof for the account-deletion / attachment
  * send lock inversion.
@@ -60,12 +60,12 @@ import static org.mockito.Mockito.doAnswer;
         "spring.datasource.hikari.maximum-pool-size=6",
         "spring.datasource.hikari.minimum-idle=0"
 })
-class AccountDeletionAttachmentLockOrderIT {
+public class AccountDeletionAttachmentLockOrderIT {
 
     private static final String PASSWORD = "secret123";
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -104,17 +104,17 @@ class AccountDeletionAttachmentLockOrderIT {
     private UUID attachmentId;
 
     @BeforeEach
-    void reset() {
+    public void reset() {
         ItPhoneRanges.clean(jdbcTemplate, AccountDeletionAttachmentLockOrderIT.class);
     }
 
     @AfterEach
-    void stopExecutor() {
+    public void stopExecutor() {
         executor.shutdownNow();
     }
 
     @Test
-    void deletionSkipsAnAttachmentAnInFlightSendOwnsInsteadOfDeadlocking() throws Exception {
+    public void deletionSkipsAnAttachmentAnInFlightSendOwnsInsteadOfDeadlocking() throws Exception {
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
             User deletingUser = userRepository.save(
                     User.create(ItPhoneRanges.phoneFor(AccountDeletionAttachmentLockOrderIT.class, "+84905553291"), passwordEncoder.encode(PASSWORD), "Deleting User"));

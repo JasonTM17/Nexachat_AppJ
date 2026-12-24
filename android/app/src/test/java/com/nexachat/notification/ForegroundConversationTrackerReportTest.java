@@ -8,8 +8,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-
-import com.nexachat.core.network.PresenceApi;
+import com.nexachat.core.network.api.PresenceApi;
 import java.util.List;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.Callable;
@@ -18,13 +17,13 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
-
+import com.nexachat.notification.policy.ForegroundConversationTracker;
 /** Server-focus reporting behavior of the {@link ForegroundConversationTracker}. */
 public final class ForegroundConversationTrackerReportTest {
 
     private static final class RecordingApi implements PresenceApi {
-        final List<String> reported = new CopyOnWriteArrayList<>();
-        int cleared;
+        public final List<String> reported = new CopyOnWriteArrayList<>();
+        public int cleared;
 
         @Override
         public retrofit2.Call<Void> report(ActiveConversationRequest body) {
@@ -42,7 +41,7 @@ public final class ForegroundConversationTrackerReportTest {
     /** Runs scheduled refreshes inline so the test observes them deterministically. */
     private static final class ImmediateScheduler
             extends AbstractExecutorService implements ScheduledExecutorService {
-        final List<Runnable> periodic = new CopyOnWriteArrayList<>();
+        public final List<Runnable> periodic = new CopyOnWriteArrayList<>();
 
         @Override
         public ScheduledFuture<?> scheduleAtFixedRate(
@@ -103,7 +102,7 @@ public final class ForegroundConversationTrackerReportTest {
             return true;
         }
 
-        void tick() {
+        public void tick() {
             for (Runnable command : periodic) {
                 command.run();
             }

@@ -5,12 +5,12 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.R;
 import com.nexachat.call.ui.CallLogResourceResolver;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.data.ContactDirectory;
-import com.nexachat.feature.chat.SharedContentUi;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.data.support.ContactDirectory;
+import com.nexachat.feature.chat.model.SharedContentUi;
 import com.nexachat.feature.chat.system.SystemEventFormatter;
-import com.nexachat.feature.inbox.CallPreviewDirection;
-import com.nexachat.feature.inbox.InboxPreviewKind;
+import com.nexachat.feature.inbox.model.CallPreviewDirection;
+import com.nexachat.feature.inbox.model.InboxPreviewKind;
 
 /**
  * Resolves preview text for Android inbox rows.

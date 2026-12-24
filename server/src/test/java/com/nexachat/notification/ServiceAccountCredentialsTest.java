@@ -2,20 +2,17 @@ package com.nexachat.notification;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexachat.google.GoogleServiceAccountCredentials;
-import com.nexachat.google.GoogleServiceAccountCredentialsFactory;
+import com.nexachat.google.support.GoogleServiceAccountCredentials;
+import com.nexachat.google.support.GoogleServiceAccountCredentialsFactory;
 import org.junit.jupiter.api.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.io.IOException;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
 import java.util.Set;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 class GoogleServiceAccountCredentialsFactoryTest {
 
     private static final String CLIENT_EMAIL = "svc@project.iam.gserviceaccount.com";
@@ -24,7 +21,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     @Test
-    void rawInlineJsonLoads() {
+    public void rawInlineJsonLoads() {
         String pem = privateKeyPem();
         GoogleServiceAccountCredentials credentials =
                 GoogleServiceAccountCredentialsFactory.load(serviceAccountJsonWithKey(pem), objectMapper);
@@ -34,7 +31,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void doubleQuotedInlineJsonIsUnwrappedAndLoads() {
+    public void doubleQuotedInlineJsonIsUnwrappedAndLoads() {
         String pem = privateKeyPem();
         String quoted = objectMapper.valueToTree(serviceAccountJsonWithKey(pem)).toString();
 
@@ -45,7 +42,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void singleQuotedInlineJsonIsUnwrappedAndLoads() {
+    public void singleQuotedInlineJsonIsUnwrappedAndLoads() {
         String quoted = "'" + serviceAccountJson() + "'";
 
         GoogleServiceAccountCredentials credentials = GoogleServiceAccountCredentialsFactory.load(quoted, objectMapper);
@@ -54,7 +51,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void bomPrefixedInlineJsonLoads() {
+    public void bomPrefixedInlineJsonLoads() {
         GoogleServiceAccountCredentials credentials =
                 GoogleServiceAccountCredentialsFactory.load("\uFEFF" + serviceAccountJson(), objectMapper);
 
@@ -62,7 +59,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void bomPrefixedQuotedInlineJsonLoads() {
+    public void bomPrefixedQuotedInlineJsonLoads() {
         String quoted = objectMapper.valueToTree(serviceAccountJson()).toString();
 
         GoogleServiceAccountCredentials credentials =
@@ -72,7 +69,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void quotedInlineJsonWithABadKeyDoesNotLeakTheKeyMaterial() {
+    public void quotedInlineJsonWithABadKeyDoesNotLeakTheKeyMaterial() {
         String quoted = objectMapper.valueToTree(serviceAccountJsonWithKey(SEED_MATERIAL)).toString();
 
         assertThatThrownBy(() -> GoogleServiceAccountCredentialsFactory.load(quoted, objectMapper))
@@ -83,7 +80,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void bomPrefixedQuotedInlineJsonWithABadKeyDoesNotLeakTheKeyMaterial() {
+    public void bomPrefixedQuotedInlineJsonWithABadKeyDoesNotLeakTheKeyMaterial() {
         String quoted = objectMapper.valueToTree(serviceAccountJsonWithKey(SEED_MATERIAL)).toString();
 
         assertThatThrownBy(() -> GoogleServiceAccountCredentialsFactory.load("\uFEFF" + quoted, objectMapper))
@@ -93,7 +90,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void unreadableFileExceptionNamesOnlyTheBasename() {
+    public void unreadableFileExceptionNamesOnlyTheBasename() {
         String configured = "missing-dir/service-account.json";
 
         assertThatThrownBy(() -> GoogleServiceAccountCredentialsFactory.load(configured, objectMapper))
@@ -103,7 +100,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void quotedUnreadableFileExceptionNamesOnlyTheBasename() {
+    public void quotedUnreadableFileExceptionNamesOnlyTheBasename() {
         String configured = "\"missing-dir/service-account.json\"";
 
         assertThatThrownBy(() -> GoogleServiceAccountCredentialsFactory.load(configured, objectMapper))
@@ -113,7 +110,7 @@ class GoogleServiceAccountCredentialsFactoryTest {
     }
 
     @Test
-    void googleCredentialRefreshDoesNotRetryAnUnsuccessfulTokenExchange() {
+    public void googleCredentialRefreshDoesNotRetryAnUnsuccessfulTokenExchange() {
         try (FakeGoogleServers google = new FakeGoogleServers()) {
             google.setTokenStatus(500);
             GoogleServiceAccountCredentials credentials = GoogleServiceAccountCredentialsFactory.load(

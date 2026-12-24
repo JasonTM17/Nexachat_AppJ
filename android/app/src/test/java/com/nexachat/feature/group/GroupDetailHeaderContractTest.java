@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The group header block reads like the design: a large avatar with an
  * admin-only edit badge, the group name in the headline style without a
@@ -91,9 +89,9 @@ public final class GroupDetailHeaderContractTest {
 
     private static String readSource(String name) throws Exception {
         Path[] candidates = {
-            Path.of("src/main/java/com/nexachat/feature/group", name),
-            Path.of("app/src/main/java/com/nexachat/feature/group", name),
-            Path.of("android/app/src/main/java/com/nexachat/feature/group", name),
+            Path.of("src/main/java/com/nexachat/feature/group/ui", name),
+            Path.of("app/src/main/java/com/nexachat/feature/group/ui", name),
+            Path.of("android/app/src/main/java/com/nexachat/feature/group/ui", name),
         };
         for (Path candidate : candidates) {
             if (Files.isRegularFile(candidate)) {

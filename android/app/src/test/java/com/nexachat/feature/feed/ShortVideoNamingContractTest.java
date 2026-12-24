@@ -1,14 +1,12 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertEquals;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the visible short-video name across the bottom navigation and the
  * short-video screen toolbar: both locales must say "Short videos"/"Video ngắn",

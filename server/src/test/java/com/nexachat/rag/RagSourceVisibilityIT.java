@@ -1,36 +1,38 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.repository.MessageRepository;
 import com.nexachat.message.dto.MessageRow;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryMessage;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryScope;
-import com.nexachat.summary.SummaryWindowRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.repository.SummaryWindowRepository;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
-
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagMessageIndex;
 /** Shared AI source queries must honor the recipient-visible scope of direct messages. */
-class RagSourceVisibilityIT extends FeatureItSupport {
+public class RagSourceVisibilityIT extends FeatureItSupport {
     private static final String EMBEDDING_MODEL = "source-visibility-fixture";
     private static final List<String> TERMS = List.of("milestone");
     private static final long SHARED_SEQ = 1;
@@ -49,7 +51,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     private UUID senderOnlyId;
 
     @BeforeEach
-    void setUpDirectConversation() {
+    public void setUpDirectConversation() {
         sender = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
                 "x".repeat(60), "Sender Fixture"));
         recipient = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
@@ -67,7 +69,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -81,7 +83,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
 
     @Test
     @org.springframework.transaction.annotation.Transactional
-    void partialNameMustRemainAmbiguousBeyondFiftyEligibleSpeakers() {
+    public void partialNameMustRemainAmbiguousBeyondFiftyEligibleSpeakers() {
         // No arbitrary subset of 50 can include both authors in every pair.
         for (int i = 0; i < 52; i++) {
             User speaker = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
@@ -95,7 +97,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void sharedAskRetrievalAndCitationInputsExcludeSenderOnlyText() {
+    public void sharedAskRetrievalAndCitationInputsExcludeSenderOnlyText() {
         assertAll(
                 () -> assertThat(index.recentMessages(conversationId, 10).stream().map(RagMessage::id))
                         .containsExactly(sharedId),
@@ -118,7 +120,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void embeddingBackfillOmitsSenderOnlyText() {
+    public void embeddingBackfillOmitsSenderOnlyText() {
         assertAll(
                 () -> assertThat(index.findUnindexed(EMBEDDING_MODEL, 100).stream()
                         .filter(message -> conversationId.equals(message.conversationId()))
@@ -128,7 +130,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void summaryUsesSharedTextAndChatRetainsTheSenderOwnRow() {
+    public void summaryUsesSharedTextAndChatRetainsTheSenderOwnRow() {
         SummaryRequest request = new SummaryRequest(SummaryScope.LAST_N, 10, SummaryLanguage.EN, false);
         assertAll(
                 () -> assertThat(summaries.findWindow(conversationId, request, null, null, null, Instant.EPOCH)
@@ -140,7 +142,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void senderOnlyTextDoesNotCountAsOptedOutEvidence() {
+    public void senderOnlyTextDoesNotCountAsOptedOutEvidence() {
         optOut(sender);
         assertAll(
                 () -> assertThat(index.hasOptedOutLexicalCandidates(conversationId, TERMS, Instant.EPOCH)).isFalse(),
@@ -155,7 +157,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void contextRevisionTracksSharedChangesAndIgnoresSenderOnlyInserts() {
+    public void contextRevisionTracksSharedChangesAndIgnoresSenderOnlyInserts() {
         var initial = cache.contextSnapshot(conversationId);
         addText(sender, 3, "Another sender-only fixture.", true);
         var afterSenderOnlyInsert = cache.contextSnapshot(conversationId);
@@ -175,7 +177,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void exactAndSemanticCacheReadsIgnoreThePreviousSourcePolicy() {
+    public void exactAndSemanticCacheReadsIgnoreThePreviousSourcePolicy() {
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", recipient.getId());
         var snapshot = cache.contextSnapshot(conversationId);
         RagMessage shared = index.findMessage(conversationId, sharedId);
@@ -194,7 +196,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void messagesAroundSeqFindsNeighborsAcrossLargeGlobalSeqGaps() {
+    public void messagesAroundSeqFindsNeighborsAcrossLargeGlobalSeqGaps() {
         UUID prevId = addText(recipient, 100, "Before gap", false);
         UUID centerId = addText(recipient, 500, "Center gap", false);
         UUID nextId = addText(recipient, 900, "After gap", false);
@@ -219,7 +221,7 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
-    void embeddingExclusionsAndAtomicSaveVectorsBlockDeletedExpiredEncryptedOptedOutAndE2ee() {
+    public void embeddingExclusionsAndAtomicSaveVectorsBlockDeletedExpiredEncryptedOptedOutAndE2ee() {
         UUID deletedId = addText(sender, 20, "deleted text", false);
         jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", deletedId);
         UUID expiredId = addText(sender, 21, "expired text", false);

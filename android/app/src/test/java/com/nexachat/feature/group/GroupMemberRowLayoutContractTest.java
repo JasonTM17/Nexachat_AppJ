@@ -2,7 +2,6 @@ package com.nexachat.feature.group;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Member rows read as a calm list: names keep the default weight and the
  * remove affordance stays neutral so red only marks real destructive actions.

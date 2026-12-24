@@ -1,15 +1,13 @@
 package com.nexachat.firebase.auth;
 
-import com.nexachat.firebase.config.FirebaseDatabaseUrl;
+import com.nexachat.firebase.config.support.FirebaseDatabaseUrl;
 import org.junit.jupiter.api.Test;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-class FirebaseDatabaseUrlTest {
+public class FirebaseDatabaseUrlTest {
 
     @Test
-    void acceptsOnlyRootHttpsRealtimeDatabaseHosts() {
+    public void acceptsOnlyRootHttpsRealtimeDatabaseHosts() {
         assertThat(FirebaseDatabaseUrl.parse("https://nexachat-default-rtdb.asia-southeast1.firebasedatabase.app/"))
                 .hasToString("https://nexachat-default-rtdb.asia-southeast1.firebasedatabase.app");
         assertThat(FirebaseDatabaseUrl.parse("https://nexachat.firebaseio.com").value())
@@ -17,7 +15,7 @@ class FirebaseDatabaseUrlTest {
     }
 
     @Test
-    void rejectsUntrustedSchemesHostsAndUrlComponents() {
+    public void rejectsUntrustedSchemesHostsAndUrlComponents() {
         for (String url : new String[]{
                 "http://nexachat.firebaseio.com",
                 "https://localhost",

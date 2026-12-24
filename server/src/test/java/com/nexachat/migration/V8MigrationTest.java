@@ -3,16 +3,13 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import com.nexachat.testutil.PostgresTestDatabase;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
-
 /**
  * Applies the Flyway migration chain to throwaway PostgreSQL databases so the
  * V8 upgrade is proven on both an empty schema and a populated V7 schema.

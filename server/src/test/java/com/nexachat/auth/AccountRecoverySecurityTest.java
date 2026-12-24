@@ -1,9 +1,9 @@
 package com.nexachat.auth;
 
-import com.nexachat.recovery.OtpPurpose;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompRevocationFence;
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.support.StompRevocationFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -16,7 +16,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.awaitility.Awaitility;
-
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,7 +27,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,10 +34,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.service.JwtService;
 @ExtendWith(OutputCaptureExtension.class)
 @org.springframework.context.annotation.Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
-class AccountRecoverySecurityTest extends SecurityITBase {
+public class AccountRecoverySecurityTest extends SecurityITBase {
 
     private static final String TEST_RESEND_KEY = "account-recovery-test-resend-key";
 
@@ -59,17 +57,17 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     private JwtService jwtService;
 
     @DynamicPropertySource
-    static void recoveryMailTestProperties(DynamicPropertyRegistry registry) {
+    public static void recoveryMailTestProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.mail.resend.api-key", () -> TEST_RESEND_KEY);
     }
 
     @BeforeEach
-    void clearCapturedMail() {
+    public void clearCapturedMail() {
         mailSender.clear();
     }
 
     @Test
-    void emailIsNormalizedOwnerOnlyAndRequiresVerification() throws Exception {
+    public void emailIsNormalizedOwnerOnlyAndRequiresVerification() throws Exception {
         Registered owner = register("+84905552001");
         Registered other = register("+84905552002");
 
@@ -129,7 +127,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void emailChangeRequiresCurrentPasswordAndOldAddressSurvivesUntilVerification() throws Exception {
+    public void emailChangeRequiresCurrentPasswordAndOldAddressSurvivesUntilVerification() throws Exception {
         String phone = "+84905552021";
         Registered user = registerWithVerifiedEmail(phone, "old-recovery@example.com");
         String newEmail = "new-recovery@example.com";
@@ -197,7 +195,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void passwordlessAccountCannotChangeRecoveryEmailWithAccessTokenAlone() throws Exception {
+    public void passwordlessAccountCannotChangeRecoveryEmailWithAccessTokenAlone() throws Exception {
         User googleOnly = userRepository.saveAndFlush(
                 User.createGoogleOnly("Google User", "google-only@example.com", Instant.now()));
         String accessToken = jwtService.generateAccessToken(googleOnly);
@@ -219,7 +217,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void publicRequestsDoNotEnumerateAndLogsOmitOtpAndProviderKey(CapturedOutput output) throws Exception {
+    public void publicRequestsDoNotEnumerateAndLogsOmitOtpAndProviderKey(CapturedOutput output) throws Exception {
         register("+84905552003"); // Existing account without a verified email.
         Registered withEmail = registerWithVerifiedEmail("+84905552004", "safe@example.com");
 
@@ -239,7 +237,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void recoveryEmailOwnershipDoesNotChangeStatusOrBody() throws Exception {
+    public void recoveryEmailOwnershipDoesNotChangeStatusOrBody() throws Exception {
         registerWithVerifiedEmail("+84905552901", "claimed@example.com");
         Registered other = register("+84905552902");
 
@@ -264,7 +262,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void emailOtpSendLimitAppliesAcrossAccountsForOneDestination() throws Exception {
+    public void emailOtpSendLimitAppliesAcrossAccountsForOneDestination() throws Exception {
         for (int i = 1; i <= 6; i++) {
             Registered user = register("+849055529%02d".formatted(i));
             var request = putEmail(user, "shared-destination@example.com");
@@ -284,7 +282,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void emailOtpConfirmLimitAppliesAcrossCodesForOneAccount() throws Exception {
+    public void emailOtpConfirmLimitAppliesAcrossCodesForOneAccount() throws Exception {
         Registered user = register("+84905552921");
         putEmail(user, "account-limited@example.com").andExpect(status().isAccepted());
         AccountRecoveryFlowTest.SentOtp first = mailSender.take();
@@ -308,7 +306,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void emailOtpConfirmLimitAppliesAcrossAccountsForOneDestination() throws Exception {
+    public void emailOtpConfirmLimitAppliesAcrossAccountsForOneDestination() throws Exception {
         java.util.List<Registered> users = new java.util.ArrayList<>();
         java.util.List<AccountRecoveryFlowTest.SentOtp> codes = new java.util.ArrayList<>();
         for (int index = 1; index <= 3; index++) {
@@ -331,7 +329,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void failedEmailDeliveryKeepsPreviousVerifiedAddressAndDoesNotLogSecrets(CapturedOutput output)
+    public void failedEmailDeliveryKeepsPreviousVerifiedAddressAndDoesNotLogSecrets(CapturedOutput output)
             throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552922", "old-recovery@example.com");
         ageLatestOtp(user.userId(), OtpPurpose.VERIFY_EMAIL);
@@ -375,7 +373,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void failedPublicOtpDeliveryConsumesTheIssuedCodeAndDoesNotLogSecrets(CapturedOutput output)
+    public void failedPublicOtpDeliveryConsumesTheIssuedCodeAndDoesNotLogSecrets(CapturedOutput output)
             throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552927", "failed-public-send@example.com");
         CountDownLatch sendEntered = new CountDownLatch(1);
@@ -409,7 +407,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void fiveWrongCodesKillTheOtpAndTheCorrectCodeStaysGeneric() throws Exception {
+    public void fiveWrongCodesKillTheOtpAndTheCorrectCodeStaysGeneric() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552005", "brute@example.com");
         requestCode("+84905552005");
         AccountRecoveryFlowTest.SentOtp issued = mailSender.take();
@@ -430,7 +428,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void expiryReuseAndDeletedAccountRequestsRemainGeneric() throws Exception {
+    public void expiryReuseAndDeletedAccountRequestsRemainGeneric() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552006", "expiry@example.com");
         requestCode("+84905552006");
         AccountRecoveryFlowTest.SentOtp expired = mailSender.take();
@@ -452,7 +450,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void otpDeletionUsesHardenedAccountDeletionAndClearsRecoveryData() throws Exception {
+    public void otpDeletionUsesHardenedAccountDeletionAndClearsRecoveryData() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552012", "delete@example.com");
         requestCode("+84905552012");
         AccountRecoveryFlowTest.SentOtp deletion = mailSender.take();
@@ -501,7 +499,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void newerOtpInvalidatesTheOldCodeAndVerifyCodeCannotDeleteAccount() throws Exception {
+    public void newerOtpInvalidatesTheOldCodeAndVerifyCodeCannotDeleteAccount() throws Exception {
         Registered user = register("+84905552007");
         putEmail(user, "cross-purpose@example.com").andExpect(status().isAccepted());
         AccountRecoveryFlowTest.SentOtp verifyCode = mailSender.take();
@@ -525,7 +523,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void cooldownAndPerPhoneRateLimitsAreEnforced() throws Exception {
+    public void cooldownAndPerPhoneRateLimitsAreEnforced() throws Exception {
         Registered user = register("+84905552008");
         putEmail(user, "cooldown@example.com").andExpect(status().isAccepted());
         mailSender.take();
@@ -561,7 +559,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void concurrentVerificationCannotClaimOneEmailForTwoUsers(CapturedOutput output) throws Exception {
+    public void concurrentVerificationCannotClaimOneEmailForTwoUsers(CapturedOutput output) throws Exception {
         Registered first = register("+84905552010");
         Registered second = register("+84905552011");
         putEmail(first, "race@example.com").andExpect(status().isAccepted());
@@ -592,7 +590,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void publicRequestIsLimitedPerIpAcrossPhoneValues() throws Exception {
+    public void publicRequestIsLimitedPerIpAcrossPhoneValues() throws Exception {
         for (int i = 0; i < 30; i++) {
             requestCode("+849055531%03d".formatted(i));
         }
@@ -604,7 +602,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void publicOtpRequestsShareAnAccountBudgetAcrossPurposes() throws Exception {
+    public void publicOtpRequestsShareAnAccountBudgetAcrossPurposes() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552923", "shared-budget@example.com");
         for (int i = 0; i < 10; i++) {
             assertThat(requestCode("+84905552923")).isEqualTo("{}");
@@ -637,7 +635,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void publicOtpConfirmationsShareAnAccountBudgetAcrossPurposes() throws Exception {
+    public void publicOtpConfirmationsShareAnAccountBudgetAcrossPurposes() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552925", "confirm-budget@example.com");
         requestCode("+84905552925");
         mailSender.take();
@@ -665,7 +663,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void concurrentPasswordResetConfirmationConsumesTheCodeOnce() throws Exception {
+    public void concurrentPasswordResetConfirmationConsumesTheCodeOnce() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552924", "single-use@example.com");
         requestPasswordReset("+84905552924");
         AccountRecoveryFlowTest.SentOtp reset = mailSender.take();
@@ -692,7 +690,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void concurrentDeletionConfirmationConsumesTheCodeOnce() throws Exception {
+    public void concurrentDeletionConfirmationConsumesTheCodeOnce() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552926", "single-use-delete@example.com");
         requestCode("+84905552926");
         AccountRecoveryFlowTest.SentOtp deletion = mailSender.take();
@@ -721,7 +719,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void passwordResetUsesVerifiedEmailAndRevokesAllSessions() throws Exception {
+    public void passwordResetUsesVerifiedEmailAndRevokesAllSessions() throws Exception {
         Registered user = registerWithVerifiedEmail("+84905552009", "reset@example.com");
         Registered secondSession = login("+84905552009");
         String olderAccessToken = accessTokenIssuedBeforeRevocation(user.userId());
@@ -746,7 +744,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void passwordResetRejectsWeakOrOversizedPasswordsWithoutConsumingTheCode() throws Exception {
+    public void passwordResetRejectsWeakOrOversizedPasswordsWithoutConsumingTheCode() throws Exception {
         String phone = "+84905552031";
         Registered user = registerWithVerifiedEmail(phone, "reset-policy@example.com");
         requestPasswordReset(phone);
@@ -775,7 +773,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void confirmPasswordResetSeesCommittedPhoneUnlinkBeforeRowLock() throws Exception {
+    public void confirmPasswordResetSeesCommittedPhoneUnlinkBeforeRowLock() throws Exception {
         String phone = "+84905552930";
         Registered user = registerWithVerifiedEmail(phone, "detach-reset@example.com");
         requestPasswordReset(phone);
@@ -819,7 +817,7 @@ class AccountRecoverySecurityTest extends SecurityITBase {
     }
 
     @Test
-    void confirmAccountDeletionSeesCommittedMutationBeforeRowLock() throws Exception {
+    public void confirmAccountDeletionSeesCommittedMutationBeforeRowLock() throws Exception {
         String phone = "+84905552931";
         Registered user = registerWithVerifiedEmail(phone, "detach-delete@example.com");
         requestCode(phone);

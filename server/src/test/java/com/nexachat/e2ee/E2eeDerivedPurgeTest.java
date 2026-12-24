@@ -1,23 +1,21 @@
 package com.nexachat.e2ee;
 
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.MessageService;
-import com.nexachat.rag.VectorCache;
-import com.nexachat.user.User;
-import com.nexachat.user.UserBlockRepository;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.service.MessageService;
+import com.nexachat.rag.support.VectorCache;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserBlockRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -26,8 +24,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class E2eeDerivedPurgeTest {
+import com.nexachat.e2ee.config.E2eeProperties;
+import com.nexachat.e2ee.service.E2eeConversationService;
+import com.nexachat.e2ee.service.E2eeDeviceService;
+public class E2eeDerivedPurgeTest {
 
     private final ConversationRepository conversationRepository = mock(ConversationRepository.class);
     private final ConversationMemberRepository memberRepository = mock(ConversationMemberRepository.class);
@@ -46,7 +46,7 @@ class E2eeDerivedPurgeTest {
     private E2eeConversationService service;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         properties.setV1ActivationEnabled(true);
         userId = UUID.randomUUID();
         peerId = UUID.randomUUID();
@@ -63,7 +63,7 @@ class E2eeDerivedPurgeTest {
     }
 
     @Test
-    void enablingE2eePurgesDerivedAiTablesAndEvictsConversationVectors() {
+    public void enablingE2eePurgesDerivedAiTablesAndEvictsConversationVectors() {
         Conversation conversation = mock(Conversation.class);
         when(conversation.getId()).thenReturn(conversationId);
         when(conversation.getType()).thenReturn(Conversation.Type.DIRECT);
@@ -96,7 +96,7 @@ class E2eeDerivedPurgeTest {
     }
 
     @Test
-    void disablingE2eeDoesNotTriggerPurge() {
+    public void disablingE2eeDoesNotTriggerPurge() {
         Conversation conversation = mock(Conversation.class);
         when(conversation.getId()).thenReturn(conversationId);
         when(conversation.getType()).thenReturn(Conversation.Type.DIRECT);

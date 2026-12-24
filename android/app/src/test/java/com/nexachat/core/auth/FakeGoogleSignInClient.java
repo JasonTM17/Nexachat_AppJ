@@ -1,9 +1,7 @@
 package com.nexachat.core.auth;
 
 import android.content.Context;
-
 import io.reactivex.rxjava3.core.Single;
-
 /** JVM stand-in for Credential Manager; records the nonce it was asked for. */
 public final class FakeGoogleSignInClient implements GoogleSignInClient {
 

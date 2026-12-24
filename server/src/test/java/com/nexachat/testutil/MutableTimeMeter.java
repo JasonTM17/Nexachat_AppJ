@@ -1,10 +1,8 @@
 package com.nexachat.testutil;
 
 import io.github.bucket4j.TimeMeter;
-
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicLong;
-
 /**
  * A Bucket4j {@link TimeMeter} that only moves when a test moves it.
  *

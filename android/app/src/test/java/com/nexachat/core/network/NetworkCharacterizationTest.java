@@ -11,7 +11,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.network.stomp.ChatEvent;
@@ -44,7 +43,10 @@ import javax.inject.Provider;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.NetworkMonitor;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 /** Java/Rx regression coverage for refresh races and realtime reconnect behavior. */
 public final class NetworkCharacterizationTest {
 

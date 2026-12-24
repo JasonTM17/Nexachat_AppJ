@@ -5,11 +5,9 @@ import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.mockito.Mockito.mock;
-
 /**
  * Guards the WS endpoint derivation: the request URL must stay a legal OkHttp
  * http(s) URL (ws/wss schemes throw IllegalArgumentException in HttpUrl — this

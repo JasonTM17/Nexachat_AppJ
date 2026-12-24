@@ -1,7 +1,7 @@
 package com.nexachat.data;
 
 import com.nexachat.core.common.Result;
-import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.client.ApiResult;
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.UserDto;
 import io.reactivex.rxjava3.core.Single;
@@ -13,7 +13,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.data.model.AuthSessionResult;
 public final class AuthRepositoryGoogleSignInResultTest {
 
     @Test

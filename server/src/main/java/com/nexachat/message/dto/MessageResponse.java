@@ -1,13 +1,10 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import com.nexachat.e2ee.dto.E2eeEnvelopeResponse;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Canonical message wire shape (plan §10.3) — returned by the REST send/read
  * endpoints and carried inside the {@code MESSAGE_CREATED} WS envelope, so

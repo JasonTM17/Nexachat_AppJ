@@ -11,14 +11,11 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Real-database health content: db, flyway and the upload-dir disk probe must
  * all be present and UP. The Prometheus endpoint stays behind authentication
@@ -27,13 +24,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("it")
-class ObservabilityHealthIT {
+public class ObservabilityHealthIT {
 
     private static final int MANAGEMENT_PORT = freePort();
     private static final Path STORAGE_ROOT = tempStorageRoot();
 
     @DynamicPropertySource
-    static void observabilityProperties(DynamicPropertyRegistry registry) {
+    public static void observabilityProperties(DynamicPropertyRegistry registry) {
         registry.add("management.server.port", () -> String.valueOf(MANAGEMENT_PORT));
         registry.add("management.server.address", () -> "127.0.0.1");
         registry.add("management.endpoints.web.exposure.include",
@@ -53,7 +50,7 @@ class ObservabilityHealthIT {
     private TestRestTemplate rest;
 
     @Test
-    void healthIncludesDatabaseFlywayAndDiskSpace() {
+    public void healthIncludesDatabaseFlywayAndDiskSpace() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(managementPort, "/actuator/health"), String.class);
 
@@ -65,7 +62,7 @@ class ObservabilityHealthIT {
     }
 
     @Test
-    void readinessGroupIncludesDatabaseFlywayAndDiskSpace() {
+    public void readinessGroupIncludesDatabaseFlywayAndDiskSpace() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(managementPort, "/actuator/health/readiness"), String.class);
 
@@ -76,7 +73,7 @@ class ObservabilityHealthIT {
     }
 
     @Test
-    void prometheusRequiresAuthentication() {
+    public void prometheusRequiresAuthentication() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(managementPort, "/actuator/prometheus"), String.class);
 

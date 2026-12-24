@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** {@code POST /api/v1/auth/register/email}: the mailed code plus the new account's details. */
 public final class EmailRegisterRequest {
     private final String email;

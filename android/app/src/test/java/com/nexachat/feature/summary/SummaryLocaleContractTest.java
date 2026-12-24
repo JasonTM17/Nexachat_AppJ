@@ -2,12 +2,10 @@ package com.nexachat.feature.summary;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Summary share/copy headings, header dates and citation timestamps follow the
  * app's resource locale, not the JVM default (which can stay on the device
@@ -17,7 +15,7 @@ public final class SummaryLocaleContractTest {
 
     @Test
     public void summaryShareHeaderAndCitationsUseTheContextLocale() throws Exception {
-        String sheet = read("com/nexachat/feature/summary/SummaryBottomSheetFragment.java");
+        String sheet = read("com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java");
         String share = methodBody(sheet, "private String shareText(");
         assertTrue("share text must resolve the context resource locale",
                 share.contains("AppLocaleManager.contextLocale(requireContext())"));
@@ -30,7 +28,7 @@ public final class SummaryLocaleContractTest {
         assertFalse("result header must not format its date with the JVM default locale",
                 header.contains("Locale.getDefault()"));
 
-        String binder = read("com/nexachat/feature/summary/SummarySheetContentBinder.java");
+        String binder = read("com/nexachat/feature/summary/ui/SummarySheetContentBinder.java");
         int citations = binder.indexOf("private void bindCitations(");
         assertTrue("bindCitations must exist", citations >= 0);
         String citationBody = binder.substring(citations);

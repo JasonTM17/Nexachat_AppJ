@@ -3,7 +3,6 @@ package com.nexachat.feature.summary.adapter;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** Row model for summary citation chips in {@link SummaryCitationAdapter}. */
 public final class SummaryCitationItem {
 

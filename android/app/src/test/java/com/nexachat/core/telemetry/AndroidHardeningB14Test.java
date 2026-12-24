@@ -2,12 +2,10 @@ package com.nexachat.core.telemetry;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Regression contract for audit B-14 Android hardening. */
 public final class AndroidHardeningB14Test {
 
@@ -20,7 +18,7 @@ public final class AndroidHardeningB14Test {
         assertFalse(reporter.contains("normalizeHttpsDsn"));
         assertFalse(reporter.contains("remote reporting endpoint active"));
 
-        String cleaner = read("src/main/java/com/nexachat/data/AccountDataCleaner.java");
+        String cleaner = read("src/main/java/com/nexachat/data/support/AccountDataCleaner.java");
         assertTrue(cleaner.contains("CrashReporter.clearStoredReports(applicationContext)"));
 
         String app = read("src/main/java/com/nexachat/NexaChatApp.java");
@@ -36,7 +34,7 @@ public final class AndroidHardeningB14Test {
     @Test
     public void bubblePendingIntentIsSeparatedFromMutableQuickReply() throws Exception {
         String notifications = read(
-                "src/main/java/com/nexachat/notification/MessageNotifications.java");
+                "src/main/java/com/nexachat/notification/service/MessageNotifications.java");
         int quick = notifications.indexOf("private PendingIntent quickReplyPendingIntent(");
         int bubble = notifications.indexOf("private PendingIntent bubblePendingIntent(");
         int stable = notifications.indexOf("static int stableId(");

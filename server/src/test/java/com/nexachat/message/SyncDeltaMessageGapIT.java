@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -18,19 +17,17 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * Delta sync when more new messages exist than one page can return ({@code hasMore})
  * and when the client resumes from the delivered max seq without gaps or duplicates.
@@ -39,13 +36,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class SyncDeltaMessageGapIT {
+public class SyncDeltaMessageGapIT {
 
     private static final int PAGE_LIMIT = 50;
     private static final int MESSAGE_COUNT = PAGE_LIMIT + 5;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -73,14 +70,14 @@ class SyncDeltaMessageGapIT {
     private TestUser bob;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "ITG" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
     }
 
     @Test
-    void gapLargerThanPageSizeResumesWithoutSkippingOrDuplicating() throws Exception {
+    public void gapLargerThanPageSizeResumesWithoutSkippingOrDuplicating() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         for (int i = 0; i < MESSAGE_COUNT; i++) {
             messageService.send(alice.id(), conversationId,

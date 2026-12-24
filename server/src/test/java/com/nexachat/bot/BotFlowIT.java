@@ -1,5 +1,7 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.support.BotCatalog;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.dao.DataIntegrityViolationException;

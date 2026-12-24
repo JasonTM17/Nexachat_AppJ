@@ -12,7 +12,6 @@ import android.os.LocaleList;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Locale;
-
 /**
  * Per-app language apply/persist without AppCompat (absent from the dependency
  * graph, so {@code AppCompatDelegate.setApplicationLocales} is unavailable).

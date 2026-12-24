@@ -2,14 +2,12 @@ package com.nexachat.feature.auth;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /** Guards against auth fragments manually serializing passwords or OTPs into saved state. */
 public final class AuthSensitiveStateContractTest {
 
@@ -23,11 +21,11 @@ public final class AuthSensitiveStateContractTest {
     @Test
     public void authFragmentsDoNotWriteOrRestoreSecretsThroughBundles() throws Exception {
         List<String> files = List.of(
-                "feature/auth/LoginFragment.java",
-                "feature/auth/RegisterFragment.java",
-                "feature/auth/ForgotPasswordFragment.java",
-                "feature/profile/RecoveryEmailOtpFragment.java",
-                "feature/profile/DeleteAccountFragment.java");
+                "feature/auth/ui/LoginFragment.java",
+                "feature/auth/ui/RegisterFragment.java",
+                "feature/auth/ui/ForgotPasswordFragment.java",
+                "feature/profile/ui/RecoveryEmailOtpFragment.java",
+                "feature/profile/ui/DeleteAccountFragment.java");
         for (String relative : files) {
             String source = new String(
                     Files.readAllBytes(findSource(relative).toPath()), StandardCharsets.UTF_8);
@@ -67,7 +65,7 @@ public final class AuthSensitiveStateContractTest {
         }
 
         String profile = new String(Files.readAllBytes(findSource(
-                "feature/profile/ProfileFragment.java").toPath()), StandardCharsets.UTF_8);
+                "feature/profile/ui/ProfileFragment.java").toPath()), StandardCharsets.UTF_8);
         assertTrue("dynamic password inputs can be saved in the view hierarchy",
                 profile.contains("input.setSaveEnabled(false)"));
     }

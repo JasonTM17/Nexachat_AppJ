@@ -2,19 +2,17 @@ package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /** Source/wiring contracts for the pooled, bounded Shorts playback pipeline. */
 public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void fragmentUsesBoundedPoolInsteadOfSingleSharedPlayer() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("ShortVideoPlayerPool pool;"));
         assertFalse(fragment.contains("new FeedVideoController("));
         assertTrue(fragment.contains("new ShortVideoPlayerPool(requireContext(), client, binding.clipMute,"));
@@ -27,8 +25,8 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void pageChangesNeverRebindTheWholePage() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
-        String adapter = read("src/main/java/com/nexachat/feature/feed/ShortVideoPagerAdapter.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
+        String adapter = read("src/main/java/com/nexachat/feature/feed/adapter/ShortVideoPagerAdapter.java");
         assertFalse("page selection must not trigger notifyItemChanged", fragment.contains("notifyItemChanged"));
         assertFalse("page selection must not post a deferred rebind", fragment.contains("clipPager.post("));
         assertFalse(adapter.contains("notifyItemChanged"));
@@ -40,7 +38,7 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void poolUsesPolicyForWindowEvictionAndDebouncedPreload() throws Exception {
-        String pool = read("src/main/java/com/nexachat/feature/feed/ShortVideoPlayerPool.java");
+        String pool = read("src/main/java/com/nexachat/feature/feed/model/ShortVideoPlayerPool.java");
         assertTrue(pool.contains("ShortsPlayerPoolPolicy.evictionIds("));
         assertTrue(pool.contains("ShortsPlayerPoolPolicy.preloadTargets("));
         assertTrue(pool.contains("ShortsPlayerPoolPolicy.PRELOAD_SETTLE_DELAY_MS"));
@@ -57,7 +55,7 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void controllerPrimesPausedMutedAndReusesPreparedPlayerOnActivate() throws Exception {
-        String controller = read("src/main/java/com/nexachat/feature/feed/FeedVideoController.java");
+        String controller = read("src/main/java/com/nexachat/feature/feed/service/FeedVideoController.java");
         assertTrue(controller.contains("DefaultLoadControl.Builder"));
         assertTrue(controller.contains(".setBufferDurationsMs("));
         assertTrue(controller.contains("void prime(@NonNull String postId, @NonNull String absoluteUrl)"));
@@ -83,8 +81,8 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void stagePassesDragsToPagerAndWiresAccessibilityNavigation() throws Exception {
-        String stage = read("src/main/java/com/nexachat/feature/feed/ShortVideoStage.java");
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String stage = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoStage.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(stage.contains("void setPagerNavigation(@NonNull IntConsumer listener)"));
         assertTrue(stage.contains("playbackContent = null;"));
         assertTrue(stage.contains(
@@ -97,7 +95,7 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void lifecycleAndStateRestoreCancelWorkAndPreserveMute() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("state.putBoolean(ARG_MUTED, history.muted);"));
         assertTrue(fragment.contains("history.muted = state.getBoolean(ARG_MUTED, history.muted);"));
         assertTrue(fragment.contains("boolean muted = true;"));
@@ -113,11 +111,11 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void mediaPrefetchIsLatestWinsAndSkipsWarmCache() throws Exception {
-        String cache = read("src/main/java/com/nexachat/feature/feed/FeedMediaCache.java");
+        String cache = read("src/main/java/com/nexachat/feature/feed/repository/FeedMediaCache.java");
         assertTrue(cache.contains("pendingPrefetchUrl = absoluteUrl;"));
         assertTrue(cache.contains("url.equals(runningPrefetchUrl)"));
         assertTrue(cache.contains("cache.getCachedBytes(key, 0L, PREFETCH_BYTES)"));
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains(
                 "ShortsPlayerPoolPolicy.prefetchWindow(position, loadedPosts.size())"));
         assertTrue(fragment.contains(".diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)"));
@@ -127,13 +125,13 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void poolRecyclesEvictedPlayersAndReleasesSparesOnReset() throws Exception {
-        String pool = read("src/main/java/com/nexachat/feature/feed/ShortVideoPlayerPool.java");
+        String pool = read("src/main/java/com/nexachat/feature/feed/model/ShortVideoPlayerPool.java");
         assertTrue(pool.contains("evictClip(stale);"));
         assertTrue(pool.contains("spareControllers"));
         assertTrue(pool.contains("ShortsPlayerPoolPolicy.MAX_SPARE_PLAYERS"));
         assertTrue(pool.contains("clip.controller.recycleForReuse()"));
         assertTrue(pool.contains("spare.release();"));
-        String controller = read("src/main/java/com/nexachat/feature/feed/FeedVideoController.java");
+        String controller = read("src/main/java/com/nexachat/feature/feed/service/FeedVideoController.java");
         int recycleAt = controller.indexOf("boolean recycleForReuse()");
         assertTrue(recycleAt >= 0);
         String recycleBody = controller.substring(recycleAt, controller.indexOf("void activate(", recycleAt));
@@ -144,12 +142,12 @@ public final class ShortVideoShortsPerfContractTest {
 
     @Test
     public void pagerTuningDropsOverscrollAndCapsCachedPages() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("recycler.setOverScrollMode(View.OVER_SCROLL_NEVER);"));
         assertTrue(fragment.contains("recycler.setItemViewCacheSize(ShortsPlayerPoolPolicy.PAGE_VIEW_CACHE_SIZE);"));
         assertTrue(fragment.contains("private static final long SCRUBBER_TICK_MS = 100L;"));
         assertTrue(fragment.contains("scrubberHandler.postDelayed(this, SCRUBBER_TICK_MS);"));
-        String adapter = read("src/main/java/com/nexachat/feature/feed/ShortVideoPagerAdapter.java");
+        String adapter = read("src/main/java/com/nexachat/feature/feed/adapter/ShortVideoPagerAdapter.java");
         assertTrue(adapter.contains("boolean openReactionPicker()"));
         assertTrue(adapter.contains("ValueAnimator.areAnimatorsEnabled()"));
         assertTrue("double tap only likes when not already liked",

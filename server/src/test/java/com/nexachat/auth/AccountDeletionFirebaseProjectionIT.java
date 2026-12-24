@@ -1,18 +1,17 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.firebase.auth.FirebaseBridgeLock;
-import com.nexachat.firebase.client.FirebaseRtdbClient;
-import com.nexachat.firebase.projection.FirebaseAuthorizationProjectionListener;
-import com.nexachat.firebase.projection.FirebaseAuthorizationBackfillJob;
-import com.nexachat.firebase.projection.FirebaseAuthorizationProjectionService;
-import com.nexachat.firebase.projection.FirebaseProjectionMetrics;
-import com.nexachat.firebase.projection.FirebaseProjectionRetryQueue;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.firebase.auth.support.FirebaseBridgeLock;
+import com.nexachat.firebase.client.service.FirebaseRtdbClient;
+import com.nexachat.firebase.projection.listener.FirebaseAuthorizationProjectionListener;
+import com.nexachat.firebase.projection.scheduler.FirebaseAuthorizationBackfillJob;
+import com.nexachat.firebase.projection.service.FirebaseAuthorizationProjectionService;
+import com.nexachat.firebase.projection.support.FirebaseProjectionMetrics;
+import com.nexachat.firebase.projection.support.FirebaseProjectionRetryQueue;
+import com.nexachat.user.repository.UserRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +24,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Instant;
@@ -33,15 +31,13 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Exercises deletion's AFTER_COMMIT Firebase cleanup with an in-memory RTDB client. */
 @Import(AccountDeletionFirebaseProjectionIT.FirebaseProjectionTestConfiguration.class)
-class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
+public class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -53,7 +49,7 @@ class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
     private FirebaseAuthorizationBackfillJob backfillJob;
 
     @Test
-    void deletedAccountLosesBridgeAccessAndEveryCapturedFirebaseMirror() throws Exception {
+    public void deletedAccountLosesBridgeAccessAndEveryCapturedFirebaseMirror() throws Exception {
         firebase.seed("control/enabled", true);
         Registered deleted = registerUser(ItPhoneRanges.phoneFor(AccountDeletionFirebaseProjectionIT.class, "+84905553191"), "secret123");
         Registered peer = registerUser(ItPhoneRanges.phoneFor(AccountDeletionFirebaseProjectionIT.class, "+84905553192"), "secret123");
@@ -138,29 +134,29 @@ class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class FirebaseProjectionTestConfiguration {
+    public static class FirebaseProjectionTestConfiguration {
 
         @Bean
-        InMemoryFirebaseRtdbClient inMemoryFirebaseRtdbClient() {
+        public InMemoryFirebaseRtdbClient inMemoryFirebaseRtdbClient() {
             return new InMemoryFirebaseRtdbClient();
         }
 
         @Bean
-        FirebaseBridgeLock firebaseBridgeLock() {
+        public FirebaseBridgeLock firebaseBridgeLock() {
             return new FirebaseBridgeLock();
         }
 
         @Bean
-        FirebaseProjectionMetrics firebaseProjectionMetrics(MeterRegistry registry) {
+        public FirebaseProjectionMetrics firebaseProjectionMetrics(MeterRegistry registry) {
             return new FirebaseProjectionMetrics(registry);
         }
 
         @Bean
-        FirebaseAuthorizationProjectionService firebaseAuthorizationProjectionService(
+        public FirebaseAuthorizationProjectionService firebaseAuthorizationProjectionService(
                 UserRepository users,
                 ConversationRepository conversations,
                 ConversationMemberRepository members,
-                com.nexachat.user.UserBlockRepository blocks,
+                com.nexachat.user.repository.UserBlockRepository blocks,
                 InMemoryFirebaseRtdbClient firebase,
                 FirebaseBridgeLock locks,
                 FirebaseProjectionMetrics metrics,
@@ -172,19 +168,19 @@ class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
         }
 
         @Bean
-        FirebaseProjectionRetryQueue firebaseProjectionRetryQueue(FirebaseProjectionMetrics metrics) {
+        public FirebaseProjectionRetryQueue firebaseProjectionRetryQueue(FirebaseProjectionMetrics metrics) {
             return new FirebaseProjectionRetryQueue(Clock.systemUTC(), metrics);
         }
 
         @Bean
-        FirebaseAuthorizationProjectionListener firebaseAuthorizationProjectionListener(
+        public FirebaseAuthorizationProjectionListener firebaseAuthorizationProjectionListener(
                 FirebaseAuthorizationProjectionService projections,
                 FirebaseProjectionRetryQueue retries) {
             return new FirebaseAuthorizationProjectionListener(projections, retries);
         }
 
         @Bean
-        FirebaseAuthorizationBackfillJob firebaseAuthorizationBackfillJob(
+        public FirebaseAuthorizationBackfillJob firebaseAuthorizationBackfillJob(
                 UserRepository users,
                 ConversationRepository conversations,
                 FirebaseAuthorizationProjectionService projections,
@@ -194,19 +190,19 @@ class AccountDeletionFirebaseProjectionIT extends SecurityITBase {
         }
     }
 
-    static final class InMemoryFirebaseRtdbClient implements FirebaseRtdbClient {
+    public static final class InMemoryFirebaseRtdbClient implements FirebaseRtdbClient {
 
         private final Map<String, Object> values = new HashMap<>();
 
-        synchronized void seed(String path, Object value) {
+        public synchronized void seed(String path, Object value) {
             values.put(path, value);
         }
 
-        synchronized Object get(String path) {
+        public synchronized Object get(String path) {
             return values.get(path);
         }
 
-        synchronized boolean bridgeCanAccess(UUID userId, UUID bridgeId, long nowMillis) {
+        public synchronized boolean bridgeCanAccess(UUID userId, UUID bridgeId, long nowMillis) {
             Object accountValue = values.get("accounts/" + userId);
             Object leaseValue = values.get("sessions/" + userId + "/" + bridgeId + "/until");
             if (!(accountValue instanceof Map<?, ?> account) || !(leaseValue instanceof Number leaseUntil)) {

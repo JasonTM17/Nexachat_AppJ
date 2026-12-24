@@ -1,7 +1,7 @@
 package com.nexachat.bot.security;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.bot.BotTokenService;
+import com.nexachat.bot.service.BotTokenService;
 import com.nexachat.bot.dto.BotOwnerDtos;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;

@@ -10,7 +10,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /** Layout contract for the profile sign-in methods card. */
 public final class SignInMethodsLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

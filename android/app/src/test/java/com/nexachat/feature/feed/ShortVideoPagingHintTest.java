@@ -1,10 +1,9 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertEquals;
-
 import com.nexachat.R;
 import org.junit.Test;
-
+import com.nexachat.feature.feed.ui.ShortVideoFragment;
 public final class ShortVideoPagingHintTest {
     @Test
     public void visibleStageDescribesEachAvailableDirection() {

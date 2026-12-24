@@ -1,6 +1,6 @@
 package com.nexachat.observability;
 
-import com.nexachat.message.MessageRepository;
+import com.nexachat.message.repository.MessageRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,19 +8,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.observability.metrics.ObservabilityMetrics;
 /**
  * Proves the repository timing aspect is applied to the real Spring Data
  * repository proxy, not just to unit-test mocks.
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class ObservabilityRepositoryMetricsIT {
+public class ObservabilityRepositoryMetricsIT {
 
     @DynamicPropertySource
-    static void datasourceProperties(DynamicPropertyRegistry registry) {
+    public static void datasourceProperties(DynamicPropertyRegistry registry) {
         // MOCK web environment: no management context is needed.
         registry.add("management.server.port", () -> "-1");
         registry.add("spring.datasource.url",
@@ -37,7 +36,7 @@ class ObservabilityRepositoryMetricsIT {
     private MeterRegistry meterRegistry;
 
     @Test
-    void repositoryCallsAreTimedWithTheMethodName() {
+    public void repositoryCallsAreTimedWithTheMethodName() {
         messageRepository.count();
 
         var timer = meterRegistry.find(ObservabilityMetrics.REPOSITORY_CALLS)

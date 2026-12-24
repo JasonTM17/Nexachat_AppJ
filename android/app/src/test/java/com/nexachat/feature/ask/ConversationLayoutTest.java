@@ -2,12 +2,10 @@ package com.nexachat.feature.ask;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
-
 public final class ConversationLayoutTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
 

@@ -4,12 +4,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 public final class RelativeTimeTextTest {
 
     private static final long NOW = 1_771_997_600_000L;
@@ -56,10 +54,10 @@ public final class RelativeTimeTextTest {
     @Test
     public void everyRelativeListAdapterUsesTheSharedHelper() throws Exception {
         String[] adapters = {
-                "src/main/java/com/nexachat/feature/activity/ActivityAdapter.java",
-                "src/main/java/com/nexachat/feature/notices/NoticeAdapter.java",
-                "src/main/java/com/nexachat/feature/feed/PostAdapter.java",
-                "src/main/java/com/nexachat/feature/feed/CommentAdapter.java"
+                "src/main/java/com/nexachat/feature/activity/adapter/ActivityAdapter.java",
+                "src/main/java/com/nexachat/feature/notices/adapter/NoticeAdapter.java",
+                "src/main/java/com/nexachat/feature/feed/adapter/PostAdapter.java",
+                "src/main/java/com/nexachat/feature/feed/adapter/CommentAdapter.java"
         };
         for (String adapter : adapters) {
             String source = read(adapter);

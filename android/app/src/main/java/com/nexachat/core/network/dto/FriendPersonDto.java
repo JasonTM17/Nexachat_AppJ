@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** One public person row from the friendships overview; never carries phone or email. */
 public final class FriendPersonDto {
     @Nullable private String userId;

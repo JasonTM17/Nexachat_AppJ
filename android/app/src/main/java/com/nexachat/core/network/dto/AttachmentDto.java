@@ -4,7 +4,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.NonNull;
 import java.util.Objects;
 import com.nexachat.core.common.AppConfig;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class AttachmentDto {
 

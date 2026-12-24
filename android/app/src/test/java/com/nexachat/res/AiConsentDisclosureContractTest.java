@@ -3,7 +3,6 @@ package com.nexachat.res;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract for the account-level external AI consent disclosure and the
  * related Ask/translation error copy described in the client audit.
@@ -73,7 +71,7 @@ public final class AiConsentDisclosureContractTest {
 
     @Test
     public void profileAndTranslationConsentReferenceTheBroadLabel() throws Exception {
-        String profile = read(new File(sourceDir, "com/nexachat/feature/profile/ProfileFragment.java"));
+        String profile = read(new File(sourceDir, "com/nexachat/feature/profile/ui/ProfileFragment.java"));
         String binder = read(new File(sourceDir,
                 "com/nexachat/feature/chat/adapter/MessageBubbleBinder.java"));
         assertTrue(profile.contains("R.string.settings_ai_summary_consent_title"));
@@ -109,9 +107,9 @@ public final class AiConsentDisclosureContractTest {
         assertFalse(en.contains("add a name"));
 
         String fragment = read(new File(sourceDir,
-                "com/nexachat/feature/ask/AskBottomSheetFragment.java"));
+                "com/nexachat/feature/ask/ui/AskBottomSheetFragment.java"));
         String mapper = read(new File(sourceDir,
-                "com/nexachat/feature/ask/AskErrorMapper.java"));
+                "com/nexachat/feature/ask/model/AskErrorMapper.java"));
         assertTrue(fragment.contains("case BLOCKED -> R.string.ask_blocked"));
         assertTrue(mapper.contains("\"PROMPT_INJECTION\" -> AskError.BLOCKED"));
     }

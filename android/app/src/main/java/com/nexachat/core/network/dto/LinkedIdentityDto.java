@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /** One linked external identity as shown on the profile screen. */
 public final class LinkedIdentityDto {
     private String provider;

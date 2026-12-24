@@ -1,13 +1,17 @@
 package com.nexachat.feed;
 
+import com.nexachat.feed.controller.*;
+import com.nexachat.feed.event.*;
+import com.nexachat.feed.service.*;
+import com.nexachat.feed.support.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.attachment.PendingPresignStore;
-import com.nexachat.attachment.PresignTokenService;
-import com.nexachat.attachment.StorageService;
-import com.nexachat.attachment.MultipartTempDirectory;
-import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.support.PendingPresignStore;
+import com.nexachat.attachment.service.PresignTokenService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.MultipartTempDirectory;
+import com.nexachat.attachment.support.UploadAdmission;
 import com.nexachat.attachment.dto.PresignUploadDto;
-import com.nexachat.auth.JwtProperties;
+import com.nexachat.auth.config.JwtProperties;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.testutil.FeedImageFixtures;
@@ -18,14 +22,12 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -38,7 +40,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 /**
  * B-H1 regression coverage for the feed mirror of the presigned-upload
  * reservation: {@code presignMedia} must count active pending presigns (scope
@@ -50,7 +51,7 @@ import static org.mockito.Mockito.when;
  * feed package so it can drive the package-private {@link FeedImageService}
  * constructor with a mocked {@link FeedStore}.</p>
  */
-class FeedImagePresignQuotaTest {
+public class FeedImagePresignQuotaTest {
 
     private static final Instant NOW = Instant.parse("2026-11-28T09:00:00Z");
     private static final byte[] PNG_BYTES = FeedImageFixtures.png();
@@ -65,7 +66,7 @@ class FeedImagePresignQuotaTest {
     private final UUID ownerId = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         store = mock(FeedStore.class);
         rateLimits = mock(FeedRateLimits.class);
         storageService = mock(StorageService.class);
@@ -91,7 +92,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void presignMedia_reservesPendingRowUnderQuotaLock() {
+    public void presignMedia_reservesPendingRowUnderQuotaLock() {
         when(store.countUnboundImages(ownerId)).thenReturn(0);
         when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(0L);
 
@@ -104,7 +105,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void presignMedia_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
+    public void presignMedia_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
         // 19 unbound rows + 1 active pending presign fill the cap of 20.
         when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
         when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
@@ -117,7 +118,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void presignMedia_reclaimsExpiredReservationsBeforeCountingQuota() {
+    public void presignMedia_reclaimsExpiredReservationsBeforeCountingQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(0);
         UUID expiredId = UUID.randomUUID();
         when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("FEED"), any(), anyInt()))
@@ -134,7 +135,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void expiredFeedReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
+    public void expiredFeedReservationThatCannotBeReclaimedStillCountsAgainstQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
         UUID expiredId = UUID.randomUUID();
         when(pendingPresignStore.findExpiredByOwner(eq(ownerId), eq("FEED"), any(), anyInt()))
@@ -154,7 +155,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void finalizePresignedMedia_deletesPendingRowInsideBindAndExcludesItFromQuota() {
+    public void finalizePresignedMedia_deletesPendingRowInsideBindAndExcludesItFromQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(0);
         when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
         var presign = service.presignMedia(ownerId,
@@ -185,7 +186,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void finalizeChecksImmutableCopyForMetadataBeyondPrefixBeforeBinding() {
+    public void finalizeChecksImmutableCopyForMetadataBeyondPrefixBeforeBinding() {
         byte[] padded = FeedImageFixtures.addChunk(FeedImageFixtures.png(), "raNd", new byte[70_000]);
         byte[] tagged = FeedImageFixtures.addChunk(padded, "iTXt", "Location".getBytes(java.nio.charset.StandardCharsets.UTF_8));
         var upload = service.presignMedia(ownerId,
@@ -213,7 +214,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void rollbackReacquiresFeedOwnerLockBeforeCheckingAndRemovingCopy() {
+    public void rollbackReacquiresFeedOwnerLockBeforeCheckingAndRemovingCopy() {
         var upload = service.presignMedia(ownerId,
                 new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
         var destination = org.mockito.ArgumentCaptor.forClass(String.class);
@@ -238,7 +239,7 @@ class FeedImagePresignQuotaTest {
     }
 
     @Test
-    void uploadAndPresignSharePendingPresignUnboundQuota() {
+    public void uploadAndPresignSharePendingPresignUnboundQuota() {
         when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
         when(pendingPresignStore.countOutstanding(ownerId, "FEED")).thenReturn(1L);
 

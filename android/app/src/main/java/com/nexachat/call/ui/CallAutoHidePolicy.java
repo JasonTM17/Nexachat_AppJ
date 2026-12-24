@@ -1,8 +1,7 @@
 package com.nexachat.call.ui;
 
-import com.nexachat.call.core.CallMediaType;
-import com.nexachat.call.core.CallState;
-
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallState;
 /** Only an established call with visible remote video benefits from an immersive stage. */
 public final class CallAutoHidePolicy {
     private CallAutoHidePolicy() { }

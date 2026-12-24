@@ -1,8 +1,8 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.message.dto.ConversationMaxSeq;
 import com.nexachat.message.dto.ConversationSyncFence;
@@ -16,11 +16,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -30,13 +28,20 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * Verifies F-08 batching on multi-conversation V1 and V2 syncs:
  * fence/max-seq and hydration queries run once across the request rather than N+1 per watermark.
  */
 @ExtendWith(MockitoExtension.class)
-class SyncBatchQueryTest {
+public class SyncBatchQueryTest {
 
     @Mock private ConversationRepository conversationRepository;
     @Mock private ConversationMemberRepository memberRepository;
@@ -51,7 +56,7 @@ class SyncBatchQueryTest {
     private final UUID convB = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         messageService = new MessageService(
                 messageRepository,
                 attachmentRepository,
@@ -71,7 +76,7 @@ class SyncBatchQueryTest {
     }
 
     @Test
-    void v2SyncBatchesFencesAndHydrationAcrossMultipleConversations() {
+    public void v2SyncBatchesFencesAndHydrationAcrossMultipleConversations() {
         MessageRow rowA = new MessageRow(UUID.randomUUID(), convA, 1L, userId, "Alice",
                 Message.Type.TEXT, "msg A", UUID.randomUUID(), null, Instant.now(), null, null, false, 1L, 1L, null);
         MessageRow rowB = new MessageRow(UUID.randomUUID(), convB, 2L, userId, "Bob",
@@ -109,7 +114,7 @@ class SyncBatchQueryTest {
     }
 
     @Test
-    void v1SyncBatchesMaxSeqAndHydrationAcrossMultipleConversations() {
+    public void v1SyncBatchesMaxSeqAndHydrationAcrossMultipleConversations() {
         MessageRow rowA = new MessageRow(UUID.randomUUID(), convA, 10L, userId, "Alice",
                 Message.Type.TEXT, "v1 A", UUID.randomUUID(), null, Instant.now(), null, null);
         MessageRow rowB = new MessageRow(UUID.randomUUID(), convB, 20L, userId, "Bob",
@@ -147,7 +152,7 @@ class SyncBatchQueryTest {
     }
 
     @Test
-    void v1SyncWithSinceBatchesLocksAndSkipsUnchangedConversations() {
+    public void v1SyncWithSinceBatchesLocksAndSkipsUnchangedConversations() {
         Instant since = Instant.now().minusSeconds(300);
         MessageRow editedA = new MessageRow(UUID.randomUUID(), convA, 5L, userId, "Alice",
                 Message.Type.TEXT, "edited A", UUID.randomUUID(), null,

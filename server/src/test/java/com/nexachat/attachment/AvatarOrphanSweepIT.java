@@ -1,8 +1,8 @@
 package com.nexachat.attachment;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.ops.ScheduledLockIds;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.ops.support.ScheduledLockIds;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.PatchGroupRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.junit.jupiter.api.AfterEach;
@@ -17,7 +17,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,9 +33,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.attachment.config.AvatarSweepProperties;
+import com.nexachat.attachment.scheduler.AvatarOrphanSweepTask;
+import com.nexachat.attachment.service.StorageService;
 /**
  * Populated-PostgreSQL coverage for the opt-in orphaned-avatar sweep.
  *
@@ -47,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @ActiveProfiles("it")
 @TestPropertySource(properties = "nexachat.storage.root=${java.io.tmpdir}/nexachat-avatar-sweep-it")
-class AvatarOrphanSweepIT {
+public class AvatarOrphanSweepIT {
 
     private static final byte[] PNG_BYTES = new byte[] {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -55,7 +55,7 @@ class AvatarOrphanSweepIT {
     };
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -90,7 +90,7 @@ class AvatarOrphanSweepIT {
     private final List<String> storedKeys = new ArrayList<>();
 
     @BeforeEach
-    void createBaseRows() {
+    public void createBaseRows() {
         firstUserId = insertUser("first");
         secondUserId = insertUser("second");
         conversationId = UUID.randomUUID();
@@ -109,7 +109,7 @@ class AvatarOrphanSweepIT {
     }
 
     @AfterEach
-    void removeSyntheticRowsAndFiles() throws Exception {
+    public void removeSyntheticRowsAndFiles() throws Exception {
         jdbcTemplate.update("UPDATE users SET avatar_url = NULL, cover_url = NULL WHERE id IN (?, ?)",
                 firstUserId, secondUserId);
         jdbcTemplate.update("UPDATE conversations SET avatar_url = NULL WHERE id = ?",
@@ -123,7 +123,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void disabledByDefaultDoesNothing() throws Exception {
+    public void disabledByDefaultDoesNothing() throws Exception {
         String orphan = storeOldAvatar("disabled.png", Duration.ofDays(2));
 
         assertThat(sweepTask.runOnce()).isEmpty();
@@ -131,7 +131,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void sweepPreservesProfileCovers() throws Exception {
+    public void sweepPreservesProfileCovers() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         String cover = storeOldAvatar("cover.png", Duration.ofDays(2));
@@ -141,7 +141,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void dryRunCountsOldUnreferencedAvatarsWithoutDeleting() throws Exception {
+    public void dryRunCountsOldUnreferencedAvatarsWithoutDeleting() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(true);
         String oldOrphan = storeOldAvatar("orphan.png", Duration.ofDays(2));
@@ -174,7 +174,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void deletesOnlyOldUnreferencedServerGeneratedAvatars() throws Exception {
+    public void deletesOnlyOldUnreferencedServerGeneratedAvatars() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         String oldOrphan = storeOldAvatar("orphan.png", Duration.ofDays(2));
@@ -203,7 +203,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void keepsAbsoluteAndEncodedLegacyReferences() throws Exception {
+    public void keepsAbsoluteAndEncodedLegacyReferences() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         String referenced = storeOldAvatar("legacy.png", Duration.ofDays(2));
@@ -223,7 +223,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void boundedBatchDeletesAtMostBatchSizeAndContinuesNextRun() throws Exception {
+    public void boundedBatchDeletesAtMostBatchSizeAndContinuesNextRun() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         properties.setBatchSize(2);
@@ -247,7 +247,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void advisoryLockPreventsAConcurrentRun() throws Exception {
+    public void advisoryLockPreventsAConcurrentRun() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         String orphan = storeOldAvatar("locked.png", Duration.ofDays(2));
@@ -272,7 +272,7 @@ class AvatarOrphanSweepIT {
     }
 
     @Test
-    void concurrentGroupAvatarReferenceIsSerializedWithSweep() throws Exception {
+    public void concurrentGroupAvatarReferenceIsSerializedWithSweep() throws Exception {
         properties.setEnabled(true);
         properties.setDryRun(false);
         String oldOrphan = storeOldAvatar("concurrent-group.png", Duration.ofDays(2));

@@ -2,13 +2,13 @@ package com.nexachat.translate;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationService;
+import com.nexachat.conversation.service.ConversationService;
 import com.nexachat.conversation.dto.OpenDirectRequest;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,14 +18,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.translate.model.TranslationMessage;
+import com.nexachat.translate.repository.TranslationContextRepository;
+import com.nexachat.translate.service.TranslateService;
 /**
  * A peer-suppressed row (accepted send from a user the peer blocked) must be
  * invisible to everyone but its sender on the translate paths too: the target
@@ -34,10 +34,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class TranslationSuppressionIT {
+public class TranslationSuppressionIT {
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -68,7 +68,7 @@ class TranslationSuppressionIT {
     private UUID suppressedMessageId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         blocker = createUser("Translate blocker");
         blocked = createUser("Translate blocked");
         conversationId = conversationService
@@ -90,7 +90,7 @@ class TranslationSuppressionIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -102,14 +102,14 @@ class TranslationSuppressionIT {
     }
 
     @Test
-    void translateRefusesSuppressedMessageForTheBlocker() {
+    public void translateRefusesSuppressedMessageForTheBlocker() {
         assertThatThrownBy(() -> translateService.translate(blocker.getId(), suppressedMessageId, "en"))
                 .isInstanceOfSatisfying(ApiException.class, error ->
                         assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND));
     }
 
     @Test
-    void batchRefusesSuppressedItemForTheBlocker() {
+    public void batchRefusesSuppressedItemForTheBlocker() {
         List<com.nexachat.translate.dto.TranslateBatchItem> results = translateService.translateBatch(
                 blocker.getId(), conversationId, List.of(suppressedMessageId), "en");
 
@@ -118,7 +118,7 @@ class TranslationSuppressionIT {
     }
 
     @Test
-    void senderPassesTheSuppressionRefusalForTheirOwnRow() {
+    public void senderPassesTheSuppressionRefusalForTheirOwnRow() {
         // The sender can see their own suppressed row, so the refusal must be
         // a later gate (AI consent), never MESSAGE_NOT_FOUND.
         assertThatThrownBy(() -> translateService.translate(blocked.getId(), suppressedMessageId, "en"))
@@ -127,7 +127,7 @@ class TranslationSuppressionIT {
     }
 
     @Test
-    void providerContextContainsSharedMessagesOnly() {
+    public void providerContextContainsSharedMessagesOnly() {
         List<TranslationMessage> context = contextRepository.findContextBefore(
                 conversationId, Long.MAX_VALUE, Instant.EPOCH, 10, 1_000);
         assertThat(context).extracting(TranslationMessage::content)

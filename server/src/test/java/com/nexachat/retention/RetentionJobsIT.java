@@ -1,7 +1,7 @@
 package com.nexachat.retention;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.PatchGroupRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.testcontainers.containers.PostgreSQLContainer;
@@ -23,9 +23,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import javax.sql.DataSource;
-import com.nexachat.ops.ScheduledAdvisoryLock;
-import com.nexachat.ops.ScheduledLockIds;
-
+import com.nexachat.ops.support.ScheduledAdvisoryLock;
+import com.nexachat.ops.support.ScheduledLockIds;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -41,7 +40,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -49,7 +47,10 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-
+import com.nexachat.retention.config.RetentionProperties;
+import com.nexachat.retention.service.RetentionAttachmentCleaner;
+import com.nexachat.retention.service.RetentionJobRunner;
+import com.nexachat.retention.support.RetentionStorageDeleteQueue;
 /**
  * Populated-PostgreSQL coverage for the opt-in retention jobs.
  *
@@ -60,7 +61,7 @@ import static org.mockito.Mockito.verify;
 @ActiveProfiles("it")
 @TestPropertySource(properties = "nexachat.storage.root=${java.io.tmpdir}/nexachat-retention-it")
 @Testcontainers
-class RetentionJobsIT {
+public class RetentionJobsIT {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -69,7 +70,7 @@ class RetentionJobsIT {
             .withPassword("nexachat");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -90,7 +91,7 @@ class RetentionJobsIT {
     @Autowired
     private PlatformTransactionManager transactionManager;
     @MockitoSpyBean
-    private com.nexachat.attachment.StorageService storageService;
+    private com.nexachat.attachment.service.StorageService storageService;
     @Autowired
     private DataSource dataSource;
 
@@ -101,14 +102,14 @@ class RetentionJobsIT {
     private final List<String> storageKeys = new ArrayList<>();
 
     @BeforeEach
-    void createBaseRows() {
+    public void createBaseRows() {
         firstUserId = insertUser("first");
         secondUserId = insertUser("second");
         conversationId = insertConversation(firstUserId);
     }
 
     @AfterEach
-    void removeSyntheticRowsAndFiles() throws Exception {
+    public void removeSyntheticRowsAndFiles() throws Exception {
         reset(storageService);
         for (String key : storageKeys) {
             jdbcTemplate.update("DELETE FROM pending_storage_deletions WHERE storage_key = ?", key);
@@ -132,21 +133,21 @@ class RetentionJobsIT {
     }
 
     @Test
-    void registersRetentionJobRunner() {
+    public void registersRetentionJobRunner() {
         assertThat(applicationContext.containsBean("retentionJobRunner"))
                 .as("the bounded retention coordinator should be registered")
                 .isTrue();
     }
 
     @Test
-    void defaultSwitchesKeepEveryJobDisabled() {
+    public void defaultSwitchesKeepEveryJobDisabled() {
         retentionProperties.setEnabled(false);
 
         assertThat(retentionJobRunner.runEnabledJobs()).isEmpty();
     }
 
     @Test
-    void scheduledSweepSkipsWhenAnotherApplicationSessionOwnsTheRetentionLock() throws Exception {
+    public void scheduledSweepSkipsWhenAnotherApplicationSessionOwnsTheRetentionLock() throws Exception {
         String expired = insertIdempotency("retention-lock-contention", "now() - interval '2 days'");
         retentionProperties.setEnabled(true);
         retentionProperties.setDryRun(false);
@@ -179,7 +180,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void purgesExpiredAndRevokedRefreshTokensAndStaleDeviceTokensAtAgeBoundaries() {
+    public void purgesExpiredAndRevokedRefreshTokensAndStaleDeviceTokensAtAgeBoundaries() {
         UUID expired = insertRefreshToken("now() - interval '31 days'", "NULL");
         UUID revoked = insertRefreshToken("now() + interval '1 day'", "now() - interval '31 days'");
         UUID recent = insertRefreshToken("now() - interval '29 days'", "NULL");
@@ -204,7 +205,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void rerunningTheSameRetentionJobIsIdempotent() {
+    public void rerunningTheSameRetentionJobIsIdempotent() {
         UUID expired = insertRefreshToken("now() - interval '31 days'", "NULL");
         UUID revoked = insertRefreshToken("now() + interval '1 day'", "now() - interval '31 days'");
 
@@ -218,7 +219,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void removesFinishedJoinAndInviteHistoryButKeepsPendingAndCurrentRows() {
+    public void removesFinishedJoinAndInviteHistoryButKeepsPendingAndCurrentRows() {
         UUID revokedConversation = insertConversation(firstUserId);
         UUID expiredConversation = insertConversation(firstUserId);
         UUID usedUpConversation = insertConversation(firstUserId);
@@ -285,7 +286,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void purgesExpiredIdempotencyRowsButKeepsRowsInsideTtl() {
+    public void purgesExpiredIdempotencyRowsButKeepsRowsInsideTtl() {
         String oldKey = insertIdempotency("old-idem", "now() - interval '26 hours'");
         String recentKey = insertIdempotency("recent-idem", "now() - interval '22 hours'");
 
@@ -297,7 +298,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void purgesFinishedRemindersWithoutTouchingRepeatingOrRecentReminders() {
+    public void purgesFinishedRemindersWithoutTouchingRepeatingOrRecentReminders() {
         UUID oldFired = insertReminder("NONE", "now() - interval '31 days'");
         UUID recentFired = insertReminder("NONE", "now() - interval '29 days'");
         UUID repeating = insertReminder("WEEKLY", "NULL");
@@ -311,7 +312,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void expiresSummaryRagAndReactionCachesAtTheirStoredBoundaries() {
+    public void expiresSummaryRagAndReactionCachesAtTheirStoredBoundaries() {
         UUID messageId = insertMessage("event source", null);
         long oldReaction = insertReactionEvent(messageId, "now() - interval '31 days'");
         long recentReaction = insertReactionEvent(messageId, "now() - interval '29 days'");
@@ -378,7 +379,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void agesClosedPollsIntoVersionedTombstonesAndKeepsActivePolls() {
+    public void agesClosedPollsIntoVersionedTombstonesAndKeepsActivePolls() {
         UUID oldClosed = insertPoll("old closed", timeAgo(Duration.ofDays(366)), null);
         UUID recentClosed = insertPoll("recent closed", timeAgo(Duration.ofDays(364)), null);
         UUID active = insertPoll("active", null, timeAhead(Duration.ofDays(2)));
@@ -414,7 +415,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void purgesOnlyEndedCallRecords() {
+    public void purgesOnlyEndedCallRecords() {
         UUID oldEnded = insertCallRecord("ENDED", timeAgo(Duration.ofDays(366)));
         UUID recentEnded = insertCallRecord("ENDED", timeAgo(Duration.ofDays(364)));
         UUID active = insertCallRecord("ACTIVE", null);
@@ -428,7 +429,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void cleansOrphanedFilesWithoutRemovingLiveOrReferencedFiles() throws Exception {
+    public void cleansOrphanedFilesWithoutRemovingLiveOrReferencedFiles() throws Exception {
         UUID deletedMessage = insertMessage("deleted payload", timeAgo(Duration.ofDays(31)));
         UUID liveMessage = insertMessage("live payload", null);
         String oldOrphanKey = insertAttachment(null, "now() - interval '25 hours'");
@@ -461,7 +462,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void avatarReferenceAppearingAfterRowLockKeepsRowAndObject() throws Exception {
+    public void avatarReferenceAppearingAfterRowLockKeepsRowAndObject() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         // Simulates the race a single locking SELECT cannot see: the avatar claim
         // becomes visible after the row lock but before the guarded DELETE runs.
@@ -489,7 +490,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void storageFailureQueuesObjectForRetryAfterRowDeleteCommits() throws Exception {
+    public void storageFailureQueuesObjectForRetryAfterRowDeleteCommits() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         AtomicBoolean failOnce = new AtomicBoolean(true);
         AtomicBoolean rowVisibleDuringObjectDelete = new AtomicBoolean();
@@ -528,7 +529,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void unboundAttachmentClaimedBeforePerRowLockIsNotDeleted() throws Exception {
+    public void unboundAttachmentClaimedBeforePerRowLockIsNotDeleted() throws Exception {
         String first = insertAttachment(null, "now() - interval '42 days'");
         String second = insertAttachment(null, "now() - interval '41 days'");
         UUID liveMessageId = insertMessage("Live message claiming attachment", null);
@@ -554,7 +555,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void failedPartOfAttachmentBatchResumesWithoutDeletingCompletedObjectTwice() throws Exception {
+    public void failedPartOfAttachmentBatchResumesWithoutDeletingCompletedObjectTwice() throws Exception {
         String first = insertAttachment(null, "now() - interval '42 days'");
         String second = insertAttachment(null, "now() - interval '41 days'");
         doAnswer(invocation -> {
@@ -595,7 +596,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void storageRetryBackoffLetsNewerPendingDeletesProceedPastPoisonedKeys() throws Exception {
+    public void storageRetryBackoffLetsNewerPendingDeletesProceedPastPoisonedKeys() throws Exception {
         String poisonOldest = "attachments/" + UUID.randomUUID() + ".txt";
         String poisonSecond = "attachments/" + UUID.randomUUID() + ".txt";
         String newer = "attachments/" + UUID.randomUUID() + ".txt";
@@ -645,7 +646,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void presignedUploadCleanupDeletesRowBeforeObjectAndRetriesFailedObject() throws Exception {
+    public void presignedUploadCleanupDeletesRowBeforeObjectAndRetriesFailedObject() throws Exception {
         String key = "attachments/" + UUID.randomUUID() + ".txt";
         createStorageFile(key);
         storageKeys.add(key);
@@ -687,7 +688,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void presignedUploadCleanupRollsBackQueueWhenReservationDeleteFails() throws Exception {
+    public void presignedUploadCleanupRollsBackQueueWhenReservationDeleteFails() throws Exception {
         String key = "attachments/" + UUID.randomUUID() + ".txt";
         createStorageFile(key);
         storageKeys.add(key);
@@ -733,7 +734,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void presignedUploadCleanupKeepsReferencedObjectsAndDropsReservations() throws Exception {
+    public void presignedUploadCleanupKeepsReferencedObjectsAndDropsReservations() throws Exception {
         String attachmentKey = "attachments/" + UUID.randomUUID() + ".txt";
         String feedKey = "feed/" + UUID.randomUUID() + ".png";
         insertAttachment(attachmentKey, null, "now()");
@@ -769,7 +770,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void readerCanFinishWhileRetentionDeletionIsPausedBeforeObjectRemoval() throws Exception {
+    public void readerCanFinishWhileRetentionDeletionIsPausedBeforeObjectRemoval() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         CountDownLatch deletionAtStorageBoundary = new CountDownLatch(1);
         CountDownLatch allowObjectRemoval = new CountDownLatch(1);
@@ -798,7 +799,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void attachmentStorageKeyReferencedByAvatarIsNeverDeleted() throws Exception {
+    public void attachmentStorageKeyReferencedByAvatarIsNeverDeleted() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         jdbcTemplate.update("UPDATE users SET avatar_url = ? WHERE id = ?",
                 "/api/v1/files/" + key, firstUserId);
@@ -812,7 +813,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void canonicalizesEncodedGroupAvatarPathBeforeAttachmentCleanup() throws Exception {
+    public void canonicalizesEncodedGroupAvatarPathBeforeAttachmentCleanup() throws Exception {
         jdbcTemplate.update("""
                 INSERT INTO conversation_members (conversation_id, user_id, role)
                 VALUES (?, ?, 'ADMIN')
@@ -832,7 +833,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void cleanupRetainsLegacyEncodedConversationAvatarReferences() throws Exception {
+    public void cleanupRetainsLegacyEncodedConversationAvatarReferences() throws Exception {
         String storageKey = "attachments/00000000-0000-0000-0000-00000000000a.txt";
         insertAttachment(storageKey, null, "now() - interval '40 days'");
         String legacyAvatarUrl = "/api/v1/files/attachments/00000000-0000-0000-0000-00000000000%61.txt?v=legacy";
@@ -846,7 +847,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void groupUpdateKeepsFileAfterAttachmentDeleteRollback() throws Exception {
+    public void groupUpdateKeepsFileAfterAttachmentDeleteRollback() throws Exception {
         jdbcTemplate.update("""
                 INSERT INTO conversation_members (conversation_id, user_id, role)
                 VALUES (?, ?, 'ADMIN')
@@ -886,7 +887,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void groupAvatarReferenceLockPreventsConcurrentAttachmentDeletion() throws Exception {
+    public void groupAvatarReferenceLockPreventsConcurrentAttachmentDeletion() throws Exception {
         jdbcTemplate.update("""
                 INSERT INTO conversation_members (conversation_id, user_id, role)
                 VALUES (?, ?, 'ADMIN')
@@ -922,7 +923,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void purgesOldTombstonePayloadAndEmbeddingsButKeepsMessagesAndRecentContent() {
+    public void purgesOldTombstonePayloadAndEmbeddingsButKeepsMessagesAndRecentContent() {
         jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
                 conversationId, firstUserId);
         jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id) VALUES (?, ?)",
@@ -947,7 +948,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void dryRunCountsWithoutChangingRowsAndRecordsMetrics() {
+    public void dryRunCountsWithoutChangingRowsAndRecordsMetrics() {
         String oldKey = insertIdempotency("dry-run", "now() - interval '26 hours'");
         io.micrometer.core.instrument.Counter dryRunRuns = meterRegistry.counter(
                 "nexachat.retention.job.runs", "job", "idempotency", "outcome", "dry_run");
@@ -964,7 +965,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void concurrentRunnersSkipLockedRowsAndDeleteDisjointBatches() throws Exception {
+    public void concurrentRunnersSkipLockedRowsAndDeleteDisjointBatches() throws Exception {
         for (int index = 0; index < 220; index++) {
             insertIdempotency("concurrent-" + index, "now() - interval '2 days'");
         }

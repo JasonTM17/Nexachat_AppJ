@@ -1,7 +1,6 @@
 package com.nexachat.conversation.dto;
 
 import jakarta.validation.constraints.Size;
-
 /**
  * PATCH /conversations/{id} body (plan §10.2) — ADMIN only, GROUP only. At
  * least one field must be present (checked in the service, which also owns

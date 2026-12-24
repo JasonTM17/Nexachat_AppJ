@@ -4,7 +4,6 @@ import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
-
 public final class CallQueueSubscriptionsTest {
     @Test
     public void subscriptionsAreRecreatedOnReconnectAndRemovedOnStop() {
@@ -27,8 +26,8 @@ public final class CallQueueSubscriptionsTest {
     }
 
     private static final class FakeTransport implements CallQueueSubscriptions.Transport {
-        final List<String> subscribed = new ArrayList<>();
-        final List<String> unsubscribed = new ArrayList<>();
+        public final List<String> subscribed = new ArrayList<>();
+        public final List<String> unsubscribed = new ArrayList<>();
 
         @Override
         public void subscribe(String destination) {

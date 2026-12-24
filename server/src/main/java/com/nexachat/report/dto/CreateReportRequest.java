@@ -1,11 +1,9 @@
 package com.nexachat.report.dto;
 
-import com.nexachat.report.Report;
+import com.nexachat.report.entity.Report;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.util.UUID;
-
 /**
  * {@code POST /reports} body. {@code messageSnapshot} is only meaningful for
  * {@code MESSAGE} targets whose content the server cannot read (E2EE): the

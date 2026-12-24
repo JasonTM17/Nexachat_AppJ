@@ -13,7 +13,6 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -30,11 +29,11 @@ import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.support.ReactionPicker;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.ReactionChip;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.ReactionChip;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -46,7 +45,6 @@ import java.util.function.Predicate;
 import org.junit.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-
 /** Partial payload rebinds keep meta/content/accessibility correct without full content work. */
 public final class MessageBubbleBinderPartialTest {
 

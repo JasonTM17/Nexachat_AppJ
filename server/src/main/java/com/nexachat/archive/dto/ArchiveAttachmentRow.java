@@ -2,7 +2,6 @@ package com.nexachat.archive.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Read projection for one attachment-bearing message on the media/file tabs.
  */

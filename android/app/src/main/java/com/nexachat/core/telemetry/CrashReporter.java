@@ -15,7 +15,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.regex.Pattern;
-
 /**
  * Process-wide uncaught exception hook that scrubs PII/secrets (Bearer JWTs, emails,
  * phone numbers, token query parameters) before storing a redacted diagnostic record.
@@ -23,7 +22,7 @@ import java.util.regex.Pattern;
  * <p>Records stay in app-private {@code files/crash-reports} only: this build has no
  * remote crash upload, so no DSN is configured or advertised. The directory is wiped
  * on session boundaries (logout/account switch/account deletion) by
- * {@link com.nexachat.data.AccountDataCleaner}.
+ * {@link com.nexachat.data.support.AccountDataCleaner}.
  */
 public final class CrashReporter {
 

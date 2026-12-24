@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /** Structured group-member mention range; offsets count UTF-16 code units. */
 public final class MessageMention {
     @Nullable private final String userId;

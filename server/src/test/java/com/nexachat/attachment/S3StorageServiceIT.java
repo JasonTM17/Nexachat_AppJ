@@ -11,16 +11,17 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
-
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.attachment.config.S3StorageConfiguration;
+import com.nexachat.attachment.config.S3StorageProperties;
+import com.nexachat.attachment.service.S3StorageService;
+import com.nexachat.attachment.service.StorageService;
 @Testcontainers(disabledWithoutDocker = true)
-class S3StorageServiceIT {
+public class S3StorageServiceIT {
 
     private static final String BUCKET = "nexa-storage-it";
     private static final String ACCESS_KEY = "test-access-key";
@@ -43,7 +44,7 @@ class S3StorageServiceIT {
     private static S3StorageService storage;
 
     @BeforeAll
-    static void createBucket() {
+    public static void createBucket() {
         URI endpoint = URI.create("http://" + S3MOCK.getHost() + ":" + S3MOCK.getMappedPort(9090));
         S3StorageProperties properties = new S3StorageProperties(
                 endpoint.toString(), "us-east-1", BUCKET, ACCESS_KEY, SECRET_KEY, null, null, null, null);
@@ -53,14 +54,14 @@ class S3StorageServiceIT {
     }
 
     @AfterAll
-    static void closeClient() {
+    public static void closeClient() {
         if (client != null) {
             client.close();
         }
     }
 
     @Test
-    void storesListsStreamsAndPurgesObjectsThroughS3CompatibleApi() throws Exception {
+    public void storesListsStreamsAndPurgesObjectsThroughS3CompatibleApi() throws Exception {
         StorageService.StoredFile stored = storage.store("avatars", "ignored.png", "image/png", PNG_BYTES);
 
         assertThat(storage.resolveUrl(stored.storageKey()))
@@ -83,7 +84,7 @@ class S3StorageServiceIT {
     }
 
     @Test
-    void stagedStillImageRoundTripsThroughS3CompatibleApi(@TempDir Path tempDir) throws Exception {
+    public void stagedStillImageRoundTripsThroughS3CompatibleApi(@TempDir Path tempDir) throws Exception {
         Path source = Files.write(tempDir.resolve("stage.tmp"), PNG_BYTES);
         var stored = storage.storeStillImage("feed", source);
         try {
@@ -97,7 +98,7 @@ class S3StorageServiceIT {
     }
 
     @Test
-    void boundedPrefixSuffixAndRangeReadsMatchTheStoredBytes() throws Exception {
+    public void boundedPrefixSuffixAndRangeReadsMatchTheStoredBytes() throws Exception {
         byte[] content = new byte[200 * 1024];
         System.arraycopy(PNG_BYTES, 0, content, 0, PNG_BYTES.length);
         for (int i = PNG_BYTES.length; i < content.length; i++) {

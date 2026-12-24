@@ -3,27 +3,28 @@ package com.nexachat.conversation;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
 import com.nexachat.conversation.dto.InboxLastMessageRow;
-import com.nexachat.message.Message;
-import com.nexachat.presence.PresenceService;
+import com.nexachat.message.entity.Message;
+import com.nexachat.presence.service.PresenceService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.InboxHydrationRepository;
+import com.nexachat.conversation.service.InboxService;
 @ExtendWith(MockitoExtension.class)
-class InboxEncryptedProjectionTest {
+public class InboxEncryptedProjectionTest {
 
     @Mock private ConversationMemberRepository members;
     @Mock private InboxHydrationRepository hydration;
@@ -34,7 +35,7 @@ class InboxEncryptedProjectionTest {
     private final Instant now = Instant.parse("2026-11-09T10:00:00Z");
 
     @Test
-    void mixedPreviewUsesOnlyEncryptedFlagFromTheBatchedPreviewQuery() {
+    public void mixedPreviewUsesOnlyEncryptedFlagFromTheBatchedPreviewQuery() {
         var service = new InboxService(members, hydration, presence,
                 Clock.fixed(now, ZoneOffset.UTC));
         UUID encryptedChat = UUID.randomUUID();
@@ -59,7 +60,7 @@ class InboxEncryptedProjectionTest {
     }
 
     @Test
-    void noLastMessageSkipsThePreviewQuery() {
+    public void noLastMessageSkipsThePreviewQuery() {
         var service = new InboxService(members, hydration, presence,
                 Clock.fixed(now, ZoneOffset.UTC));
         when(members.findInboxConversations(user, false)).thenReturn(List.of(

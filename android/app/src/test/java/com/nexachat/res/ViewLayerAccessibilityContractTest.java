@@ -6,7 +6,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
@@ -14,12 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 /**
  * Second-pass view-layer accessibility contract for the screens outside the message
  * bubble: decorative brand marks stay out of the accessibility tree, every progress
@@ -298,7 +295,7 @@ public final class ViewLayerAccessibilityContractTest {
      */
     @Test
     public void groupTitleKeepsTheGroupNameForScreenReaders() throws Exception {
-        String source = readSource("feature/group/GroupDetailFragment.java")
+        String source = readSource("feature/group/ui/GroupDetailFragment.java")
                 .replaceAll("\\s+", " ");
         String marker = "binding.groupTitle.setContentDescription(";
         int start = source.indexOf(marker);
@@ -427,7 +424,7 @@ public final class ViewLayerAccessibilityContractTest {
                 || !helper.contains("R.string.a11y_state_off")) {
             violations.add("SwitchRowAccessibility must append the on/off state words");
         }
-        String profile = readSource("feature/profile/ProfileFragment.java")
+        String profile = readSource("feature/profile/ui/ProfileFragment.java")
                 .replaceAll("\\s+", " ");
         String[] profileRows = {
                 "SwitchRowAccessibility.describe(binding.amoledBlackRow",
@@ -443,12 +440,12 @@ public final class ViewLayerAccessibilityContractTest {
                 violations.add("ProfileFragment must update row state via " + marker);
             }
         }
-        String chat = readSource("feature/chat/ChatFragment.java").replaceAll("\\s+", " ");
+        String chat = readSource("feature/chat/ui/ChatFragment.java").replaceAll("\\s+", " ");
         if (!chat.contains("SwitchRowAccessibility.describe(row, "
                 + "R.string.conversation_ai_opt_out_title")) {
             violations.add("ChatFragment must describe aiOptOutRow with its current state");
         }
-        String translation = readSource("feature/chat/ChatTranslationDialogs.java")
+        String translation = readSource("feature/chat/model/ChatTranslationDialogs.java")
                 .replaceAll("\\s+", " ");
         if (!translation.contains("SwitchRowAccessibility.describe(autoRow, "
                 + "R.string.translate_auto_title")) {

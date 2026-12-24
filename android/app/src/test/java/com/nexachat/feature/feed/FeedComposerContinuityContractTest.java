@@ -1,12 +1,10 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the fragment wiring for the composer and comment-row contracts that plain
  * ViewModel tests cannot exercise without an instrumented activity.
@@ -16,7 +14,7 @@ public final class FeedComposerContinuityContractTest {
     @Test
     public void replyAndEditTransitionsPreserveTheComposerDraft() throws Exception {
         String fragment = readSource(
-                "com/nexachat/feature/feed/PostDetailFragment.java");
+                "com/nexachat/feature/feed/ui/PostDetailFragment.java");
 
         assertTrue(fragment.contains("STATE_DRAFT_BEFORE_EDIT"));
         assertTrue(fragment.contains("draftBeforeEdit = savedInstanceState.getString("));
@@ -30,7 +28,7 @@ public final class FeedComposerContinuityContractTest {
     @Test
     public void sendAndEditSuccessPreserveTextTypedWhilePending() throws Exception {
         String fragment = readSource(
-                "com/nexachat/feature/feed/PostDetailFragment.java");
+                "com/nexachat/feature/feed/ui/PostDetailFragment.java");
 
         assertTrue(fragment.contains("STATE_PENDING_SUBMISSION_TEXT"));
         assertTrue(fragment.contains("pendingSubmissionText = body;"));
@@ -47,7 +45,7 @@ public final class FeedComposerContinuityContractTest {
     @Test
     public void postedCommentScrollsToTheNewRowAfterCommitAndAnnouncesSuccess() throws Exception {
         String fragment = readSource(
-                "com/nexachat/feature/feed/PostDetailFragment.java");
+                "com/nexachat/feature/feed/ui/PostDetailFragment.java");
 
         assertTrue(fragment.contains("pendingSentCommentScroll = true;"));
         assertTrue(fragment.contains("sentCommentBaseline = before == null ? 0 : before.getComments().size();"));

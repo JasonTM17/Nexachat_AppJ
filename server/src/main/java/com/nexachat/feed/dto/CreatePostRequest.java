@@ -2,10 +2,8 @@ package com.nexachat.feed.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.util.List;
 import java.util.UUID;
-
 /**
  * {@code POST /feed/posts}. {@code clientPostId} is the idempotency key: a
  * retried create returns the row the first attempt stored. {@code body} may be

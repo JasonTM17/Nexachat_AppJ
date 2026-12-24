@@ -1,9 +1,9 @@
 package com.nexachat.config;
 
-import com.nexachat.common.PhoneNormalizer;
+import com.nexachat.common.util.PhoneNormalizer;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -11,11 +11,10 @@ import org.springframework.security.authorization.AuthorizationManager;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.stereotype.Component;
-
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-
+import com.nexachat.config.properties.SecurityProperties;
 /**
  * Authorizes operator-telemetry endpoints to the phones listed in
  * {@code nexachat.security.admin-phones}.
@@ -51,7 +50,7 @@ public class RagStatsAuthorizationManager implements AuthorizationManager<Reques
         this.adminEmails = properties.adminEmails().stream()
                 .map(email -> {
                     try {
-                        return com.nexachat.recovery.EmailOtpService.normalizeEmail(email);
+                        return com.nexachat.recovery.service.EmailOtpService.normalizeEmail(email);
                     } catch (RuntimeException e) {
                         throw new IllegalStateException(
                                 "nexachat.security.admin-emails must contain valid email addresses", e);

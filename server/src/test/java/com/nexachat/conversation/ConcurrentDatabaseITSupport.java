@@ -1,10 +1,10 @@
 package com.nexachat.conversation;
 
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.testutil.DatabaseResetSupport;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -15,7 +15,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
-
 import javax.sql.DataSource;
 import java.nio.file.Files;
 import java.sql.Connection;
@@ -30,9 +29,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.conversation.service.GroupService;
 /** A private PostgreSQL server and explicit blocker-graph schedules, never the application DB. */
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
@@ -43,7 +41,7 @@ public abstract class ConcurrentDatabaseITSupport {
     protected String clientIp;
 
     private static final class Database {
-        static final PostgreSQLContainer<?> POSTGRES = start();
+        public static final PostgreSQLContainer<?> POSTGRES = start();
 
         private static PostgreSQLContainer<?> start() {
             PostgreSQLContainer<?> container = new PostgreSQLContainer<>("postgres:16-alpine");
@@ -55,7 +53,7 @@ public abstract class ConcurrentDatabaseITSupport {
     }
 
     @DynamicPropertySource
-    static void databaseProperties(DynamicPropertyRegistry properties) throws Exception {
+    public static void databaseProperties(DynamicPropertyRegistry properties) throws Exception {
         properties.add("spring.datasource.url", Database.POSTGRES::getJdbcUrl);
         properties.add("spring.datasource.username", Database.POSTGRES::getUsername);
         properties.add("spring.datasource.password", Database.POSTGRES::getPassword);
@@ -82,7 +80,7 @@ public abstract class ConcurrentDatabaseITSupport {
     @Autowired protected JwtService jwt;
 
     @BeforeEach
-    void clearPrivateDatabase() {
+    public void clearPrivateDatabase() {
         DatabaseResetSupport.truncateUsersCascade(jdbc);
         // Database fixtures are isolated per case; give the real IP limiter the same isolation.
         int address = CLIENT_IPS.incrementAndGet();

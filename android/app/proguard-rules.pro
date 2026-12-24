@@ -31,70 +31,70 @@
 # ------------------------------------------------------------------------------
 -keep class com.nexachat.core.network.dto.** { *; }
 -keep class com.nexachat.core.network.stomp.dto.** { *; }
--keep class com.nexachat.core.network.DeviceTokenApi$* { *; }
+-keep class com.nexachat.core.network.api.DeviceTokenApi$* { *; }
 -keep class com.nexachat.summary.** { *; }
--keep class com.nexachat.feature.ask.AskRequest { *; }
--keep class com.nexachat.feature.ask.AskPriorTurn { *; }
--keep class com.nexachat.feature.ask.AskVerifiedPriorTurn { *; }
--keep class com.nexachat.feature.ask.AskHistoryValidation { *; }
--keep class com.nexachat.feature.ask.AskHistoryValidation$Request { *; }
--keep class com.nexachat.feature.ask.AskResponse { *; }
--keep class com.nexachat.feature.ask.AskCitation { *; }
--keep class com.nexachat.feature.ask.AskUsage { *; }
--keep class com.nexachat.feature.ask.AskProvenance { *; }
+-keep class com.nexachat.feature.ask.dto.AskRequest { *; }
+-keep class com.nexachat.feature.ask.dto.AskPriorTurn { *; }
+-keep class com.nexachat.feature.ask.dto.AskVerifiedPriorTurn { *; }
+-keep class com.nexachat.feature.ask.dto.AskHistoryValidation { *; }
+-keep class com.nexachat.feature.ask.dto.AskHistoryValidation$Request { *; }
+-keep class com.nexachat.feature.ask.dto.AskResponse { *; }
+-keep class com.nexachat.feature.ask.dto.AskCitation { *; }
+-keep class com.nexachat.feature.ask.dto.AskUsage { *; }
+-keep class com.nexachat.feature.ask.dto.AskProvenance { *; }
 # Feature wire beans are not in core.network.dto. R8 full mode otherwise
 # deletes response types and the fields Moshi binds by name.
--keep class com.nexachat.feature.reminder.ReminderDto { *; }
--keep class com.nexachat.feature.reminder.ReminderRequest { *; }
--keep class com.nexachat.feature.scheduled.ScheduledMessageDto { *; }
--keep class com.nexachat.feature.scheduled.ScheduledMessageRequest { *; }
--keep class com.nexachat.feature.scheduled.ScheduledMessageUpdateRequest { *; }
--keep class com.nexachat.feature.poll.PollDto { *; }
--keep class com.nexachat.feature.poll.PollOptionDto { *; }
--keep class com.nexachat.feature.poll.PollPageDto { *; }
--keep class com.nexachat.feature.poll.PollChangesDto { *; }
--keep class com.nexachat.feature.poll.PollChangesDto$ChangeDto { *; }
--keep class com.nexachat.feature.poll.CreatePollRequest { *; }
--keep class com.nexachat.feature.poll.VoteRequest { *; }
+-keep class com.nexachat.feature.reminder.dto.ReminderDto { *; }
+-keep class com.nexachat.feature.reminder.dto.ReminderRequest { *; }
+-keep class com.nexachat.feature.scheduled.dto.ScheduledMessageDto { *; }
+-keep class com.nexachat.feature.scheduled.dto.ScheduledMessageRequest { *; }
+-keep class com.nexachat.feature.scheduled.dto.ScheduledMessageUpdateRequest { *; }
+-keep class com.nexachat.feature.poll.dto.PollDto { *; }
+-keep class com.nexachat.feature.poll.dto.PollOptionDto { *; }
+-keep class com.nexachat.feature.poll.dto.PollPageDto { *; }
+-keep class com.nexachat.feature.poll.dto.PollChangesDto { *; }
+-keep class com.nexachat.feature.poll.dto.PollChangesDto$ChangeDto { *; }
+-keep class com.nexachat.feature.poll.dto.CreatePollRequest { *; }
+-keep class com.nexachat.feature.poll.dto.VoteRequest { *; }
 # Ephemeral live-location wire beans: Moshi binds these by field name.
--keep class com.nexachat.feature.chat.live.LiveLocationDto { *; }
--keep class com.nexachat.feature.chat.live.LiveLocationStartRequest { *; }
--keep class com.nexachat.feature.chat.live.LiveLocationUpdateRequest { *; }
--keep class com.nexachat.feature.chat.live.LiveLocationStopDto { *; }
--keep class com.nexachat.feature.chat.live.LiveLocationStopRequest { *; }
+-keep class com.nexachat.feature.chat.live.dto.LiveLocationDto { *; }
+-keep class com.nexachat.feature.chat.live.dto.LiveLocationStartRequest { *; }
+-keep class com.nexachat.feature.chat.live.dto.LiveLocationUpdateRequest { *; }
+-keep class com.nexachat.feature.chat.live.dto.LiveLocationStopDto { *; }
+-keep class com.nexachat.feature.chat.live.dto.LiveLocationStopRequest { *; }
 # Geocoder proxy wire beans: same reflective-Moshi requirement.
--keep class com.nexachat.feature.chat.map.MapPlaceDto { *; }
--keep class com.nexachat.feature.chat.map.MapSearchResponse { *; }
--keep class com.nexachat.feature.chat.map.MapReverseResponse { *; }
--keep class com.nexachat.feature.label.LabelDto { *; }
--keep class com.nexachat.feature.label.LabelWriteRequest { *; }
--keep class com.nexachat.feature.invite.InviteLinkRequest { *; }
--keep class com.nexachat.feature.invite.InviteLinkResponse { *; }
--keep class com.nexachat.feature.invite.InviteApprovalRequest { *; }
--keep class com.nexachat.feature.invite.InvitePreviewResponse { *; }
--keep class com.nexachat.feature.invite.JoinResponse { *; }
--keep class com.nexachat.feature.invite.JoinRequestResponse { *; }
--keep class com.nexachat.feature.invite.JoinRequestResponse$UserSummary { *; }
--keep class com.nexachat.feature.archive.ArchivePage { *; }
--keep class com.nexachat.feature.archive.ArchivePage$Item { *; }
--keep class com.nexachat.feature.archive.ArchivePage$Attachment { *; }
--keep class com.nexachat.feature.archive.ArchivePage$Link { *; }
--keep class com.nexachat.feature.safety.BlockStatusDto { *; }
--keep class com.nexachat.feature.safety.BlockedPageDto { *; }
--keep class com.nexachat.feature.safety.BlockedUserDto { *; }
--keep class com.nexachat.feature.safety.ReportDto { *; }
--keep class com.nexachat.feature.safety.ReportPageDto { *; }
--keep class com.nexachat.feature.safety.ReportRequest { *; }
--keep class com.nexachat.feature.safety.StarredMessageDto { *; }
--keep class com.nexachat.feature.safety.StarredPageDto { *; }
+-keep class com.nexachat.feature.chat.map.dto.MapPlaceDto { *; }
+-keep class com.nexachat.feature.chat.map.dto.MapSearchResponse { *; }
+-keep class com.nexachat.feature.chat.map.dto.MapReverseResponse { *; }
+-keep class com.nexachat.feature.label.dto.LabelDto { *; }
+-keep class com.nexachat.feature.label.dto.LabelWriteRequest { *; }
+-keep class com.nexachat.feature.invite.dto.InviteLinkRequest { *; }
+-keep class com.nexachat.feature.invite.dto.InviteLinkResponse { *; }
+-keep class com.nexachat.feature.invite.dto.InviteApprovalRequest { *; }
+-keep class com.nexachat.feature.invite.dto.InvitePreviewResponse { *; }
+-keep class com.nexachat.feature.invite.dto.JoinResponse { *; }
+-keep class com.nexachat.feature.invite.dto.JoinRequestResponse { *; }
+-keep class com.nexachat.feature.invite.dto.JoinRequestResponse$UserSummary { *; }
+-keep class com.nexachat.feature.archive.dto.ArchivePage { *; }
+-keep class com.nexachat.feature.archive.dto.ArchivePage$Item { *; }
+-keep class com.nexachat.feature.archive.dto.ArchivePage$Attachment { *; }
+-keep class com.nexachat.feature.archive.dto.ArchivePage$Link { *; }
+-keep class com.nexachat.feature.safety.dto.BlockStatusDto { *; }
+-keep class com.nexachat.feature.safety.dto.BlockedPageDto { *; }
+-keep class com.nexachat.feature.safety.dto.BlockedUserDto { *; }
+-keep class com.nexachat.feature.safety.dto.ReportDto { *; }
+-keep class com.nexachat.feature.safety.dto.ReportPageDto { *; }
+-keep class com.nexachat.feature.safety.dto.ReportRequest { *; }
+-keep class com.nexachat.feature.safety.dto.StarredMessageDto { *; }
+-keep class com.nexachat.feature.safety.dto.StarredPageDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedAuthorDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedAuthorProfileDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedImageRefDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedVideoRefDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedReactionDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedReactionPeopleDto { *; }
--keep class com.nexachat.feature.group.GroupInfoDto { *; }
--keep class com.nexachat.feature.groupcall.GroupCallActiveDto { *; }
+-keep class com.nexachat.feature.group.dto.GroupInfoDto { *; }
+-keep class com.nexachat.feature.groupcall.dto.GroupCallActiveDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedPostDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedPostPageDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedCommentDto { *; }
@@ -108,32 +108,32 @@
 -keep class com.nexachat.core.network.dto.FeedMediaFinalizeDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto { *; }
 -keep class com.nexachat.feature.feed.dto.FeedSocialConfigDto$AppUpdateDto { *; }
--keep class com.nexachat.feature.feed.FeedCreatePostRequest { *; }
--keep class com.nexachat.feature.feed.FeedEditPostRequest { *; }
--keep class com.nexachat.feature.feed.FeedCreateCommentRequest { *; }
--keep class com.nexachat.feature.feed.FeedEditCommentRequest { *; }
--keep class com.nexachat.feature.notes.NotesApi$* { *; }
--keep class com.nexachat.feature.notices.NoticeDto { *; }
--keep class com.nexachat.feature.activity.ActivityDto { *; }
--keep class com.nexachat.feature.activity.ActivityDto$* { *; }
--keep class com.nexachat.feature.streak.StreakDto { *; }
+-keep class com.nexachat.feature.feed.dto.FeedCreatePostRequest { *; }
+-keep class com.nexachat.feature.feed.dto.FeedEditPostRequest { *; }
+-keep class com.nexachat.feature.feed.dto.FeedCreateCommentRequest { *; }
+-keep class com.nexachat.feature.feed.dto.FeedEditCommentRequest { *; }
+-keep class com.nexachat.feature.notes.api.NotesApi$* { *; }
+-keep class com.nexachat.feature.notices.dto.NoticeDto { *; }
+-keep class com.nexachat.feature.activity.dto.ActivityDto { *; }
+-keep class com.nexachat.feature.activity.dto.ActivityDto$* { *; }
+-keep class com.nexachat.feature.streak.dto.StreakDto { *; }
 # Bot and BotFather wire beans: Moshi binds these by field name.
--keep class com.nexachat.feature.bot.BotDto { *; }
--keep class com.nexachat.feature.bot.BotDto$Command { *; }
--keep class com.nexachat.feature.bot.BotPageDto { *; }
--keep class com.nexachat.feature.bot.ConversationBotsDto { *; }
--keep class com.nexachat.feature.bot.owner.FreshBotCredentialDto { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CreateBotRequest { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$PatchBotRequest { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandRequest { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandsRequest { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$WebhookRequest { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandDto { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$DeliveryDto { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$OwnerBotDto { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$OwnerBotPageDto { *; }
--keep class com.nexachat.feature.bot.owner.OwnerBotDtos$CommandsDto { *; }
--keep class com.nexachat.call.core.CallFrameCodec$* { *; }
+-keep class com.nexachat.feature.bot.dto.BotDto { *; }
+-keep class com.nexachat.feature.bot.dto.BotDto$Command { *; }
+-keep class com.nexachat.feature.bot.dto.BotPageDto { *; }
+-keep class com.nexachat.feature.bot.dto.ConversationBotsDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.FreshBotCredentialDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$CreateBotRequest { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$PatchBotRequest { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$CommandRequest { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$CommandsRequest { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$WebhookRequest { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$CommandDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$DeliveryDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$OwnerBotDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$OwnerBotPageDto { *; }
+-keep class com.nexachat.feature.bot.owner.dto.OwnerBotDtos$CommandsDto { *; }
+-keep class com.nexachat.call.model.CallFrameCodec$* { *; }
 -keepclassmembers class * {
     @com.squareup.moshi.Json <fields>;
 }
@@ -144,10 +144,10 @@
 # on HTTP method annotations and parameter types.
 # ------------------------------------------------------------------------------
 -keep interface com.nexachat.core.network.*Api { *; }
--keep interface com.nexachat.call.core.CallRepository$Api { *; }
+-keep interface com.nexachat.call.repository.CallRepository$Api { *; }
 -keep interface com.nexachat.summary.*Api { *; }
--keep interface com.nexachat.feature.archive.ArchiveApi { *; }
--keep interface com.nexachat.feature.ask.AskApi { *; }
+-keep interface com.nexachat.feature.archive.api.ArchiveApi { *; }
+-keep interface com.nexachat.feature.ask.api.AskApi { *; }
 -keep interface com.nexachat.**.*Api { *; }
 -keepclassmembers,allowobfuscation interface * {
     @retrofit2.http.* <methods>;
@@ -180,8 +180,8 @@
 -keep public class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
--keep class com.nexachat.data.OutboxSyncWorker { *; }
--keep class com.nexachat.notification.DeviceTokenSyncWorker { *; }
+-keep class com.nexachat.data.sync.OutboxSyncWorker { *; }
+-keep class com.nexachat.notification.service.DeviceTokenSyncWorker { *; }
 
 # ------------------------------------------------------------------------------
 # 7. Media3 / ExoPlayer
@@ -219,7 +219,7 @@
 # 10. Firebase Messaging Service
 # Instantiated reflectively by Google Play services framework.
 # ------------------------------------------------------------------------------
--keep class com.nexachat.notification.NexaFirebaseMessagingService {
+-keep class com.nexachat.notification.service.NexaFirebaseMessagingService {
     public <init>();
 }
 -keep class * extends com.google.firebase.messaging.FirebaseMessagingService {

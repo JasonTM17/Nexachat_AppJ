@@ -1,18 +1,22 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-
-class RagEmbeddingServiceVectorLoadTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagEmbeddingServiceVectorLoadTest {
 
     private final TrackingIndex index = new TrackingIndex();
     private final VectorCache cache = new VectorCache(32);
@@ -24,7 +28,7 @@ class RagEmbeddingServiceVectorLoadTest {
     private final UUID senderId = UUID.randomUUID();
 
     @Test
-    void warmVectorsSkipPersistedVectorQuery() {
+    public void warmVectorsSkipPersistedVectorQuery() {
         RagMessage first = message(1, "Migration begins on Monday.");
         RagMessage second = message(2, "Final review is on Friday.");
         List<RagMessage> messages = List.of(first, second);
@@ -42,7 +46,7 @@ class RagEmbeddingServiceVectorLoadTest {
     }
 
     @Test
-    void mixedCacheLoadsOnlyMatchingColdVectors() {
+    public void mixedCacheLoadsOnlyMatchingColdVectors() {
         RagMessage hot = message(1, "The meeting starts at nine.");
         RagMessage cold = message(2, "Review the deployment checklist.");
         RagMessage stale = message(3, "The release is on Monday.");
@@ -74,7 +78,7 @@ class RagEmbeddingServiceVectorLoadTest {
     }
 
     @Test
-    void mismatchedColdVectorDimensionReEmbedsAndExcludesRacingOptOut() {
+    public void mismatchedColdVectorDimensionReEmbedsAndExcludesRacingOptOut() {
         RagMessage wrongDim = message(1, "Dimension changed message.");
         RagMessage raceOptOut = message(2, "User opted out during HTTP embed.");
         RagEmbeddingService.VectorOutcome seeded =

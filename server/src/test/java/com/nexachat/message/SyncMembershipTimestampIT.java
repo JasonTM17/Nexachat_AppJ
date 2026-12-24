@@ -2,7 +2,7 @@ package com.nexachat.message;
 
 import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.conversation.dto.AddMemberRequest;
-import com.nexachat.invite.InviteService;
+import com.nexachat.invite.service.InviteService;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -12,28 +12,26 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.CALLS_REAL_METHODS;
 import static org.mockito.Mockito.mockStatic;
-
+import com.nexachat.message.service.MessageService;
 /** Positive membership boundaries with untouched timestamps from actual application writes. */
-class SyncMembershipTimestampIT extends ConcurrentDatabaseITSupport {
+public class SyncMembershipTimestampIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private InviteService invites;
     @Autowired private PlatformTransactionManager transactions;
-    enum Admission { CREATE, ADD, APPROVE }
+    public enum Admission { CREATE, ADD, APPROVE }
 
     @ParameterizedTest
     @CsvSource({"1,CREATE", "2,CREATE", "1,ADD", "2,ADD", "1,APPROVE", "2,APPROVE"})
-    void aNewMemberCanSyncTheSystemMessageWrittenByItsAdmission(int version, Admission admission) {
+    public void aNewMemberCanSyncTheSystemMessageWrittenByItsAdmission(int version, Admission admission) {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation;
@@ -57,7 +55,7 @@ class SyncMembershipTimestampIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @CsvSource({"1,false", "2,false", "1,true", "2,true"})
-    void aTransactionStartedBeforeRejoinTimestampsTheSendAfterAdmission(int version, boolean mentionAll) throws Exception {
+    public void aTransactionStartedBeforeRejoinTimestampsTheSendAfterAdmission(int version, boolean mentionAll) throws Exception {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -91,7 +89,7 @@ class SyncMembershipTimestampIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @CsvSource({"1,-60", "2,-60", "1,60", "2,60"})
-    void aSkewedApplicationClockCannotExposeTheMembershipGap(int version, long clockOffsetSeconds) {
+    public void aSkewedApplicationClockCannotExposeTheMembershipGap(int version, long clockOffsetSeconds) {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);

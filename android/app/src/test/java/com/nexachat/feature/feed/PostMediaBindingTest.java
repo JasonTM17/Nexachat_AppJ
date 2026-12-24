@@ -3,11 +3,12 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-
-import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.support.ReactionPicker;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.feature.feed.adapter.PostAdapter;
+import com.nexachat.feature.feed.adapter.PostMediaPagerAdapter;
+import com.nexachat.feature.feed.repository.FeedRepository;
 /** Media bind reuse decisions for feed cards and carousel pages. */
 public final class PostMediaBindingTest {
 

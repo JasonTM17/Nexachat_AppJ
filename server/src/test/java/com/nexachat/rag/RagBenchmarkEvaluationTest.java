@@ -1,13 +1,12 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.text.Normalizer;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -19,18 +18,36 @@ import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagQuestionTerms;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
 /**
  * Synthetic Vietnamese + English benchmark with gold message ids. Reports
  * recall@3/@5, MRR, citation validity, zero-LLM share and input-char
  * reduction against the whole-window baseline.
  */
-class RagBenchmarkEvaluationTest {
+public class RagBenchmarkEvaluationTest {
 
     private static final int CONVERSATION_COUNT = 32;
     private static final int MESSAGES_PER_CONVERSATION = 200;
@@ -103,7 +120,7 @@ class RagBenchmarkEvaluationTest {
             "Kế hoạch tuyển dụng bảo mật là gì?"};
 
     @Test
-    void benchmarkMeetsRetrievalAndCostTargets() {
+    public void benchmarkMeetsRetrievalAndCostTargets() {
         SyntheticCorpus corpus = SyntheticCorpus.generate();
         RagRetrievalService retrieval = RagTestSupport.retrieval(corpus.index(), new RagProperties());
 
@@ -433,7 +450,7 @@ class RagBenchmarkEvaluationTest {
         private final Map<UUID, Set<UUID>> messageIds = new HashMap<>();
         private final Map<UUID, Integer> baselineChars = new HashMap<>();
 
-        static SyntheticCorpus generate() {
+        public static SyntheticCorpus generate() {
             return new SyntheticCorpus().build();
         }
 
@@ -506,35 +523,35 @@ class RagBenchmarkEvaluationTest {
             return this;
         }
 
-        InMemoryRagMessageIndex index() {
+        public InMemoryRagMessageIndex index() {
             return index;
         }
 
-        List<LookupQuestion> lookupQuestions() {
+        public List<LookupQuestion> lookupQuestions() {
             return lookupQuestions;
         }
 
-        List<BenchmarkQuestion> questions() {
+        public List<BenchmarkQuestion> questions() {
             return questions;
         }
 
-        List<BenchmarkQuestion> negativeQuestions() {
+        public List<BenchmarkQuestion> negativeQuestions() {
             return negativeQuestions;
         }
 
-        List<LookupQuestion> augmentedLookupQuestions() {
+        public List<LookupQuestion> augmentedLookupQuestions() {
             return augmentedLookupQuestions;
         }
 
-        List<BenchmarkQuestion> distractorQuestions() {
+        public List<BenchmarkQuestion> distractorQuestions() {
             return distractorQuestions;
         }
 
-        Map<UUID, Set<UUID>> messageIds() {
+        public Map<UUID, Set<UUID>> messageIds() {
             return messageIds;
         }
 
-        Map<UUID, Integer> baselineChars() {
+        public Map<UUID, Integer> baselineChars() {
             return baselineChars;
         }
     }

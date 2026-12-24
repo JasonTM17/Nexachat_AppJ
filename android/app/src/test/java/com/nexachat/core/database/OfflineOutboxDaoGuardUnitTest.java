@@ -1,12 +1,10 @@
 package com.nexachat.core.database;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * The Completable finalizer pair must carry the same lease guard as the
  * Blocking pair beside it: only the worker that still holds the
@@ -32,7 +30,7 @@ public final class OfflineOutboxDaoGuardUnitTest {
     }
 
     private static String daoSourceSql(String method) throws Exception {
-        Path source = Path.of("src/main/java/com/nexachat/core/database/OfflineOutboxDao.java");
+        Path source = Path.of("src/main/java/com/nexachat/core/database/dao/OfflineOutboxDao.java");
         if (!Files.exists(source)) {
             source = Path.of("android/app").resolve(source);
         }

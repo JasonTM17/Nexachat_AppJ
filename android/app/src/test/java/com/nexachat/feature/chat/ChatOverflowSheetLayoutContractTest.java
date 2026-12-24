@@ -172,7 +172,7 @@ public final class ChatOverflowSheetLayoutContractTest {
 
     @Test
     public void sheetClassKeepsInsetsAccessibilityAndSheetScaffold() throws Exception {
-        String source = readSource("feature/chat/ChatOverflowSheet.java");
+        String source = readSource("feature/chat/ui/ChatOverflowSheet.java");
         assertTrue(source.contains("extends NexaBottomSheetFragment"));
         assertTrue("sheet root must lift above navigation bar and keyboard",
                 source.contains("applySheetInsets(view)"));
@@ -209,7 +209,7 @@ public final class ChatOverflowSheetLayoutContractTest {
 
     @Test
     public void chatFragmentLaunchesTheSheetAndKeepsPolicyDispatch() throws Exception {
-        String fragment = readSource("feature/chat/ChatFragment.java");
+        String fragment = readSource("feature/chat/ui/ChatFragment.java");
         int start = fragment.indexOf("private void showMoreOptions()");
         int end = fragment.indexOf("private void onChatMenuItemSelected(", start);
         assertTrue("showMoreOptions must exist", start >= 0 && end > start);

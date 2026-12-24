@@ -2,12 +2,10 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /**
  * The change-password dialog must paint its title and buttons and report errors on
  * a persistent inline line. Clipping the decor window padding hid the title and
@@ -55,9 +53,9 @@ public final class PasswordDialogContractTest {
 
     private static String readSource() throws Exception {
         return readFile(new String[]{
-                "src/main/java/com/nexachat/feature/profile/ProfileFragment.java",
-                "app/src/main/java/com/nexachat/feature/profile/ProfileFragment.java",
-                "android/app/src/main/java/com/nexachat/feature/profile/ProfileFragment.java"});
+                "src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java",
+                "app/src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java",
+                "android/app/src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java"});
     }
 
     private static String readFile(String[] candidates) throws Exception {

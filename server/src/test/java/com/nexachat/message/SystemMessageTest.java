@@ -1,11 +1,11 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.message.dto.MessageRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,12 +15,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -32,13 +30,21 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.event.MessageCreatedEvent;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * Unit coverage for {@link MessageService#postSystemMessage} — the
  * server-generated SYSTEM line used by group membership events.
  */
 @ExtendWith(MockitoExtension.class)
-class SystemMessageTest {
+public class SystemMessageTest {
 
     @Mock
     private MessageRepository messageRepository;
@@ -63,7 +69,7 @@ class SystemMessageTest {
     private final UUID conversationId = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         messageService = new MessageService(
                 messageRepository, attachmentRepository, reactionRepository,
                 mock(ReactionEventRepository.class), conversationRepository, memberRepository,
@@ -77,7 +83,7 @@ class SystemMessageTest {
     }
 
     @Test
-    void postSystemMessage_happy_writesSystemRowAndBroadcasts() {
+    public void postSystemMessage_happy_writesSystemRowAndBroadcasts() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, actorId))
                 .thenReturn(true);
         when(messageRepository.insertIgnoringDuplicateKey(any(), any(), any(), any(), any(), any(), anyBoolean()))
@@ -121,7 +127,7 @@ class SystemMessageTest {
     }
 
     @Test
-    void postSystemMessage_withSubject_carriesSubjectInEvent() {
+    public void postSystemMessage_withSubject_carriesSubjectInEvent() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, actorId))
                 .thenReturn(true);
         when(messageRepository.insertIgnoringDuplicateKey(any(), any(), any(), any(), any(), any(), anyBoolean()))
@@ -154,7 +160,7 @@ class SystemMessageTest {
     }
 
     @Test
-    void postSystemMessage_blankContent_throwsValidation() {
+    public void postSystemMessage_blankContent_throwsValidation() {
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> messageService.postSystemMessage(actorId, conversationId, "  "));
 
@@ -164,7 +170,7 @@ class SystemMessageTest {
     }
 
     @Test
-    void postSystemMessage_actorNotMember_throwsNotMember() {
+    public void postSystemMessage_actorNotMember_throwsNotMember() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, actorId))
                 .thenReturn(false);
 

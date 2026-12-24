@@ -2,7 +2,6 @@ package com.nexachat.notification;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -15,12 +14,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.common.LanguageOption;
-import com.nexachat.core.database.MessageEntity;
+import com.nexachat.core.database.entity.MessageEntity;
 import java.util.List;
 import org.junit.Assume;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.notification.policy.NotificationChannelLabels;
+import com.nexachat.notification.policy.NotificationWorkRequest;
+import com.nexachat.notification.service.MessageNotifications;
 /**
  * Device regression for the pre-API-33 app-language path: activity contexts are
  * wrapped in AppLocaleManager, notification builders and channels must use the

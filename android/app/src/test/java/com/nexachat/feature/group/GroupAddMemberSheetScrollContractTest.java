@@ -3,7 +3,6 @@ package com.nexachat.feature.group;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -12,7 +11,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 public final class GroupAddMemberSheetScrollContractTest {
 
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";

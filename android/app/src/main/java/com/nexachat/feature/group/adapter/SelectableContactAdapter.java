@@ -11,12 +11,11 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.Contact;
-import com.nexachat.feature.group.GroupContactPickerSupport;
+import com.nexachat.data.support.Contact;
+import com.nexachat.feature.group.model.GroupContactPickerSupport;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
-
 /** Contact rows with non-interactive checkmarks driven by row activation. */
 public final class SelectableContactAdapter extends ListAdapter<Contact, SelectableContactAdapter.Holder> {
 

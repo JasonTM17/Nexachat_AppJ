@@ -1,7 +1,7 @@
 package com.nexachat.config;
 
-import com.nexachat.ws.StompAuthChannelInterceptor;
-import com.nexachat.ws.StompSessionWriteLockDecoratorFactory;
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
+import com.nexachat.ws.support.StompSessionWriteLockDecoratorFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -12,7 +12,7 @@ import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBr
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
 import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
 import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
-
+import com.nexachat.config.properties.SecurityProperties;
 /**
  * STOMP over raw WebSocket (plan §11.1/T12):
  *

@@ -2,8 +2,7 @@ package com.nexachat.feature;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.core.ui.PreviewText;
+import com.nexachat.core.ui.support.PreviewText;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract guards for Pass-1 Android lifecycle, composer churn, and XML a11y fixes (R-3, R-4, R-6).
  */
@@ -36,7 +34,7 @@ public final class Pass1AndroidRegressionContractTest {
 
     @Test
     public void summarySheetPreservesViewModelStateAcrossConfigChanges() throws Exception {
-        String src = read("com/nexachat/feature/summary/SummaryBottomSheetFragment.java");
+        String src = read("com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java");
         int start = src.indexOf("public void onDismiss(");
         assertTrue("onDismiss must exist", start >= 0);
         int end = src.indexOf("\n    @Override", start + 1);
@@ -50,7 +48,7 @@ public final class Pass1AndroidRegressionContractTest {
 
     @Test
     public void chatFragmentDedupesHeaderAvatarLoadsAndResetsKeyOnDestroyView() throws Exception {
-        String src = read("com/nexachat/feature/chat/ChatFragment.java");
+        String src = read("com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("lastHeaderAvatarKey field must track header avatar identity",
                 src.contains("lastHeaderAvatarKey"));
         int destroyStart = src.indexOf("public void onDestroyView(");
@@ -67,13 +65,13 @@ public final class Pass1AndroidRegressionContractTest {
         assertAdaptivePreview("layout/sheet_schedule_send.xml", "@+id/scheduleSendBody", PreviewText.DRAFT, 3, 5);
         assertAdaptivePreview("layout/item_scheduled_message.xml", "@+id/scheduledBody", PreviewText.SCHEDULED, 2, 4);
         assertAdaptivePreview("layout/item_starred_message.xml", "@+id/starredSnippet", PreviewText.STARRED, 2, 4);
-        assertTrue(read("com/nexachat/feature/notes/NotesRail.java")
+        assertTrue(read("com/nexachat/feature/notes/ui/NotesRail.java")
                 .contains("PreviewText.NOTE_NAME.collapse(card.noteCardName)"));
-        assertTrue(read("com/nexachat/feature/safety/StarredMessageAdapter.java")
+        assertTrue(read("com/nexachat/feature/safety/adapter/StarredMessageAdapter.java")
                 .contains("PreviewText.STARRED.collapse(holder.snippet)"));
-        assertTrue(read("com/nexachat/feature/scheduled/ScheduledMessageAdapter.java")
+        assertTrue(read("com/nexachat/feature/scheduled/adapter/ScheduledMessageAdapter.java")
                 .contains("PreviewText.SCHEDULED.bindExpandable("));
-        assertTrue(read("com/nexachat/feature/scheduled/ScheduleSendSheet.java")
+        assertTrue(read("com/nexachat/feature/scheduled/ui/ScheduleSendSheet.java")
                 .contains("PreviewText.DRAFT.bindExpandable("));
     }
 

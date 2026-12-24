@@ -1,9 +1,12 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.repository.BotDeliveryRepository;
+import com.nexachat.bot.service.BotPollingService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.bot.dto.BotOwnerDtos;
 import com.nexachat.bot.security.BotPrincipal;
-import com.nexachat.user.UserBlockService;
+import com.nexachat.user.service.UserBlockService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;

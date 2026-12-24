@@ -1,17 +1,16 @@
 package com.nexachat.config;
 
-import com.nexachat.auth.RateLimitInterceptor;
-import com.nexachat.auth.google.GoogleSignInGateInterceptor;
-import com.nexachat.auth.SensitiveCredentialRateLimitInterceptor;
-import com.nexachat.contact.ContactAddRateLimitInterceptor;
-import com.nexachat.user.UserSearchRateLimitInterceptor;
-import com.nexachat.message.MessageRateLimitInterceptor;
-import com.nexachat.social.SocialFeatureInterceptor;
+import com.nexachat.auth.config.RateLimitInterceptor;
+import com.nexachat.auth.google.config.GoogleSignInGateInterceptor;
+import com.nexachat.auth.config.SensitiveCredentialRateLimitInterceptor;
+import com.nexachat.contact.config.ContactAddRateLimitInterceptor;
+import com.nexachat.user.config.UserSearchRateLimitInterceptor;
+import com.nexachat.message.config.MessageRateLimitInterceptor;
+import com.nexachat.social.config.SocialFeatureInterceptor;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
 /**
  * MVC wiring: registers the Bucket4j rate-limit interceptors. The auth
  * interceptor covers the credential endpoints; the search interceptor adds a

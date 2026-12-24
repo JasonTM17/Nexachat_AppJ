@@ -10,11 +10,8 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Proves the message-search predicate is served by the V8 trigram index.
  *
@@ -27,10 +24,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class SearchTrigramIndexIT {
+public class SearchTrigramIndexIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -47,7 +44,7 @@ class SearchTrigramIndexIT {
 
     @Test
     @Transactional
-    void searchPredicateUsesTheTrigramIndex() {
+    public void searchPredicateUsesTheTrigramIndex() {
         UUID userId = UUID.randomUUID();
         UUID conversationId = UUID.randomUUID();
         String directKey = "trgm-" + conversationId;

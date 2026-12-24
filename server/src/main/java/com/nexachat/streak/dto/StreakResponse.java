@@ -1,10 +1,8 @@
 package com.nexachat.streak.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.nexachat.streak.StreakRules;
-
+import com.nexachat.streak.support.StreakRules;
 import java.time.LocalDate;
-
 /**
  * One streak as the client renders it. Dates are ISO {@code yyyy-MM-dd} in the
  * server's streak zone. {@code mySentToday}/{@code peerSentToday} appear only

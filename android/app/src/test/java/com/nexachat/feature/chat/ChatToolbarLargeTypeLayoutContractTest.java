@@ -3,7 +3,6 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -12,7 +11,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Layout/source contract for the 200% font chat header fix: the toolbar must be
  * able to grow when the title/presence wrap, the action rail stays 48dp-tappable,
@@ -58,14 +56,14 @@ public final class ChatToolbarLargeTypeLayoutContractTest {
 
     @Test
     public void chatFragmentWiresLargeTypePolicyAndKeepsVideoCallReachable() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("title wrapping must follow the large-type policy",
                 source.contains("ChatToolbarPolicy.toolbarTextMaxLines("));
         assertTrue("video call visibility must follow the large-type policy",
                 source.contains("videoCallToolbarAvailable(toolbarWidthDp, toolbarFontScale)"));
         assertTrue("Ask visibility must follow the font-scale-aware policy",
                 source.contains("state.isE2eeEnabled(), toolbarWidthDp, toolbarFontScale"));
-        String menu = read("src/main/java/com/nexachat/feature/chat/ChatMenuPolicy.java");
+        String menu = read("src/main/java/com/nexachat/feature/chat/model/ChatMenuPolicy.java");
         assertTrue("demoted video call must remain reachable in overflow",
                 menu.contains("new Item(R.string.cd_video_call, Action.VIDEO_CALL)")
                         && source.contains("case VIDEO_CALL -> startCall(CallMediaType.VIDEO)")

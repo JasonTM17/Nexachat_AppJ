@@ -1,9 +1,7 @@
 package com.nexachat.call.ui;
 
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
-
 public class CallNotificationActionRouterTest {
     @Test public void mapsEverySupportedActionAndRejectsUnknownValues() {
         assertEquals(CallNotificationActionRouter.Action.OPEN,

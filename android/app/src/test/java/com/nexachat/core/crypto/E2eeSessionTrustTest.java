@@ -15,11 +15,10 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.KeyPair;
 import com.nexachat.core.database.InMemoryKeysetTrustDao;
-import com.nexachat.core.network.E2eeApi;
+import com.nexachat.core.network.api.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
@@ -36,7 +35,6 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
 /**
  * Verified-keyset enforcement on the send path: an unverified direct roster
  * still encrypts (labelled trust on first use), a verified roster that grows

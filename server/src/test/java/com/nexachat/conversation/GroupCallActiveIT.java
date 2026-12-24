@@ -3,28 +3,25 @@ package com.nexachat.conversation;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * GET /conversations/{id}/group-call/active: per-viewer live room snapshot
  * ({active, participants, video}) backed by the shared group_call_sessions rows,
  * so every API instance sees join/leave/expiry transitions and the same media
  * bit as group-info.
  */
-class GroupCallActiveIT extends FeatureItSupport {
+public class GroupCallActiveIT extends FeatureItSupport {
 
     private static final String NO_STORE = "no-store, private";
 
     @Test
-    void activeFollowsJoinLeaveMediaChangesAndLeaseExpiry() throws Exception {
+    public void activeFollowsJoinLeaveMediaChangesAndLeaseExpiry() throws Exception {
         Actor owner = newUser("Owner"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(owner, "Active room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -133,7 +130,7 @@ class GroupCallActiveIT extends FeatureItSupport {
     }
 
     @Test
-    void activeIsMemberScopedAndUniformForUnknownDirectAndOutsider() throws Exception {
+    public void activeIsMemberScopedAndUniformForUnknownDirectAndOutsider() throws Exception {
         Actor owner = newUser("Owner"), peer = newUser("Peer"), outsider = newUser("Outsider");
         UUID group = createGroup(owner, "Scoped discovery", peer);
         UUID direct = openDirect(owner, peer);
@@ -166,7 +163,7 @@ class GroupCallActiveIT extends FeatureItSupport {
     }
 
     @Test
-    void blocksAndAccountStateScopeCountsPerViewerForActiveAndGroupInfo() throws Exception {
+    public void blocksAndAccountStateScopeCountsPerViewerForActiveAndGroupInfo() throws Exception {
         Actor host = newUser("Host"), guest = newUser("Guest"), third = newUser("Third");
         UUID group = createGroup(host, "Scoped counts", guest, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";
@@ -250,7 +247,7 @@ class GroupCallActiveIT extends FeatureItSupport {
     }
 
     @Test
-    void suspendedOwnerIsHiddenFromPeersQueuedSignalsJoinAndRelay() throws Exception {
+    public void suspendedOwnerIsHiddenFromPeersQueuedSignalsJoinAndRelay() throws Exception {
         Actor host = newUser("Host"), peer = newUser("Peer"), third = newUser("Third");
         UUID group = createGroup(host, "Suspended room", peer, third);
         String root = "/api/v1/conversations/" + group + "/group-call/";

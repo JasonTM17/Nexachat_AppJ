@@ -1,7 +1,6 @@
 package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the inbox fixes for issue #254's second sweep: the label-free scroll
  * surfaces ({@code conversationList}, {@code inboxFilterScroll}, the
@@ -23,7 +21,7 @@ public final class InboxContainerAccessibilitySourceTest {
 
     @Test
     public void inboxFragment_suppressesLabelFreeContainers() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/inbox/InboxFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java");
         int configure = source.indexOf("binding.conversationList.setLayoutManager(layoutManager);");
         assertTrue(configure >= 0);
         String window = source.substring(configure, configure + 900);

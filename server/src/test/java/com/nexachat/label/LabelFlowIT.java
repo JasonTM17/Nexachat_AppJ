@@ -1,7 +1,6 @@
 package com.nexachat.label;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.TestWaits;
@@ -20,7 +19,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -35,7 +33,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -43,17 +40,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Real PostgreSQL/API coverage for caller-owned conversation labels. */
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class LabelFlowIT {
+public class LabelFlowIT {
 
     private static final AtomicInteger REGISTRATION_IP = new AtomicInteger();
 
     @DynamicPropertySource
-    static void datasourceProperties(DynamicPropertyRegistry registry) {
+    public static void datasourceProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env(
                 "IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -86,7 +82,7 @@ class LabelFlowIT {
     }
 
     @BeforeEach
-    void resetPrivateDatabaseAndRegisterUsers() throws Exception {
+    public void resetPrivateDatabaseAndRegisterUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, LabelFlowIT.class);
         owner = registerUser("Label owner");
         member = registerUser("Conversation member");
@@ -96,7 +92,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void labelsCanBeCreatedListedPatchedAndDeletedIdempotently() throws Exception {
+    public void labelsCanBeCreatedListedPatchedAndDeletedIdempotently() throws Exception {
         MvcResult created = postJson("/api/v1/labels", owner.accessToken(),
                 Map.of("name", "  Urgent  ", "colorId", "INDIGO"))
                 .andExpect(status().isCreated())
@@ -142,7 +138,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void labelsAndAssignmentsArePrivateAndWritesRequireConversationMembership() throws Exception {
+    public void labelsAndAssignmentsArePrivateAndWritesRequireConversationMembership() throws Exception {
         UUID ownerLabel = createLabel(owner, "Owner only", "ROSE");
         putAssignment(owner, sharedConversationId, ownerLabel).andExpect(status().isNoContent());
 
@@ -168,7 +164,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void assignmentCeilingIsIdempotentAndCanBeReusedAfterRemoval() throws Exception {
+    public void assignmentCeilingIsIdempotentAndCanBeReusedAfterRemoval() throws Exception {
         List<UUID> labels = new ArrayList<>();
         for (int index = 0; index < 4; index++) {
             labels.add(createLabel(owner, "Label " + index, "BLUE"));
@@ -193,7 +189,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void concurrentAssignmentsNeverExceedThreePerConversation() throws Exception {
+    public void concurrentAssignmentsNeverExceedThreePerConversation() throws Exception {
         List<UUID> labels = new ArrayList<>();
         for (int index = 0; index < 5; index++) {
             labels.add(createLabel(owner, "Concurrent assignment " + index, "TEAL"));
@@ -206,7 +202,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void assignmentQueuedBehindLabelDeletionReturnsNotFoundInsteadOfIntegrityError() throws Exception {
+    public void assignmentQueuedBehindLabelDeletionReturnsNotFoundInsteadOfIntegrityError() throws Exception {
         UUID labelId = createLabel(owner, "Racing delete", "ROSE");
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try (Connection lockHolder = dataSource.getConnection()) {
@@ -244,7 +240,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void concurrentLabelCreatesNeverExceedTenPerUser() throws Exception {
+    public void concurrentLabelCreatesNeverExceedTenPerUser() throws Exception {
         for (int index = 0; index < 8; index++) {
             createLabel(owner, "Existing " + index, "INDIGO");
         }
@@ -257,7 +253,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void concurrentCaseInsensitiveDuplicateCreatesHaveOneWinner() throws Exception {
+    public void concurrentCaseInsensitiveDuplicateCreatesHaveOneWinner() throws Exception {
         List<Integer> statuses = concurrentCreates(owner, List.of("Priority", " priority "));
         assertThat(statuses.stream().filter(code -> code == 201).count()).isEqualTo(1);
         assertThat(statuses.stream().filter(code -> code == 400).count()).isEqualTo(1);
@@ -265,7 +261,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void inboxFilterCarriesCallerLabelsAcrossKeysetPages() throws Exception {
+    public void inboxFilterCarriesCallerLabelsAcrossKeysetPages() throws Exception {
         UUID urgent = createLabel(owner, "Urgent", "AMBER");
         UUID another = openDirectConversation(owner, outsider);
         UUID unlabeled = openDirectConversation(owner, anotherMember);
@@ -308,7 +304,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void deletingLabelsAndRemovingOrLeavingMembershipClearAssignments() throws Exception {
+    public void deletingLabelsAndRemovingOrLeavingMembershipClearAssignments() throws Exception {
         UUID labelToDelete = createLabel(owner, "Temporary", "PURPLE");
         putAssignment(owner, sharedConversationId, labelToDelete)
                 .andExpect(status().isNoContent());
@@ -341,7 +337,7 @@ class LabelFlowIT {
     }
 
     @Test
-    void labelWritesShareAThirtyPerMinuteUserRateLimit() throws Exception {
+    public void labelWritesShareAThirtyPerMinuteUserRateLimit() throws Exception {
         List<Integer> statuses = new ArrayList<>();
         for (int index = 0; index < 31; index++) {
             statuses.add(deleteLabel(member, UUID.randomUUID()).andReturn().getResponse().getStatus());

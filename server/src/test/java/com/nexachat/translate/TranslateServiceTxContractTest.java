@@ -2,11 +2,10 @@ package com.nexachat.translate;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.lang.reflect.Method;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.translate.repository.TranslationCacheRepository;
+import com.nexachat.translate.service.TranslateService;
 /**
  * Transaction boundaries on the translate paths. The provider chain is a
  * blocking external HTTP call, so {@code translate} and {@code translateBatch}
@@ -15,10 +14,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * the whole node. The cache write they finish with must instead be atomic in
  * its own transaction, and the pure read endpoints stay readOnly.
  */
-class TranslateServiceTxContractTest {
+public class TranslateServiceTxContractTest {
 
     @Test
-    void translateAndBatchKeepTheProviderCallOutsideAnyTransaction() throws Exception {
+    public void translateAndBatchKeepTheProviderCallOutsideAnyTransaction() throws Exception {
         for (String name : new String[]{"translate", "translateBatch"}) {
             Method method = findMethod(TranslateService.class, name);
             Transactional tx = method.getAnnotation(Transactional.class);
@@ -28,7 +27,7 @@ class TranslateServiceTxContractTest {
     }
 
     @Test
-    void cacheSaveIsAtomicInItsOwnTransaction() throws Exception {
+    public void cacheSaveIsAtomicInItsOwnTransaction() throws Exception {
         Method method = findMethod(TranslationCacheRepository.class, "save");
         Transactional tx = method.getAnnotation(Transactional.class);
         assertThat(tx).as("@Transactional on TranslationCacheRepository.save").isNotNull();
@@ -36,7 +35,7 @@ class TranslateServiceTxContractTest {
     }
 
     @Test
-    void writeEndpointsStayReadWriteTransactions() throws Exception {
+    public void writeEndpointsStayReadWriteTransactions() throws Exception {
         for (String name : new String[]{"replaceGlossary", "updatePrefs"}) {
             Method method = findMethod(TranslateService.class, name);
             Transactional tx = method.getAnnotation(Transactional.class);
@@ -46,7 +45,7 @@ class TranslateServiceTxContractTest {
     }
 
     @Test
-    void pureReadsStayReadOnly() throws Exception {
+    public void pureReadsStayReadOnly() throws Exception {
         for (String name : new String[]{"getGlossary", "getPrefs"}) {
             Method method = findMethod(TranslateService.class, name);
             Transactional tx = method.getAnnotation(Transactional.class);

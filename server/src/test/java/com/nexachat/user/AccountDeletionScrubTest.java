@@ -1,31 +1,30 @@
 package com.nexachat.user;
 
-import com.nexachat.rag.VectorCache;
+import com.nexachat.rag.support.VectorCache;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.AccountDeletionJdbcSupport;
 /**
  * B-M3 DB-level coverage of {@link AccountDeletionJdbcSupport}: account
  * deletion must also remove {@code activity_notifications} (as recipient or
  * actor), {@code user_notices}, and {@code pending_presigned_uploads} rows, and
  * must capture the blocked peers BEFORE {@code user_blocks} rows disappear.
  */
-class AccountDeletionScrubTest {
+public class AccountDeletionScrubTest {
 
     @Test
-    void deletionScrubsNoticesNotificationsAndPendingPresignsAndCapturesBlockedPeers() throws Exception {
+    public void deletionScrubsNoticesNotificationsAndPendingPresignsAndCapturesBlockedPeers() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("p01-delete-scrub")) {
             DataSource dataSource = testDatabase.dataSource();
             Flyway.configure()
@@ -75,7 +74,7 @@ class AccountDeletionScrubTest {
     }
 
     @Test
-    void markDeletedAlsoScrubsTheBio() {
+    public void markDeletedAlsoScrubsTheBio() {
         // B-M3: users.bio is PII and must not survive the tombstone.
         User user = User.create("+84901112242", "x".repeat(60), "Owner");
         user.changeBio("my private bio");

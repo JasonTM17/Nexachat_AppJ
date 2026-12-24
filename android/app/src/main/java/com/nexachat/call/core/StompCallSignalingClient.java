@@ -10,10 +10,11 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-
+import com.nexachat.call.model.CallEvent;
+import com.nexachat.call.model.CallFrameCodec;
 /** Java adapter for the existing authenticated raw-STOMP connection. */
 public final class StompCallSignalingClient implements CallSignalingClient {
-    static final String APP_CALLS_PREFIX = "/app/calls/";
+    public static final String APP_CALLS_PREFIX = "/app/calls/";
 
     private final RealtimeSession realtimeSession;
     private final StompClient stompClient;

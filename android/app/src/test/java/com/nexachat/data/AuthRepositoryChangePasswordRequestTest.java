@@ -6,21 +6,21 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.media.MediaCacheCleaner;
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.ServerWakeGate;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.core.network.UserApi;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.ServerWakeGate;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.api.UserApi;
 import com.nexachat.core.network.dto.ChangePasswordRequest;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.feature.auth.LoginNotice;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.feature.auth.model.LoginNotice;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.support.AccountDataCleaner;
 /** The password-change request carries the caller's E2EE device id when available. */
 public final class AuthRepositoryChangePasswordRequestTest {
 

@@ -2,7 +2,7 @@ package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +16,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -25,15 +24,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.support.AdminBrowserSession;
 @TestPropertySource(properties = "nexachat.social.protected-cookie-issuance=true")
-class SocialProtectedCookieIT extends SecurityITBase {
+public class SocialProtectedCookieIT extends SecurityITBase {
 
     private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(SocialProtectedCookieIT.class);
     private static final String SESSION_PATH = "/api/social/v1/session";
@@ -51,24 +50,24 @@ class SocialProtectedCookieIT extends SecurityITBase {
     private UserRepository userRepository;
 
     @DynamicPropertySource
-    static void replayKey(DynamicPropertyRegistry registry) {
+    public static void replayKey(DynamicPropertyRegistry registry) {
         registry.add("nexachat.auth.refresh-replay.key", () -> Base64.getEncoder().encodeToString(new byte[32]));
     }
 
     @BeforeEach
-    void enableSocialWeb() {
+    public void enableSocialWeb() {
         webWasEnabled = Boolean.TRUE.equals(jdbcTemplate.queryForObject(
                 "SELECT web_enabled FROM social_settings WHERE id = 1", Boolean.class));
         setSocialWebEnabled(true);
     }
 
     @AfterEach
-    void restoreSocialWeb() {
+    public void restoreSocialWeb() {
         setSocialWebEnabled(webWasEnabled);
     }
 
     @Test
-    void freshOptInIssuesSecureCookieAndOmitsRefreshCredential() throws Exception {
+    public void freshOptInIssuesSecureCookieAndOmitsRefreshCredential() throws Exception {
         String phone = PHONE_PREFIX + "52801";
         Registered nativeSession = register(phone);
 
@@ -86,7 +85,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void protectedRotationAndReplayNeverReturnRefreshCredentialInJson() throws Exception {
+    public void protectedRotationAndReplayNeverReturnRefreshCredentialInJson() throws Exception {
         BrowserSession session = signInProtected(PHONE_PREFIX + "52802");
         long beforeRotation = refreshRowCount(session.userId());
         String key = UUID.randomUUID().toString();
@@ -113,7 +112,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void restorePrefersProtectedCookieWithoutIssuanceHeader() throws Exception {
+    public void restorePrefersProtectedCookieWithoutIssuanceHeader() throws Exception {
         BrowserSession session = signInProtected(PHONE_PREFIX + "52803");
         Registered other = register(PHONE_PREFIX + "52804");
 
@@ -127,7 +126,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void invalidProtectedCookieDoesNotUseAnAvailableLegacySession() throws Exception {
+    public void invalidProtectedCookieDoesNotUseAnAvailableLegacySession() throws Exception {
         Registered legacy = register(PHONE_PREFIX + "52805");
         Cookie legacyCookie = new Cookie(LEGACY_COOKIE, legacy.refreshToken());
         Cookie invalid = new Cookie(PROTECTED_COOKIE, "invalid-fixture-credential");
@@ -143,7 +142,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void protectedCookieRejectsBodyCredentialAndRequiresBrowserMarker() throws Exception {
+    public void protectedCookieRejectsBodyCredentialAndRequiresBrowserMarker() throws Exception {
         BrowserSession session = signInProtected(PHONE_PREFIX + "52806");
         Registered legacy = register(PHONE_PREFIX + "52807");
 
@@ -175,7 +174,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void protectedCookieRequiresSecureTransportAndRejectsDuplicates() throws Exception {
+    public void protectedCookieRequiresSecureTransportAndRejectsDuplicates() throws Exception {
         BrowserSession session = signInProtected(PHONE_PREFIX + "52811");
         Cookie conflicting = new Cookie(PROTECTED_COOKIE, "conflicting-fixture-credential");
 
@@ -196,7 +195,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void legacySignInAndRefreshKeepJsonContractDespiteOptInOnRefresh() throws Exception {
+    public void legacySignInAndRefreshKeepJsonContractDespiteOptInOnRefresh() throws Exception {
         String phone = PHONE_PREFIX + "52808";
         register(phone);
 
@@ -218,7 +217,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void logoutRequiresOwnershipBeforeClearingProtectedAndLegacyCookies() throws Exception {
+    public void logoutRequiresOwnershipBeforeClearingProtectedAndLegacyCookies() throws Exception {
         BrowserSession session = signInProtected(PHONE_PREFIX + "52809");
         Registered other = register(PHONE_PREFIX + "52810");
         Cookie otherLegacy = new Cookie(LEGACY_COOKIE, other.refreshToken());
@@ -249,7 +248,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void longExpiredBearerCanRevokeOnlyTheProvenLineageWhileOtherRoutesRejectIt() throws Exception {
+    public void longExpiredBearerCanRevokeOnlyTheProvenLineageWhileOtherRoutesRejectIt() throws Exception {
         String phone = PHONE_PREFIX + "52812";
         BrowserSession owner = signInProtected(phone);
         BrowserSession other = signInProtected(PHONE_PREFIX + "52813");
@@ -294,7 +293,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void protectedLogoutWithoutBearerPreservesAlternateBrowserAndDoesNotRevokeTwice() throws Exception {
+    public void protectedLogoutWithoutBearerPreservesAlternateBrowserAndDoesNotRevokeTwice() throws Exception {
         String phone = PHONE_PREFIX + "52815";
         BrowserSession owner = signInProtected(phone);
         BrowserSession alternate = loginProtected(phone, owner.userId());
@@ -330,7 +329,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void matchingProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
+    public void matchingProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
         BrowserSession owner = signInProtected(PHONE_PREFIX + "52814");
         String expired = expiredBearer(owner.userId(), 24 * 60 * 60);
 
@@ -442,7 +441,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void adminSessionRequiresBothCookieAndMatchingTabProof() throws Exception {
+    public void adminSessionRequiresBothCookieAndMatchingTabProof() throws Exception {
         String phone = PHONE_PREFIX + "52891";
         Registered owner = register(phone);
         String path = "/api/v1/auth/";

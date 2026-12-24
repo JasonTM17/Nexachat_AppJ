@@ -1,9 +1,7 @@
 package com.nexachat.call.core;
 
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
-
 public final class CallLogFormatterTest {
     @Test
     public void completionIncludesLocalizedKeyAndDurationArgument() {

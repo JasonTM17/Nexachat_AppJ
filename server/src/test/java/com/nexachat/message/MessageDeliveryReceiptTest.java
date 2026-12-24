@@ -3,16 +3,16 @@ package com.nexachat.message;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.message.dto.ChatAckRequest;
 import com.nexachat.message.dto.DeliveryReceiptPayload;
 import com.nexachat.message.dto.DeliveryRequest;
 import com.nexachat.message.dto.ReadRequest;
-import com.nexachat.ws.EventEnvelope;
-import com.nexachat.ws.StompUserPrincipal;
-import com.nexachat.ws.WsEventType;
-import com.nexachat.ws.WsMessageController;
+import com.nexachat.ws.model.EventEnvelope;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.model.WsEventType;
+import com.nexachat.ws.controller.WsMessageController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,9 +23,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
-
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -33,9 +31,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.controller.MessageController;
+import com.nexachat.message.event.MessageDeliveredEvent;
+import com.nexachat.message.listener.MessageBroadcastListener;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 @ExtendWith(MockitoExtension.class)
-class MessageDeliveryReceiptTest {
+public class MessageDeliveryReceiptTest {
 
     @Mock
     private ConversationRepository conversationRepository;
@@ -59,7 +66,7 @@ class MessageDeliveryReceiptTest {
     private final StompUserPrincipal stompPrincipal = new StompUserPrincipal(userId);
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         messageService = new MessageService(
                 messageRepository,
                 mock(MessageAttachmentRepository.class),
@@ -68,7 +75,7 @@ class MessageDeliveryReceiptTest {
                 conversationRepository,
                 memberRepository,
                 mock(PinnedMessageRepository.class),
-                mock(com.nexachat.attachment.StorageService.class),
+                mock(com.nexachat.attachment.service.StorageService.class),
                 eventPublisher,
                 new SyncProperties()
         );
@@ -76,11 +83,11 @@ class MessageDeliveryReceiptTest {
         wsController = new WsMessageController(messageService, messaging);
         broadcastListener = new MessageBroadcastListener(messaging, memberRepository,
                 messageRepository,
-                mock(com.nexachat.user.UserRepository.class));
+                mock(com.nexachat.user.repository.UserRepository.class));
     }
 
     @Test
-    void markDeliveredAdvancesWatermarkAndPublishesEvent() {
+    public void markDeliveredAdvancesWatermarkAndPublishesEvent() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
         when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
@@ -99,14 +106,14 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void markDeliveredRejectsNegativeSeq() {
+    public void markDeliveredRejectsNegativeSeq() {
         assertThatThrownBy(() -> messageService.markDelivered(conversationId, userId, -1L))
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
 
     @Test
-    void markDeliveredRejectsSeqExceedingMaxSeq() {
+    public void markDeliveredRejectsSeqExceedingMaxSeq() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -116,7 +123,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void markDeliveredRejectsNonMember() {
+    public void markDeliveredRejectsNonMember() {
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
 
@@ -126,7 +133,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void broadcastListenerEmitsDeliveredEventOnTopic() {
+    public void broadcastListenerEmitsDeliveredEventOnTopic() {
         MessageDeliveredEvent event = new MessageDeliveredEvent(conversationId, userId, 42L);
         broadcastListener.onMessageDelivered(event);
 
@@ -143,7 +150,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void restEndpointMarkDeliveredReturnsNoContent() {
+    public void restEndpointMarkDeliveredReturnsNoContent() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -155,7 +162,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void wsControllerHandlesScopedDeliveredMapping() {
+    public void wsControllerHandlesScopedDeliveredMapping() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -165,7 +172,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void wsControllerHandlesGlobalChatDeliveryAck() {
+    public void wsControllerHandlesGlobalChatDeliveryAck() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -175,7 +182,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void wsControllerHandlesGlobalChatReadAck() {
+    public void wsControllerHandlesGlobalChatReadAck() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -185,7 +192,7 @@ class MessageDeliveryReceiptTest {
     }
 
     @Test
-    void markReadAdvancesDeliveredWatermarkToo() {
+    public void markReadAdvancesDeliveredWatermarkToo() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
         when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
 

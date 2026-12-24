@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.util.List;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -12,7 +11,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Guards the non-plasticky shape and hierarchy refinements without touching pinned brand tokens. */
 public final class PlasticUiPolishContractTest {
 

@@ -1,7 +1,6 @@
 package com.nexachat.auth.google.dto;
 
 import java.time.Instant;
-
 /**
  * A linked external identity as shown to its owner.
  *

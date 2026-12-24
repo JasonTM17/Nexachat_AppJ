@@ -2,15 +2,12 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
-
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
-
 /** Inbox row avatar must stay top-aligned when label chips grow the row. */
 public final class InboxConversationRowLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

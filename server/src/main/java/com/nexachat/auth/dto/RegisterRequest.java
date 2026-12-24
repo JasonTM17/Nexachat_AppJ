@@ -2,7 +2,6 @@ package com.nexachat.auth.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /**
  * POST /auth/register body. {@code phone} accepts local or international format —
  * strict E.164 validation happens in the normalization layer, not via regex here,

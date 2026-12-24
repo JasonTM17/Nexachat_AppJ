@@ -1,7 +1,6 @@
 package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
@@ -25,7 +24,6 @@ import java.io.IOException;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
 public final class InboxRefreshLayoutInstrumentedTest {
     @Test

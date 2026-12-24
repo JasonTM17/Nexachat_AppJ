@@ -2,11 +2,10 @@ package com.nexachat.feature.chat.adapter;
 
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.feature.chat.SharedContent;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.feature.chat.model.SharedContent;
 import java.util.List;
 import java.util.Objects;
-
 /**
  * Partial rebind payloads for chat rows. List diffing and adapter-level state
  * changes emit these so only the affected row section is rebound; any change
@@ -151,13 +150,13 @@ enum MessageRowPayload {
     }
 
     private static boolean reactionsEqual(
-            @Nullable List<com.nexachat.data.ReactionChip> left,
-            @Nullable List<com.nexachat.data.ReactionChip> right) {
+            @Nullable List<com.nexachat.data.support.ReactionChip> left,
+            @Nullable List<com.nexachat.data.support.ReactionChip> right) {
         if (left == right) return true;
         if (left == null || right == null || left.size() != right.size()) return false;
         for (int i = 0; i < left.size(); i++) {
-            com.nexachat.data.ReactionChip a = left.get(i);
-            com.nexachat.data.ReactionChip b = right.get(i);
+            com.nexachat.data.support.ReactionChip a = left.get(i);
+            com.nexachat.data.support.ReactionChip b = right.get(i);
             if (!Objects.equals(a.getEmoji(), b.getEmoji())
                     || a.getCount() != b.getCount()
                     || a.getReactedByMe() != b.getReactedByMe()) {

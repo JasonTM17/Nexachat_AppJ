@@ -1,20 +1,18 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Source guard for closing/discarding the composer while a post request is in flight. */
 public final class PostComposeCloseGuardContractTest {
 
     @Test
     public void closingIsBlockedWhileARequestIsInFlight() throws Exception {
         String source = new String(Files.readAllBytes(
-                Path.of("src/main/java/com/nexachat/feature/feed/PostComposeFragment.java")),
+                Path.of("src/main/java/com/nexachat/feature/feed/ui/PostComposeFragment.java")),
                 StandardCharsets.UTF_8);
 
         int method = source.indexOf("private void requestClose()");

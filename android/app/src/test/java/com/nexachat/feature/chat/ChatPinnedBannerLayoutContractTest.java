@@ -4,12 +4,9 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
-
 import static org.junit.Assert.assertEquals;
-
 public final class ChatPinnedBannerLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
 
@@ -18,7 +15,7 @@ public final class ChatPinnedBannerLayoutContractTest {
         Document layout = parse("src/main/res/layout/include_chat_pinned_banner.xml");
         Element pinnedText = findById(layout, "pinnedText");
         Element viewport = findById(layout, "pinnedViewport");
-        assertEquals("com.nexachat.feature.chat.PinnedPreviewScrollView", viewport.getTagName());
+        assertEquals("com.nexachat.feature.chat.ui.PinnedPreviewScrollView", viewport.getTagName());
         assertEquals(viewport, pinnedText.getParentNode());
         assertEquals("vertical", viewport.getAttributeNS(ANDROID, "scrollbars"));
         assertEquals("false", viewport.getAttributeNS(ANDROID, "fadeScrollbars"));

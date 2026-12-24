@@ -1,8 +1,8 @@
 package com.nexachat.feature.chat.adapter;
 
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.Collections;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
@@ -10,7 +10,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 public final class MessageBubbleMetaRulesTest {
 
     @Test

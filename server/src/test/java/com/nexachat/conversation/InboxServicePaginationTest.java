@@ -3,11 +3,10 @@ package com.nexachat.conversation;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
-import com.nexachat.presence.PresenceService;
+import com.nexachat.presence.service.PresenceService;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -15,7 +14,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
@@ -23,12 +21,16 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.conversation.controller.ConversationInboxController;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.InboxHydrationRepository;
+import com.nexachat.conversation.service.InboxService;
 /** Omitting limit defaults GET /api/v1/conversations to 50 with X-Next-Cursor while keeping array body. */
-class InboxServicePaginationTest {
+public class InboxServicePaginationTest {
 
     @Test
-    void omittingLimitDefaultsToFiftyWithNextCursorHeader() {
+    public void omittingLimitDefaultsToFiftyWithNextCursorHeader() {
         ConversationMemberRepository members = mock(ConversationMemberRepository.class);
         InboxHydrationRepository hydration = mock(InboxHydrationRepository.class);
         PresenceService presence = mock(PresenceService.class);

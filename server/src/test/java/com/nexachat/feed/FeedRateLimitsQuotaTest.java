@@ -1,32 +1,30 @@
 package com.nexachat.feed;
 
-import com.nexachat.auth.HardeningP2Properties;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.config.HardeningP2Properties;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-
+import com.nexachat.feed.support.FeedRateLimits;
 /**
  * M-03 regression: the default quota-store mode must be durable so a daily
  * feed quota is not reset by the 15-minute idle eviction of RateLimitService.
  */
-class FeedRateLimitsQuotaTest {
+public class FeedRateLimitsQuotaTest {
 
     @Test
-    void dailyFeedQuotaSurvivesSixteenMinuteIdleWithDefaultConfiguration() throws Exception {
+    public void dailyFeedQuotaSurvivesSixteenMinuteIdleWithDefaultConfiguration() throws Exception {
         HardeningP2Properties properties = new HardeningP2Properties();
         assertThat(properties.getQuotaStore().getMode())
                 .isEqualTo(HardeningP2Properties.QuotaStoreMode.ENFORCE);
@@ -66,7 +64,7 @@ class FeedRateLimitsQuotaTest {
             this.current = initial;
         }
 
-        void advance(Duration delta) {
+        public void advance(Duration delta) {
             current = current.plus(delta);
         }
 

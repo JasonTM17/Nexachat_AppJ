@@ -1,9 +1,7 @@
 package com.nexachat.conversation.dto;
 
 import jakarta.validation.constraints.Size;
-
 import java.util.UUID;
-
 /**
  * POST /conversations/direct body. Exactly one of {@code phone} or
  * {@code userId} must be provided — XOR is enforced in the service layer

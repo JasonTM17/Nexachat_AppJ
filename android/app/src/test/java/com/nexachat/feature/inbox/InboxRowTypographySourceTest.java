@@ -2,11 +2,9 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 public final class InboxRowTypographySourceTest {
 
     @Test
@@ -46,9 +44,9 @@ public final class InboxRowTypographySourceTest {
 
     private static String readTypoSource() throws Exception {
         return new String(Files.readAllBytes(locate(
-                "src/main/java/com/nexachat/feature/inbox/InboxRowTypography.java",
-                "android/app/src/main/java/com/nexachat/feature/inbox/InboxRowTypography.java",
-                "app/src/main/java/com/nexachat/feature/inbox/InboxRowTypography.java")));
+                "src/main/java/com/nexachat/feature/inbox/model/InboxRowTypography.java",
+                "android/app/src/main/java/com/nexachat/feature/inbox/model/InboxRowTypography.java",
+                "app/src/main/java/com/nexachat/feature/inbox/model/InboxRowTypography.java")));
     }
 
     private static String readAdapterSource() throws Exception {

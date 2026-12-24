@@ -10,7 +10,6 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.Chip;
 import com.nexachat.R;
-
 /**
  * Horizontal citation chips for the summary bottom sheet.
  */

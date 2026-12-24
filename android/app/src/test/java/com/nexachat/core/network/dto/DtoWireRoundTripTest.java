@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.network.stomp.dto.MessageDeletedDto;
 import com.nexachat.core.network.stomp.dto.PresenceEventDto;
@@ -18,7 +17,6 @@ import com.squareup.moshi.Types;
 import java.util.List;
 import java.util.Map;
 import org.junit.Test;
-
 /**
  * Wire shapes from docs/architecture/api-contract.md. Reflective Java beans must preserve
  * the expected values when a field is absent.

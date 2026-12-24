@@ -1,5 +1,7 @@
 package com.nexachat.call.core;
 
+
+import com.nexachat.call.model.CallMediaType;
 /** Client-to-server call frame. The wire codec always emits all four fields. */
 public final class CallSignal {
     public enum Type {

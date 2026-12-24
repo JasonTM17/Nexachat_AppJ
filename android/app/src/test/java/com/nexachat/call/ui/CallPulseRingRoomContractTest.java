@@ -2,7 +2,6 @@ package com.nexachat.call.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The call screens scale the pulse ring up to 1.18x. Its frame must be large
  * enough for the full animation, otherwise the circle is clipped to a square.

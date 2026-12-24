@@ -5,7 +5,6 @@ import android.content.res.Configuration;
 import androidx.annotation.ColorInt;
 import androidx.core.content.ContextCompat;
 import com.nexachat.R;
-
 /**
  * Deterministic avatar container/on colors for light and dark palettes.
  */

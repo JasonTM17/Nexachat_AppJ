@@ -3,12 +3,12 @@ package com.nexachat.summary;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.user.AccountDeletionService;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.user.service.AccountDeletionService;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,7 +25,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -43,7 +42,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -54,14 +52,26 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.model.SummaryContent;
+import com.nexachat.summary.model.SummaryGeneration;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryReadContext;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.model.SummaryWindow;
+import com.nexachat.summary.repository.SummaryCacheRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryRequestLimitRepository;
+import com.nexachat.summary.service.SummaryService;
+import com.nexachat.summary.service.SummaryWindowService;
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class SummaryApiIT {
+public class SummaryApiIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL",
                 "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -104,7 +114,7 @@ class SummaryApiIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = createUser("Summary caller");
         peer = createUser("Summary peer");
         outsider = createUser("Summary outsider");
@@ -115,7 +125,7 @@ class SummaryApiIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -135,7 +145,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void endpointReturnsStructuredCachedSummaryAndDeniesNonMembers() throws Exception {
+    public void endpointReturnsStructuredCachedSummaryAndDeniesNonMembers() throws Exception {
         List<TestMessage> messages = addUsableMessages(5);
         String requestBody = requestBody("UNREAD", null, false);
 
@@ -171,7 +181,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void windowUsesUnreadWatermarkAndExcludesDeletedSystemBlankAndAttachedMessages() {
+    public void windowUsesUnreadWatermarkAndExcludesDeletedSystemBlankAndAttachedMessages() {
         TestMessage readMessage = addMessage(caller.getId(), "Already read", "TEXT", Instant.now(), null);
         jdbcTemplate.update("UPDATE conversation_members SET last_read_seq = ? "
                         + "WHERE conversation_id = ? AND user_id = ?",
@@ -199,7 +209,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void scopesAreCappedAtFiveHundredLatestMessagesInSequenceOrder() {
+    public void scopesAreCappedAtFiveHundredLatestMessagesInSequenceOrder() {
         List<Long> sequences = new ArrayList<>();
         for (int index = 0; index < 505; index++) {
             sequences.add(addMessage(caller.getId(), "Summary cap message " + index,
@@ -217,7 +227,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void lastNScopeReturnsTheLatestRequestedMessages() {
+    public void lastNScopeReturnsTheLatestRequestedMessages() {
         List<TestMessage> messages = addUsableMessages(8);
 
         SummaryWindow window = windowService.load(conversationId, caller.getId(),
@@ -229,7 +239,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void todayScopeInAnExplicitUtcZoneUsesUtcMidnightAsItsInclusiveBoundary() {
+    public void todayScopeInAnExplicitUtcZoneUsesUtcMidnightAsItsInclusiveBoundary() {
         Instant start = LocalDate.now(ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();
         TestMessage before = addMessage(caller.getId(), "Before UTC day", "TEXT",
                 start.minus(1, ChronoUnit.MICROS), null);
@@ -248,7 +258,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void editDeleteAndRefreshProduceNewCacheEntries() throws Exception {
+    public void editDeleteAndRefreshProduceNewCacheEntries() throws Exception {
         List<TestMessage> messages = addUsableMessages(6);
         String ordinaryRequest = requestBody("LAST_N", 50, false);
         JsonNode first = response(postSummary(caller, ordinaryRequest).andExpect(status().isOk()).andReturn());
@@ -272,7 +282,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void recallPurgesOnlySummaryWindowsContainingRecalledMessage() throws Exception {
+    public void recallPurgesOnlySummaryWindowsContainingRecalledMessage() throws Exception {
         List<TestMessage> recalledWindow = addUsableMessages(5);
         postSummary(caller, requestBody("LAST_N", 5, false))
                 .andExpect(status().isOk())
@@ -297,7 +307,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void textEditPurgesOnlySummaryWindowsContainingEditedMessage() throws Exception {
+    public void textEditPurgesOnlySummaryWindowsContainingEditedMessage() throws Exception {
         List<TestMessage> editedWindow = addUsableMessages(5);
         postSummary(caller, requestBody("LAST_N", 5, false))
                 .andExpect(status().isOk())
@@ -324,7 +334,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void invalidRangeAndTooFewMessagesUseTypedErrors() throws Exception {
+    public void invalidRangeAndTooFewMessagesUseTypedErrors() throws Exception {
         postSummary(caller, requestBody("LAST_N", 4, false))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
@@ -336,7 +346,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void unreadWatermarkBeyondTheNewestMessageReportsAnEmptyScope() throws Exception {
+    public void unreadWatermarkBeyondTheNewestMessageReportsAnEmptyScope() throws Exception {
         addUsableMessages(5);
         Long newestSeq = jdbcTemplate.queryForObject(
                 "SELECT MAX(seq) FROM messages WHERE conversation_id = ?", Long.class, conversationId);
@@ -353,14 +363,14 @@ class SummaryApiIT {
     }
 
     @Test
-    void consentDefaultsToFalseAndCanBeReadFromItsPersistedColumn() {
+    public void consentDefaultsToFalseAndCanBeReadFromItsPersistedColumn() {
         assertThat(consentRepository.isConsented(caller.getId())).isFalse();
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", caller.getId());
         assertThat(consentRepository.isConsented(caller.getId())).isTrue();
     }
 
     @Test
-    void cacheInsertRaceReturnsOneWinner() throws Exception {
+    public void cacheInsertRaceReturnsOneWinner() throws Exception {
         addUsableMessages(5);
         SummaryWindow window = windowService.load(conversationId, caller.getId(),
                 new SummaryRequest(SummaryScope.UNREAD, null, SummaryLanguage.EN, false)).window();
@@ -402,7 +412,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void inFlightSummaryCannotRecreateCacheAfterAccountDeletion() throws Exception {
+    public void inFlightSummaryCannotRecreateCacheAfterAccountDeletion() throws Exception {
         addUsableMessages(5);
         jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE id = ?",
                 passwordEncoder.encode("secret123"), caller.getId());
@@ -444,7 +454,7 @@ class SummaryApiIT {
     }
 
     @Test
-    void minuteAndDailyCountersEnforceTheirIndependentCaps() {
+    public void minuteAndDailyCountersEnforceTheirIndependentCaps() {
         Instant now = Instant.now();
         Instant minuteStart = now.truncatedTo(ChronoUnit.MINUTES);
         Instant dayStart = LocalDate.ofInstant(now, ZoneOffset.UTC).atStartOfDay(ZoneOffset.UTC).toInstant();

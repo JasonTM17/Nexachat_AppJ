@@ -1,7 +1,6 @@
 package com.nexachat.call.ui;
 
 import java.util.concurrent.atomic.AtomicLong;
-
 /**
  * Tracks whether the remote video track is still delivering frames. A peer that turns its camera
  * off stops sending frames, so the call screen falls back to the avatar instead of keeping the

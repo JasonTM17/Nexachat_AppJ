@@ -6,7 +6,6 @@ import java.text.DateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
-
 /** Label formatting for summary citation chips in Android Views. */
 public final class SummaryCitationLabels {
 

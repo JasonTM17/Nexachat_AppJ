@@ -13,12 +13,11 @@ import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatColor;
-import com.nexachat.feature.chat.ChatBubbleColors;
-import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.feature.chat.model.ChatBubbleColors;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
 import java.util.HashMap;
 import java.util.Map;
-
 /**
  * Per-binder render cache for chat rows. Keeps resolved theme colours,
  * colour state lists, dimensions, bubble corner arrays and derived bubble

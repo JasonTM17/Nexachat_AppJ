@@ -1,14 +1,12 @@
 package com.nexachat.security;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /** SDK 37 is required to compile Glide and OkHttp. Target and device floor remain unchanged. */
 public final class PlayTargetSdkContractTest {
 

@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi bean for the single-message translate response. */
 public final class TranslateResponseDto {
     private String text;

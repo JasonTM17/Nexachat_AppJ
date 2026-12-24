@@ -4,13 +4,12 @@ import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -19,18 +18,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.service.MessageService;
 /** Real PostgreSQL read budget and legacy timestamp-cursor invariants. */
-class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
+public class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private EntityManagerFactory entityManagerFactory;
 
     private final Instant since = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
 
     @Test
-    void boundedRecallReadUsesOnePageAndWitness() {
+    public void boundedRecallReadUsesOnePageAndWitness() {
         User owner = user("Owner");
         User reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -71,7 +69,7 @@ class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void emptyRecallPageDoesNotCapTheCursor() {
+    public void emptyRecallPageDoesNotCapTheCursor() {
         User owner = user("Owner");
         User reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -82,7 +80,7 @@ class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void allTiedRowsAreReturnedWithoutFalseContinuation() {
+    public void allTiedRowsAreReturnedWithoutFalseContinuation() {
         User owner = user("Owner");
         User reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -94,7 +92,7 @@ class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void sharedCursorDrainsBothStreamsWithoutLeakingPreAdmissionOrSuppressedRows() {
+    public void sharedCursorDrainsBothStreamsWithoutLeakingPreAdmissionOrSuppressedRows() {
         User owner = user("Owner");
         User reader = user("Reader");
         UUID first = group(owner, reader);

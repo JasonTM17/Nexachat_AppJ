@@ -3,11 +3,11 @@ package com.nexachat.conversation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.PatchGroupRequest;
-import com.nexachat.invite.InviteService;
+import com.nexachat.invite.service.InviteService;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
 import com.nexachat.invite.dto.PatchInviteLinkRequest;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,43 +20,45 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.conversation.service.GroupService;
 @Testcontainers
 @SpringBootTest(properties = "spring.datasource.hikari.maximum-pool-size=4")
 @ActiveProfiles("it")
-class GroupManagementRevocationRaceIT {
+public class GroupManagementRevocationRaceIT {
     @Container
-    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
+    public static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
             .withImagePullPolicy(image -> false);
 
     @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
+    public static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
     }
 
-    @Autowired UserRepository users;
-    @Autowired ConversationRepository conversations;
-    @MockitoSpyBean ConversationMemberRepository members;
-    @Autowired GroupService groups;
-    @Autowired InviteService invites;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+    @Autowired public UserRepository users;
+    @Autowired public ConversationRepository conversations;
+    @MockitoSpyBean public ConversationMemberRepository members;
+    @Autowired public GroupService groups;
+    @Autowired public InviteService invites;
+    @Autowired public JdbcTemplate jdbc;
+    @Autowired public org.springframework.transaction.PlatformTransactionManager transactions;
 
     @ParameterizedTest
     @CsvSource({"avatar,false", "title,false", "create,false", "patch,false", "revoke,false",
             "avatar,true", "title,true", "create,true", "patch,true", "revoke,true"})
-    void authorityRevokedBeforeManagementLockIsRejected(String operation, boolean demote) throws Exception {
+    public void authorityRevokedBeforeManagementLockIsRejected(String operation, boolean demote) throws Exception {
         User caller = users.saveAndFlush(User.createGoogleOnly("Caller", email(), Instant.now()));
         User owner = users.saveAndFlush(User.createGoogleOnly("Owner", email(), Instant.now()));
         Conversation group = Conversation.group(owner, "Original title");

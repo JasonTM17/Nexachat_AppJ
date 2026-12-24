@@ -1,11 +1,10 @@
 package com.nexachat.call.ui;
 
-import com.nexachat.call.core.CallMediaType;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallState;
 import org.junit.Test;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public final class CallAutoHidePolicyTest {
 
     @Test

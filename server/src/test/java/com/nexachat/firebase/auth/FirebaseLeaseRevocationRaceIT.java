@@ -1,19 +1,18 @@
 package com.nexachat.firebase.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
-import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.service.AccessTokenRevocationService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.firebase.client.FirebaseRtdbClient;
-import com.nexachat.firebase.config.FirebaseDatabaseUrl;
-import com.nexachat.firebase.projection.FirebaseProjectionMetrics;
-import com.nexachat.firebase.projection.FirebaseProjectionRetryQueue;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.firebase.client.service.FirebaseRtdbClient;
+import com.nexachat.firebase.config.support.FirebaseDatabaseUrl;
+import com.nexachat.firebase.projection.support.FirebaseProjectionMetrics;
+import com.nexachat.firebase.projection.support.FirebaseProjectionRetryQueue;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,7 +26,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.time.Instant;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
@@ -40,18 +38,20 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.firebase.auth.listener.FirebaseSessionRevocationListener;
+import com.nexachat.firebase.auth.service.FirebaseAdminClient;
+import com.nexachat.firebase.auth.service.FirebaseRealtimeAuthService;
+import com.nexachat.firebase.auth.support.FirebaseBridgeLock;
 /** Cross-instance issue/revoke ordering against the same PostgreSQL user row. */
 @SpringBootTest
 @ActiveProfiles("it")
 @Import(FirebaseLeaseRevocationRaceIT.RaceTestConfiguration.class)
-class FirebaseLeaseRevocationRaceIT {
+public class FirebaseLeaseRevocationRaceIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -86,7 +86,7 @@ class FirebaseLeaseRevocationRaceIT {
     private JwtPrincipal stalePrincipal;
 
     @BeforeEach
-    void createAccountAndResetFakes() {
+    public void createAccountAndResetFakes() {
         String phone = ItPhoneRanges.nextPhone(FirebaseLeaseRevocationRaceIT.class);
         user = users.saveAndFlush(User.create(phone, "x".repeat(60), "Firebase lease race"));
         Instant issuedAt = Instant.now().minusSeconds(30);
@@ -96,14 +96,14 @@ class FirebaseLeaseRevocationRaceIT {
     }
 
     @AfterEach
-    void removeAccount() {
+    public void removeAccount() {
         if (user != null && users.existsById(user.getId())) {
             users.deleteById(user.getId());
         }
     }
 
     @Test
-    void committedRevocationWaitsForAnOtherInstanceLeaseWriteAndStaleTokenCannotReissue() throws Exception {
+    public void committedRevocationWaitsForAnOtherInstanceLeaseWriteAndStaleTokenCannotReissue() throws Exception {
         rtdb.holdNextLeaseWrite();
         AtomicReference<Throwable> failure = new AtomicReference<>();
         CountDownLatch revocationStarted = new CountDownLatch(1);
@@ -147,7 +147,7 @@ class FirebaseLeaseRevocationRaceIT {
     }
 
     @Test
-    void alreadyAuthenticatedBridgeRequestCannotMintAfterDeletionAtTheCutoffSecond() {
+    public void alreadyAuthenticatedBridgeRequestCannotMintAfterDeletionAtTheCutoffSecond() {
         Instant cutoff = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         user.markDeleted(cutoff.plusMillis(1));
         user.invalidateAccessTokens(cutoff);
@@ -191,30 +191,30 @@ class FirebaseLeaseRevocationRaceIT {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class RaceTestConfiguration {
+    public static class RaceTestConfiguration {
 
         @Bean
-        FakeFirebaseAdminClient fakeFirebaseAdminClient() {
+        public FakeFirebaseAdminClient fakeFirebaseAdminClient() {
             return new FakeFirebaseAdminClient();
         }
 
         @Bean
-        FakeFirebaseRtdbClient fakeFirebaseRtdbClient(JdbcTemplate jdbcTemplate) {
+        public FakeFirebaseRtdbClient fakeFirebaseRtdbClient(JdbcTemplate jdbcTemplate) {
             return new FakeFirebaseRtdbClient(jdbcTemplate);
         }
 
         @Bean
-        FirebaseBridgeLock firebaseBridgeLockA() {
+        public FirebaseBridgeLock firebaseBridgeLockA() {
             return new FirebaseBridgeLock();
         }
 
         @Bean
-        FirebaseBridgeLock firebaseBridgeLockB() {
+        public FirebaseBridgeLock firebaseBridgeLockB() {
             return new FirebaseBridgeLock();
         }
 
         @Bean("firebaseBridgeServiceA")
-        FirebaseRealtimeAuthService firebaseBridgeServiceA(UserRepository users,
+        public FirebaseRealtimeAuthService firebaseBridgeServiceA(UserRepository users,
                                                           ConversationMemberRepository members,
                                                           FakeFirebaseAdminClient admin,
                                                           FakeFirebaseRtdbClient rtdb,
@@ -224,7 +224,7 @@ class FirebaseLeaseRevocationRaceIT {
         }
 
         @Bean("firebaseBridgeServiceB")
-        FirebaseRealtimeAuthService firebaseBridgeServiceB(UserRepository users,
+        public FirebaseRealtimeAuthService firebaseBridgeServiceB(UserRepository users,
                                                           ConversationMemberRepository members,
                                                           FakeFirebaseAdminClient admin,
                                                           FakeFirebaseRtdbClient rtdb,
@@ -234,7 +234,7 @@ class FirebaseLeaseRevocationRaceIT {
         }
 
         @Bean
-        FirebaseSessionRevocationListener firebaseSessionRevocationListenerB(
+        public FirebaseSessionRevocationListener firebaseSessionRevocationListenerB(
                 @Qualifier("firebaseBridgeLockB") FirebaseBridgeLock locks,
                 FakeFirebaseRtdbClient rtdb,
                 FakeFirebaseAdminClient admin,
@@ -245,7 +245,7 @@ class FirebaseLeaseRevocationRaceIT {
         }
     }
 
-    static final class FakeFirebaseAdminClient implements FirebaseAdminClient {
+    public static final class FakeFirebaseAdminClient implements FirebaseAdminClient {
 
         private final AtomicInteger customTokenCount = new AtomicInteger();
 
@@ -260,16 +260,16 @@ class FirebaseLeaseRevocationRaceIT {
             // The faked auth provider records no token material.
         }
 
-        int customTokenCount() {
+        public int customTokenCount() {
             return customTokenCount.get();
         }
 
-        void reset() {
+        public void reset() {
             customTokenCount.set(0);
         }
     }
 
-    static final class FakeFirebaseRtdbClient implements FirebaseRtdbClient {
+    public static final class FakeFirebaseRtdbClient implements FirebaseRtdbClient {
 
         private final JdbcTemplate jdbcTemplate;
         private final ConcurrentLinkedQueue<String> operations = new ConcurrentLinkedQueue<>();
@@ -279,33 +279,33 @@ class FirebaseLeaseRevocationRaceIT {
         private volatile CountDownLatch allowLeaseWrite = new CountDownLatch(0);
         private volatile boolean holdWrite;
 
-        FakeFirebaseRtdbClient(JdbcTemplate jdbcTemplate) {
+        public FakeFirebaseRtdbClient(JdbcTemplate jdbcTemplate) {
             this.jdbcTemplate = jdbcTemplate;
         }
 
-        void holdNextLeaseWrite() {
+        public void holdNextLeaseWrite() {
             leaseWriteEntered = new CountDownLatch(1);
             allowLeaseWrite = new CountDownLatch(1);
             holdWrite = true;
         }
 
-        boolean awaitLeaseWrite() throws InterruptedException {
+        public boolean awaitLeaseWrite() throws InterruptedException {
             return leaseWriteEntered.await(5, TimeUnit.SECONDS);
         }
 
-        void releaseLeaseWrite() {
+        public void releaseLeaseWrite() {
             allowLeaseWrite.countDown();
         }
 
-        int issueBackendPid() {
+        public int issueBackendPid() {
             return issueBackendPid.get();
         }
 
-        List<String> operations() {
+        public List<String> operations() {
             return List.copyOf(operations);
         }
 
-        int leaseWriteCount() {
+        public int leaseWriteCount() {
             return leaseWriteCount.get();
         }
 
@@ -350,7 +350,7 @@ class FirebaseLeaseRevocationRaceIT {
             operations.add("user-revoked");
         }
 
-        void reset() {
+        public void reset() {
             operations.clear();
             leaseWriteCount.set(0);
             issueBackendPid.set(0);

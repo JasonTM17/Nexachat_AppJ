@@ -1,16 +1,16 @@
 package com.nexachat.rag;
 
 import org.junit.jupiter.api.Test;
-
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagRetrievalService;
 /**
  * Regression gate for the RAG baseline recorded in PR #205. Runs the exact
  * measurement of {@link RagBenchmarkEvaluationTest} (reused via reflection —
@@ -23,7 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * (32 conversations, 6400 messages, 192 lookup questions). The same run also
  * gates 96 English/Vietnamese no-answer lookups at 100% NOT_FOUND.
  */
-class RagBaselineGuardTest {
+public class RagBaselineGuardTest {
 
     private static final double BASELINE_RECALL_AT_3 = 1.000;
     private static final double BASELINE_RECALL_AT_5 = 1.000;
@@ -34,7 +34,7 @@ class RagBaselineGuardTest {
     private static final int MIN_LOOKUP_QUESTIONS = 150;
 
     @Test
-    void ragMetricsDoNotRegressBelowRecordedBaseline() throws Exception {
+    public void ragMetricsDoNotRegressBelowRecordedBaseline() throws Exception {
         Class<?> corpusType = Class.forName(
                 "com.nexachat.rag.RagBenchmarkEvaluationTest$SyntheticCorpus");
         Object corpus = invokeStatic(corpusType, "generate");

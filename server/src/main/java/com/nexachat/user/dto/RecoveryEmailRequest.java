@@ -2,7 +2,6 @@ package com.nexachat.user.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /** Password accounts require their current password. Google-only owners present
  * a fresh credential tied to this address and access-token instance. */
 public record RecoveryEmailRequest(

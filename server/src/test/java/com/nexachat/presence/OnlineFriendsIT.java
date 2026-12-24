@@ -4,14 +4,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class OnlineFriendsIT extends FeatureItSupport {
+import com.nexachat.presence.support.PresenceSessionState;
+public class OnlineFriendsIT extends FeatureItSupport {
     private static final String ACTIVE = "/api/v1/friends/active";
-    @Autowired PresenceSessionState sessions;
+    @Autowired public PresenceSessionState sessions;
 
     private JsonNode active(Actor user) throws Exception {
         return json(getAs(user, ACTIVE).andExpect(status().isOk()));
@@ -26,7 +25,7 @@ class OnlineFriendsIT extends FeatureItSupport {
     }
 
     @Test
-    void onlyVisibleMutualFriendsAppear() throws Exception {
+    public void onlyVisibleMutualFriendsAppear() throws Exception {
         Actor viewer = newUser("Viewer");
         Actor friend = newUser("Friend");
         Actor other = newUser("Other");

@@ -1,9 +1,7 @@
 package com.nexachat.testutil;
 
 import org.junit.jupiter.api.Test;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Proves isolated databases created for integration tests are dropped even when
  * the holder is closed explicitly (normal {@code @AfterAll}) or via try-with-resources.

@@ -1,7 +1,6 @@
 package com.nexachat.feature.ui;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -9,7 +8,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.Test;
-
 /**
  * Every bottom sheet extending {@link NexaBottomSheetFragment} must lift its
  * content above the navigation bar / keyboard. The shared scaffold does not
@@ -50,9 +48,9 @@ public final class SheetInsetsContractTest {
     @Test
     public void attachmentActionAndMediaSheetsCallTheSharedSheetInsetHook() throws Exception {
         for (String relative : new String[]{
-                "com/nexachat/feature/chat/AttachmentPickerSheet.java",
-                "com/nexachat/feature/chat/MessageActionSheetFragment.java",
-                "com/nexachat/feature/media/MediaPickerSheetFragment.java"}) {
+                "com/nexachat/feature/chat/ui/AttachmentPickerSheet.java",
+                "com/nexachat/feature/chat/ui/MessageActionSheetFragment.java",
+                "com/nexachat/feature/media/ui/MediaPickerSheetFragment.java"}) {
             String source = read(relative);
             int created = source.indexOf("void onViewCreated(");
             assertTrue(relative + " must implement onViewCreated", created >= 0);

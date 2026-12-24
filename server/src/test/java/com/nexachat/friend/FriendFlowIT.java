@@ -5,25 +5,22 @@ import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class FriendFlowIT extends FeatureItSupport {
+public class FriendFlowIT extends FeatureItSupport {
     private static final String OVERVIEW = "/api/v1/friends/overview";
 
     @Test
-    void onlyRecipientCanAcceptAndOnlySenderCanCancel() throws Exception {
+    public void onlyRecipientCanAcceptAndOnlySenderCanCancel() throws Exception {
         Actor sender = newUser("Sender");
         Actor recipient = newUser("Recipient");
         Actor unrelated = newUser("Other");
@@ -69,7 +66,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void suggestionsListEveryEligibleAccountAndDismissForViewerOnly() throws Exception {
+    public void suggestionsListEveryEligibleAccountAndDismissForViewerOnly() throws Exception {
         Actor viewer = newUser("Viewer");
         Actor hidden = newUser("Hidden Peer");
         Actor staff = newUser("Staff Account");
@@ -108,7 +105,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void blocksAndInactiveAccountsAreExcludedInBothDirections() throws Exception {
+    public void blocksAndInactiveAccountsAreExcludedInBothDirections() throws Exception {
         Actor a = newUser("A");
         Actor b = newUser("B");
         Actor deleted = newUser("Deleted");
@@ -136,7 +133,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void declineAndCancellationClearNotificationsAndEnforceCooldown() throws Exception {
+    public void declineAndCancellationClearNotificationsAndEnforceCooldown() throws Exception {
         Actor sender = newUser("A");
         Actor recipient = newUser("B");
         act(sender, recipient, "request").andExpect(status().isNoContent());
@@ -166,7 +163,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void acceptancePreservesAliasesAndLegacyMutualContactsConverge() throws Exception {
+    public void acceptancePreservesAliasesAndLegacyMutualContactsConverge() throws Exception {
         Actor a = newUser("A");
         Actor b = newUser("B");
         jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id, alias_name) VALUES (?, ?, 'Private')",
@@ -186,7 +183,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void dailyRequestQuotaReturnsRetryAfterSecondsInBodyAndHeader() throws Exception {
+    public void dailyRequestQuotaReturnsRetryAfterSecondsInBodyAndHeader() throws Exception {
         Actor sender = newUser("Quota sender");
         Actor target = newUser("Quota target");
         for (int i = 0; i < 20; i++) {
@@ -209,7 +206,7 @@ class FriendFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void crossedSendsCannotCreateDuplicateInvitationsOrImplicitConsent() throws Exception {
+    public void crossedSendsCannotCreateDuplicateInvitationsOrImplicitConsent() throws Exception {
         Actor a = newUser("A");
         Actor b = newUser("B");
         CountDownLatch ready = new CountDownLatch(2);

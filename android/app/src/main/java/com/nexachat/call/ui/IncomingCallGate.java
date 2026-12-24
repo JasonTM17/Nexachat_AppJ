@@ -2,8 +2,7 @@ package com.nexachat.call.ui;
 
 import androidx.annotation.Nullable;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
-
+import com.nexachat.call.model.CallState;
 /** Pure decision for the incoming-call screen's finish gates, kept testable without Android. */
 public final class IncomingCallGate {
 

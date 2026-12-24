@@ -5,13 +5,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import com.nexachat.R;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.feature.inbox.InboxPreviewKind;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.feature.inbox.model.InboxPreviewKind;
 import org.junit.Test;
-
 public final class ConversationPreviewHelperTest {
 
     @Test

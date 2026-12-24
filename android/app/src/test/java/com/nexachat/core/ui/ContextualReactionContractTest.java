@@ -2,32 +2,30 @@ package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Layout and binding guards. Real touch and reuse paths are exercised in FeedPostActionsInstrumentedTest. */
 public final class ContextualReactionContractTest {
     @Test public void postsExposeQuickLikeBeforeCommentsAndKeepThePeopleList() throws IOException {
         String layout = read(Path.of("src/main/res/layout/item_feed_post.xml"));
         assertFalse(layout.contains("@+id/postReact\""));
         assertTrue(layout.contains("postLike,postComments,postShare"));
-        String posts = source("feed/PostAdapter");
+        String posts = source("feed/adapter/PostAdapter");
         assertTrue(posts.contains("ReactionPicker.bind(holder.itemView"));
         assertTrue(posts.contains("picker.bindLongPress(holder.like)"));
         assertTrue(posts.contains("bindLike(holder.like, post)"));
         assertTrue(posts.contains("listener.onReactionPeople(post, reaction.emoji())"));
         assertTrue(posts.contains("holder.reactionStrip.setVisibility(View.GONE)"));
-        assertTrue(source("feed/PostMediaPagerAdapter").contains("picker.bindMedia("));
+        assertTrue(source("feed/adapter/PostMediaPagerAdapter").contains("picker.bindMedia("));
     }
 
     @Test public void onlyPostsAndReelsOfferUndoForAnOwnedNonstandardReaction() throws IOException {
         String undo = "picker.offerRemoval(FeedRules.removalOnlyEmoji(post.reactions()))";
-        assertTrue(source("feed/PostAdapter").contains(undo));
-        assertTrue(source("feed/ShortVideoPagerAdapter").contains(undo));
+        assertTrue(source("feed/adapter/PostAdapter").contains(undo));
+        assertTrue(source("feed/adapter/ShortVideoPagerAdapter").contains(undo));
         assertFalse(source("chat/adapter/MessageBubbleBinder").contains("offerRemoval("));
     }
 
@@ -38,8 +36,8 @@ public final class ContextualReactionContractTest {
         assertTrue(layout.contains("clipLikeButton"));
         assertFalse(layout.contains("clipReactionStrip"));
         assertFalse(layout.contains("clipReactionChoice"));
-        assertTrue(source("feed/ShortVideoPagerAdapter").contains("ReactionPicker.bind(holder.itemView"));
-        String fragment = source("feed/ShortVideoFragment");
+        assertTrue(source("feed/adapter/ShortVideoPagerAdapter").contains("ReactionPicker.bind(holder.itemView"));
+        String fragment = source("feed/ui/ShortVideoFragment");
         assertTrue(fragment.contains("clipReactionCount.setClickable(total > 0)"));
         assertTrue(fragment.contains("clipReactionCount.setContentDescription(total > 0"));
         assertTrue(fragment.contains("clipLikeButton.setImageResource(liked ? R.drawable.ic_heart_filled"));

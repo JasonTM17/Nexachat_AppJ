@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Contract guards for the mobile UI/UX deep remediation (UX-01..UX-19). */
 public final class UiUxDeepFixContractTest {
 
@@ -21,13 +19,13 @@ public final class UiUxDeepFixContractTest {
 
     @Test
     public void hostActivityIncludesDisplayCutoutInsets() throws Exception {
-        String source = read("src/main/java/com/nexachat/core/ui/NexaHostActivity.java");
+        String source = read("src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue(source.contains("WindowInsetsCompat.Type.displayCutout()"));
     }
 
     @Test
     public void chatOpenPeerProfileGuardsStateSavedAndDuplicateTag() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         int start = source.indexOf("private void openPeerProfile()");
         int end = source.indexOf("private void openGroupInfo()", start);
         assertTrue(start >= 0 && end > start);
@@ -38,7 +36,7 @@ public final class UiUxDeepFixContractTest {
 
     @Test
     public void profileEditSheetUsesSharedScaffoldAndBlankBioCheck() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/profile/ProfileEditSheet.java");
+        String source = read("src/main/java/com/nexachat/feature/profile/ui/ProfileEditSheet.java");
         assertTrue(source.contains("extends NexaBottomSheetFragment"));
         assertTrue(source.contains("applySheetInsets(view)"));
         assertTrue(source.contains("bio == null || bio.isBlank()"));
@@ -47,7 +45,7 @@ public final class UiUxDeepFixContractTest {
 
     @Test
     public void groupCallActivityConfirmsBackPressWhenRoomOpened() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String source = read("src/main/java/com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         assertTrue(source.contains("OnBackPressedCallback"));
         assertTrue(source.contains("R.string.group_call_leave_confirm_title"));
         assertTrue(source.contains("leaveConfirmDialog.dismiss()"));
@@ -113,7 +111,7 @@ public final class UiUxDeepFixContractTest {
         assertTrue(pickerLand.contains("android:minHeight=\"64dp\""));
         assertTrue(pickerLand.contains("<ScrollView"));
         assertTrue(pickerLand.contains("androidx.constraintlayout.helper.widget.Flow"));
-        String pickerJava = read("src/main/java/com/nexachat/feature/chat/map/LocationPickerDialog.java");
+        String pickerJava = read("src/main/java/com/nexachat/feature/chat/map/ui/LocationPickerDialog.java");
         int rrStart = pickerJava.indexOf("private void renderResults(");
         int rrEnd = pickerJava.indexOf("private void renderNoResults()", rrStart);
         assertTrue(rrStart >= 0 && rrEnd > rrStart);
@@ -131,9 +129,9 @@ public final class UiUxDeepFixContractTest {
         assertNotNull(live);
         assertFalse("1sp".equals(live.getAttributeNS(ANDROID_NS, "textSize")));
 
-        String askJava = read("src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        String askJava = read("src/main/java/com/nexachat/feature/ask/ui/AskBottomSheetFragment.java");
         assertTrue(askJava.contains("ValueAnimator.areAnimatorsEnabled()"));
-        String postAdapter = read("src/main/java/com/nexachat/feature/feed/PostAdapter.java");
+        String postAdapter = read("src/main/java/com/nexachat/feature/feed/adapter/PostAdapter.java");
         assertTrue(postAdapter.contains("ValueAnimator.areAnimatorsEnabled()"));
 
         for (String feedXml : new String[] {
@@ -146,7 +144,7 @@ public final class UiUxDeepFixContractTest {
                     chip.getAttributeNS(ANDROID_NS, "minHeight"));
         }
 
-        String viewer = read("src/main/java/com/nexachat/feature/feed/ProfilePhotoViewerDialogFragment.java");
+        String viewer = read("src/main/java/com/nexachat/feature/feed/ui/ProfilePhotoViewerDialogFragment.java");
         assertTrue(viewer.contains("Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM"));
     }
 
@@ -158,28 +156,28 @@ public final class UiUxDeepFixContractTest {
         assertNotNull(findById(detailDoc, "memberSearchBar"));
         assertNotNull(findById(detailDoc, "memberSearchClear"));
 
-        String feed = read("src/main/java/com/nexachat/feature/feed/PublicFeedFragment.java");
+        String feed = read("src/main/java/com/nexachat/feature/feed/ui/PublicFeedFragment.java");
         assertTrue(feed.contains("binding.feedCompose.hide()"));
         assertTrue(feed.contains("binding.feedCompose.show()"));
         assertTrue(feed.contains("if (binding.feedCompose.isShown())"));
         assertTrue(feed.contains("!binding.feedList.canScrollVertically(-1)"));
 
-        String groupDetail = read("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
+        String groupDetail = read("src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java");
         int filterStart = groupDetail.indexOf("private void filterMembers(");
         int filterEnd = groupDetail.indexOf("private void render(", filterStart);
         assertTrue(filterStart >= 0 && filterEnd > filterStart);
         assertTrue(groupDetail.substring(filterStart, filterEnd)
                 .contains("binding.memberSearchClear.setVisibility("));
 
-        String activity = read("src/main/java/com/nexachat/feature/activity/ActivityFragment.java");
+        String activity = read("src/main/java/com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue(activity.contains("Snackbar.make("));
         assertFalse(activity.contains("Toast.makeText"));
 
-        String report = read("src/main/java/com/nexachat/feature/safety/ReportSheetFragment.java");
+        String report = read("src/main/java/com/nexachat/feature/safety/ui/ReportSheetFragment.java");
         assertTrue(report.contains("RESULT_NOTE_REPORTED"));
         assertFalse(report.contains("Toast.makeText"));
 
-        String rail = read("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        String rail = read("src/main/java/com/nexachat/feature/notes/ui/NotesRail.java");
         assertTrue(rail.contains("ReportSheetFragment.RESULT_NOTE_REPORTED"));
     }
 

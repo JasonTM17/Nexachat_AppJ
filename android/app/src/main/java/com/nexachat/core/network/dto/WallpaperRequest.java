@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi bean for PUT /conversations/{id}/wallpaper (V57, R3). */
 public final class WallpaperRequest {
     /** Synced preset key; null/blank resets to the default theme. */

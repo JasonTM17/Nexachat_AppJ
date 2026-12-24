@@ -16,7 +16,7 @@
         android:padding="12dp"
         android:src="@drawable/ic_play_arrow" />
 
-    <com.nexachat.feature.chat.voice.WaveformView
+    <com.nexachat.feature.chat.voice.ui.WaveformView
         android:id="@+id/voiceWaveform"
         android:layout_width="0dp"
         android:layout_height="48dp"

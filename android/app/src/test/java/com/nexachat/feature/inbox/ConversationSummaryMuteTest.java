@@ -2,10 +2,8 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import org.junit.Test;
-
 public final class ConversationSummaryMuteTest {
 
     @Test

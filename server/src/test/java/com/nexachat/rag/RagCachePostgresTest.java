@@ -1,8 +1,8 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -12,7 +12,6 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
@@ -27,18 +26,22 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskProvenance;
+import com.nexachat.rag.model.AskReason;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.RagMessageIndex;
 /**
  * Real-PostgreSQL evidence for the negative answer cache row and the cache-hit
  * fast-path validation queries (light context check, combined response-scope
  * lock). Uses an isolated migrated database; no production state is touched.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class RagCachePostgresTest {
+public class RagCachePostgresTest {
 
     private PostgresTestDatabase database;
     private javax.sql.DataSource dataSource;
@@ -47,7 +50,7 @@ class RagCachePostgresTest {
     private final java.util.concurrent.atomic.AtomicInteger phoneCounter = new java.util.concurrent.atomic.AtomicInteger();
 
     @BeforeAll
-    void setUpDatabase() {
+    public void setUpDatabase() {
         database = PostgresTestDatabase.create("rag-cache");
         dataSource = database.dataSource();
         Flyway.configure()
@@ -65,14 +68,14 @@ class RagCachePostgresTest {
     }
 
     @AfterAll
-    void tearDownDatabase() {
+    public void tearDownDatabase() {
         if (database != null) {
             database.close();
         }
     }
 
     @Test
-    void negativeRowUsesShortTtlAndReplaysOnlyForMatchingContextConsentAndLanguage() {
+    public void negativeRowUsesShortTtlAndReplaysOnlyForMatchingContextConsentAndLanguage() {
         UUID userId = createUser("Negative caller");
         grantConsent(userId, 3);
         UUID conversationId = createConversation(userId, "neg-context");
@@ -130,7 +133,7 @@ class RagCachePostgresTest {
     }
 
     @Test
-    void negativeExpiryIsCappedByTheUncitedSourceExpiry() {
+    public void negativeExpiryIsCappedByTheUncitedSourceExpiry() {
         UUID userId = createUser("Expiry caller");
         grantConsent(userId, 1);
         UUID conversationId = createConversation(userId, "neg-expiry");
@@ -156,7 +159,7 @@ class RagCachePostgresTest {
     }
 
     @Test
-    void contextChecksHonorOptOutAndE2eeRevisionBumps() {
+    public void contextChecksHonorOptOutAndE2eeRevisionBumps() {
         UUID userId = createUser("Revision caller");
         UUID peerId = createUser("Revision peer");
         UUID conversationId = createConversation(userId, "revision");
@@ -179,7 +182,7 @@ class RagCachePostgresTest {
     }
 
     @Test
-    void lockResponseScopeValidatesAdmissionAndHoldsAMembershipShareLock() throws Exception {
+    public void lockResponseScopeValidatesAdmissionAndHoldsAMembershipShareLock() throws Exception {
         UUID userId = createUser("Scope caller");
         UUID outsiderId = createUser("Scope outsider");
         UUID conversationId = createConversation(userId, "scope");

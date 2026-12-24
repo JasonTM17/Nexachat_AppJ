@@ -5,21 +5,17 @@ import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.core.ui.components.LinkUtils;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Locale;
-
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 /**
  * Pure UI presentation rule tests verifying design system contracts:
  * - Message grouping state resolution

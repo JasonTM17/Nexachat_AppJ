@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi response for {@code POST /api/v1/feed/media/{id}/finalize}. */
 public final class FeedMediaFinalizeDto {
 

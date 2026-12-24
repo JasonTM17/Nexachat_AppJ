@@ -1,11 +1,11 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.feed.ContentSafetyEvent;
-import com.nexachat.feed.admin.AdminFeedService;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.feed.event.ContentSafetyEvent;
+import com.nexachat.feed.admin.service.AdminFeedService;
 import com.nexachat.testutil.PostgresTestDatabase;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -14,7 +14,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
@@ -23,14 +22,16 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.listener.ContentSafetyScanListener;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.support.ContentSafetyScanQueue;
 /**
  * Staff unhide restores a hidden feed row and hands a ContentSafetyEvent to
  * the existing after-commit listener so content whose signal was deleted at

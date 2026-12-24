@@ -2,7 +2,6 @@ package com.nexachat;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +11,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /**
  * Guards the hand-authored ART profiles under {@code src/main/baselineProfiles}.
  *
@@ -70,12 +68,12 @@ public final class BaselineProfileContractTest {
                 "Lcom/nexachat/Hilt_NexaChatApp;",
                 "Lcom/nexachat/DaggerNexaChatApp_HiltComponents_SingletonC$ComponentImpl;",
                 "Lcom/nexachat/MainActivity;",
-                "Lcom/nexachat/core/ui/NexaHostActivity;->onCreate(Landroid/os/Bundle;)V",
-                "Lcom/nexachat/data/SettingsRepository;->currentThemeMode()Lcom/nexachat/data/ThemeMode;",
-                "Lcom/nexachat/feature/auth/SplashViewModel;",
-                "Lcom/nexachat/feature/auth/LoginFragment;",
-                "Lcom/nexachat/feature/inbox/InboxFragment;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",
-                "Lcom/nexachat/feature/inbox/InboxViewModel;->",
+                "Lcom/nexachat/core/ui/activity/NexaHostActivity;->onCreate(Landroid/os/Bundle;)V",
+                "Lcom/nexachat/data/repository/SettingsRepository;->currentThemeMode()Lcom/nexachat/data/model/ThemeMode;",
+                "Lcom/nexachat/feature/auth/viewmodel/SplashViewModel;",
+                "Lcom/nexachat/feature/auth/ui/LoginFragment;",
+                "Lcom/nexachat/feature/inbox/ui/InboxFragment;->onViewCreated(Landroid/view/View;Landroid/os/Bundle;)V",
+                "Lcom/nexachat/feature/inbox/viewmodel/InboxViewModel;->",
                 "androidx/profileinstaller/ProfileInstallerInitializer;",
         };
         for (String rule : requiredStartup) {
@@ -84,10 +82,10 @@ public final class BaselineProfileContractTest {
         }
         String[] requiredBaseline = {
                 "Lcom/nexachat/feature/inbox/adapter/ConversationListAdapter;",
-                "Lcom/nexachat/core/database/ConversationDao_Impl;",
-                "Lcom/nexachat/feature/feed/PublicFeedFragment;->render(",
-                "Lcom/nexachat/feature/feed/PostAdapter;",
-                "Lcom/nexachat/feature/feed/FeedViewModel;",
+                "Lcom/nexachat/core/database/dao/ConversationDao_Impl;",
+                "Lcom/nexachat/feature/feed/ui/PublicFeedFragment;->render(",
+                "Lcom/nexachat/feature/feed/adapter/PostAdapter;",
+                "Lcom/nexachat/feature/feed/viewmodel/FeedViewModel;",
         };
         for (String rule : requiredBaseline) {
             assertTrue("baseline profile missing " + rule, baseline.contains(rule));

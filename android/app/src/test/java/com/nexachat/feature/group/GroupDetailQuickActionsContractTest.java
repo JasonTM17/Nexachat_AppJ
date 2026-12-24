@@ -3,7 +3,6 @@ package com.nexachat.feature.group;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,7 +11,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The group-detail quick actions are tonal tiles, not buttons inside the
  * members card: each tile is a reachable target with a labelled icon, and the
@@ -81,9 +79,9 @@ public final class GroupDetailQuickActionsContractTest {
     @Test
     public void muteBinderSwapsBetweenTheTwoBellStates() throws Exception {
         Path[] sources = {
-            Path.of("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java"),
-            Path.of("app/src/main/java/com/nexachat/feature/group/GroupDetailFragment.java"),
-            Path.of("android/app/src/main/java/com/nexachat/feature/group/GroupDetailFragment.java")
+            Path.of("src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java"),
+            Path.of("app/src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java"),
+            Path.of("android/app/src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java")
         };
         String source = null;
         for (Path candidate : sources) {

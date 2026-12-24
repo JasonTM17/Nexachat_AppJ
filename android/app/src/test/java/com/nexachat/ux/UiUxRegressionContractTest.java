@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Regression contracts for the confirmed UI/UX defects fixed in the 1.2.98 wave. */
 public final class UiUxRegressionContractTest {
 
@@ -69,10 +67,10 @@ public final class UiUxRegressionContractTest {
 
     @Test
     public void groupInfoUsesOnCopyAndCreateGroupEmptyStateOffersFindPeople() throws Exception {
-        String detail = read("java/com/nexachat/feature/group/GroupDetailFragment.java");
+        String detail = read("java/com/nexachat/feature/group/ui/GroupDetailFragment.java");
         assertTrue(detail.contains("R.string.group_info_on"));
         assertFalse(detail.contains("R.string.inbox_filter_all"));
-        String create = read("java/com/nexachat/feature/group/CreateGroupFragment.java");
+        String create = read("java/com/nexachat/feature/group/ui/CreateGroupFragment.java");
         assertTrue(create.contains("binding.emptyState.setAction(R.string.search_title"));
         assertTrue(create.contains("R.id.searchFragment"));
         String en = readRes("values/strings.xml");
@@ -86,7 +84,7 @@ public final class UiUxRegressionContractTest {
         Document inbox = parseRes("layout/fragment_inbox.xml");
         assertEquals("@string/contacts_title",
                 attr(findById(inbox, "activeNowViewAll"), ANDROID, "text"));
-        String binder = read("java/com/nexachat/feature/inbox/ActiveNowStripBinder.java");
+        String binder = read("java/com/nexachat/feature/inbox/ui/ActiveNowStripBinder.java");
         int elseStart = binder.indexOf("} else {\n            yourAvatar.setName(InboxIdentityRules.ownAvatarName(null));");
         assertTrue(elseStart > 0);
         assertTrue(binder.substring(elseStart, elseStart + 250).contains("setAvatarUrl(null)"));
@@ -109,7 +107,7 @@ public final class UiUxRegressionContractTest {
 
     @Test
     public void groupCallActivityWrapsAppLocale() throws Exception {
-        String source = read("java/com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String source = read("java/com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         assertTrue(source.contains("attachBaseContext(Context newBase)"));
         assertTrue(source.contains("AppLocaleManager.wrapContext(newBase)"));
     }
@@ -120,18 +118,18 @@ public final class UiUxRegressionContractTest {
                 "loadingSkeletonContainer");
         assertEquals("@string/loading_status", attr(skeleton, ANDROID, "contentDescription"));
         assertEquals("polite", attr(skeleton, ANDROID, "accessibilityLiveRegion"));
-        String picker = read("java/com/nexachat/feature/group/GroupContactPickerSupport.java");
+        String picker = read("java/com/nexachat/feature/group/model/GroupContactPickerSupport.java");
         assertTrue(picker.contains("ViewCompat.setAccessibilityDelegate(row"));
         assertFalse(picker.contains("findViewById(R.id.rowContent)"));
     }
 
     @Test
     public void profileSaveErrorsRenderInlineAndEditSheetUsesSharedScaffold() throws Exception {
-        String profile = read("java/com/nexachat/feature/profile/ProfileFragment.java");
+        String profile = read("java/com/nexachat/feature/profile/ui/ProfileFragment.java");
         assertTrue(profile.contains("binding.nameLayout.setError(state.isEditingName() ? saveErrorText : null)"));
         assertTrue(profile.contains("binding.bioLayout.setError(editingBio ? saveErrorText : null)"));
         assertTrue(profile.contains("ApiError error = state.getPasswordError();"));
-        String sheet = read("java/com/nexachat/feature/profile/ProfileEditSheet.java");
+        String sheet = read("java/com/nexachat/feature/profile/ui/ProfileEditSheet.java");
         assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
         int insetsAt = sheet.indexOf("applySheetInsets(view)");
         assertTrue(insetsAt >= 0);
@@ -140,30 +138,30 @@ public final class UiUxRegressionContractTest {
 
     @Test
     public void appUpdateDialogIsScrollableAndFittedToTheWindow() throws Exception {
-        String host = read("java/com/nexachat/feature/update/AppUpdateDialogHost.java");
+        String host = read("java/com/nexachat/feature/update/ui/AppUpdateDialogHost.java");
         assertTrue(host.contains("FormDialogs.scrollableBody(root)"));
         assertTrue(host.contains("FormDialogs.fitScrollableContent(dialog, scrollable)"));
     }
 
     @Test
     public void postAndShortsCommentSendReflectBlankAndSendingState() throws Exception {
-        String detail = read("java/com/nexachat/feature/feed/PostDetailFragment.java");
+        String detail = read("java/com/nexachat/feature/feed/ui/PostDetailFragment.java");
         assertTrue(detail.contains("binding.detailInput.addTextChangedListener"));
         assertTrue(detail.contains("FeedRules.canSubmitComment(composerText())"));
         assertTrue(detail.contains("binding.detailSend.setAlpha(enabled ? 1f : 0.38f)"));
-        String sheet = read("java/com/nexachat/feature/feed/ShortVideoCommentsSheet.java");
+        String sheet = read("java/com/nexachat/feature/feed/ui/ShortVideoCommentsSheet.java");
         assertTrue(sheet.contains("binding.commentsSend.setAlpha(enabled ? 1f : 0.38f)"));
     }
 
     @Test
     public void activityRowsAndChatHeaderComposeFullAccessibleLabels() throws Exception {
-        String adapter = read("java/com/nexachat/feature/activity/ActivityAdapter.java");
+        String adapter = read("java/com/nexachat/feature/activity/adapter/ActivityAdapter.java");
         assertTrue(adapter.contains("holder.itemView.setContentDescription(description)"));
         assertTrue(adapter.contains("static String rowDescription("));
-        String chat = read("java/com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("ChatToolbarPolicy.headerDescription("));
         assertTrue(chat.contains("binding.chatToolbar.setContentDescription(description)"));
-        String policy = read("java/com/nexachat/feature/chat/ChatToolbarPolicy.java");
+        String policy = read("java/com/nexachat/feature/chat/model/ChatToolbarPolicy.java");
         assertTrue(policy.contains("static String headerDescription("));
     }
 
@@ -185,10 +183,10 @@ public final class UiUxRegressionContractTest {
         findById(sheet, "addMemberLoading");
         Element error = findById(sheet, "addMemberError");
         assertEquals("polite", attr(error, ANDROID, "accessibilityLiveRegion"));
-        String fragment = read("java/com/nexachat/feature/group/AddMemberSheetFragment.java");
+        String fragment = read("java/com/nexachat/feature/group/ui/AddMemberSheetFragment.java");
         assertTrue(fragment.contains("binding.addMemberLoading.setVisibility"));
         assertTrue(fragment.contains("binding.addMemberError.setText(GroupErrorText.resource(error))"));
-        String host = read("java/com/nexachat/feature/group/GroupDetailFragment.java");
+        String host = read("java/com/nexachat/feature/group/ui/GroupDetailFragment.java");
         assertTrue(host.contains("!showLoadError && !state.isShowAddPicker()"));
     }
 
@@ -200,7 +198,7 @@ public final class UiUxRegressionContractTest {
                 attr(findById(layout, "cameraPermissionSettings"), ANDROID, "text"));
         assertEquals("@string/action_allow",
                 attr(findById(layout, "cameraPermissionGrant"), ANDROID, "text"));
-        String source = read("java/com/nexachat/feature/camera/CameraCaptureFragment.java");
+        String source = read("java/com/nexachat/feature/camera/ui/CameraCaptureFragment.java");
         assertTrue(source.contains("STATE_LENS_FACING"));
         assertTrue(source.contains("STATE_VIDEO_MODE"));
         assertTrue(source.contains("STATE_FILTER_PRESET"));
@@ -226,7 +224,7 @@ public final class UiUxRegressionContractTest {
 
     @Test
     public void friendRequestDialogOffersBinaryAcceptDeclineWithoutDuplicateCancel() throws Exception {
-        String activity = read("java/com/nexachat/feature/activity/ActivityFragment.java");
+        String activity = read("java/com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue(activity.contains("setPositiveButton(R.string.activity_friend_accept"));
         assertTrue(activity.contains("setNegativeButton(R.string.activity_friend_decline"));
         assertFalse(activity.contains("setNeutralButton(R.string.action_cancel, null)"));
@@ -234,39 +232,39 @@ public final class UiUxRegressionContractTest {
 
     @Test
     public void addContactDialogUsesFixedDialogActionAndInlineFormatValidation() throws Exception {
-        String contacts = read("java/com/nexachat/feature/contacts/ContactsFragment.java");
+        String contacts = read("java/com/nexachat/feature/contacts/ui/ContactsFragment.java");
         assertTrue(contacts.contains(".setPositiveButton(R.string.action_search, null)"));
         assertTrue(contacts.contains("addActionButton = addDialog.getButton"));
         assertFalse(contacts.contains("root.addView(addActionButton"));
         assertTrue(contacts.contains("dialogScroll.fullScroll(View.FOCUS_DOWN)"));
-        String errorIds = read("java/com/nexachat/feature/contacts/ContactErrorIds.java");
+        String errorIds = read("java/com/nexachat/feature/contacts/model/ContactErrorIds.java");
         assertTrue(errorIds.contains("INVALID_CONTACT_INPUT"));
         assertTrue(errorIds.contains("R.string.add_contact_invalid_input"));
-        String detector = read("java/com/nexachat/feature/contacts/AddContactInputDetector.java");
+        String detector = read("java/com/nexachat/feature/contacts/model/AddContactInputDetector.java");
         assertTrue(detector.contains("looksLikePhone"));
     }
 
     @Test
     public void videoCallAlwaysStaysOnToolbarAcrossWidths() throws Exception {
-        String policy = read("java/com/nexachat/feature/chat/ChatToolbarPolicy.java");
+        String policy = read("java/com/nexachat/feature/chat/model/ChatToolbarPolicy.java");
         assertTrue(policy.contains("static boolean videoCallInOverflow(int widthDp, float fontScale)"));
         assertTrue(policy.contains("return false;"));
     }
 
     @Test
     public void inboxProfileShortcutUsesHostDockAndNavFallback() throws Exception {
-        String inbox = read("java/com/nexachat/feature/inbox/InboxFragment.java");
+        String inbox = read("java/com/nexachat/feature/inbox/ui/InboxFragment.java");
         assertTrue(inbox.contains("private void openProfileTab()"));
         assertTrue(inbox.contains("host.selectBottomNavDestination(R.id.profileFragment)"));
         assertTrue(inbox.contains("BottomNavPolicy.buildTabSwitchNavOptions()"));
-        String host = read("java/com/nexachat/core/ui/NexaHostActivity.java");
+        String host = read("java/com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue(host.contains("public boolean selectBottomNavDestination("));
         assertTrue(host.contains("bottomNav.setSelectedItemId(destinationId)"));
     }
 
     @Test
     public void initialSyncReplayDoesNotDoubleCountInboxUnread() throws Exception {
-        String store = read("java/com/nexachat/data/SyncPageStore.java");
+        String store = read("java/com/nexachat/data/sync/SyncPageStore.java");
         assertTrue(store.contains("long unreadThroughSeq"));
         assertTrue(store.contains("committed.getSeq() > unreadThroughSeq"));
     }
@@ -274,7 +272,7 @@ public final class UiUxRegressionContractTest {
     @Test
     public void activityRowDescriptionIncludesUnreadStateOnlyWhenUnread() throws Exception {
         // Covered by package-local ActivityAdapterDescriptionTest; kept here as a pointer test.
-        assertTrue(read("java/com/nexachat/feature/activity/ActivityAdapter.java")
+        assertTrue(read("java/com/nexachat/feature/activity/adapter/ActivityAdapter.java")
                 .contains("rowDescription("));
     }
 

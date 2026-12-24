@@ -2,12 +2,10 @@ package com.nexachat;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Regression contract for cold-start deferrals introduced in the startup performance wave. */
 public final class AndroidStartupContractTest {
 
@@ -34,19 +32,19 @@ public final class AndroidStartupContractTest {
 
     @Test
     public void mapConfigurationIsAppliedLazilyBeforeMapUse() throws Exception {
-        String config = read("src/main/java/com/nexachat/feature/chat/map/MapTileConfiguration.java");
+        String config = read("src/main/java/com/nexachat/feature/chat/map/model/MapTileConfiguration.java");
         assertTrue(config.contains("public static void ensureConfigured"));
         assertTrue(config.contains("setUserAgentValue"));
         assertTrue(config.contains("OSM_TILE_DIRECTORY_NAME"));
         assertTrue(config.contains("setTileFileSystemCacheMaxBytes"));
 
-        String viewer = read("src/main/java/com/nexachat/feature/chat/map/LocationViewerDialog.java");
+        String viewer = read("src/main/java/com/nexachat/feature/chat/map/ui/LocationViewerDialog.java");
         assertTrue(viewer.indexOf("MapTileConfiguration.ensureConfigured")
                 < viewer.indexOf("DialogLocationViewerBinding.inflate"));
-        String picker = read("src/main/java/com/nexachat/feature/chat/map/LocationPickerDialog.java");
+        String picker = read("src/main/java/com/nexachat/feature/chat/map/ui/LocationPickerDialog.java");
         assertTrue(picker.indexOf("MapTileConfiguration.ensureConfigured")
                 < picker.indexOf("DialogLocationPickerBinding.inflate"));
-        String thumbnails = read("src/main/java/com/nexachat/feature/chat/map/LocationThumbnailLoader.java");
+        String thumbnails = read("src/main/java/com/nexachat/feature/chat/map/service/LocationThumbnailLoader.java");
         assertTrue(thumbnails.contains("MapTileConfiguration.ensureConfigured(context)"));
     }
 
@@ -86,17 +84,17 @@ public final class AndroidStartupContractTest {
 
     @Test
     public void databaseUnsealAndHelperCreationAreDeferredOffInjectionThread() throws Exception {
-        String module = read("src/main/java/com/nexachat/core/database/DatabaseModule.java");
+        String module = read("src/main/java/com/nexachat/core/database/support/DatabaseModule.java");
         assertTrue(module.contains("DatabaseEncryption.lazyEncryptedFactory("));
         assertFalse("DatabaseModule must not unseal the passphrase during provider construction",
                 module.contains(".passphrase()"));
 
-        String encryption = read("src/main/java/com/nexachat/core/database/DatabaseEncryption.java");
+        String encryption = read("src/main/java/com/nexachat/core/database/support/DatabaseEncryption.java");
         assertTrue(encryption.contains("public static SupportSQLiteOpenHelper.Factory lazyEncryptedFactory("));
         assertTrue(encryption.contains("new LazySupportSQLiteOpenHelper("));
         assertTrue(encryption.contains("passphraseSupplier.get()"));
 
-        String lazy = read("src/main/java/com/nexachat/core/database/LazySupportSQLiteOpenHelper.java");
+        String lazy = read("src/main/java/com/nexachat/core/database/support/LazySupportSQLiteOpenHelper.java");
         assertTrue(lazy.contains("class LazySupportSQLiteOpenHelper implements SupportSQLiteOpenHelper"));
         assertTrue(lazy.contains("delegateFactory.create()"));
         assertTrue(lazy.contains("writeAheadLoggingEnabled != null"));
@@ -108,7 +106,7 @@ public final class AndroidStartupContractTest {
         assertTrue(callModule.contains("Provider<ConversationDao> conversationDao"));
         String resolver = read("src/main/java/com/nexachat/call/core/RoomCallPeerNameResolver.java");
         assertTrue(resolver.contains("Provider<ConversationDao> conversationDao"));
-        String cleaner = read("src/main/java/com/nexachat/data/AccountDataCleaner.java");
+        String cleaner = read("src/main/java/com/nexachat/data/support/AccountDataCleaner.java");
         assertTrue(cleaner.contains("Provider<AppDatabase> databaseProvider"));
         String cipher = read("src/main/java/com/nexachat/core/storage/AesGcmTokenCipher.java");
         assertTrue(cipher.contains("new AndroidKeyStoreOperations()"));
@@ -133,7 +131,7 @@ public final class AndroidStartupContractTest {
         assertTrue("WorkManagerInitializer removal must use tools:node=remove", remove > workMeta);
         assertFalse("FirebaseInitProvider must not be disabled", manifest.contains("FirebaseInitProvider"));
         assertTrue("Firebase messaging service must stay registered",
-                manifest.contains(".notification.NexaFirebaseMessagingService"));
+                manifest.contains(".notification.service.NexaFirebaseMessagingService"));
     }
 
     private static String between(String source, String start, String end) {

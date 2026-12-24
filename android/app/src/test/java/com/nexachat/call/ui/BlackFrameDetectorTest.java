@@ -2,12 +2,9 @@ package com.nexachat.call.ui;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.ByteBuffer;
 import java.util.Arrays;
-
 import org.junit.Test;
-
 public final class BlackFrameDetectorTest {
 
     private static ByteBuffer plane(int stride, int height, int value) {

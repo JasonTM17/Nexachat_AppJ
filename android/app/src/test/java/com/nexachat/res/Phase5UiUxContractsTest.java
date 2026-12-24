@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.util.List;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Verifies Phase 5 UI/UX layout, theme attribute, scroll container, toolbar, and
  * empty-state FAB clearance invariants across NexaChat Android resources.
@@ -217,7 +215,7 @@ public final class Phase5UiUxContractsTest {
         Element pinnedText = findById(pinnedBanner, "pinnedText");
         assertNotNull(pinnedText);
         Element viewport = findById(pinnedBanner, "pinnedViewport");
-        assertEquals("com.nexachat.feature.chat.PinnedPreviewScrollView", viewport.getTagName());
+        assertEquals("com.nexachat.feature.chat.ui.PinnedPreviewScrollView", viewport.getTagName());
         assertEquals(viewport, pinnedText.getParentNode());
         assertEquals("vertical", viewport.getAttributeNS(NS_ANDROID, "scrollbars"));
         assertEquals("false", viewport.getAttributeNS(NS_ANDROID, "fadeScrollbars"));

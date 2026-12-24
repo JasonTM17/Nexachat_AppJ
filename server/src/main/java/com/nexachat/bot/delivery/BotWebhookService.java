@@ -1,9 +1,9 @@
 package com.nexachat.bot.delivery;
 
-import com.nexachat.bot.BotDeliveryRepository;
-import com.nexachat.bot.BotRegistryRepository;
-import com.nexachat.bot.BotTokenService;
-import com.nexachat.bot.BotUpdateRepository;
+import com.nexachat.bot.repository.BotDeliveryRepository;
+import com.nexachat.bot.repository.BotRegistryRepository;
+import com.nexachat.bot.service.BotTokenService;
+import com.nexachat.bot.repository.BotUpdateRepository;
 import com.nexachat.bot.dto.BotOwnerDtos.DeliveryDto;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;

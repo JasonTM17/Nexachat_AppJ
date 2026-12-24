@@ -2,10 +2,8 @@ package com.nexachat.scheduled.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Schedule payload for {@code POST /api/v1/conversations/{id}/scheduled-messages}.
  *

@@ -3,7 +3,6 @@ package com.nexachat.res;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Before;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Sheet chrome contract: sheets share the drag-handle include and the
  * surface drawable, and sheet surfaces/cards carry a tonal fill with no

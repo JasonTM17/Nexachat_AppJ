@@ -26,7 +26,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.logging.Logger;
-
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallError;
+import com.nexachat.call.model.CallEvent;
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.model.CallTerminalSignal;
+import com.nexachat.call.repository.CallRepository;
 /**
  * Serializes every call-state mutation on one executor and posts LiveData
  * snapshots to the Android main thread.
@@ -58,16 +64,16 @@ public final class CallManager implements AutoCloseable {
         void onRemoteVideoTrack(@Nullable Object videoTrack);
     }
 
-    interface Cancellable {
+    public interface Cancellable {
         void cancel();
     }
 
-    interface Scheduler {
+    public interface Scheduler {
         void execute(Runnable task);
         Cancellable schedule(Runnable task, long delayMs);
     }
 
-    interface IceConfigSource {
+    public interface IceConfigSource {
         CallRepository.Result<IceConfig> load();
     }
 
@@ -145,7 +151,7 @@ public final class CallManager implements AutoCloseable {
                 peerNameResolver);
     }
 
-    CallManager(
+    public CallManager(
             CallSignalingClient signaling,
             IceConfigSource iceConfigSource,
             Scheduler scheduler,
@@ -158,7 +164,7 @@ public final class CallManager implements AutoCloseable {
                 ringTimeoutMs, publishToAndroid, fallbackOnlyNameResolver());
     }
 
-    CallManager(
+    public CallManager(
             CallSignalingClient signaling,
             IceConfigSource iceConfigSource,
             Scheduler scheduler,
@@ -253,7 +259,7 @@ public final class CallManager implements AutoCloseable {
 
     /** Compatibility helper retained for the call-state tests. */
     @VisibleForTesting
-    void hydrateIncomingCall(
+    public void hydrateIncomingCall(
             String callId,
             String conversationId,
             String callerId,
@@ -265,7 +271,7 @@ public final class CallManager implements AutoCloseable {
 
     /** Compatibility helper retained for the call-state tests. */
     @VisibleForTesting
-    void hydrateIncomingCall(
+    public void hydrateIncomingCall(
             String callId,
             String conversationId,
             String callerId,
@@ -1366,7 +1372,7 @@ public final class CallManager implements AutoCloseable {
      * must not raise a fake network-error dialog — the server's own ring timeout
      * covers the silently missed REJECT/CANCEL.
      */
-    static boolean shouldNotifyTerminalError(CallEndReason reason) {
+    public static boolean shouldNotifyTerminalError(CallEndReason reason) {
         return reason == CallEndReason.FAILED;
     }
 
@@ -1519,7 +1525,7 @@ public final class CallManager implements AutoCloseable {
         }
     }
 
-    static boolean isCallInProgress(CallState state) {
+    public static boolean isCallInProgress(CallState state) {
         return state == CallState.OUTGOING_RINGING
                 || state == CallState.INCOMING_RINGING
                 || state == CallState.PENDING_INCOMING
@@ -1556,18 +1562,18 @@ public final class CallManager implements AutoCloseable {
         return value == null || value.trim().isEmpty();
     }
 
-    CallSession currentSessionForTest() {
+    public CallSession currentSessionForTest() {
         return currentSession;
     }
 
     private static final class PushAdmission {
-        final String callId;
-        final String recipientId;
-        final long sessionEpoch;
-        final long ringExpiresAtMs;
-        final BooleanSupplier sessionIsCurrent;
+        public final String callId;
+        public final String recipientId;
+        public final long sessionEpoch;
+        public final long ringExpiresAtMs;
+        public final BooleanSupplier sessionIsCurrent;
 
-        PushAdmission(
+        public PushAdmission(
                 String callId,
                 String recipientId,
                 long sessionEpoch,
@@ -1580,7 +1586,7 @@ public final class CallManager implements AutoCloseable {
             this.sessionIsCurrent = sessionIsCurrent;
         }
 
-        boolean matches(String callId, String recipientId, long sessionEpoch, long ringExpiresAtMs) {
+        public boolean matches(String callId, String recipientId, long sessionEpoch, long ringExpiresAtMs) {
             return this.callId.equals(callId)
                     && this.recipientId.equals(recipientId)
                     && this.sessionEpoch == sessionEpoch
@@ -1623,12 +1629,12 @@ public final class CallManager implements AutoCloseable {
 
     /** One outbound frame parked until the signaling transport can take it again. */
     private static final class QueuedOutboundSignal {
-        final String conversationId;
-        final CallSignal signal;
+        public final String conversationId;
+        public final CallSignal signal;
         /** System time after which a parked terminal frame is dropped, not replayed. */
-        final long expiresAtMs;
+        public final long expiresAtMs;
 
-        QueuedOutboundSignal(String conversationId, CallSignal signal, long expiresAtMs) {
+        public QueuedOutboundSignal(String conversationId, CallSignal signal, long expiresAtMs) {
             this.conversationId = conversationId;
             this.signal = signal;
             this.expiresAtMs = expiresAtMs;

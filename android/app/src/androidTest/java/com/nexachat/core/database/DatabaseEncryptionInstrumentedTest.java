@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import androidx.room.Room;
 import androidx.sqlite.db.SupportSQLiteDatabase;
@@ -19,7 +18,7 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.database.support.DatabaseEncryption;
 /**
  * Proves the SQLCipher wiring end to end on a real device: a database opened through
  * {@link DatabaseEncryption#encryptedFactory} is ciphertext on disk, and a legacy

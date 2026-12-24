@@ -5,7 +5,6 @@ import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.ReplyRefDto;
 import java.util.Optional;
-
 /**
  * Maps the wire E2EE fields of a {@link MessageDto} onto the local content and
  * flags persisted in Room. Shared by every ingest point (REST history, STOMP

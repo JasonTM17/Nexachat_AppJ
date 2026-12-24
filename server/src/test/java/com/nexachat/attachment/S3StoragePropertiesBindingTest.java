@@ -8,27 +8,25 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
-
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.attachment.config.S3StorageProperties;
 /**
  * Proves the S3 deadlines bind from the deployment environment through
  * {@code application.yml}, keep their documented defaults, and fail startup
  * on a non-positive value or an attempt deadline beyond the call deadline.
  */
-class S3StoragePropertiesBindingTest {
+public class S3StoragePropertiesBindingTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(S3StorageProperties.class)
-    static class BindingConfiguration {
+    public static class BindingConfiguration {
     }
 
     @Test
-    void environmentValuesBindThroughTheApplicationConfiguration() {
+    public void environmentValuesBindThroughTheApplicationConfiguration() {
         Map<String, Object> environment = requiredEnvironment();
         environment.put("NEXACHAT_STORAGE_S3_API_CALL_TIMEOUT", "45s");
         environment.put("NEXACHAT_STORAGE_S3_API_CALL_ATTEMPT_TIMEOUT", "20s");
@@ -46,7 +44,7 @@ class S3StoragePropertiesBindingTest {
     }
 
     @Test
-    void documentedDefaultsApplyWhenTheEnvironmentLeavesThemUnset() {
+    public void documentedDefaultsApplyWhenTheEnvironmentLeavesThemUnset() {
         context(requiredEnvironment()).run(context -> {
             assertThat(context).hasNotFailed();
             S3StorageProperties properties = context.getBean(S3StorageProperties.class);
@@ -62,7 +60,7 @@ class S3StoragePropertiesBindingTest {
     }
 
     @Test
-    void anAttemptDeadlineBeyondTheCallDeadlineFailsStartup() {
+    public void anAttemptDeadlineBeyondTheCallDeadlineFailsStartup() {
         Map<String, Object> environment = requiredEnvironment();
         environment.put("NEXACHAT_STORAGE_S3_API_CALL_TIMEOUT", "5s");
         environment.put("NEXACHAT_STORAGE_S3_API_CALL_ATTEMPT_TIMEOUT", "10s");
@@ -74,7 +72,7 @@ class S3StoragePropertiesBindingTest {
     }
 
     @Test
-    void aNonPositiveDeadlineFailsStartup() {
+    public void aNonPositiveDeadlineFailsStartup() {
         Map<String, Object> environment = requiredEnvironment();
         environment.put("NEXACHAT_STORAGE_S3_SOCKET_TIMEOUT", "0s");
 

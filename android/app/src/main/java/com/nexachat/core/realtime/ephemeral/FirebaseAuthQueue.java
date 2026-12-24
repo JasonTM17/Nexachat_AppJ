@@ -1,12 +1,11 @@
 package com.nexachat.core.realtime.ephemeral;
 
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import io.reactivex.rxjava3.core.Completable;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.concurrent.atomic.AtomicReference;
-
 /** Serializes Firebase Auth mutations and atomically admits session-bound operations. */
 final class FirebaseAuthQueue {
     private static final String APP_NAME_PREFIX = "NexaChatEphemeral";

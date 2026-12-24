@@ -1,5 +1,9 @@
 package com.nexachat.call.core;
 
+
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallState;
 /** Immutable snapshot consumed by the call UI. */
 public final class CallSession {
     public enum Direction {
@@ -86,7 +90,7 @@ public final class CallSession {
     public CallMediaType getMediaType() { return mediaType; }
     public boolean isCameraOn() { return cameraOn; }
 
-    CallSession withState(CallState newState, CallEndReason reason, Long answerTimeMs) {
+    public CallSession withState(CallState newState, CallEndReason reason, Long answerTimeMs) {
         return new CallSession(
                 callId,
                 conversationId,
@@ -103,7 +107,7 @@ public final class CallSession {
                 cameraOn);
     }
 
-    CallSession withAudio(boolean newMuted, boolean newSpeakerOn) {
+    public CallSession withAudio(boolean newMuted, boolean newSpeakerOn) {
         return new CallSession(
                 callId,
                 conversationId,
@@ -120,7 +124,7 @@ public final class CallSession {
                 cameraOn);
     }
 
-    CallSession withPeerDisplayName(String displayName) {
+    public CallSession withPeerDisplayName(String displayName) {
         return new CallSession(
                 callId,
                 conversationId,
@@ -137,7 +141,7 @@ public final class CallSession {
                 cameraOn);
     }
 
-    CallSession withMedia(CallMediaType newMediaType, boolean newCameraOn) {
+    public CallSession withMedia(CallMediaType newMediaType, boolean newCameraOn) {
         return new CallSession(
                 callId,
                 conversationId,

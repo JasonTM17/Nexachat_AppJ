@@ -9,11 +9,9 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
@@ -22,19 +20,18 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class NotesImageVariantIT extends FeatureItSupport {
+public class NotesImageVariantIT extends FeatureItSupport {
 
     private static final String NOTES = "/api/v1/notes";
     private static final String SOCIAL_NOTES = "/api/social/v1/notes";
 
     @BeforeEach
-    void enableNotesOnWebSocial() {
+    public void enableNotesOnWebSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void jpegVariantsResizeAcrossAliasesHonorValidatorsAndKeepNoStore() throws Exception {
+    public void jpegVariantsResizeAcrossAliasesHonorValidatorsAndKeepNoStore() throws Exception {
         Actor author = newUser("Variant Author");
         Actor friend = newUser("Variant Friend");
         Actor stranger = newUser("Variant Stranger");
@@ -164,7 +161,7 @@ class NotesImageVariantIT extends FeatureItSupport {
     }
 
     @Test
-    void pngWebpNarrowAndCorruptSourcesResizeOrFallBackWithoutRegressing() throws Exception {
+    public void pngWebpNarrowAndCorruptSourcesResizeOrFallBackWithoutRegressing() throws Exception {
         Actor author = newUser("Fallback Author");
         Actor friend = newUser("Fallback Friend");
         becomeFriends(author, friend);
@@ -289,7 +286,7 @@ class NotesImageVariantIT extends FeatureItSupport {
     }
 
     @Test
-    void visibilityChangesApplyBeforeVariantCacheOrValidatorAndRemovalRevokesAccess() throws Exception {
+    public void visibilityChangesApplyBeforeVariantCacheOrValidatorAndRemovalRevokesAccess() throws Exception {
         Actor author = newUser("Visibility Author");
         Actor friend = newUser("Visibility Friend");
         Actor stranger = newUser("Visibility Stranger");

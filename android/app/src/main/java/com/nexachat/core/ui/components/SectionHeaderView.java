@@ -9,7 +9,6 @@ import androidx.annotation.Nullable;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import java.util.Locale;
-
 /**
  * Uppercase section label for grouped Android View lists.
  */

@@ -1,12 +1,12 @@
 package com.nexachat.config;
 
-import com.nexachat.auth.RateLimitInterceptor;
-import com.nexachat.auth.SensitiveCredentialRateLimitInterceptor;
-import com.nexachat.auth.google.GoogleSignInGateInterceptor;
-import com.nexachat.contact.ContactAddRateLimitInterceptor;
-import com.nexachat.message.MessageRateLimitInterceptor;
-import com.nexachat.social.SocialFeatureInterceptor;
-import com.nexachat.user.UserSearchRateLimitInterceptor;
+import com.nexachat.auth.config.RateLimitInterceptor;
+import com.nexachat.auth.config.SensitiveCredentialRateLimitInterceptor;
+import com.nexachat.auth.google.config.GoogleSignInGateInterceptor;
+import com.nexachat.contact.config.ContactAddRateLimitInterceptor;
+import com.nexachat.message.config.MessageRateLimitInterceptor;
+import com.nexachat.social.config.SocialFeatureInterceptor;
+import com.nexachat.user.config.UserSearchRateLimitInterceptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -14,25 +14,22 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.util.ServletRequestPathUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.handler.MappedInterceptor;
-
 import java.util.List;
 import java.util.function.Consumer;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-
 /**
  * B-L2: the {@link GoogleSignInGateInterceptor} must also cover the social
  * Google session endpoint {@code /api/social/v1/session/google}, so a
  * disabled Google sign-in answers 404 there too.
  */
-class WebConfigTest {
+public class WebConfigTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void googleSignInGateCoversTheSocialSessionGoogleEndpoint() {
+    public void googleSignInGateCoversTheSocialSessionGoogleEndpoint() {
         GoogleSignInGateInterceptor googleGate = mock(GoogleSignInGateInterceptor.class);
         ObjectProvider<GoogleSignInGateInterceptor> provider = mock(ObjectProvider.class);
         doAnswer(invocation -> {
@@ -76,7 +73,7 @@ class WebConfigTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void messageRateLimitCoversStreakCheckIn() {
+    public void messageRateLimitCoversStreakCheckIn() {
         MessageRateLimitInterceptor messageInterceptor = mock(MessageRateLimitInterceptor.class);
         ObjectProvider<GoogleSignInGateInterceptor> provider = mock(ObjectProvider.class);
         WebConfig config = new WebConfig(

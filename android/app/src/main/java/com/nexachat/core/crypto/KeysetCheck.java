@@ -18,7 +18,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 /**
  * Canonical transcript, SHA-256 digest and {@code NC1} verification code that
  * commit to the exact two-user device keyset of an E2EE direct conversation.

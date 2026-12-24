@@ -2,7 +2,6 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
@@ -14,11 +13,10 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
-import com.nexachat.core.ui.AppPalette;
-import com.nexachat.data.ChatColor;
+import com.nexachat.core.ui.theme.AppPalette;
+import com.nexachat.data.model.ChatColor;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 @RunWith(AndroidJUnit4.class)
 public final class ChatLanguageLayoutInstrumentedTest {
     @Test

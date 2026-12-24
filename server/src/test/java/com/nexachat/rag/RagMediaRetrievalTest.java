@@ -2,43 +2,61 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.LlmClient;
-import com.nexachat.summary.llm.LlmFallbackProperties;
-import com.nexachat.summary.llm.LlmProperties;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.config.LlmFallbackProperties;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class RagMediaRetrievalTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskSpeakerLookup;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagMessageText;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagMediaRetrievalTest {
 
     private FakeOpenAiServer openAi;
     private LlmClient llmClient;
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         if (llmClient != null) llmClient.close();
         if (openAi != null) openAi.close();
     }
 
     @Test
-    void formatsMediaAttachmentsAndStructuredPayloadsWithoutChangingPlainText() {
+    public void formatsMediaAttachmentsAndStructuredPayloadsWithoutChangingPlainText() {
         assertThat(RagMessageText.format("TEXT", "Họp lúc 9h", null)).isEqualTo("Họp lúc 9h");
         assertThat(RagMessageText.format("IMAGE", null, "capybara.jpg")).isEqualTo("[Ảnh: capybara.jpg]");
         assertThat(RagMessageText.format("IMAGE", "capybara.jpg", "capybara.jpg")).isEqualTo("[Ảnh: capybara.jpg]");
@@ -52,7 +70,7 @@ class RagMediaRetrievalTest {
     }
 
     @Test
-    void parsesMediaQuestionsForNamedSpeakersAndAdmitsBroadOverviewQuestions() {
+    public void parsesMediaQuestionsForNamedSpeakersAndAdmitsBroadOverviewQuestions() {
         AskSpeakerLookup photoAsk = AskSpeakerLookup.parse("Quyên đã gửi ảnh gì");
         assertThat(photoAsk).isNotNull();
         assertThat(photoAsk.name()).isEqualTo("Quyên");
@@ -82,7 +100,7 @@ class RagMediaRetrievalTest {
     }
 
     @Test
-    void askServiceAnswersSpeakerPhotoQueryUsingLlmAndExtractiveFallback() throws Exception {
+    public void askServiceAnswersSpeakerPhotoQueryUsingLlmAndExtractiveFallback() throws Exception {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID conversationId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();

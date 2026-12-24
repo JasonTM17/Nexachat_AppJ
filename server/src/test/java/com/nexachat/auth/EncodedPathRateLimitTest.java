@@ -1,13 +1,13 @@
 package com.nexachat.auth;
 
-import com.nexachat.auth.google.GoogleSignInProperties;
+import com.nexachat.auth.google.config.GoogleSignInProperties;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.config.ClientIpResolver;
-import com.nexachat.config.OperationalRateLimitInterceptor;
-import com.nexachat.config.SecurityProperties;
-import com.nexachat.message.MessageRateLimitInterceptor;
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.config.interceptor.OperationalRateLimitInterceptor;
+import com.nexachat.config.properties.SecurityProperties;
+import com.nexachat.message.config.MessageRateLimitInterceptor;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -15,26 +15,26 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
-
+import com.nexachat.auth.config.RateLimitInterceptor;
+import com.nexachat.auth.config.SensitiveCredentialRateLimitInterceptor;
+import com.nexachat.auth.service.RateLimitService;
 /** Security checks must use the decoded path Spring MVC routes, not the raw URI. */
-class EncodedPathRateLimitTest {
+public class EncodedPathRateLimitTest {
 
     @AfterEach
-    void clearSecurityContext() {
+    public void clearSecurityContext() {
         SecurityContextHolder.clearContext();
     }
 
     @Test
-    void credentialRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void credentialRateLimitCannotBeBypassedByEncodingPathLetters() {
         RateLimitService limits = new RateLimitService(100, Duration.ofMinutes(10));
         ClientIpResolver resolver = new ClientIpResolver(new SecurityProperties(
                 List.of(), List.of(), List.of(), null, List.of()));
@@ -50,7 +50,7 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
-    void sensitiveCredentialRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void sensitiveCredentialRateLimitCannotBeBypassedByEncodingPathLetters() {
         SensitiveCredentialRateLimitInterceptor interceptor = new SensitiveCredentialRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)));
         authenticate();
@@ -62,7 +62,7 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
-    void messageAndLinkPreviewRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void messageAndLinkPreviewRateLimitCannotBeBypassedByEncodingPathLetters() {
         MessageRateLimitInterceptor interceptor = new MessageRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 60, 30, 120, 10, 10, 30, 10);
         consumeThenLimit(
@@ -73,7 +73,7 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
-    void operationalRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void operationalRateLimitCannotBeBypassedByEncodingPathLetters() {
         OperationalRateLimitInterceptor interceptor = new OperationalRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)));
         authenticate();
@@ -85,7 +85,7 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
-    void userBlockRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void userBlockRateLimitCannotBeBypassedByEncodingPathLetters() {
         OperationalRateLimitInterceptor interceptor = new OperationalRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)));
         authenticate();
@@ -98,7 +98,7 @@ class EncodedPathRateLimitTest {
     }
 
     @Test
-    void directConversationRateLimitCannotBeBypassedByEncodingPathLetters() {
+    public void directConversationRateLimitCannotBeBypassedByEncodingPathLetters() {
         MessageRateLimitInterceptor interceptor = new MessageRateLimitInterceptor(
                 new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 60, 30, 120, 10, 10, 30, 10);
         authenticate();

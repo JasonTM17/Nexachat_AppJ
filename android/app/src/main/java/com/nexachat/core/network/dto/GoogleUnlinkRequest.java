@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** Reflective Moshi bean for {@code DELETE /api/v1/auth/identities/google}. */
 public final class GoogleUnlinkRequest {
     private final String password;

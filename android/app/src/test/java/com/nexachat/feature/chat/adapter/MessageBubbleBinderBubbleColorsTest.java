@@ -18,7 +18,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -38,13 +37,13 @@ import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.support.ReactionPicker;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatColor;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.feature.chat.ChatBubbleColors;
-import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.feature.chat.model.ChatBubbleColors;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -62,7 +61,6 @@ import org.junit.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-
 /**
  * Regression coverage for the transparent-bubble bug: the bubble fill must be resolved from
  * message + theme state before the shape is painted instead of being read back from the view's

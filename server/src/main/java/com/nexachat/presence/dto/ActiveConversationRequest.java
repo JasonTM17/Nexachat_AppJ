@@ -2,7 +2,6 @@ package com.nexachat.presence.dto;
 
 import jakarta.validation.constraints.NotNull;
 import java.util.UUID;
-
 /**
  * Report body for the conversation a member is actively viewing. A
  * {@code null} conversationId is accepted on the POST path and simply clears

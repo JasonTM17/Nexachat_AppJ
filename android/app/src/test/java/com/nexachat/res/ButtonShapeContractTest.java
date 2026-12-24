@@ -2,7 +2,6 @@ package com.nexachat.res;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Shared button contract for the NexaChat controls.
  * The shape lives in {@code ShapeAppearance.NexaChat.Button}, applied by

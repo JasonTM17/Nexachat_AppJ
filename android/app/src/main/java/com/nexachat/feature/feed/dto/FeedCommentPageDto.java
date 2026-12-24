@@ -3,7 +3,6 @@ package com.nexachat.feature.feed.dto;
 import androidx.annotation.Nullable;
 import com.squareup.moshi.Json;
 import java.util.List;
-
 /** Cursor-paged comment page, oldest first. */
 public final class FeedCommentPageDto {
     @Nullable private final List<FeedCommentDto> items;

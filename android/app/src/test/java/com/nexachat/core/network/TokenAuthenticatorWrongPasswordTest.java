@@ -9,7 +9,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.mockito.ArgumentMatchers.nullable;
-
 import com.nexachat.core.network.dto.DeleteAccountRequest;
 import com.squareup.moshi.Moshi;
 import java.io.IOException;
@@ -25,7 +24,11 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.api.UserApi;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.interceptor.AuthInterceptor;
+import com.nexachat.core.network.interceptor.TokenAuthenticator;
 public final class TokenAuthenticatorWrongPasswordTest {
 
     private static final String ACCESS = "access-token";

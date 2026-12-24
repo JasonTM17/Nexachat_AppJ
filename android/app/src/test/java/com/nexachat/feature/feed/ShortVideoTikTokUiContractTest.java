@@ -5,7 +5,6 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Guards the TikTok-style immersive Shorts overlay, heart/progress controls and dock hiding. */
 public final class ShortVideoTikTokUiContractTest {
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
@@ -135,7 +133,7 @@ public final class ShortVideoTikTokUiContractTest {
 
     @Test
     public void fragmentWiresTikTokOverlayControlsAndHeartState() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("binding.clipOverlayBack.setOnClickListener(ignored -> leaveShorts());"));
         assertTrue(fragment.contains("if (!controller.navigateUp()) {"));
         assertTrue(fragment.contains("controller.navigate(R.id.inboxFragment);"));
@@ -166,7 +164,7 @@ public final class ShortVideoTikTokUiContractTest {
 
     @Test
     public void immersiveShortsHidesTheHostDockAndOwnsItsInsets() throws Exception {
-        String host = source("src/main/java/com/nexachat/core/ui/NexaHostActivity.java");
+        String host = source("src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue(host.contains("boolean shortVideoImmersive = isShortVideoImmersive(currentDestinationId);"));
         assertTrue(host.contains(
                 "BottomNavPolicy.shouldShowBottomNav(currentDestinationId, shortVideoImmersive)"));

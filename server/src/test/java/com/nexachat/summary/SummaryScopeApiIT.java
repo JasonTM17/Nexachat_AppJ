@@ -2,13 +2,13 @@ package com.nexachat.summary;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,7 +24,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -40,12 +39,26 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryPeriod;
+import com.nexachat.summary.model.SummaryReadContext;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.repository.SummaryCacheRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryWindowRepository;
+import com.nexachat.summary.service.SummaryProviderSelector;
+import com.nexachat.summary.service.SummaryRateLimiter;
+import com.nexachat.summary.service.SummaryService;
+import com.nexachat.summary.service.SummaryWindowService;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.support.SummaryPeriods;
 /**
  * Scope selection end to end: the local day follows the caller's zone (Vietnam by default),
  * UNREAD and LAST_N ignore the zone, participation and privacy filters still apply, a short scope
@@ -54,7 +67,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class SummaryScopeApiIT {
+public class SummaryScopeApiIT {
 
     // 2026-11-17 19:00 UTC is 02:00 on the 18th in Vietnam but still the 17th in UTC.
     private static final Instant NOW = Instant.parse("2026-11-17T19:00:00Z");
@@ -62,7 +75,7 @@ class SummaryScopeApiIT {
     private static final Instant VN_NEXT_DAY_START = Instant.parse("2026-11-18T17:00:00Z");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL",
                 "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -106,7 +119,7 @@ class SummaryScopeApiIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = createUser("Scope caller");
         peer = createUser("Scope peer");
         Conversation conversation = conversationRepository.save(Conversation.group(caller, "Scope fixture"));
@@ -116,7 +129,7 @@ class SummaryScopeApiIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -128,7 +141,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void todayDefaultsToTheVietnamDayAndKeepsItsExactBoundaries() {
+    public void todayDefaultsToTheVietnamDayAndKeepsItsExactBoundaries() {
         TestMessage justBefore = addMessage(caller.getId(), "Before VN day", VN_DAY_START.minus(1, ChronoUnit.MICROS));
         TestMessage atStart = addMessage(peer.getId(), "At VN midnight", VN_DAY_START);
         TestMessage lastMicro = addMessage(caller.getId(), "Last micro", VN_NEXT_DAY_START.minus(1, ChronoUnit.MICROS));
@@ -144,7 +157,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void aZoneWhoseTodayDiffersFromUtcSelectsADifferentSetOfMessages() {
+    public void aZoneWhoseTodayDiffersFromUtcSelectsADifferentSetOfMessages() {
         TestMessage utcOnly = addMessage(caller.getId(), "Daytime UTC", Instant.parse("2026-11-17T10:00:00Z"));
         TestMessage vnMidnight = addMessage(peer.getId(), "VN midnight", VN_DAY_START);
         TestMessage vnEvening = addMessage(caller.getId(), "VN early morning", Instant.parse("2026-11-17T18:00:00Z"));
@@ -162,7 +175,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void unreadAndLastNMeaningDoesNotDependOnTheTimeZone() {
+    public void unreadAndLastNMeaningDoesNotDependOnTheTimeZone() {
         List<TestMessage> messages = new ArrayList<>();
         for (int index = 0; index < 8; index++) {
             messages.add(addMessage(index % 2 == 0 ? caller.getId() : peer.getId(), "Message " + index,
@@ -185,7 +198,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void todayOnlyReadsWhatTheCallerWasAllowedToSeeSinceTheyJoined() {
+    public void todayOnlyReadsWhatTheCallerWasAllowedToSeeSinceTheyJoined() {
         Instant joined = Instant.parse("2026-11-17T20:00:00Z");
         jdbcTemplate.update("UPDATE conversation_members SET joined_at = ? WHERE conversation_id = ? AND user_id = ?",
                 OffsetDateTime.ofInstant(joined, ZoneOffset.UTC), conversationId, caller.getId());
@@ -202,7 +215,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void notEnoughMessagesInTheChosenDayIsReportedAndNeverFilledFromYesterday() throws Exception {
+    public void notEnoughMessagesInTheChosenDayIsReportedAndNeverFilledFromYesterday() throws Exception {
         Instant now = Instant.now();
         Instant startOfToday = SummaryPeriods.today(now, null).start();
         for (int index = 0; index < 6; index++) {
@@ -222,7 +235,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void invalidTimeZoneIsRejectedWithItsOwnCode() throws Exception {
+    public void invalidTimeZoneIsRejectedWithItsOwnCode() throws Exception {
         for (String zone : new String[] {"Mars/Phobos", "../../etc/passwd", "UTC+99", "x".repeat(80)}) {
             postSummary(caller, body("TODAY", null, zone))
                     .andExpect(status().isBadRequest())
@@ -231,7 +244,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void responseNamesScopeProcessorPeriodAndOnlyCitesMessagesFromTheSourceSet() throws Exception {
+    public void responseNamesScopeProcessorPeriodAndOnlyCitesMessagesFromTheSourceSet() throws Exception {
         Instant now = Instant.now();
         Instant startOfToday = SummaryPeriods.today(now, "Asia/Ho_Chi_Minh").start();
         // Older context that must stay out of the Today set and out of every citation.
@@ -282,7 +295,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void cacheRowsAreKeyedByScopeAndZoneAndAccessLossStopsReplay() throws Exception {
+    public void cacheRowsAreKeyedByScopeAndZoneAndAccessLossStopsReplay() throws Exception {
         Instant now = Instant.now();
         SummaryPeriod vietnam = SummaryPeriods.today(now, "Asia/Ho_Chi_Minh");
         SummaryPeriod tokyo = SummaryPeriods.today(now, "Asia/Tokyo");
@@ -317,7 +330,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void rejoiningWithALaterAdmissionExcludesWhatWasSentWhileAway() throws Exception {
+    public void rejoiningWithALaterAdmissionExcludesWhatWasSentWhileAway() throws Exception {
         Instant startOfToday = SummaryPeriods.today(Instant.now(), "Asia/Ho_Chi_Minh").start();
         for (int index = 0; index < 6; index++) {
             addMessage(peer.getId(), "Sent while away " + index, startOfToday.plus(5 + index, ChronoUnit.SECONDS));
@@ -335,7 +348,7 @@ class SummaryScopeApiIT {
     }
 
     @Test
-    void aTodaySummaryIsCachedPerDayAndNotReplayedOnTheFollowingDay() {
+    public void aTodaySummaryIsCachedPerDayAndNotReplayedOnTheFollowingDay() {
         // 19:00 UTC is 02:00 on the following Vietnam day: both dial positions sit
         // safely inside their own local day.
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-17T19:00:00Z"));

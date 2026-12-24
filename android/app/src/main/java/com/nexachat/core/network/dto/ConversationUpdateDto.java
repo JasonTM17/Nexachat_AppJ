@@ -5,7 +5,6 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
 /**
  * Payload of {@code CONVERSATION_UPDATED}: a full membership snapshot taken
  * after the change. A member absent from {@link #getMembers()} is no longer in

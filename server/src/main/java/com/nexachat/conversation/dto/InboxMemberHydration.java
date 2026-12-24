@@ -1,12 +1,10 @@
 package com.nexachat.conversation.dto;
 
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 /**
  * One member row of the inbox hydration query (V38+ read model). For the
  * caller it also carries the page-level projections that are constant per

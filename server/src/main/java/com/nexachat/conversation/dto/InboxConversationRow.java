@@ -1,10 +1,8 @@
 package com.nexachat.conversation.dto;
 
-import com.nexachat.conversation.Conversation;
-
+import com.nexachat.conversation.entity.Conversation;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Internal projection for the inbox query: one row per conversation the caller
  * belongs to, carrying the caller's own read watermark, the denormalized

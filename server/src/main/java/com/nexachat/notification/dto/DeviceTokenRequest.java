@@ -2,7 +2,6 @@ package com.nexachat.notification.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 public record DeviceTokenRequest(
         @NotBlank(message = "token is required")
         @Size(max = 512, message = "token must not exceed 512 characters")

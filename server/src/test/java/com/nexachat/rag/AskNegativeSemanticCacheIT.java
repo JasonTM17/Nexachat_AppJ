@@ -2,14 +2,14 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.user.UserSettingsService;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.user.service.UserSettingsService;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,7 +24,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-
 import java.io.IOException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -36,13 +35,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end RAG cache evidence on real PostgreSQL with a fake LLM: short-TTL
  * negative cache replay/invalidation, and semantic skeleton paraphrase replay
@@ -51,7 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AskNegativeSemanticCacheIT {
+public class AskNegativeSemanticCacheIT {
 
     private static final FakeOpenAiServer LLM = startServer();
     private static final AtomicInteger LLM_CALLS = new AtomicInteger();
@@ -59,7 +56,7 @@ class AskNegativeSemanticCacheIT {
     private static final Pattern PROMPT_ITEM = Pattern.compile("\"i\":(\\d+),\"sender\"");
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -72,7 +69,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @AfterAll
-    static void closeServer() {
+    public static void closeServer() {
         LLM.close();
     }
 
@@ -98,7 +95,7 @@ class AskNegativeSemanticCacheIT {
     private UUID scheduleMessageId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         LLM_CALLS.set(0);
         RESPONSE_KIND.set("abstain");
         LLM.handle((exchange, body, authorization) -> {
@@ -132,7 +129,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -144,7 +141,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @Test
-    void abstainedAnswerReplaysFromShortLivedNegativeCacheAndCountsRateLimit() throws Exception {
+    public void abstainedAnswerReplaysFromShortLivedNegativeCacheAndCountsRateLimit() throws Exception {
         String question = "Summarize the quarterly marketing budget for next year.";
 
         JsonNode first = ask(caller, question, "EN");
@@ -201,7 +198,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @Test
-    void optOutPurgesTheNegativeCacheRow() throws Exception {
+    public void optOutPurgesTheNegativeCacheRow() throws Exception {
         String question = "Summarize the quarterly marketing budget for next year.";
         assertThat(ask(caller, question, "EN").path("mode").asText()).isEqualTo("NOT_FOUND");
         assertThat(ask(caller, question, "EN").path("usage").path("cached").asBoolean()).isTrue();
@@ -221,7 +218,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @Test
-    void recallPurgesTheNegativeCacheRow() throws Exception {
+    public void recallPurgesTheNegativeCacheRow() throws Exception {
         String question = "Summarize the quarterly marketing budget for next year.";
         assertThat(ask(caller, question, "EN").path("mode").asText()).isEqualTo("NOT_FOUND");
         assertThat(ask(caller, question, "EN").path("usage").path("cached").asBoolean()).isTrue();
@@ -241,7 +238,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @Test
-    void consentRevocationAndReEnableUseANewConsentEpochForNegativeRows() throws Exception {
+    public void consentRevocationAndReEnableUseANewConsentEpochForNegativeRows() throws Exception {
         String question = "Summarize the quarterly marketing budget for next year.";
         assertThat(ask(caller, question, "EN").path("mode").asText()).isEqualTo("NOT_FOUND");
         assertThat(ask(caller, question, "EN").path("usage").path("cached").asBoolean()).isTrue();
@@ -267,7 +264,7 @@ class AskNegativeSemanticCacheIT {
     }
 
     @Test
-    void semanticSkeletonReplaysSummaryParaphraseAndDistinctQuestionsMiss() throws Exception {
+    public void semanticSkeletonReplaysSummaryParaphraseAndDistinctQuestionsMiss() throws Exception {
         RESPONSE_KIND.set("vi");
         String canonical = "Tóm tắt nội dung chính của cuộc trò chuyện";
         JsonNode first = ask(caller, canonical, "VI");

@@ -9,7 +9,6 @@ import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.net.Uri;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
@@ -17,12 +16,12 @@ import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.common.Result;
-import com.nexachat.data.AttachmentRepository;
-import com.nexachat.data.AttachmentSendTicket;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.ConversationRepository;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.MessageRepository;
+import com.nexachat.data.repository.AttachmentRepository;
+import com.nexachat.data.model.AttachmentSendTicket;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.repository.ConversationRepository;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.repository.MessageRepository;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -38,7 +37,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TestRule;
 import org.mockito.Mockito;
-
+import com.nexachat.feature.chat.viewmodel.ChatViewModel;
 public final class ChatAttachmentReplyTest {
 
     private static final String CONVERSATION_ID = "c-1";

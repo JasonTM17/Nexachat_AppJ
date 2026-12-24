@@ -6,11 +6,9 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 public record SyncRequest(
         @NotEmpty(message = "watermarks list must not be empty")
         @Size(max = 100, message = "watermarks list must not exceed 100 items")

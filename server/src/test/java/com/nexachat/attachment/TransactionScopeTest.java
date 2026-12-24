@@ -1,15 +1,15 @@
 package com.nexachat.attachment;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
-import com.nexachat.notification.DefaultFcmPushService;
-import com.nexachat.notification.FcmGateway;
-import com.nexachat.notification.PushResult;
-import com.nexachat.notification.UserDeviceToken;
-import com.nexachat.notification.UserDeviceTokenRepository;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.notification.service.DefaultFcmPushService;
+import com.nexachat.notification.service.FcmGateway;
+import com.nexachat.notification.model.PushResult;
+import com.nexachat.notification.entity.UserDeviceToken;
+import com.nexachat.notification.repository.UserDeviceTokenRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -18,7 +18,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
-
 import java.io.ByteArrayInputStream;
 import java.lang.reflect.Method;
 import java.util.List;
@@ -26,19 +25,20 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.UploadAdmission;
 /** B4-T4: Zero open DB transaction during S3 storage open() or FCM push gateway calls. */
-class TransactionScopeTest {
+public class TransactionScopeTest {
 
     @Test
-    void attachmentLoadContentReleasesReadOnlyTransactionBeforeOpeningStorageStream() throws Exception {
+    public void attachmentLoadContentReleasesReadOnlyTransactionBeforeOpeningStorageStream() throws Exception {
         UUID ownerId = UUID.randomUUID();
         UUID attachmentId = UUID.randomUUID();
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
@@ -81,7 +81,7 @@ class TransactionScopeTest {
     }
 
     @Test
-    void defaultFcmPushServiceCarriesNoTransactionalBoundaryDuringGatewayCalls() {
+    public void defaultFcmPushServiceCarriesNoTransactionalBoundaryDuringGatewayCalls() {
         for (Method m : DefaultFcmPushService.class.getDeclaredMethods()) {
             assertThat(m.isAnnotationPresent(Transactional.class))
                     .as("DefaultFcmPushService.%s must not hold @Transactional across FCM HTTP", m.getName())

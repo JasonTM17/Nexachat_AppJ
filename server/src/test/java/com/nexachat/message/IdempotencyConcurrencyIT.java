@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -19,16 +17,15 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.service.IdempotencyService;
 /** PostgreSQL-backed proof that a key reservation serializes concurrent mutations. */
 @SpringBootTest
 @ActiveProfiles("it")
-class IdempotencyConcurrencyIT {
+public class IdempotencyConcurrencyIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -49,19 +46,19 @@ class IdempotencyConcurrencyIT {
     private final UUID userId = UUID.randomUUID();
 
     @BeforeEach
-    void createUser() {
+    public void createUser() {
         String phone = ItPhoneRanges.nextPhone(IdempotencyConcurrencyIT.class);
         jdbcTemplate.update("INSERT INTO users (id, phone, password_hash, display_name) VALUES (?, ?, ?, ?)",
                 userId, phone, "x".repeat(60), "Idempotency IT");
     }
 
     @AfterEach
-    void deleteUser() {
+    public void deleteUser() {
         jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
     }
 
     @Test
-    void concurrentSameKeyExecutionsRunTheToggleActionOnce() throws Exception {
+    public void concurrentSameKeyExecutionsRunTheToggleActionOnce() throws Exception {
         String key = UUID.randomUUID().toString();
         CountDownLatch firstActionStarted = new CountDownLatch(1);
         CountDownLatch releaseFirstAction = new CountDownLatch(1);

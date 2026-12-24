@@ -1,34 +1,31 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.admin.ContentSafetyScanQueue;
-import com.nexachat.feed.FeedService;
-import com.nexachat.feed.admin.AdminFeedService;
+import com.nexachat.admin.support.ContentSafetyScanQueue;
+import com.nexachat.feed.service.FeedService;
+import com.nexachat.feed.admin.service.AdminFeedService;
 import com.nexachat.feed.dto.CreateCommentRequest;
 import com.nexachat.feed.dto.CreatePostRequest;
 import com.nexachat.feed.dto.EditCommentRequest;
 import com.nexachat.feed.dto.EditPostRequest;
 import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end public feed content safety pipeline: committed posts/comments
  * are scanned asynchronously into reference-only content_safety_signals,
  * ADMIN alert reads expose author names and bounded public snippets, deletion,
  * hiding and benign edits remove signals, and image-only posts never enqueue.
  */
-class ContentSafetyPipelineIT extends SecurityITBase {
+public class ContentSafetyPipelineIT extends SecurityITBase {
 
     private static final String SCAM = "Chuyển khoản gấp để nhận thưởng";
     private static final String SCAM_COMMENT = "Chuyển khoản gấp nhận thưởng ngay";
@@ -60,7 +57,7 @@ class ContentSafetyPipelineIT extends SecurityITBase {
     }
 
     @Test
-    void scamPostAndCommentCreateContentSignalsVisibleOnlyToAdmin() throws Exception {
+    public void scamPostAndCommentCreateContentSignalsVisibleOnlyToAdmin() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         Registered moderator = register(ItPhoneRanges.nextPhone(getClass()));
@@ -133,7 +130,7 @@ class ContentSafetyPipelineIT extends SecurityITBase {
     }
 
     @Test
-    void deleteHideAndBenignEditRemoveSignals() throws Exception {
+    public void deleteHideAndBenignEditRemoveSignals() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered deleter = register(ItPhoneRanges.nextPhone(getClass()));
         Registered editor = register(ItPhoneRanges.nextPhone(getClass()));

@@ -1,16 +1,15 @@
 package com.nexachat.user;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-
+import com.nexachat.user.service.AccountDeletionService;
 /** The account transaction has already committed before these deletes run. */
-class AccountDeletionStorageCleanupTest {
+public class AccountDeletionStorageCleanupTest {
 
     @Test
-    void aFailedDeleteIsReportedButDoesNotEscape() {
+    public void aFailedDeleteIsReportedButDoesNotEscape() {
         boolean deleted = AccountDeletionService.deleteKeySafely("uploads/a",
                 () -> {
                     throw new IllegalStateException("storage unavailable");
@@ -20,7 +19,7 @@ class AccountDeletionStorageCleanupTest {
     }
 
     @Test
-    void theRemainingKeysAreStillAttemptedAfterAFailure() {
+    public void theRemainingKeysAreStillAttemptedAfterAFailure() {
         List<String> attempted = new ArrayList<>();
 
         AccountDeletionService.deleteKeySafely("uploads/a", () -> {
@@ -33,7 +32,7 @@ class AccountDeletionStorageCleanupTest {
     }
 
     @Test
-    void anErrorFromTheStoreIsAlsoContained() {
+    public void anErrorFromTheStoreIsAlsoContained() {
         boolean deleted = AccountDeletionService.deleteKeySafely("uploads/a",
                 () -> {
                     throw new AssertionError("store crashed");

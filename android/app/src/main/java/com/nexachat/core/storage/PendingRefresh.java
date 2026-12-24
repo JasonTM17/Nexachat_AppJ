@@ -2,7 +2,6 @@ package com.nexachat.core.storage;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** One durable in-flight refresh rotation bound to a session epoch and request key. */
 public final class PendingRefresh {
     @NonNull private final String requestKey;

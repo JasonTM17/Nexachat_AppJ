@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Contract checks for the emoji tab in the chat picker. The app has no
  * Robolectric dependency, so the picker/composer wiring is pinned the same
@@ -76,7 +74,7 @@ public final class EmojiPickerContractTest {
 
     @Test
     public void pickerDefaultsToEmojiTabAndKeepsStickerPath() throws Exception {
-        String source = readSource("feature/chat/sticker/StickerPickerView.java");
+        String source = readSource("feature/chat/sticker/adapter/StickerPickerView.java");
         String setPacks = between(source, "public void setPacks", "public void setOnStickerSelectedListener");
         assertTrue("setPacks must open on the emoji tab", setPacks.contains("showEmojis();"));
         assertFalse("setPacks must not preselect a sticker pack", setPacks.contains("showPack("));
@@ -100,7 +98,7 @@ public final class EmojiPickerContractTest {
 
     @Test
     public void emojiAdapterAnnouncesEmojiAndReportsClicks() throws Exception {
-        String source = readSource("feature/chat/sticker/EmojiAdapter.java");
+        String source = readSource("feature/chat/sticker/adapter/EmojiAdapter.java");
         assertTrue(source.contains("R.layout.item_emoji"));
         assertTrue(source.contains("text.setText(emoji)"));
         assertTrue(source.contains("R.string.emoji_cell_cd"));
@@ -110,7 +108,7 @@ public final class EmojiPickerContractTest {
 
     @Test
     public void composerInsertsEmojiAtCursorAndKeepsPanelOpen() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         assertTrue(source.contains("setOnEmojiSelectedListener"));
         assertTrue(source.contains("insertEmoji(emoji)"));
         assertTrue(source.contains("EmojiInsertion.insert("));
@@ -127,7 +125,7 @@ public final class EmojiPickerContractTest {
 
     @Test
     public void composerGuardsPanelAgainstLocksAndHiddenTools() throws Exception {
-        String source = readSource("feature/chat/ChatComposer.java");
+        String source = readSource("feature/chat/model/ChatComposer.java");
         String guard = between(source, "private boolean canOpenStickerPanel()", "private void showStickerPanel()");
         assertTrue(guard.contains("viewModel.isEditing()"));
         assertTrue(guard.contains("recordingOverlay.getVisibility() == View.VISIBLE"));

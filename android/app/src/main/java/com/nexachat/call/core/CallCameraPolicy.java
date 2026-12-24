@@ -1,7 +1,6 @@
 package com.nexachat.call.core;
 
 import android.hardware.camera2.CameraCharacteristics;
-
 /**
  * Decides whether a call can ask for camera access or must fall back to voice.
  * A video request on a device with no camera hardware cannot succeed as video,

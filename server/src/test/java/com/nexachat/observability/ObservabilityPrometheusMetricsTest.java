@@ -1,28 +1,26 @@
 package com.nexachat.observability;
 
-import com.nexachat.firebase.projection.FirebaseProjectionMetrics;
+import com.nexachat.firebase.projection.support.FirebaseProjectionMetrics;
 import io.micrometer.core.instrument.Tag;
 import io.micrometer.prometheusmetrics.PrometheusConfig;
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.Test;
-
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.observability.metrics.ObservabilityMetrics;
 /**
  * The Prometheus registry, unlike the simple registry, rejects a second meter
  * of the same name whose tag keys differ from the first. These tests run the
  * real registry so a tag-set mismatch fails here instead of silently dropping
  * series in production.
  */
-class ObservabilityPrometheusMetricsTest {
+public class ObservabilityPrometheusMetricsTest {
 
     @Test
-    void repositoryCallsReachTheScrapeWithMethodAndOutcome() {
+    public void repositoryCallsReachTheScrapeWithMethodAndOutcome() {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
 
@@ -43,7 +41,7 @@ class ObservabilityPrometheusMetricsTest {
     }
 
     @Test
-    void everyTaggedMeterIsRegisteredOnAPrometheusRegistry() {
+    public void everyTaggedMeterIsRegisteredOnAPrometheusRegistry() {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
 
@@ -90,7 +88,7 @@ class ObservabilityPrometheusMetricsTest {
     }
 
     @Test
-    void noMeterRegistrationFailsAfterEveryRecordingMethodRuns() {
+    public void noMeterRegistrationFailsAfterEveryRecordingMethodRuns() {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT)
                 .throwExceptionOnRegistrationFailure();
         ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
@@ -106,7 +104,7 @@ class ObservabilityPrometheusMetricsTest {
     }
 
     @Test
-    void allSeriesOfOneNexachatMeterShareOneTagKeySet() {
+    public void allSeriesOfOneNexachatMeterShareOneTagKeySet() {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
         recordEveryMetric(metrics);
@@ -127,7 +125,7 @@ class ObservabilityPrometheusMetricsTest {
     }
 
     @Test
-    void storageMetersReachTheScrapeWithFixedLabels() {
+    public void storageMetersReachTheScrapeWithFixedLabels() {
         PrometheusMeterRegistry registry = new PrometheusMeterRegistry(PrometheusConfig.DEFAULT);
         ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
 

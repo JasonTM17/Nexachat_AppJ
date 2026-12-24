@@ -1,7 +1,6 @@
 package com.nexachat.user.dto;
 
 import jakarta.validation.constraints.Size;
-
 /**
  * Optional password confirmation body for credential/contact unlinking endpoints
  * ({@code DELETE /users/me/phone}, {@code DELETE /users/me/email}).

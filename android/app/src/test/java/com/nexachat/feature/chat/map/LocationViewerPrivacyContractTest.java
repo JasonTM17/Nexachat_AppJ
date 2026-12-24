@@ -1,13 +1,11 @@
 package com.nexachat.feature.chat.map;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.junit.Test;
-
 /**
  * The E2EE map boundary is enforced in Android views: the viewer must disable
  * MapView network tile loading and interaction when hidden, and the live
@@ -25,7 +23,7 @@ public final class LocationViewerPrivacyContractTest {
 
     @Test
     public void encryptedViewerDisablesMapNetworkAndInteraction() throws Exception {
-        String viewer = read("src/main/java/com/nexachat/feature/chat/map/LocationViewerDialog.java");
+        String viewer = read("src/main/java/com/nexachat/feature/chat/map/ui/LocationViewerDialog.java");
         assertTrue("encrypted viewer must disable MapView network data connection",
                 viewer.contains("binding.viewerMap.setUseDataConnection(false)"));
         assertTrue("encrypted viewer must disable map touch controls",
@@ -40,16 +38,16 @@ public final class LocationViewerPrivacyContractTest {
 
     @Test
     public void liveViewerCarriesConversationE2eeState() throws Exception {
-        String viewer = read("src/main/java/com/nexachat/feature/chat/map/LocationViewerDialog.java");
+        String viewer = read("src/main/java/com/nexachat/feature/chat/map/ui/LocationViewerDialog.java");
         assertTrue("live instance must accept and store the E2EE flag",
                 Pattern.compile("newLiveInstance\\([^)]*boolean endToEndEncrypted",
                         Pattern.DOTALL).matcher(viewer).find());
         assertTrue("live instance must persist the E2EE flag in arguments",
                 viewer.contains("args.putBoolean(ARG_E2EE, endToEndEncrypted)"));
-        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("liveLocationSender, liveLocationTracker, conversationId, () -> state"));
         assertTrue(chat.contains("location.observeLiveLocationBanner()"));
-        String controller = read("src/main/java/com/nexachat/feature/chat/ChatLocationController.java");
+        String controller = read("src/main/java/com/nexachat/feature/chat/service/ChatLocationController.java");
         assertTrue(controller.contains("ChatViewModel.UiState state = currentState.get();"));
         assertTrue("ChatFragment must pass state.isE2eeEnabled() to the live viewer",
                 Pattern.compile("newLiveInstance\\([^)]*state\\.isE2eeEnabled\\(\\)",

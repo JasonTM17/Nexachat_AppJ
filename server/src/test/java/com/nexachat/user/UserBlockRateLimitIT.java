@@ -3,21 +3,19 @@ package com.nexachat.user;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Regression coverage for B2 bug 3: {@code POST/DELETE /api/v1/users/{id}/block}
  * share a per-user 60/min bucket, and a rejected request is stopped before
  * {@link UserBlockService} so it cannot write a block edge.
  */
-class UserBlockRateLimitIT extends FeatureItSupport {
+public class UserBlockRateLimitIT extends FeatureItSupport {
 
     @Test
-    void burstOverSixtyBlockMutationsIsLimitedWithoutChangingState() throws Exception {
+    public void burstOverSixtyBlockMutationsIsLimitedWithoutChangingState() throws Exception {
         Actor blocker = newUser("Blocker");
         Actor target = newUser("Target");
         String path = "/api/v1/users/" + target.id() + "/block";
@@ -61,7 +59,7 @@ class UserBlockRateLimitIT extends FeatureItSupport {
     }
 
     @Test
-    void normalBlockUnblockFlowStaysIdempotentUnderTheLimit() throws Exception {
+    public void normalBlockUnblockFlowStaysIdempotentUnderTheLimit() throws Exception {
         Actor blocker = newUser("NormalBlocker");
         Actor target = newUser("NormalTarget");
         String path = "/api/v1/users/" + target.id() + "/block";

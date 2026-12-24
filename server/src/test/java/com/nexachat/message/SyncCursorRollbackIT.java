@@ -1,14 +1,12 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.URI;
@@ -37,17 +35,15 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /**
  * Executable local forward-recovery drill. It starts a packaged V32 server,
  * switches to the frozen V31 server artifact, and rebuilds cursor generations
  * transactionally on one uniquely named disposable PostgreSQL database.
  */
 @EnabledIfEnvironmentVariable(named = "NEXACHAT_ROLLBACK_DRILL", matches = "1")
-class SyncCursorRollbackIT {
+public class SyncCursorRollbackIT {
 
     private static final String V31_SOURCE_SHA = "9216773920fc59684564170eebde13b33ca7fbc1";
     private static final int PAGE_LIMIT = 2;
@@ -59,7 +55,7 @@ class SyncCursorRollbackIT {
             .build();
 
     @Test
-    void frozenV31RollbackRebuildIsForwardAndAtomic() throws Exception {
+    public void frozenV31RollbackRebuildIsForwardAndAtomic() throws Exception {
         Path currentJar = currentServerArtifact();
         Path v31Jar = Path.of(requiredEnvironment("V31_SERVER_JAR")).toAbsolutePath().normalize();
         String sourceSha = requiredEnvironment("V31_SOURCE_SHA");

@@ -1,25 +1,21 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * The feature flag defaults to off, and a disabled feature must be
  * indistinguishable from a route that does not exist.
  */
-class GoogleSignInDisabledIT extends SecurityITBase {
+public class GoogleSignInDisabledIT extends SecurityITBase {
 
     @Test
-    void everyGoogleEndpointAnswers404WhileDisabled() throws Exception {
+    public void everyGoogleEndpointAnswers404WhileDisabled() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(GoogleSignInDisabledIT.class, "+84905556011"));
 
         postJson("/api/v1/auth/google/nonce", Map.of())
@@ -68,7 +64,7 @@ class GoogleSignInDisabledIT extends SecurityITBase {
     }
 
     @Test
-    void theTablesExistEvenWhileTheFeatureIsOff() throws Exception {
+    public void theTablesExistEvenWhileTheFeatureIsOff() throws Exception {
         // Flyway applies V28 for every deployment; the flag only gates the API.
         Integer identities = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM user_identities", Integer.class);

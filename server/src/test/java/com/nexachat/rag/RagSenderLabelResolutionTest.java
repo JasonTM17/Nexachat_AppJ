@@ -1,21 +1,21 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.model.SummaryLanguage;
 import org.junit.jupiter.api.Test;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.AskService;
 /**
  * Provider answers name senders with anonymized labels (U1, U2, ...). Before the
  * answer is cached, {@link AskService#resolveSenderLabels} maps whole-token labels
  * back to member-visible display names, or to a localized second-person pronoun
  * for the asking member.
  */
-class RagSenderLabelResolutionTest {
+public class RagSenderLabelResolutionTest {
 
     private static final UUID CONVERSATION = UUID.randomUUID();
     private static final UUID ASKER = UUID.randomUUID();
@@ -45,7 +45,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void peerLabelResolvesToMemberDisplayName() {
+    public void peerLabelResolvesToMemberDisplayName() {
         RagMessage asker = askerMessage();
         RagMessage peer = peerMessage();
         String resolved = AskService.resolveSenderLabels(
@@ -59,7 +59,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void askerLabelResolvesToVietnamesePronoun() {
+    public void askerLabelResolvesToVietnamesePronoun() {
         RagMessage asker = askerMessage();
         RagMessage peer = peerMessage();
         List<RagContextItem> context = List.of(item(1, "U1", asker), item(2, "U2", peer));
@@ -74,7 +74,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void askerLabelResolvesToEnglishPronoun() {
+    public void askerLabelResolvesToEnglishPronoun() {
         RagMessage asker = RagTestSupport.message(CONVERSATION, UUID.randomUUID(), 1, ASKER,
                 "Lan", "The meeting is on Thursday.");
         RagMessage peer = peerMessage();
@@ -87,7 +87,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void labelsOutsideTheContextStayUntouched() {
+    public void labelsOutsideTheContextStayUntouched() {
         RagMessage peer = peerMessage();
         List<RagContextItem> context = List.of(item(1, "U1", peer));
 
@@ -98,7 +98,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void nonWholeTokenLookalikesStayUntouched() {
+    public void nonWholeTokenLookalikesStayUntouched() {
         RagMessage peer = peerMessage();
         List<RagContextItem> context = List.of(item(1, "U2", peer));
 
@@ -109,7 +109,7 @@ class RagSenderLabelResolutionTest {
     }
 
     @Test
-    void blankDisplayNameKeepsTheLabel() {
+    public void blankDisplayNameKeepsTheLabel() {
         RagMessage anonymous = RagTestSupport.message(CONVERSATION, UUID.randomUUID(), 1, PEER,
                 "", "nội dung");
         assertThat(AskService.resolveSenderLabels(

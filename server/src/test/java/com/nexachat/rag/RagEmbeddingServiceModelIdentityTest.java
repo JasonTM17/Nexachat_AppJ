@@ -3,23 +3,27 @@ package com.nexachat.rag;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.Redactor;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-class RagEmbeddingServiceModelIdentityTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagEmbeddingServiceModelIdentityTest {
 
     private static final int DIM = 16;
     private static final String MODEL = "gemini-embedding-001";
@@ -36,7 +40,7 @@ class RagEmbeddingServiceModelIdentityTest {
     private volatile int requestCount;
 
     @BeforeEach
-    void startServer() throws IOException {
+    public void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/embeddings", exchange -> {
             requestCount++;
@@ -73,12 +77,12 @@ class RagEmbeddingServiceModelIdentityTest {
     }
 
     @AfterEach
-    void stopServer() {
+    public void stopServer() {
         server.stop(0);
     }
 
     @Test
-    void embedQuestionReportsTheModelIdentity() {
+    public void embedQuestionReportsTheModelIdentity() {
         responseVector = vector(1.0f);
 
         RagEmbeddingService.EmbeddingOutcome outcome = embeddings.embedQuestion("hello", true);
@@ -87,7 +91,7 @@ class RagEmbeddingServiceModelIdentityTest {
     }
 
     @Test
-    void vectorsFromTheOldIdentityAreRecomputedInsteadOfReused() {
+    public void vectorsFromTheOldIdentityAreRecomputedInsteadOfReused() {
         UUID conversationId = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
         RagMessage message = RagTestSupport.message(
@@ -114,7 +118,7 @@ class RagEmbeddingServiceModelIdentityTest {
     }
 
     @Test
-    void localFallbackThenExternalRecoveryDoesNotMixVectorSpaces() {
+    public void localFallbackThenExternalRecoveryDoesNotMixVectorSpaces() {
         UUID conversationId = UUID.randomUUID();
         UUID messageId = UUID.randomUUID();
         RagMessage message = RagTestSupport.message(
@@ -144,7 +148,7 @@ class RagEmbeddingServiceModelIdentityTest {
     }
 
     @Test
-    void externalLazyLimitRejectsInvalidValues() {
+    public void externalLazyLimitRejectsInvalidValues() {
         assertThatThrownBy(() -> properties.getIndex().setExternalLazyLimit(-1))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> properties.getIndex().setExternalLazyLimit(501))
@@ -152,7 +156,7 @@ class RagEmbeddingServiceModelIdentityTest {
     }
 
     @Test
-    void externalLazyIndexingIsCappedAndPrefersTheNewestTail() {
+    public void externalLazyIndexingIsCappedAndPrefersTheNewestTail() {
         properties.getIndex().setExternalLazyLimit(5);
         UUID conversationId = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();

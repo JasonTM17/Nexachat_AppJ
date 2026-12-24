@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,7 +15,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,21 +25,19 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageRateLimitFlowIT {
+public class MessageRateLimitFlowIT {
 
     private static final int REQUEST_COUNT = 31;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -62,7 +58,7 @@ class MessageRateLimitFlowIT {
     private TestUser sender;
 
     @BeforeAll
-    void registerSender() throws Exception {
+    public void registerSender() throws Exception {
         String phone = ItPhoneRanges.nextPhone(MessageRateLimitFlowIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -78,7 +74,7 @@ class MessageRateLimitFlowIT {
     }
 
     @Test
-    void restMessageCollectionAcceptsThirtyRequestsAndRejectsTheNextConcurrentRequest() throws Exception {
+    public void restMessageCollectionAcceptsThirtyRequestsAndRejectsTheNextConcurrentRequest() throws Exception {
         String path = "/api/v1/conversations/" + UUID.randomUUID() + "/messages";
         // Validation returns 400 after interception; avoiding database writes keeps the burst narrow.
         ExecutorService executor = Executors.newFixedThreadPool(REQUEST_COUNT);

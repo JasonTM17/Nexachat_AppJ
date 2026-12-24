@@ -15,7 +15,6 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
@@ -28,13 +27,12 @@ import android.view.View;
 import androidx.core.content.ContextCompat;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatColor;
-import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
 import java.text.DateFormat;
 import org.junit.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-
 /** Cache correctness for theme/night/config/account switches and shared value safety. */
 public final class ChatRenderCacheTest {
 

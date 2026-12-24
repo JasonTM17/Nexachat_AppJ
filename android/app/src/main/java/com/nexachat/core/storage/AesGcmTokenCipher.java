@@ -13,7 +13,6 @@ import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.inject.Inject;
-
 /**
  * AES/GCM cipher whose key lives in AndroidKeyStore.
  *

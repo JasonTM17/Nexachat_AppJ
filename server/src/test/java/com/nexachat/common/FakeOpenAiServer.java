@@ -2,13 +2,11 @@ package com.nexachat.common;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-
 /**
  * Minimal OpenAI-compatible fake for tests. It records every request body
  * and Authorization header so tests can prove which provider was called and

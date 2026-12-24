@@ -2,15 +2,14 @@ package com.nexachat.core.crypto;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.nexachat.core.database.KeysetTrustDao;
-import com.nexachat.core.database.KeysetTrustEntity;
+import com.nexachat.core.database.dao.KeysetTrustDao;
+import com.nexachat.core.database.entity.KeysetTrustEntity;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Optional;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /**
  * Durable per-conversation verdict over the direct-chat device keyset.
  *

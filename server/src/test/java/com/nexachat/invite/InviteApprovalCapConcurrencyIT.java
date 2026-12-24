@@ -2,16 +2,16 @@ package com.nexachat.invite;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMember;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.entity.ConversationMember;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
 import com.nexachat.invite.dto.InviteLinkResponse;
 import com.nexachat.invite.dto.JoinRequestResponse;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,7 +24,6 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.time.Instant;
@@ -35,9 +34,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.invite.entity.GroupJoinRequest;
+import com.nexachat.invite.repository.GroupInviteLinkRepository;
+import com.nexachat.invite.repository.GroupJoinRequestRepository;
+import com.nexachat.invite.service.InviteService;
 /**
  * Concurrency guard for the join-request approval cap section
  * (review finding 1.5): {@code lockReview} must hold the conversation row
@@ -57,14 +58,14 @@ import static org.assertj.core.api.Assertions.assertThat;
         "nexachat.group.max-members=4"
 })
 @ActiveProfiles("it")
-class InviteApprovalCapConcurrencyIT {
+public class InviteApprovalCapConcurrencyIT {
 
     @Container
-    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
+    public static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
             .withImagePullPolicy(image -> false);
 
     @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
+    public static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
@@ -88,7 +89,7 @@ class InviteApprovalCapConcurrencyIT {
     private PlatformTransactionManager transactions;
 
     @Test
-    void concurrentApprovalsCannotExceedTheMemberCap() throws Exception {
+    public void concurrentApprovalsCannotExceedTheMemberCap() throws Exception {
         // Seeded one seat below the cap: the winner lands the group at
         // exactly cap, the loser must get the same contract error the join
         // path gives, without a second member row or link use.
@@ -131,7 +132,7 @@ class InviteApprovalCapConcurrencyIT {
     }
 
     @Test
-    void concurrentApprovalsCannotExceedTheLinkMaxUses() throws Exception {
+    public void concurrentApprovalsCannotExceedTheLinkMaxUses() throws Exception {
         // maxUses=1 with the member cap not binding (two seats free): the
         // link is the binding constraint — the loser must pass the member
         // cap and then find the link exhausted.

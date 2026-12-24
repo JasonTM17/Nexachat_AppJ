@@ -1,15 +1,17 @@
 package com.nexachat.bot;
 
-import com.nexachat.auth.AuthService;
-import com.nexachat.auth.TokenService;
+
+import com.nexachat.bot.support.BotCatalog;
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.service.TokenService;
 import com.nexachat.auth.dto.ChangePasswordRequest;
 import com.nexachat.auth.dto.LoginRequest;
 import com.nexachat.auth.dto.RefreshRequest;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.user.User;
-import com.nexachat.ws.StompAuthChannelInterceptor;
-import com.nexachat.ws.StompUserPrincipal;
+import com.nexachat.user.entity.User;
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
+import com.nexachat.ws.model.StompUserPrincipal;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;

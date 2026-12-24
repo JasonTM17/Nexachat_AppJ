@@ -1,7 +1,6 @@
 package com.nexachat.attachment;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,7 +18,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
@@ -28,7 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -39,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.attachment.service.AttachmentService;
 /**
  * End-to-end coverage of the phase-09 attachment slice against a real
  * PostgreSQL — same env-JDBC pattern as {@code MessageFlowIT} — plus a real
@@ -59,7 +56,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class AttachmentFlowIT {
+public class AttachmentFlowIT {
 
     private static final AtomicInteger PHONE_SEQ = new AtomicInteger(30_000);
 
@@ -73,7 +70,7 @@ class AttachmentFlowIT {
     private static final Path STORAGE_ROOT = createTempStorageRoot();
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -111,7 +108,7 @@ class AttachmentFlowIT {
     private TestUser carol; // never joins the conversation — the non-member probe
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, AttachmentFlowIT.class);
         String tag = "ITA" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -194,7 +191,7 @@ class AttachmentFlowIT {
     // ======================================================== blurHash
 
     @Test
-    void blurHashRoundTripsThroughUploadSendAndHistory() throws Exception {
+    public void blurHashRoundTripsThroughUploadSendAndHistory() throws Exception {
         UUID conversationId = openDirectConversation();
         String blurHash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
 
@@ -241,7 +238,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void invalidBlurHashIsRejected() throws Exception {
+    public void invalidBlurHashIsRejected() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", PNG_BYTES);
         for (String bad : new String[] {"ABCDE", "A".repeat(65), "bad!hash"}) {
             mockMvc.perform(multipart("/api/v1/attachments")
@@ -254,7 +251,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void blurHashOnNonImageIsRejected() throws Exception {
+    public void blurHashOnNonImageIsRejected() throws Exception {
         byte[] pdfBytes = hex("255044462D312E340A25");
         MockMultipartFile file = new MockMultipartFile(
                 "file", "doc.pdf", "application/pdf", pdfBytes);
@@ -269,7 +266,7 @@ class AttachmentFlowIT {
     // =========================================================== ranges
 
     @Test
-    void rangeDownloadsHonourByteRanges() throws Exception {
+    public void rangeDownloadsHonourByteRanges() throws Exception {
         UUID conversationId = openDirectConversation();
         JsonNode uploaded = upload(alice, "photo.png", "image/png", PNG_BYTES);
         UUID attachmentId = UUID.fromString(uploaded.get("id").asText());
@@ -328,7 +325,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void deletedMessageAttachment_stillHiddenOnRangeRequests() throws Exception {
+    public void deletedMessageAttachment_stillHiddenOnRangeRequests() throws Exception {
         UUID conversationId = openDirectConversation();
         JsonNode uploaded = upload(alice, "gone.png", "image/png", PNG_BYTES);
         UUID attachmentId = UUID.fromString(uploaded.get("id").asText());
@@ -360,7 +357,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void expiredMessageAttachment_isHiddenBeforeThePurgeSweepRuns() throws Exception {
+    public void expiredMessageAttachment_isHiddenBeforeThePurgeSweepRuns() throws Exception {
         UUID conversationId = openDirectConversation();
         JsonNode uploaded = upload(alice, "fading.png", "image/png", PNG_BYTES);
         UUID attachmentId = UUID.fromString(uploaded.get("id").asText());
@@ -391,7 +388,7 @@ class AttachmentFlowIT {
     // ==================================================== ISO-BMFF MIME
 
     @Test
-    void voiceNoteWithMoovAtEndIsStoredAndServedAsAudioMp4() throws Exception {
+    public void voiceNoteWithMoovAtEndIsStoredAndServedAsAudioMp4() throws Exception {
         byte[] voice = resource("voice_aac_isom_moov_end.m4a");
         // Declared as video/mp4 on purpose: the sniff must win.
         JsonNode uploaded = upload(alice, "voice.m4a", "video/mp4", voice);
@@ -415,7 +412,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void voiceNoteWithMoovAtFrontIsStoredAndServedAsAudioMp4() throws Exception {
+    public void voiceNoteWithMoovAtFrontIsStoredAndServedAsAudioMp4() throws Exception {
         byte[] voice = resource("voice_aac_isom_faststart.m4a");
         JsonNode uploaded = upload(alice, "voice-fast.m4a", "video/mp4", voice);
         assertThat(uploaded.get("mimeType").asText()).isEqualTo("audio/mp4");
@@ -426,7 +423,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void h264AacVideoIsStoredAndServedAsVideoMp4() throws Exception {
+    public void h264AacVideoIsStoredAndServedAsVideoMp4() throws Exception {
         byte[] video = resource("video_h264_aac_isom.mp4");
         JsonNode uploaded = upload(alice, "clip.mp4", "video/mp4", video);
         assertThat(uploaded.get("mimeType").asText()).isEqualTo("video/mp4");
@@ -448,7 +445,7 @@ class AttachmentFlowIT {
     // ================================================================ flow
 
     @Test
-    void uploadBindAndMemberCheckedDownload() throws Exception {
+    public void uploadBindAndMemberCheckedDownload() throws Exception {
         UUID conversationId = openDirectConversation();
 
         // --- upload: multipart png → 201 + canonical metadata ---
@@ -534,7 +531,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void removedGroupMemberLosesAccessOnBothDownloadRoutes() throws Exception {
+    public void removedGroupMemberLosesAccessOnBothDownloadRoutes() throws Exception {
         TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult group = postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "Attachment access", "memberIds", List.of(bob.id(), spectator.id())))
@@ -569,7 +566,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void groupAvatarReferenceRequiresExactAttachmentPath() throws Exception {
+    public void groupAvatarReferenceRequiresExactAttachmentPath() throws Exception {
         TestUser dave = registerUser("Boundary fixture");
         MvcResult groupA = postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "Attachment source", "memberIds", List.of(bob.id(), dave.id())))
@@ -622,7 +619,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void deletingMediaMessageKeepsAttachmentOutOfTombstoneHistory() throws Exception {
+    public void deletingMediaMessageKeepsAttachmentOutOfTombstoneHistory() throws Exception {
         UUID conversationId = openDirectConversation();
         JsonNode uploaded = upload(alice, "deleted.png", "image/png", PNG_BYTES);
         UUID attachmentId = UUID.fromString(uploaded.get("id").asText());
@@ -687,7 +684,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void sendBindingRejectsBadClaimsAndTextAttachments() throws Exception {
+    public void sendBindingRejectsBadClaimsAndTextAttachments() throws Exception {
         UUID conversationId = openDirectConversation();
 
         // alice uploads; bob cannot claim alice's upload.
@@ -729,7 +726,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void exeDisguisedAsPng_isRejected415() throws Exception {
+    public void exeDisguisedAsPng_isRejected415() throws Exception {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "innocent.png", "image/png", EXE_BYTES);
         mockMvc.perform(multipart("/api/v1/attachments")
@@ -740,7 +737,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void oversizedUpload_isRejected413() throws Exception {
+    public void oversizedUpload_isRejected413() throws Exception {
         byte[] tooBig = new byte[(int) AttachmentService.MAX_FILE_SIZE_BYTES + 1];
         System.arraycopy(PNG_BYTES, 0, tooBig, 0, PNG_BYTES.length); // valid sniff, too fat
         MockMultipartFile file = new MockMultipartFile("file", "huge.png", "image/png", tooBig);
@@ -752,7 +749,7 @@ class AttachmentFlowIT {
     }
 
     @Test
-    void unauthenticatedRequests_areRejected() throws Exception {
+    public void unauthenticatedRequests_areRejected() throws Exception {
         MockMultipartFile file = new MockMultipartFile("file", "p.png", "image/png", PNG_BYTES);
         mockMvc.perform(multipart("/api/v1/attachments").file(file))
                 .andExpect(status().isUnauthorized());

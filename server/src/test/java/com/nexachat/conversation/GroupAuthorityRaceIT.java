@@ -3,32 +3,29 @@ package com.nexachat.conversation;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.AddMemberRequest;
 import com.nexachat.conversation.dto.PatchGroupRequest;
-import com.nexachat.invite.InviteService;
+import com.nexachat.invite.service.InviteService;
 import com.nexachat.invite.dto.CreateInviteLinkRequest;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class GroupAuthorityRaceIT extends ConcurrentDatabaseITSupport {
+public class GroupAuthorityRaceIT extends ConcurrentDatabaseITSupport {
     @Autowired private InviteService invites;
 
-    enum Mutation { ADD, REMOVE, RENAME, CREATE_LINK, APPROVE }
+    public enum Mutation { ADD, REMOVE, RENAME, CREATE_LINK, APPROVE }
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void demotedAdministratorCannotCommitAWaitingMutation(Mutation mutation) throws Exception {
+    public void demotedAdministratorCannotCommitAWaitingMutation(Mutation mutation) throws Exception {
         revokedAdministratorCannotCommit(mutation, false);
     }
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void removedAdministratorCannotCommitAWaitingMutation(Mutation mutation) throws Exception {
+    public void removedAdministratorCannotCommitAWaitingMutation(Mutation mutation) throws Exception {
         revokedAdministratorCannotCommit(mutation, true);
     }
 

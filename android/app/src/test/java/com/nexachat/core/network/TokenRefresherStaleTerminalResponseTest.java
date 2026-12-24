@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.RefreshRequest;
 import com.nexachat.core.storage.RecallWindowConfig;
@@ -30,7 +29,10 @@ import okhttp3.ResponseBody;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 /** A terminal response from an old session cannot close or misclassify a newer session. */
 public final class TokenRefresherStaleTerminalResponseTest {
 
@@ -107,18 +109,18 @@ public final class TokenRefresherStaleTerminalResponseTest {
     }
 
     private static final class Harness {
-        final AtomicReference<Tokens> tokens = new AtomicReference<>(
+        public final AtomicReference<Tokens> tokens = new AtomicReference<>(
                 new Tokens("access-a", 9_000L, "refresh-a"));
-        final TokenStore store = mock(TokenStore.class);
-        final SessionEvents events = new SessionEvents();
-        final AuthApi api = mock(AuthApi.class);
-        final CountDownLatch errorBodyEntered = new CountDownLatch(1);
-        final CountDownLatch releaseErrorBody = new CountDownLatch(1);
-        final CountDownLatch refreshResponseEntered = new CountDownLatch(1);
-        final CountDownLatch releaseRefreshResponse = new CountDownLatch(1);
-        final TokenRefresher refresher;
+        public final TokenStore store = mock(TokenStore.class);
+        public final SessionEvents events = new SessionEvents();
+        public final AuthApi api = mock(AuthApi.class);
+        public final CountDownLatch errorBodyEntered = new CountDownLatch(1);
+        public final CountDownLatch releaseErrorBody = new CountDownLatch(1);
+        public final CountDownLatch refreshResponseEntered = new CountDownLatch(1);
+        public final CountDownLatch releaseRefreshResponse = new CountDownLatch(1);
+        public final TokenRefresher refresher;
 
-        Harness(int status, String code) throws Exception {
+        public Harness(int status, String code) throws Exception {
             when(store.readTokens()).thenAnswer(ignored -> Maybe.defer(() -> Maybe.just(tokens.get())));
             when(store.readSessionSnapshot()).thenReturn(Single.just(
                     new SessionSnapshot(1L, SessionSnapshot.Lifecycle.ACTIVE)));
@@ -161,25 +163,25 @@ public final class TokenRefresherStaleTerminalResponseTest {
             refresher = new TokenRefresher(store, events, (Provider<AuthApi>) () -> api);
         }
 
-        void awaitErrorBodyRead() throws InterruptedException {
+        public void awaitErrorBodyRead() throws InterruptedException {
             assertTrue("refresh should reach response classification",
                     errorBodyEntered.await(5, TimeUnit.SECONDS));
         }
 
-        void releaseErrorBody() {
+        public void releaseErrorBody() {
             releaseErrorBody.countDown();
         }
 
-        void awaitRefreshResponse() throws InterruptedException {
+        public void awaitRefreshResponse() throws InterruptedException {
             assertTrue("refresh should reach response delivery",
                     refreshResponseEntered.await(5, TimeUnit.SECONDS));
         }
 
-        void releaseRefreshResponse() {
+        public void releaseRefreshResponse() {
             releaseRefreshResponse.countDown();
         }
 
-        void establishSessionB() {
+        public void establishSessionB() {
             tokens.set(new Tokens("access-b", 9_000L, "refresh-b"));
             refresher.onSessionEstablished(2L);
         }

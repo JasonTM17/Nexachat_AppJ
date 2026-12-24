@@ -1,21 +1,18 @@
 package com.nexachat.migration;
 
-import com.nexachat.rag.JdbcRagMessageIndex;
-import com.nexachat.rag.RagMessage;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.model.RagMessage;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /** V48 lets one message hold one embedding row per model identity. */
 class V48MigrationTest {
 

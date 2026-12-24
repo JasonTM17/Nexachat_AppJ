@@ -14,10 +14,10 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.data.ConversationSummary;
-import com.nexachat.notification.NotificationOpenActivity;
-import com.nexachat.notification.NotificationWorkRequest;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.data.model.ConversationSummary;
+import com.nexachat.notification.ui.NotificationOpenActivity;
+import com.nexachat.notification.policy.NotificationWorkRequest;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Scheduler;
@@ -31,7 +31,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /**
  * Mirrors top conversations into long-lived dynamic shortcuts with {@link Person} +
  * {@link LocusIdCompat} so launcher long-presses, Bubbles (API 30+), and share targets stay

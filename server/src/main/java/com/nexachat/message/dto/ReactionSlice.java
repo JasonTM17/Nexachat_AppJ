@@ -2,7 +2,6 @@ package com.nexachat.message.dto;
 
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Per-emoji slice of the {@code REACTION_UPDATED} broadcast payload:
  * {@code {emoji, count, userIds}}. Unlike the viewer-relative

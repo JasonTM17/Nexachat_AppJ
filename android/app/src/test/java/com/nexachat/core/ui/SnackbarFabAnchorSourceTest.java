@@ -2,7 +2,6 @@ package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,7 +9,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
-
 /**
  * Every Snackbar shown on a screen whose layout carries a FAB must anchor to a
  * bottom view (the FAB or the composer bar) so the action row is not covered
@@ -20,13 +18,13 @@ import org.junit.Test;
 public final class SnackbarFabAnchorSourceTest {
 
     private static final List<String> SCREENS_WITH_FAB = List.of(
-            "src/main/java/com/nexachat/feature/inbox/InboxFragment.java",
-            "src/main/java/com/nexachat/feature/chat/ChatFragment.java",
-            "src/main/java/com/nexachat/feature/chat/ChatArchiveExit.java",
-            "src/main/java/com/nexachat/feature/chat/ChatFeedback.java",
-            "src/main/java/com/nexachat/feature/feed/PublicFeedFragment.java",
-            "src/main/java/com/nexachat/feature/poll/PollFragment.java",
-            "src/main/java/com/nexachat/feature/reminder/ReminderFragment.java");
+            "src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java",
+            "src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java",
+            "src/main/java/com/nexachat/feature/chat/model/ChatArchiveExit.java",
+            "src/main/java/com/nexachat/feature/chat/model/ChatFeedback.java",
+            "src/main/java/com/nexachat/feature/feed/ui/PublicFeedFragment.java",
+            "src/main/java/com/nexachat/feature/poll/ui/PollFragment.java",
+            "src/main/java/com/nexachat/feature/reminder/ui/ReminderFragment.java");
 
     /** Dialog-scoped snackbars host their own anchor and are exempt. */
     private static final String DIALOG_HOST = "Snackbar.make(content";
@@ -66,7 +64,7 @@ public final class SnackbarFabAnchorSourceTest {
     @Test
     public void inboxSnackbarAnchorsToNewChatFab() throws Exception {
         String source = read(
-                "src/main/java/com/nexachat/feature/inbox/InboxFragment.java");
+                "src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java");
         assertTrue("inbox snackbars must anchor to createGroupFab",
                 source.contains("setAnchorView(binding.createGroupFab)"));
     }

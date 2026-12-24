@@ -5,9 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
-
 import java.util.Locale;
-
 /**
  * The development JWT secret is checked into {@code application.yml}. Production
  * must not boot when that value, or a secret with almost no diversity, is configured.
@@ -17,11 +15,11 @@ import java.util.Locale;
 public class ProductionJwtSecretGuard {
 
     /** Exact default from {@code application.yml}. Public, so it must not sign production tokens. */
-    static final String DEV_DEFAULT =
+    public static final String DEV_DEFAULT =
             "dev-secret-change-me-at-least-64-chars-long-0123456789";
 
     @Bean
-    static BeanFactoryPostProcessor rejectKnownDevelopmentJwtSecret(Environment environment) {
+    public static BeanFactoryPostProcessor rejectKnownDevelopmentJwtSecret(Environment environment) {
         return beanFactory -> {
             final String secret;
             try {
@@ -40,7 +38,7 @@ public class ProductionJwtSecretGuard {
         };
     }
 
-    static boolean isKnownOrWeak(String secret) {
+    public static boolean isKnownOrWeak(String secret) {
         if (secret.equals(DEV_DEFAULT)
                 || secret.toLowerCase(Locale.ROOT).contains("dev-secret-change-me")) {
             return true;

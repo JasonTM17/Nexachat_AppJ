@@ -3,7 +3,6 @@ package com.nexachat.core.network.stomp;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.LinkedHashMap;
-
 /** Stateless encoder/decoder for a single STOMP 1.2 frame. */
 public final class StompCodec {
     private static final char NUL = '\u0000';

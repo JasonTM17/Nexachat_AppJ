@@ -4,7 +4,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.NonNull;
 import java.util.List;
 import java.util.Objects;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class MessagePageDto {
     @Nullable private final List<MessageDto> items;

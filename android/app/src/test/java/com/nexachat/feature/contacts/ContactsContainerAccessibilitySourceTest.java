@@ -1,7 +1,6 @@
 package com.nexachat.feature.contacts;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the contacts-screen fixes for issue #254's second sweep: the
  * label-free contact list stops being a focus target while staying visible to
@@ -23,7 +21,7 @@ public final class ContactsContainerAccessibilitySourceTest {
 
     @Test
     public void contactsFragment_suppressesTheLabelFreeList() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/contacts/ContactsFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/contacts/ui/ContactsFragment.java");
         int at = source.indexOf("binding.contactList.setAdapter(adapter);");
         assertTrue(at >= 0);
         String window = source.substring(at, at + 500);

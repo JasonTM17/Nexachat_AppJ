@@ -4,7 +4,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
-
 /**
  * Payload sent to POST /api/v1/sync to request message deltas across conversations.
  */

@@ -2,7 +2,6 @@ package com.nexachat.feature.group;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -11,7 +10,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Group info member rows open the shared profile sheet instead of a dead ripple. */
 public final class GroupMemberClickContractTest {
 
@@ -35,7 +33,7 @@ public final class GroupMemberClickContractTest {
 
     @Test
     public void groupInfoOpensAuthorProfileSheetForTappedMember() throws Exception {
-        String fragment = read("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java");
         assertTrue("member click is no longer an empty stub",
                 fragment.contains("openMemberProfile(id);"));
         assertTrue(fragment.contains("void openMemberProfile(@NonNull String userId)"));

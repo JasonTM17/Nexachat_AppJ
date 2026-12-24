@@ -12,7 +12,7 @@ from playwright.sync_api import sync_playwright
 SITE = Path(__file__).resolve().parents[2] / "site" / "social"
 ORIGIN = "https://call.test"
 APK = "https://appassets.androidplatform.net/group-call/"
-ACTIVITY = SITE.parents[1] / "android/app/src/main/java/com/nexachat/feature/groupcall/GroupCallActivity.java"
+ACTIVITY = SITE.parents[1] / "android/app/src/main/java/com/nexachat/feature/groupcall/ui/GroupCallActivity.java"
 
 # Peer b publishes a portrait source with edge bands and corner markers so
 # screenshots can prove the whole camera frame is shown (contain) instead of

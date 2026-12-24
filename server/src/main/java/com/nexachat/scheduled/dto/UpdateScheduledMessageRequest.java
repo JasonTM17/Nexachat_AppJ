@@ -1,9 +1,7 @@
 package com.nexachat.scheduled.dto;
 
 import jakarta.validation.constraints.Size;
-
 import java.time.Instant;
-
 /**
  * Edit payload for
  * {@code PATCH /api/v1/conversations/{id}/scheduled-messages/{scheduledId}}.

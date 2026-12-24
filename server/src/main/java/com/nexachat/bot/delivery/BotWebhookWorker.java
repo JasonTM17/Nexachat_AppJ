@@ -2,10 +2,10 @@ package com.nexachat.bot.delivery;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.bot.BotDeliveryRepository;
-import com.nexachat.bot.BotSourceAdmission;
-import com.nexachat.bot.BotUpdateMaterializer;
-import com.nexachat.bot.BotUpdateRepository;
+import com.nexachat.bot.repository.BotDeliveryRepository;
+import com.nexachat.bot.service.BotSourceAdmission;
+import com.nexachat.bot.service.BotUpdateMaterializer;
+import com.nexachat.bot.repository.BotUpdateRepository;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;

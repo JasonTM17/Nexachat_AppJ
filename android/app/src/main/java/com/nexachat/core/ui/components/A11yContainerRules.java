@@ -2,7 +2,6 @@ package com.nexachat.core.ui.components;
 
 import android.view.View;
 import androidx.annotation.NonNull;
-
 /**
  * Accessibility rules for label-free structural containers (list and filter
  * scroll surfaces).

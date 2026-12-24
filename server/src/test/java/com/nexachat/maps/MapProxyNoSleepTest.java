@@ -1,23 +1,23 @@
 package com.nexachat.maps;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.maps.config.MapProxyProperties;
+import com.nexachat.maps.controller.MapProxyController;
+import com.nexachat.maps.service.MapProxyService;
 /** B3-T5: Nominatim contention fails fast with 429 instead of sleeping Tomcat threads. */
-class MapProxyNoSleepTest {
+public class MapProxyNoSleepTest {
 
     @Test
-    void secondUncachedNominatimCallWithinOneSecondFailsFastWithoutSleeping() {
+    public void secondUncachedNominatimCallWithinOneSecondFailsFastWithoutSleeping() {
         MapProxyProperties props = new MapProxyProperties(true, "https://tile.openstreetmap.org",
                 "https://nominatim.openstreetmap.org", "NexaChat/1.0 (test)",
                 3600, 327680, 16 * 1024 * 1024L, 600, 20);

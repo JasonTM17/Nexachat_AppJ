@@ -2,16 +2,13 @@ package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class AdminMessageMonitorIT extends SecurityITBase {
+public class AdminMessageMonitorIT extends SecurityITBase {
     private static final Map<String, String> LIST = Map.of("purpose", "FRAUD");
     private static final Map<String, String> REVEAL = Map.of("purpose", "FRAUD", "reason", "Review case 12");
     private static final String TEXT = "private test message";
@@ -41,7 +38,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
-    void listIsMetadataOnlyAndRevealIsBoundToSenderRoleReasonAndAudit() throws Exception {
+    public void listIsMetadataOnlyAndRevealIsBoundToSenderRoleReasonAndAudit() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         Registered mod = register(ItPhoneRanges.nextPhone(getClass()));
@@ -85,7 +82,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
-    void authenticatedEarlyDenialsAreAuditedOnceWithoutRejectedInputs() throws Exception {
+    public void authenticatedEarlyDenialsAreAuditedOnceWithoutRejectedInputs() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered sender = register(ItPhoneRanges.nextPhone(getClass()));
         Registered mod = register(ItPhoneRanges.nextPhone(getClass()));
@@ -124,7 +121,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
-    void eligibilityIsRecheckedAtRevealAndDenialsAreAudited() throws Exception {
+    public void eligibilityIsRecheckedAtRevealAndDenialsAreAudited() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         UUID chat = chat(user);
@@ -156,7 +153,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
-    void disclosureIsDeniedWhileSenderIsChangingConsent() throws Exception {
+    public void disclosureIsDeniedWhileSenderIsChangingConsent() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         UUID chat = chat(user);
@@ -170,7 +167,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
             gate.setAutoCommit(false);
             var pending = new org.springframework.jdbc.core.JdbcTemplate(
                     new org.springframework.jdbc.datasource.SingleConnectionDataSource(gate, true));
-            com.nexachat.summary.SafetyConsentLock.beforeConsentChange(pending, chat, user.userId());
+            com.nexachat.summary.support.SafetyConsentLock.beforeConsentChange(pending, chat, user.userId());
             reveal(admin, reveal, REVEAL).andExpect(status().isForbidden());
             pending.update("INSERT INTO conversation_ai_opt_outs(conversation_id,user_id) VALUES (?,?)",
                     chat, user.userId());
@@ -184,7 +181,7 @@ class AdminMessageMonitorIT extends SecurityITBase {
     }
 
     @Test
-    void olderPagesStayStableWhileNewMessagesArrive() throws Exception {
+    public void olderPagesStayStableWhileNewMessagesArrive() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.nextPhone(getClass()));
         UUID chat = chat(user);

@@ -1,7 +1,7 @@
 package com.nexachat.common.error;
 
-import com.nexachat.attachment.RangeNotSatisfiableException;
-import com.nexachat.call.CallException;
+import com.nexachat.attachment.exception.RangeNotSatisfiableException;
+import com.nexachat.call.exception.CallException;
 import com.nexachat.common.dto.ErrorResponse;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -25,10 +25,8 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
-
 import java.util.LinkedHashMap;
 import java.util.Map;
-
 /**
  * Renders every error in the uniform envelope
  * {@code {"error":{"code","message","details?"}}} (plan §10.1).

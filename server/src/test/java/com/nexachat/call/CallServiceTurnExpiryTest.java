@@ -1,15 +1,14 @@
 package com.nexachat.call;
 
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.message.CallSystemMessageWriter;
-import com.nexachat.user.UserBlockRepository;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.message.service.CallSystemMessageWriter;
+import com.nexachat.user.repository.UserBlockRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.ResponseEntity;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,16 +16,24 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.call.config.CallIceConfig;
+import com.nexachat.call.controller.CallRestController;
+import com.nexachat.call.dto.CallOfferResponse;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallSignal;
+import com.nexachat.call.repository.CallRecordRepository;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
+import com.nexachat.call.service.GroupCallLeaseService;
+import com.nexachat.call.support.TurnCredentials;
 /** B2-T1: Per-request TURN minting remains valid across T+25h clock skew with no-store headers. */
-class CallServiceTurnExpiryTest {
+public class CallServiceTurnExpiryTest {
 
     @Test
-    void iceConfigAndOfferMintFreshTurnCredentialsAfterTwentyFiveHours() {
+    public void iceConfigAndOfferMintFreshTurnCredentialsAfterTwentyFiveHours() {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-09T00:00:00Z"));
         UUID callId = UUID.randomUUID();
         UUID conversationId = UUID.randomUUID();
@@ -93,7 +100,7 @@ class CallServiceTurnExpiryTest {
             this.current = initial;
         }
 
-        void advance(Duration delta) {
+        public void advance(Duration delta) {
             current = current.plus(delta);
         }
 

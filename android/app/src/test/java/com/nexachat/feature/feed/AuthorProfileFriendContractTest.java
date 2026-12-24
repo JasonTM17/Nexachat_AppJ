@@ -2,13 +2,11 @@ package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the F-2 minimum: the author sheet's Add Friend sends a real pairwise friend request
  * (not a unilateral contact add) and exposes honest pending/friends/error states.
@@ -17,7 +15,7 @@ public final class AuthorProfileFriendContractTest {
 
     @Test public void addFriendRequestsFriendshipWhileAddContactIsASeparateExplicitAction()
             throws IOException {
-        String source = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         int requestStart = source.indexOf("private void requestFriend()");
         int requestEnd = source.indexOf("private void applyFriendship(");
         assertTrue("requestFriend method must exist", requestStart >= 0 && requestEnd > requestStart);
@@ -36,7 +34,7 @@ public final class AuthorProfileFriendContractTest {
     }
 
     @Test public void sheetReflectsServerFriendshipAndMapsFailures() throws IOException {
-        String source = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertTrue("profile friendship must drive the button state",
                 source.contains("profile.friendship()"));
         assertTrue(source.contains("FeedFriendRules.failureFor(error)"));
@@ -48,7 +46,7 @@ public final class AuthorProfileFriendContractTest {
         assertTrue(source.contains("R.id.activityFragment"));
         assertTrue(source.contains(
                 "buttonState == FeedFriendRules.ButtonState.RESPOND_IN_ACTIVITY"));
-        String rules = read("src/main/java/com/nexachat/feature/feed/FeedFriendRules.java");
+        String rules = read("src/main/java/com/nexachat/feature/feed/model/FeedFriendRules.java");
         assertTrue(rules.contains("OUTGOING_PENDING"));
         assertTrue(rules.contains("INCOMING_PENDING"));
         assertTrue(rules.contains("USER_NOT_FOUND"));

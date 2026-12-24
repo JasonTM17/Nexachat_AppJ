@@ -1,10 +1,8 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Reply-target preview embedded in {@link MessageResponse} (the contract's
  * {@code replyTo} object): enough to render the quote line without a second

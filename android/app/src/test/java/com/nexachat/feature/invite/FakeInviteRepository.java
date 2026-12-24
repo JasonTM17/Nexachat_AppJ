@@ -6,28 +6,33 @@ import io.reactivex.rxjava3.core.Single;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
-final class FakeInviteRepository implements InviteRepository {
-    Single<Optional<InviteLinkResponse>> activeLink = Single.just(Optional.empty());
-    Single<InviteLinkResponse> createdLink = Single.just(link("token", false));
-    Single<InviteLinkResponse> updatedLink = Single.just(link(null, true));
-    Single<List<JoinRequestResponse>> pendingRequests;
-    Completable revokeResult = Completable.complete();
-    Single<InvitePreviewResponse> preview = Single.just(preview(false, false));
-    Single<JoinResponse> join = Single.just(joinResult("JOINED", "group-1"));
-    Single<Optional<JoinRequestResponse>> myRequest = Single.just(Optional.empty());
-    List<JoinRequestResponse> requests = new ArrayList<>();
-    String lastConversationId;
-    String lastToken;
-    String lastRequestId;
-    InviteLinkRequest lastCreateRequest;
-    Boolean lastApprovalValue;
-    int previewCalls;
-    int joinCalls;
-    int statusCalls;
-    int approveCalls;
-    int rejectCalls;
-    int revokeCalls;
+import com.nexachat.feature.invite.dto.InviteLinkRequest;
+import com.nexachat.feature.invite.dto.InviteLinkResponse;
+import com.nexachat.feature.invite.dto.InvitePreviewResponse;
+import com.nexachat.feature.invite.dto.JoinRequestResponse;
+import com.nexachat.feature.invite.dto.JoinResponse;
+import com.nexachat.feature.invite.repository.InviteRepository;
+public final class FakeInviteRepository implements InviteRepository {
+    public Single<Optional<InviteLinkResponse>> activeLink = Single.just(Optional.empty());
+    public Single<InviteLinkResponse> createdLink = Single.just(link("token", false));
+    public Single<InviteLinkResponse> updatedLink = Single.just(link(null, true));
+    public Single<List<JoinRequestResponse>> pendingRequests;
+    public Completable revokeResult = Completable.complete();
+    public Single<InvitePreviewResponse> preview = Single.just(preview(false, false));
+    public Single<JoinResponse> join = Single.just(joinResult("JOINED", "group-1"));
+    public Single<Optional<JoinRequestResponse>> myRequest = Single.just(Optional.empty());
+    public List<JoinRequestResponse> requests = new ArrayList<>();
+    public String lastConversationId;
+    public String lastToken;
+    public String lastRequestId;
+    public InviteLinkRequest lastCreateRequest;
+    public Boolean lastApprovalValue;
+    public int previewCalls;
+    public int joinCalls;
+    public int statusCalls;
+    public int approveCalls;
+    public int rejectCalls;
+    public int revokeCalls;
 
     @NonNull @Override
     public Single<Optional<InviteLinkResponse>> getActiveLink(@NonNull String conversationId) {
@@ -105,7 +110,7 @@ final class FakeInviteRepository implements InviteRepository {
         return myRequest;
     }
 
-    static InviteLinkResponse link(String token, boolean approval) {
+    public static InviteLinkResponse link(String token, boolean approval) {
         InviteLinkResponse value = new InviteLinkResponse();
         value.id = "link-1";
         value.conversationId = "group-1";
@@ -115,7 +120,7 @@ final class FakeInviteRepository implements InviteRepository {
         return value;
     }
 
-    static InvitePreviewResponse preview(boolean member, boolean approval) {
+    public static InvitePreviewResponse preview(boolean member, boolean approval) {
         InvitePreviewResponse value = new InvitePreviewResponse();
         value.conversationId = "group-1";
         value.title = "Travel group";
@@ -126,7 +131,7 @@ final class FakeInviteRepository implements InviteRepository {
         return value;
     }
 
-    static JoinResponse joinResult(String status, String conversationId) {
+    public static JoinResponse joinResult(String status, String conversationId) {
         JoinResponse value = new JoinResponse();
         value.status = status;
         value.conversationId = conversationId;
@@ -134,7 +139,7 @@ final class FakeInviteRepository implements InviteRepository {
         return value;
     }
 
-    static JoinRequestResponse request(String status) {
+    public static JoinRequestResponse request(String status) {
         JoinRequestResponse value = new JoinRequestResponse();
         value.id = "request-1";
         value.conversationId = "group-1";

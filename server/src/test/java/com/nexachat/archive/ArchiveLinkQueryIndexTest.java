@@ -3,17 +3,15 @@ package com.nexachat.archive;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
-
 import java.lang.reflect.Method;
 import java.time.Instant;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class ArchiveLinkQueryIndexTest {
+import com.nexachat.archive.repository.ArchiveRepository;
+public class ArchiveLinkQueryIndexTest {
 
     @Test
-    void findLinkMessagePageAppliesTrigramHttpPrefilterBeforeRegex() throws Exception {
+    public void findLinkMessagePageAppliesTrigramHttpPrefilterBeforeRegex() throws Exception {
         Method method = ArchiveRepository.class.getMethod(
                 "findLinkMessagePage",
                 UUID.class, UUID.class, UUID.class, Instant.class, Instant.class, Long.class, Pageable.class);

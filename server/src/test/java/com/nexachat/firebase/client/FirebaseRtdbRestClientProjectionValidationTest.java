@@ -3,19 +3,18 @@ package com.nexachat.firebase.client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
-import com.nexachat.firebase.config.FirebaseDatabaseUrl;
+import com.nexachat.firebase.config.support.FirebaseDatabaseUrl;
 import org.junit.jupiter.api.Test;
-
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThatCode;
-
-class FirebaseRtdbRestClientProjectionValidationTest {
+import com.nexachat.firebase.client.exception.FirebaseProviderException;
+import com.nexachat.firebase.client.service.FirebaseRtdbRestClient;
+public class FirebaseRtdbRestClientProjectionValidationTest {
 
     private static final UUID USER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
 
@@ -25,20 +24,20 @@ class FirebaseRtdbRestClientProjectionValidationTest {
             new ObjectMapper(), Duration.ofSeconds(1), Duration.ofSeconds(1));
 
     @Test
-    void projectionPatchRejectsPathsOutsideAuthorizationMirrors() {
+    public void projectionPatchRejectsPathsOutsideAuthorizationMirrors() {
         assertThatThrownBy(() -> client.applyAuthorizationProjection(Map.of("messages/" + USER_ID, "private")))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void accountProjectionRequiresExactServerOwnedFields() {
+    public void accountProjectionRequiresExactServerOwnedFields() {
         assertThatThrownBy(() -> client.applyAuthorizationProjection(Map.of(
                 "accounts/" + USER_ID, Map.of("active", true, "showPresence", true, "email", "private"))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void presenceReaderProjectionRequiresExplicitDirectConversationMetadata() {
+    public void presenceReaderProjectionRequiresExplicitDirectConversationMetadata() {
         assertThatThrownBy(() -> client.applyAuthorizationProjection(Map.of(
                 "presenceReaders/" + USER_ID + "/" + USER_ID, USER_ID.toString())))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -49,14 +48,14 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void presencePrivacyMigrationMarkerOnlyAcceptsVersionTwo() {
+    public void presencePrivacyMigrationMarkerOnlyAcceptsVersionTwo() {
         assertThatThrownBy(() -> client.applyAuthorizationProjection(
                 Map.of("control/presencePrivacyVersion", 1)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void administrativeDisableMarkerParserFailsClosedForUnexpectedTypes() throws Exception {
+    public void administrativeDisableMarkerParserFailsClosedForUnexpectedTypes() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
 
         assertThat(FirebaseRtdbRestClient.parseAdministrativeDisablement(mapper.readTree("true"))).isTrue();
@@ -67,7 +66,7 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void patchesCannotContainOverlappingParentAndChildPaths() {
+    public void patchesCannotContainOverlappingParentAndChildPaths() {
         Map<String, Object> updates = new LinkedHashMap<>();
         updates.put("sessions/" + USER_ID, null);
         updates.put("sessions/" + USER_ID + "/22222222-2222-4222-8222-222222222222", null);
@@ -77,7 +76,7 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void expirySweepRejectsArbitraryDatabasePathsOrUnboundedBatches() {
+    public void expirySweepRejectsArbitraryDatabasePathsOrUnboundedBatches() {
         assertThatThrownBy(() -> client.deleteExpiredChildren("messages", "$value", 1L, 100))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> client.deleteExpiredChildren("members/" + USER_ID, "$value", 1L, 501))
@@ -87,7 +86,7 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void callExpirySweepAcceptsOnlyTheIndexedRootAndBoundedBatch() {
+    public void callExpirySweepAcceptsOnlyTheIndexedRootAndBoundedBatch() {
         assertThatCode(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 100))
                 .doesNotThrowAnyException();
         assertThatCode(() -> FirebaseRtdbRestClient.validateSweep("calls", "expiresAt", 500))
@@ -105,7 +104,7 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void callStatusProjectionRequiresOnlyBoundedParticipantFields() {
+    public void callStatusProjectionRequiresOnlyBoundedParticipantFields() {
         Map<String, Object> call = new LinkedHashMap<>();
         call.put("cid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
         call.put("callerId", USER_ID.toString());
@@ -126,7 +125,7 @@ class FirebaseRtdbRestClientProjectionValidationTest {
     }
 
     @Test
-    void callStatusProjectionRejectsUnboundedOrInvalidStates() {
+    public void callStatusProjectionRejectsUnboundedOrInvalidStates() {
         Map<String, Object> call = new LinkedHashMap<>();
         call.put("cid", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
         call.put("callerId", USER_ID.toString());

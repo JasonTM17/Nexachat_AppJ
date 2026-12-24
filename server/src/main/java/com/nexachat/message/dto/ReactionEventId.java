@@ -1,7 +1,6 @@
 package com.nexachat.message.dto;
 
 import java.util.UUID;
-
 /**
  * Projection of one {@code reaction_events} row for the delta query: the
  * event id (cursor) and the message it belongs to. Only these two columns are

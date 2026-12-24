@@ -1,13 +1,13 @@
 package com.nexachat.scheduled;
 
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.scheduled.dto.CreateScheduledMessageRequest;
 import com.nexachat.scheduled.dto.UpdateScheduledMessageRequest;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,7 +16,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -29,9 +28,9 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.scheduled.scheduler.ScheduledMessageScheduler;
+import com.nexachat.scheduled.service.ScheduledMessageService;
 /**
  * B-M5 regression: {@code ScheduledMessageDispatchService.sendAndMark} and
  * {@code ScheduledMessageService.update/cancel} must take the canonical
@@ -41,12 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class ScheduledMessageLockOrderIT {
+public class ScheduledMessageLockOrderIT {
 
     private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ScheduledMessageLockOrderIT.class);
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -75,7 +74,7 @@ class ScheduledMessageLockOrderIT {
     private final AtomicInteger phones = new AtomicInteger();
 
     @BeforeEach
-    void cleanFixtures() {
+    public void cleanFixtures() {
         // Conversations first (members/messages/events cascade), then users.
         jdbc.update("DELETE FROM conversations WHERE id IN ("
                 + "SELECT DISTINCT m.conversation_id FROM conversation_members m "
@@ -90,7 +89,7 @@ class ScheduledMessageLockOrderIT {
     }
 
     @Test
-    void concurrentDispatchUpdateAndCancelCompleteWithoutDeadlock() throws Exception {
+    public void concurrentDispatchUpdateAndCancelCompleteWithoutDeadlock() throws Exception {
         User alice = user("Alice");
         User bob = user("Bob");
         User fixture = user("Passive fixture");

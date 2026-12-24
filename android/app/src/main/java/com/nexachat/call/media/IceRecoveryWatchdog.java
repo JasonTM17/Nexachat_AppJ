@@ -4,7 +4,6 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import org.webrtc.PeerConnection.IceConnectionState;
-
 /** Handles ICE timeouts on the same serialized executor as the peer connection. */
 final class IceRecoveryWatchdog {
     private static final long SETUP_DISCONNECT_SECONDS = 15L;

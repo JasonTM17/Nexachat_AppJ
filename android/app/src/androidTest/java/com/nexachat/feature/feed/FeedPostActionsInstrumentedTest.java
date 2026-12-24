@@ -3,7 +3,6 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -24,7 +23,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
-import com.nexachat.core.ui.ReactionPicker;
+import com.nexachat.core.ui.support.ReactionPicker;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -32,7 +31,8 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.feed.adapter.PostAdapter;
+import com.nexachat.feature.feed.repository.FeedRepository;
 @RunWith(AndroidJUnit4.class)
 public final class FeedPostActionsInstrumentedTest {
     @Test

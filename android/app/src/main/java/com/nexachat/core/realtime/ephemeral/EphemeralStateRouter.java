@@ -1,9 +1,9 @@
 package com.nexachat.core.realtime.ephemeral;
 
 import androidx.annotation.NonNull;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.data.TypingEvent;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.data.model.TypingEvent;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
@@ -12,7 +12,6 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-
 /**
  * Selects one ephemeral source while leaving the durable STOMP stream active.
  * Firebase remains an opt-in source and STOMP is always the initial fallback.

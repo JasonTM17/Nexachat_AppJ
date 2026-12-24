@@ -7,16 +7,16 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class FcmStartupTest {
+import com.nexachat.notification.config.FcmProperties;
+import com.nexachat.notification.service.GoogleHttpFcmGateway;
+public class FcmStartupTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(GatewayConfiguration.class);
 
     @Test
-    void enabledWithoutServiceAccountFailsFast() {
+    public void enabledWithoutServiceAccountFailsFast() {
         runner.withPropertyValues(
                         "nexachat.fcm.enabled=true",
                         "nexachat.fcm.project-id=test-project",
@@ -29,7 +29,7 @@ class FcmStartupTest {
     }
 
     @Test
-    void enabledWithMalformedServiceAccountFailsFast() {
+    public void enabledWithMalformedServiceAccountFailsFast() {
         runner.withPropertyValues(
                         "nexachat.fcm.enabled=true",
                         "nexachat.fcm.project-id=test-project",
@@ -42,7 +42,7 @@ class FcmStartupTest {
     }
 
     @Test
-    void disabledWithoutCredentialsStarts() {
+    public void disabledWithoutCredentialsStarts() {
         runner.withPropertyValues(
                         "nexachat.fcm.enabled=false",
                         "nexachat.fcm.service-account-json=")
@@ -54,16 +54,16 @@ class FcmStartupTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(FcmProperties.class)
-    static class GatewayConfiguration {
+    public static class GatewayConfiguration {
 
         @Bean
         @ConditionalOnProperty(name = "nexachat.fcm.enabled", havingValue = "true")
-        GoogleHttpFcmGateway googleHttpFcmGateway(FcmProperties properties, ObjectMapper objectMapper) {
+        public GoogleHttpFcmGateway googleHttpFcmGateway(FcmProperties properties, ObjectMapper objectMapper) {
             return new GoogleHttpFcmGateway(properties, objectMapper);
         }
 
         @Bean
-        ObjectMapper objectMapper() {
+        public ObjectMapper objectMapper() {
             return new ObjectMapper();
         }
     }

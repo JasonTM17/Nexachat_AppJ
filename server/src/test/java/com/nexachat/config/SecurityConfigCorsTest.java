@@ -1,6 +1,8 @@
 package com.nexachat.config;
 
-import com.nexachat.admin.AdminProperties;
+
+import com.nexachat.config.properties.SecurityProperties;
+import com.nexachat.admin.config.AdminProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.cors.CorsConfiguration;

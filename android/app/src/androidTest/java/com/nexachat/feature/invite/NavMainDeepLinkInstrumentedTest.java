@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -27,7 +26,6 @@ import com.nexachat.MainActivity;
 import com.nexachat.R;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 /**
  * Proves the debug nav graph inflates and a custom-scheme invite link can open
  * {@code MainActivity}. An empty {@code invite_https_deep_link_pattern} used to

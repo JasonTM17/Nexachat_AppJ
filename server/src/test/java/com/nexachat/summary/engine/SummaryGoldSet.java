@@ -2,7 +2,6 @@ package com.nexachat.summary.engine;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.net.URL;
@@ -15,15 +14,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
-
-final class SummaryGoldSet {
+import com.nexachat.summary.engine.model.LocalSummary;
+import com.nexachat.summary.engine.model.SummaryLanguage;
+import com.nexachat.summary.engine.model.SummaryMessage;
+import com.nexachat.summary.engine.model.SummaryWindow;
+import com.nexachat.summary.engine.service.LocalExtractiveSummaryProvider;
+public final class SummaryGoldSet {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final LocalExtractiveSummaryProvider PROVIDER = new LocalExtractiveSummaryProvider();
 
     private SummaryGoldSet() {
     }
 
-    static List<Conversation> load() {
+    public static List<Conversation> load() {
         URL directory = SummaryGoldSet.class.getResource("/summary-gold");
         if (directory == null) {
             throw new IllegalStateException("Summary gold resources are missing");
@@ -38,11 +41,11 @@ final class SummaryGoldSet {
         }
     }
 
-    static List<Conversation> split(String split) {
+    public static List<Conversation> split(String split) {
         return load().stream().filter(conversation -> conversation.split().equals(split)).toList();
     }
 
-    static Evaluation evaluate(List<Conversation> conversations) {
+    public static Evaluation evaluate(List<Conversation> conversations) {
         Totals totals = new Totals();
         Map<String, Totals> byLanguage = new LinkedHashMap<>();
         for (Conversation conversation : conversations) {
@@ -56,7 +59,7 @@ final class SummaryGoldSet {
                         LinkedHashMap::putAll));
     }
 
-    static void print(String split, List<Conversation> conversations) {
+    public static void print(String split, List<Conversation> conversations) {
         Evaluation evaluation = evaluate(conversations);
         System.out.println("split=" + split + " conversations=" + conversations.size());
         System.out.println("language decision(P/R) action(P/R) question(P/R) keyPoint(P/R) citation-validity");
@@ -140,24 +143,24 @@ final class SummaryGoldSet {
         return Set.copyOf(values);
     }
 
-    record Conversation(String id, String split, SummaryLanguage language, SummaryWindow window, Expected expected) {
+    public record Conversation(String id, String split, SummaryLanguage language, SummaryWindow window, Expected expected) {
     }
 
-    record Expected(Set<String> decisions, Set<String> actions, Set<String> questions, Set<String> keyPoints) {
+    public record Expected(Set<String> decisions, Set<String> actions, Set<String> questions, Set<String> keyPoints) {
     }
 
-    record Evaluation(Metrics overall, Map<String, Metrics> byLanguage) {
+    public record Evaluation(Metrics overall, Map<String, Metrics> byLanguage) {
     }
 
-    record Metrics(Counts decisions, Counts actions, Counts questions, Counts keyPoints, double citationValidity) {
+    public record Metrics(Counts decisions, Counts actions, Counts questions, Counts keyPoints, double citationValidity) {
     }
 
-    record Counts(int truePositive, int falsePositive, int falseNegative) {
-        double precision() {
+    public record Counts(int truePositive, int falsePositive, int falseNegative) {
+        public double precision() {
             return ratio(truePositive, truePositive + falsePositive);
         }
 
-        double recall() {
+        public double recall() {
             return ratio(truePositive, truePositive + falseNegative);
         }
 

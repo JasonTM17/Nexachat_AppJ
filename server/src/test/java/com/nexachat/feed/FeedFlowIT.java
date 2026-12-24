@@ -1,7 +1,7 @@
 package com.nexachat.feed;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.FeedImageFixtures;
 import org.junit.jupiter.api.BeforeEach;
@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,14 +20,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.feed.service.FeedImageService;
+import com.nexachat.feed.service.FeedService;
 /**
  * End-to-end coverage of the public feed against a real PostgreSQL: the
  * newest-first post page and its cursor, idempotent creates, the visibility
@@ -36,7 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * reporting a post, and the image path that only the feed serves.
  */
 @org.springframework.test.context.TestPropertySource(properties = "nexachat.feed.restricted-writes-enabled=true")
-class FeedFlowIT extends FeatureItSupport {
+public class FeedFlowIT extends FeatureItSupport {
 
     private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
@@ -87,12 +86,12 @@ class FeedFlowIT extends FeatureItSupport {
     // ship off by default, so each test opts back in after the shared reset.
     // The kill-switch and video-gate denial paths live in SocialSettingsFlowIT.
     @BeforeEach
-    void enableSocial() {
+    public void enableSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void createdPostIsReturnedWithItsAuthorAndFlags() throws Exception {
+    public void createdPostIsReturnedWithItsAuthorAndFlags() throws Exception {
         Actor author = newUser("Feed Author");
 
         JsonNode post = createPost(author, "  hello feed  ");
@@ -108,7 +107,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void restrictedVideoReplayKeepsTheAudienceAndChecksRangeAndValidators() throws Exception {
+    public void restrictedVideoReplayKeepsTheAudienceAndChecksRangeAndValidators() throws Exception {
         Actor owner = newUser("Clip owner");
         Actor stranger = newUser("Clip viewer");
         UUID key = UUID.randomUUID();
@@ -133,7 +132,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void audienceDefaultsToEveryoneAndLimitsDirectReads() throws Exception {
+    public void audienceDefaultsToEveryoneAndLimitsDirectReads() throws Exception {
         Actor author = newUser("Audience owner");
         Actor reader = newUser("Unrelated reader");
         String posts = "/api/v1/feed/posts";
@@ -185,7 +184,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void replayedClientPostIdReturnsTheStoredRow() throws Exception {
+    public void replayedClientPostIdReturnsTheStoredRow() throws Exception {
         Actor author = newUser("Replay Author");
         String clientPostId = UUID.randomUUID().toString();
         Map<String, Object> request = Map.of("body", "once", "clientPostId", clientPostId);
@@ -200,7 +199,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedPageIsNewestFirstAndPagesByCursor() throws Exception {
+    public void feedPageIsNewestFirstAndPagesByCursor() throws Exception {
         Actor author = newUser("Paging Author");
         Set<String> created = new HashSet<>();
         created.add(createPostId(author, "first").toString());
@@ -225,7 +224,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void malformedCursorIsRejected() throws Exception {
+    public void malformedCursorIsRejected() throws Exception {
         Actor viewer = newUser("Cursor Viewer");
 
         getAs(viewer, "/api/v1/feed/posts?cursor=not-a-cursor")
@@ -234,7 +233,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void postNeedsTextOrAnImage() throws Exception {
+    public void postNeedsTextOrAnImage() throws Exception {
         Actor author = newUser("Empty Author");
 
         postAs(author, "/api/v1/feed/posts", Map.of(
@@ -244,7 +243,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void postBodyOverTheLimitIsRejected() throws Exception {
+    public void postBodyOverTheLimitIsRejected() throws Exception {
         Actor author = newUser("Long Author");
 
         postAs(author, "/api/v1/feed/posts", Map.of(
@@ -254,7 +253,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void anotherUserCanReadButNotDeleteAPost() throws Exception {
+    public void anotherUserCanReadButNotDeleteAPost() throws Exception {
         Actor author = newUser("Owner");
         Actor reader = newUser("Reader");
         UUID postId = createPostId(author, "public words");
@@ -273,7 +272,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void deletedPostDisappearsFromTheFeedAndTheDetail() throws Exception {
+    public void deletedPostDisappearsFromTheFeedAndTheDetail() throws Exception {
         Actor author = newUser("Deleting Author");
         UUID postId = createPostId(author, "gone soon");
 
@@ -289,7 +288,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void blockedAuthorDisappearsFromTheFeed() throws Exception {
+    public void blockedAuthorDisappearsFromTheFeed() throws Exception {
         Actor viewer = newUser("Blocking Viewer");
         Actor blocked = newUser("Blocked Author");
         UUID postId = createPostId(blocked, "not for you");
@@ -304,7 +303,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void canonicalSocialMappingKeepsTheLegacyFeedContract() throws Exception {
+    public void canonicalSocialMappingKeepsTheLegacyFeedContract() throws Exception {
         Actor author = newUser("Canonical Author");
         Actor reader = newUser("Canonical Reader");
         String clientPostId = UUID.randomUUID().toString();
@@ -353,7 +352,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void replyTakesTheNotificationRecipientLockBeforeTheParentComment() throws Exception {
+    public void replyTakesTheNotificationRecipientLockBeforeTheParentComment() throws Exception {
         Actor author = newUser("Post owner");
         Actor sender = newUser("Replier");
         String path = "/api/v1/feed/posts/" + createPostId(author, "discussion") + "/comments";
@@ -390,7 +389,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void staleReactionCannotRestoreDataAfterAccountErasure() throws Exception {
+    public void staleReactionCannotRestoreDataAfterAccountErasure() throws Exception {
         Actor author = newUser("Host");
         Actor viewer = newUser("Leaving");
         String list = "/api/v1/feed/posts/" + createPostId(author, "post") + "/comments";
@@ -403,7 +402,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void suspendedOwnerCannotSaveWallpaperAfterWaitingForAccountLock() throws Exception {
+    public void suspendedOwnerCannotSaveWallpaperAfterWaitingForAccountLock() throws Exception {
         Actor viewer = newUser("Suspended");
         closeWriterDuringRequest(viewer, true, () -> saveWallpaper(viewer, Map.of("preset", "mint"))
                 .andReturn().getResponse().getStatus());
@@ -441,7 +440,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void queuedReactionLosesAccessWhenAuthorBlocksWhileWaitingForTheRow() throws Exception {
+    public void queuedReactionLosesAccessWhenAuthorBlocksWhileWaitingForTheRow() throws Exception {
         Actor owner = newUser("Waiter host");
         Actor author = newUser("Waiter author");
         Actor viewer = newUser("Waiting viewer");
@@ -480,7 +479,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void repliesStayInTheirPostAndStaleReactionDeletesAreHarmless() throws Exception {
+    public void repliesStayInTheirPostAndStaleReactionDeletesAreHarmless() throws Exception {
         Actor owner = newUser("Thread author");
         Actor peer = newUser("Replier");
         UUID post = createPostId(owner, "thread");
@@ -514,7 +513,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void commentsAreOldestFirstAndCounted() throws Exception {
+    public void commentsAreOldestFirstAndCounted() throws Exception {
         Actor author = newUser("Comment Host");
         Actor commenter = newUser("Commenter");
         UUID postId = createPostId(author, "talk to me");
@@ -551,7 +550,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void commentReplayReturnsTheStoredRow() throws Exception {
+    public void commentReplayReturnsTheStoredRow() throws Exception {
         Actor author = newUser("Comment Replay Host");
         UUID postId = createPostId(author, "replay me");
         String clientCommentId = UUID.randomUUID().toString();
@@ -569,7 +568,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void anotherUserCannotDeleteAComment() throws Exception {
+    public void anotherUserCannotDeleteAComment() throws Exception {
         Actor author = newUser("Comment Owner");
         Actor other = newUser("Comment Bystander");
         UUID postId = createPostId(author, "mine");
@@ -585,7 +584,7 @@ class FeedFlowIT extends FeatureItSupport {
     // --------------------------------------------------------------- reactions
 
     @Test
-    void reactionPeoplePageByEmojiWithoutExposingBlockedUsers() throws Exception {
+    public void reactionPeoplePageByEmojiWithoutExposingBlockedUsers() throws Exception {
         Actor author = newUser("Host");
         Actor viewer = newUser("Reader");
         Actor first = newUser("First");
@@ -620,7 +619,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reactionsAreIdempotentAndAggregated() throws Exception {
+    public void reactionsAreIdempotentAndAggregated() throws Exception {
         Actor author = newUser("Reaction Host");
         Actor first = newUser("First Reactor");
         Actor second = newUser("Second Reactor");
@@ -650,7 +649,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reactionOnAnInvisiblePostIsNotFound() throws Exception {
+    public void reactionOnAnInvisiblePostIsNotFound() throws Exception {
         Actor author = newUser("Hidden Reaction Host");
         Actor other = newUser("Hidden Reaction Viewer");
         UUID postId = createPostId(author, "gone");
@@ -662,7 +661,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void editingOwnReplyAfterRevocationDoesNotRevealParentOrNewActivity() throws Exception {
+    public void editingOwnReplyAfterRevocationDoesNotRevealParentOrNewActivity() throws Exception {
         Actor author = newUser("Post owner");
         Actor viewer = newUser("Reply owner");
         jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id) VALUES (?, ?), (?, ?)",
@@ -699,7 +698,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void ownersCanRetractOwnCommentAndReactionsAfterLosingFriendsAudience() throws Exception {
+    public void ownersCanRetractOwnCommentAndReactionsAfterLosingFriendsAudience() throws Exception {
         Actor author = newUser("Audience post owner");
         Actor viewer = newUser("Audience commenter");
         Actor stranger = newUser("Audience stranger");
@@ -786,7 +785,7 @@ class FeedFlowIT extends FeatureItSupport {
     // ----------------------------------------------------------------- reports
 
     @Test
-    void reportingAPostSnapshotsItsBody() throws Exception {
+    public void reportingAPostSnapshotsItsBody() throws Exception {
         Actor author = newUser("Reported Author");
         Actor reporter = newUser("Reporter");
         UUID postId = createPostId(author, "something rude");
@@ -806,7 +805,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportingACommentSnapshotsItsBody() throws Exception {
+    public void reportingACommentSnapshotsItsBody() throws Exception {
         Actor author = newUser("Comment Report Host");
         Actor reporter = newUser("Comment Reporter");
         UUID postId = createPostId(author, "host post");
@@ -824,7 +823,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportingADeletedPostIsNotFound() throws Exception {
+    public void reportingADeletedPostIsNotFound() throws Exception {
         Actor author = newUser("Deleted Report Author");
         Actor reporter = newUser("Late Reporter");
         UUID postId = createPostId(author, "was here");
@@ -839,7 +838,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportingACommentOnAPostWhoseAuthorBlockedTheReporterIsNotFound() throws Exception {
+    public void reportingACommentOnAPostWhoseAuthorBlockedTheReporterIsNotFound() throws Exception {
         Actor author = newUser("Blocking Post Author");
         Actor commenter = newUser("Third Party Commenter");
         Actor reporter = newUser("Blocked Reporter");
@@ -863,7 +862,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportingACommentOnAPostByADeletedAuthorIsNotFound() throws Exception {
+    public void reportingACommentOnAPostByADeletedAuthorIsNotFound() throws Exception {
         Actor author = newUser("Deleted Post Author");
         Actor commenter = newUser("Surviving Commenter");
         Actor reporter = newUser("Late Reporter");
@@ -889,7 +888,7 @@ class FeedFlowIT extends FeatureItSupport {
     // ------------------------------------------------------------------ images
 
     @Test
-    void feedImageIsServedOnlyThroughTheFeed() throws Exception {
+    public void feedImageIsServedOnlyThroughTheFeed() throws Exception {
         Actor author = newUser("Image Author");
         Actor reader = newUser("Image Reader");
 
@@ -934,7 +933,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedImageUploadRejectsANonImage() throws Exception {
+    public void feedImageUploadRejectsANonImage() throws Exception {
         Actor author = newUser("Bad Uploader");
 
         mockMvc.perform(multipart("/api/v1/feed/images")
@@ -946,7 +945,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void postRateLimitStopsTheFourthPostInAMinute() throws Exception {
+    public void postRateLimitStopsTheFourthPostInAMinute() throws Exception {
         Actor author = newUser("Chatty Author");
         for (int index = 0; index < 3; index++) {
             createPost(author, "post " + index);
@@ -959,7 +958,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void rejectedPostsDoNotBurnThePerMinuteLimit() throws Exception {
+    public void rejectedPostsDoNotBurnThePerMinuteLimit() throws Exception {
         Actor author = newUser("Sloppy Author");
 
         // Neither text nor an image, and images the author does not own: all
@@ -985,7 +984,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void rejectedCommentsDoNotBurnThePerMinuteLimit() throws Exception {
+    public void rejectedCommentsDoNotBurnThePerMinuteLimit() throws Exception {
         Actor author = newUser("Quiet Host");
         Actor commenter = newUser("Noisy Commenter");
         UUID postId = createPostId(author, "host post");
@@ -1004,7 +1003,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reactionsOnAnInvisiblePostDoNotBurnThePerMinuteLimit() throws Exception {
+    public void reactionsOnAnInvisiblePostDoNotBurnThePerMinuteLimit() throws Exception {
         Actor author = newUser("Quiet Post Host");
         Actor reactor = newUser("Impatient Reactor");
         UUID postId = createPostId(author, "react target");
@@ -1020,7 +1019,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void invalidEmojiReactionsDoNotBurnThePerMinuteLimit() throws Exception {
+    public void invalidEmojiReactionsDoNotBurnThePerMinuteLimit() throws Exception {
         Actor author = newUser("Emoji Host");
         Actor reactor = newUser("Long Emoji Reactor");
         UUID postId = createPostId(author, "emoji target");
@@ -1035,7 +1034,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedImageUploadIsRateLimitedPerUser() throws Exception {
+    public void feedImageUploadIsRateLimitedPerUser() throws Exception {
         Actor author = newUser("Frequent Uploader");
         for (int index = 0; index < 10; index++) {
             uploadImage(author).andExpect(status().isCreated());
@@ -1047,7 +1046,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void invalidImageUploadsDoNotBurnThePerMinuteLimit() throws Exception {
+    public void invalidImageUploadsDoNotBurnThePerMinuteLimit() throws Exception {
         Actor author = newUser("Sloppy Uploader");
 
         // Rejected uploads: non-image bytes, an empty file, absurd dimensions.
@@ -1087,7 +1086,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedImageUploadIsCappedWhenUnboundUploadsAccumulate() throws Exception {
+    public void feedImageUploadIsCappedWhenUnboundUploadsAccumulate() throws Exception {
         Actor author = newUser("Hoarding Uploader");
         for (int index = 0; index < 20; index++) {
             jdbcTemplate.update("""
@@ -1109,7 +1108,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportingAnImageOnlyPostIsAcceptedWithANullSnapshot() throws Exception {
+    public void reportingAnImageOnlyPostIsAcceptedWithANullSnapshot() throws Exception {
         Actor author = newUser("Image Poster");
         Actor reporter = newUser("Image Reporter");
         UUID imageId = UUID.fromString(json(uploadImage(author)
@@ -1127,7 +1126,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void replayedClientPostIdWithAnImageReturnsTheStoredRow() throws Exception {
+    public void replayedClientPostIdWithAnImageReturnsTheStoredRow() throws Exception {
         Actor author = newUser("Retrying Poster");
         UUID imageId = UUID.fromString(json(uploadImage(author)
                         .andExpect(status().isCreated()).andReturn())
@@ -1146,7 +1145,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aUserHoldsAtMostOneReactionAndSwitchingReplacesThePreviousEmoji() throws Exception {
+    public void aUserHoldsAtMostOneReactionAndSwitchingReplacesThePreviousEmoji() throws Exception {
         Actor author = newUser("Post Host");
         Actor reactor = newUser("Switching Reactor");
         Actor peer = newUser("Peer Reactor");
@@ -1194,7 +1193,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void deletingAPostWhoseAuthorBlockedYouIsNotFound() throws Exception {
+    public void deletingAPostWhoseAuthorBlockedYouIsNotFound() throws Exception {
         Actor author = newUser("Blocking Author");
         Actor viewer = newUser("Blocked Deleter");
         UUID postId = createPostId(author, "blocked content");
@@ -1209,7 +1208,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedImageUploadRejectsAbsurdDimensions() throws Exception {
+    public void feedImageUploadRejectsAbsurdDimensions() throws Exception {
         Actor author = newUser("Dimension Cheater");
 
         mockMvc.perform(multipart("/api/v1/feed/images")
@@ -1248,7 +1247,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoUploadPostAndPlaybackFollowTheFeedRules() throws Exception {
+    public void videoUploadPostAndPlaybackFollowTheFeedRules() throws Exception {
         Actor author = newUser("Video Author");
         Actor reader = newUser("Video Reader");
 
@@ -1330,7 +1329,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void shortVideosFilterBeforePagingAndUseTheSameVisibilityOnBothRoutes() throws Exception {
+    public void shortVideosFilterBeforePagingAndUseTheSameVisibilityOnBothRoutes() throws Exception {
         Actor author = newUser("Short Video Author");
         Actor other = newUser("Other Video Author");
         Actor reader = newUser("Short Video Reader");
@@ -1367,7 +1366,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void imageAndVideoRoutesAreMutuallyExclusive() throws Exception {
+    public void imageAndVideoRoutesAreMutuallyExclusive() throws Exception {
         Actor author = newUser("Mixed Media Author");
         UUID imageId = UUID.fromString(json(uploadImage(author)
                 .andExpect(status().isCreated()).andReturn()).get("imageId").asText());
@@ -1376,7 +1375,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoPostNeedsACaptionAndCannotCarryAnImage() throws Exception {
+    public void videoPostNeedsACaptionAndCannotCarryAnImage() throws Exception {
         Actor author = newUser("Captionless Author");
         String videoId = uploadVideoId(author).toString();
         UUID imageId = UUID.fromString(json(uploadImage(author)
@@ -1394,7 +1393,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoPostRejectsAnotherUsersUploadAndTypeConfusion() throws Exception {
+    public void videoPostRejectsAnotherUsersUploadAndTypeConfusion() throws Exception {
         Actor author = newUser("Video Owner");
         Actor other = newUser("Video Borrower");
         String videoId = uploadVideoId(author).toString();
@@ -1425,7 +1424,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoUploadRejectsAudioOnlyBrandOnlyAndOversizedFiles() throws Exception {
+    public void videoUploadRejectsAudioOnlyBrandOnlyAndOversizedFiles() throws Exception {
         Actor author = newUser("Bad Video Uploader");
 
         byte[] audioOnly;
@@ -1463,7 +1462,7 @@ class FeedFlowIT extends FeatureItSupport {
     // ------------------------------------------- hardening & new social APIs
 
     @Test
-    void deletingOrEditingCommentOnBlockedOrDeletedParentPostIsNotFound() throws Exception {
+    public void deletingOrEditingCommentOnBlockedOrDeletedParentPostIsNotFound() throws Exception {
         Actor postAuthor = newUser("Parent Host");
         Actor commenter = newUser("Thread Commenter");
         Actor blockedReader = newUser("Blocked Comment Deleter");
@@ -1514,7 +1513,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void ownerCannotReadBoundMediaAfterPostIsDeleted() throws Exception {
+    public void ownerCannotReadBoundMediaAfterPostIsDeleted() throws Exception {
         Actor author = newUser("Bound Media Owner");
 
         UUID imageId = UUID.fromString(json(uploadImage(author)
@@ -1551,7 +1550,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void deadPostReplayDoesNotBurnQuotaAndBoundVideoReportsVideoId() throws Exception {
+    public void deadPostReplayDoesNotBurnQuotaAndBoundVideoReportsVideoId() throws Exception {
         Actor author = newUser("Dead Post Replay Author");
         UUID imageId = UUID.fromString(json(uploadImage(author)
                 .andExpect(status().isCreated())).get("imageId").asText());
@@ -1595,7 +1594,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void deadOrCrossPostCommentReplayDoesNotBurnQuotaOrLeak() throws Exception {
+    public void deadOrCrossPostCommentReplayDoesNotBurnQuotaOrLeak() throws Exception {
         Actor author = newUser("Comment Dead Replay Author");
         UUID post1 = createPostId(author, "post one");
         UUID post2 = createPostId(author, "post two");
@@ -1635,7 +1634,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void duplicateAndMissingFilePartsAreRejectedOnFeedUploads() throws Exception {
+    public void duplicateAndMissingFilePartsAreRejectedOnFeedUploads() throws Exception {
         Actor author = newUser("Multipart Feed Author");
 
         for (String path : List.of("/api/v1/feed/images", "/api/social/v1/images")) {
@@ -1665,7 +1664,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void videoEndpointSupportsHttpRangeAndHeadRequests() throws Exception {
+    public void videoEndpointSupportsHttpRangeAndHeadRequests() throws Exception {
         Actor author = newUser("Range Video Author");
         Actor reader = newUser("Range Video Reader");
         UUID videoId = uploadVideoId(author);
@@ -1753,7 +1752,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void editingPostsAndCommentsEnforcesOwnershipVisibilityValidationAndEditedAt() throws Exception {
+    public void editingPostsAndCommentsEnforcesOwnershipVisibilityValidationAndEditedAt() throws Exception {
         Actor author = newUser("Edit Author");
         Actor other = newUser("Edit Bystander");
 
@@ -1839,7 +1838,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void privateWallpaperIsScopedVersionedAndRemovable() throws Exception {
+    public void privateWallpaperIsScopedVersionedAndRemovable() throws Exception {
         Actor owner = newUser("Wallpaper Owner");
         Actor peer = newUser("Other Account");
         String path = "/api/v1/users/me/wallpaper";
@@ -1880,7 +1879,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void profileCoverIsOwnerManagedAndVisibleToOtherViewersWithProfileAccess() throws Exception {
+    public void profileCoverIsOwnerManagedAndVisibleToOtherViewersWithProfileAccess() throws Exception {
         Actor author = newUser("Cover Author");
         Actor viewer = newUser("Cover Viewer");
         String path = "/api/v1/users/me/cover";
@@ -1916,7 +1915,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void authorProfileCountsLivePostsAndRespectsBlocksAndDeletes() throws Exception {
+    public void authorProfileCountsLivePostsAndRespectsBlocksAndDeletes() throws Exception {
         Actor author = newUser("Profile Author");
         Actor viewer = newUser("Profile Viewer");
         createPostId(author, "live one");
@@ -1953,7 +1952,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void feedSupportsAuthorFilterAndAccentInsensitiveKeywordSearch() throws Exception {
+    public void feedSupportsAuthorFilterAndAccentInsensitiveKeywordSearch() throws Exception {
         Actor alice = newUser("Search Alice");
         Actor bob = newUser("Search Bob");
         Actor blocked = newUser("Search Blocked");
@@ -2031,7 +2030,7 @@ class FeedFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void nulBytesInPostCommentSearchAndReportReturnValidationFailed() throws Exception {
+    public void nulBytesInPostCommentSearchAndReportReturnValidationFailed() throws Exception {
         Actor author = newUser("Nul Author");
         UUID postId = createPostId(author, "clean post");
         UUID commentId = UUID.fromString(json(postAs(author,

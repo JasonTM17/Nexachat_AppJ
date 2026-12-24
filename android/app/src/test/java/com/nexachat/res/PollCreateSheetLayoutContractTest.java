@@ -3,7 +3,6 @@ package com.nexachat.res;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 /**
  * Poll create sheet contract: the form scrolls between the pinned header and
  * the pinned action row, every field shares one left/right edge, no button
@@ -159,7 +157,7 @@ public final class PollCreateSheetLayoutContractTest {
 
     @Test
     public void removeSlotCollapsesWhenRemovalIsDisallowed() throws Exception {
-        String source = readJava("com/nexachat/feature/poll/PollCreateSheet.java");
+        String source = readJava("com/nexachat/feature/poll/ui/PollCreateSheet.java");
         int start = source.indexOf("optionRemove.setVisibility");
         assertTrue("PollCreateSheet must set optionRemove visibility", start >= 0);
         int end = source.indexOf(';', start);

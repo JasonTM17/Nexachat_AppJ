@@ -1,7 +1,6 @@
 package com.nexachat.conversation;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
@@ -42,7 +41,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -56,7 +54,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 import static org.awaitility.Awaitility.await;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -66,7 +63,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end coverage of the P6 group-chat slice against a real PostgreSQL —
  * same env-JDBC pattern as {@code MessageFlowIT} — plus a real STOMP inbox
@@ -86,13 +82,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class GroupFlowIT {
+public class GroupFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -136,7 +132,7 @@ class GroupFlowIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, GroupFlowIT.class);
         String tag = "ITG" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -146,7 +142,7 @@ class GroupFlowIT {
     }
 
     @AfterAll
-    void closeStompClients() {
+    public void closeStompClients() {
         stompClients.forEach(WebSocketStompClient::stop);
         stompTaskScheduler.shutdownNow();
     }
@@ -222,7 +218,7 @@ class GroupFlowIT {
     // ================================================================== flow
 
     @Test
-    void groupLifecycleRestFlow() throws Exception {
+    public void groupLifecycleRestFlow() throws Exception {
         // --- create: alice ADMIN + bob and dave MEMBERs in one tx; SYSTEM line seeds history ---
         UUID groupId = createGroup(alice, "Study Group", List.of(bob.id(), dave.id()));
         String role = jdbcTemplate.queryForObject(
@@ -339,7 +335,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void groupCreationRequiresThreeDistinctPeopleAndDoesNotPersistRejectedRoster() throws Exception {
+    public void groupCreationRequiresThreeDistinctPeopleAndDoesNotPersistRejectedRoster() throws Exception {
         String title = "Minimum roster " + System.nanoTime();
         postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", title, "memberIds", List.of(bob.id().toString())))
@@ -364,7 +360,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void groupCreateAndMemberValidation() throws Exception {
+    public void groupCreateAndMemberValidation() throws Exception {
         // blank / overlong / empty-list creates → 400
         postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "  ", "memberIds", List.of(bob.id().toString(), dave.id().toString())))
@@ -572,7 +568,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void nonAdminMemberCannotUploadGroupAvatarOverHttp() throws Exception {
+    public void nonAdminMemberCannotUploadGroupAvatarOverHttp() throws Exception {
         UUID groupId = createGroup(alice, "Avatar authorization", List.of(bob.id(), dave.id()));
         MockMultipartFile file = new MockMultipartFile(
                 "file", "avatar.png", "image/png", new byte[]{1, 2, 3});
@@ -585,7 +581,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void inboxPushReachesAddedMember() throws Exception {
+    public void inboxPushReachesAddedMember() throws Exception {
         UUID groupId = createGroup(alice, "WS Room", List.of(bob.id(), dave.id()));
 
         // carol is NOT a member yet — her user queue subscription is still
@@ -619,7 +615,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void adminRemovalStopsLaterMessagesOnExistingConversationSubscription() throws Exception {
+    public void adminRemovalStopsLaterMessagesOnExistingConversationSubscription() throws Exception {
         UUID groupId = createGroup(alice, "Removal subscription", List.of(bob.id(), carol.id()));
         StompSession carolSession = connect(carol);
         try {
@@ -642,7 +638,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void leavingMemberStopsLaterMessagesOnExistingConversationSubscription() throws Exception {
+    public void leavingMemberStopsLaterMessagesOnExistingConversationSubscription() throws Exception {
         UUID groupId = createGroup(alice, "Leave subscription", List.of(bob.id(), carol.id()));
         StompSession carolSession = connect(carol);
         try {
@@ -663,7 +659,7 @@ class GroupFlowIT {
     }
 
     @Test
-    void queuedSubscriptionAfterRemovalCannotReceiveLaterMessages() throws Exception {
+    public void queuedSubscriptionAfterRemovalCannotReceiveLaterMessages() throws Exception {
         UUID groupId = createGroup(alice, "Queued subscription", List.of(bob.id(), carol.id()));
         String destination = "/topic/conversations." + groupId;
         StompSession bobSession = connect(bob);

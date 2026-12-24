@@ -8,13 +8,13 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-
+import com.nexachat.attachment.service.StorageService;
 /** Synthetic image bytes for avatar variant tests (no production data). */
-final class AvatarVariantFixtures {
+public final class AvatarVariantFixtures {
 
     private AvatarVariantFixtures() {}
 
-    static byte[] jpeg(int width, int height) throws IOException {
+    public static byte[] jpeg(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -28,7 +28,7 @@ final class AvatarVariantFixtures {
     }
 
     /** Half transparent left, opaque red right, on a 4:3 canvas. */
-    static byte[] pngWithTransparency(int width, int height) throws IOException {
+    public static byte[] pngWithTransparency(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = image.createGraphics();
         try {
@@ -42,7 +42,7 @@ final class AvatarVariantFixtures {
         return write(image, "png");
     }
 
-    static BufferedImage decode(byte[] bytes) throws IOException {
+    public static BufferedImage decode(byte[] bytes) throws IOException {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
         if (image == null) {
             throw new IOException("Unreadable test image");
@@ -51,7 +51,7 @@ final class AvatarVariantFixtures {
     }
 
     /** Valid SOF0 header claiming 16384x16384 pixels without pixel data. */
-    static byte[] oversizedJpegHeader() {
+    public static byte[] oversizedJpegHeader() {
         return new byte[] {
                 (byte) 0xff, (byte) 0xd8,
                 (byte) 0xff, (byte) 0xc0,
@@ -67,11 +67,11 @@ final class AvatarVariantFixtures {
         };
     }
 
-    static byte[] bytes(String text) {
+    public static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.US_ASCII);
     }
 
-    static StorageService.StreamHandle handle(byte[] content) {
+    public static StorageService.StreamHandle handle(byte[] content) {
         return new StorageService.StreamHandle(new ByteArrayInputStream(content), content.length);
     }
 

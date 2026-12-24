@@ -9,7 +9,6 @@ import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicInteger;
-
 /** Counts SQL executions on the calling thread without recording SQL or values. */
 public final class SqlStatementCounter {
 

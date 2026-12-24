@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -15,7 +14,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Landscape layouts for Inbox and Contacts must keep all identifiers and usable list viewports. */
 public final class LandscapeLayoutContractTest {
 
@@ -80,7 +78,7 @@ public final class LandscapeLayoutContractTest {
     @Test
     public void inboxFragmentSuppressesRailsInLandscape() throws Exception {
         String source = Files.readString(locate(
-                "src/main/java/com/nexachat/feature/inbox/InboxFragment.java").toPath());
+                "src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java").toPath());
         assertTrue(source.contains("&& !isLandscape()"));
         assertTrue(source.contains("&& !isLandscape();"));
         assertTrue(source.contains("ORIENTATION_LANDSCAPE"));

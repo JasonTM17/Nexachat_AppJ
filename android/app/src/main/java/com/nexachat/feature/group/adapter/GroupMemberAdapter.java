@@ -12,8 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.Chip;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.GroupMember;
-
+import com.nexachat.data.support.GroupMember;
 /**
  * Group detail member list with optional remove affordance.
  */

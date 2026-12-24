@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi request body to verify and finalize a presigned upload. */
 public final class FinalizeUploadRequest {
 

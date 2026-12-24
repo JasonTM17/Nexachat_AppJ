@@ -2,10 +2,10 @@ package com.nexachat.core.network.stomp;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import com.nexachat.core.network.AppForegroundState;
-import com.nexachat.core.network.NetworkMonitor;
-import com.nexachat.core.network.TokenRefreshOutcome;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.AppForegroundState;
+import com.nexachat.core.network.client.NetworkMonitor;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.PinUpdateDto;
 import com.nexachat.core.network.dto.ReactionUpdateDto;
@@ -47,7 +47,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /**
  * Owns the STOMP session lifecycle and maps inbound frames to typed events.
  *

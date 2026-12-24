@@ -1,7 +1,6 @@
 package com.nexachat.poll.dto;
 
 import java.util.List;
-
 /**
  * Poll change feed page ordered by {@code version} ascending. Echo
  * {@code nextSince} on the next request; {@code hasMore} means another page is

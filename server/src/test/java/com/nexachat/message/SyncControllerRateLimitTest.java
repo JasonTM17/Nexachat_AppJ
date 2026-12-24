@@ -1,12 +1,12 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
@@ -14,10 +14,8 @@ import com.nexachat.testutil.MutableTimeMeter;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -25,12 +23,19 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.controller.SyncController;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /** B3-T4: SyncController per-user rate limit and duplicate watermark deduplication. */
-class SyncControllerRateLimitTest {
+public class SyncControllerRateLimitTest {
 
     @Test
-    void enforcesThirtyPerMinuteRateLimitAndDeduplicatesWatermarks() {
+    public void enforcesThirtyPerMinuteRateLimitAndDeduplicatesWatermarks() {
         MessageRepository messageRepo = mock(MessageRepository.class);
         ConversationMemberRepository memberRepo = mock(ConversationMemberRepository.class);
         SyncProperties props = new SyncProperties();
@@ -81,7 +86,7 @@ class SyncControllerRateLimitTest {
                 .extracting("code").isEqualTo(ApiErrorCode.RATE_LIMITED);
     }
     @Test
-    void rejectsMoreThanFiftyDistinctConversationsInsteadOfClamping() {
+    public void rejectsMoreThanFiftyDistinctConversationsInsteadOfClamping() {
         SyncProperties props = new SyncProperties();
         props.setMaxWatermarks(50);
         props.setDeduplicateWatermarks(true);

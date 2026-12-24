@@ -1,13 +1,13 @@
 package com.nexachat.message;
 
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.ReactionEventId;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -18,14 +18,13 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 /**
  * B-M4 regression: the delta-sync reaction feed must not leak reaction events
  * of {@code peer_suppressed} messages to anyone but the sender — the blocked
@@ -34,12 +33,12 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class ReactionEventRepositoryIT {
+public class ReactionEventRepositoryIT {
 
     private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ReactionEventRepositoryIT.class);
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -69,7 +68,7 @@ class ReactionEventRepositoryIT {
     private final AtomicInteger phones = new AtomicInteger();
 
     @BeforeEach
-    void cleanFixtures() {
+    public void cleanFixtures() {
         // Conversations first (their members/messages/events cascade), then users.
         jdbc.update("DELETE FROM conversations WHERE id IN ("
                 + "SELECT DISTINCT m.conversation_id FROM conversation_members m "
@@ -84,7 +83,7 @@ class ReactionEventRepositoryIT {
     }
 
     @Test
-    void syncEventIdsExcludePeerSuppressedMessagesForNonSendersButNotForTheSender() {
+    public void syncEventIdsExcludePeerSuppressedMessagesForNonSendersButNotForTheSender() {
         User sender = user("Sender");
         User peer = user("Peer");
         User fixture = user("Passive fixture");

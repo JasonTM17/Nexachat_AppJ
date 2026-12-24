@@ -1,9 +1,9 @@
 package com.nexachat.recovery;
 
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -15,37 +15,34 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.time.Instant;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
-
 @Testcontainers
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
-class GoogleOnlyEmailRemovalIT {
+public class GoogleOnlyEmailRemovalIT {
     @Container
-    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
+    public static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
             .withImagePullPolicy(image -> false);
 
     @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
+    public static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
     }
 
-    @Autowired MockMvc mvc;
-    @Autowired UserRepository users;
-    @Autowired JwtService jwt;
-    @Autowired org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Autowired public MockMvc mvc;
+    @Autowired public UserRepository users;
+    @Autowired public JwtService jwt;
+    @Autowired public org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @Test
-    void googleOnlyAccountKeepsItsLastAnchorAndReturnsConflict() throws Exception {
+    public void googleOnlyAccountKeepsItsLastAnchorAndReturnsConflict() throws Exception {
         User user = users.saveAndFlush(User.createGoogleOnly("Google user", email(), Instant.now()));
         mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
                         .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
@@ -57,7 +54,7 @@ class GoogleOnlyEmailRemovalIT {
     }
 
     @Test
-    void emailOnlyPasswordAccountKeepsItsLastSignInAnchor() throws Exception {
+    public void emailOnlyPasswordAccountKeepsItsLastSignInAnchor() throws Exception {
         User user = User.create(null, "test-hash", "Email only user");
         user.changeEmail(email());
         user.verifyEmail(Instant.now());
@@ -73,7 +70,7 @@ class GoogleOnlyEmailRemovalIT {
     }
 
     @Test
-    void phoneAnchoredAccountsCanRemoveEmail() throws Exception {
+    public void phoneAnchoredAccountsCanRemoveEmail() throws Exception {
         User user = User.create(
                 ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class),
                 passwordEncoder.encode("secret-pass-1"),
@@ -92,7 +89,7 @@ class GoogleOnlyEmailRemovalIT {
     }
 
     @Test
-    void passwordlessAccountWithBothPhoneAndVerifiedEmailCanRemoveEmailOrPhoneWithEmptyBody() throws Exception {
+    public void passwordlessAccountWithBothPhoneAndVerifiedEmailCanRemoveEmailOrPhoneWithEmptyBody() throws Exception {
         String phone = ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class);
         User emailRemovalUser = User.createGoogleOnly("Google + Phone user", email(), Instant.now());
         emailRemovalUser.changePhone(phone);

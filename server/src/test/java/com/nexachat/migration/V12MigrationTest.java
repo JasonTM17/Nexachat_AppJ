@@ -3,15 +3,12 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import com.nexachat.testutil.PostgresTestDatabase;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Proves the V12 per-member mute/archive columns apply on an empty schema and on
  * a populated V11 schema, that existing membership rows keep their defaults

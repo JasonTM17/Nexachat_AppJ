@@ -1,13 +1,11 @@
 package com.nexachat.call.ui;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Source guard for the camera-less video-call fallback on both call paths. */
 public final class CallCameraFallbackContractTest {
 

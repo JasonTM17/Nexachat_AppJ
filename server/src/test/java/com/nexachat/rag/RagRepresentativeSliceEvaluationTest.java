@@ -1,17 +1,15 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.model.SummaryLanguage;
 import org.junit.jupiter.api.Test;
-
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
-
-class RagRepresentativeSliceEvaluationTest {
+import com.nexachat.rag.model.AskMode;
+public class RagRepresentativeSliceEvaluationTest {
 
     @Test
-    void developmentSliceMeetsRetrievalAndAbstentionTargets() throws Exception {
+    public void developmentSliceMeetsRetrievalAndAbstentionTargets() throws Exception {
         var report = RagRepresentativeEvaluation.run(RagRepresentativeCorpus.load("dev"));
         report.print();
 
@@ -30,7 +28,7 @@ class RagRepresentativeSliceEvaluationTest {
     }
 
     @Test
-    void recordsNamedProviderRoutingAndWhyAnAdmittedSourceCouldNotBeQuoted() {
+    public void recordsNamedProviderRoutingAndWhyAnAdmittedSourceCouldNotBeQuoted() {
         var fact = new RagRepresentativeCorpus.Message("fact", "Nell",
                 "The inspection desk is near reception and "
                         + "below the fresh floor sign ".repeat(40) + "is staffed.", false, false);

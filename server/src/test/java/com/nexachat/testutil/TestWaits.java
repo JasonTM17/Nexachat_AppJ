@@ -1,10 +1,8 @@
 package com.nexachat.testutil;
 
 import org.awaitility.Awaitility;
-
 import java.time.Duration;
 import java.util.function.BooleanSupplier;
-
 /**
  * Bounded polling for asynchronous test conditions.
  *

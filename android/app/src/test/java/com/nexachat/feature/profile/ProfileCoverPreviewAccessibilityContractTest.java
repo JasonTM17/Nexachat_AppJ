@@ -1,12 +1,10 @@
 package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * The cover preview is created in code inside an AlertDialog whose message
  * already describes the photo. It must not show up as an unnamed image: the
@@ -18,7 +16,7 @@ public final class ProfileCoverPreviewAccessibilityContractTest {
 
     @Test
     public void coverPreviewIsDecorativeAndMirrorsTheDialogDescription() throws Exception {
-        String source = read("com/nexachat/feature/profile/ProfileCoverEditor.java");
+        String source = read("com/nexachat/feature/profile/model/ProfileCoverEditor.java");
         int created = source.indexOf(
                 "ProfileCoverView preview = new ProfileCoverView(context, null);");
         assertTrue("cover preview creation must stay in selected()", created >= 0);

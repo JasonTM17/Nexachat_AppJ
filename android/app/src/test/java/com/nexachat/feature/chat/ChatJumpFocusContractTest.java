@@ -2,18 +2,16 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Guards Java focus wiring. The device journey independently checks the visible destination. */
 public final class ChatJumpFocusContractTest {
     @Test
     public void citationJumpKeepsRoomAboveTheFirstLineOnCompactScreens() throws IOException {
-        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        String timeline = read("src/main/java/com/nexachat/feature/chat/model/ChatTimeline.java");
         String scroll = timeline.substring(timeline.indexOf("private void scrollToPendingCitation"),
                 timeline.indexOf("private int citationPosition"));
         assertTrue(scroll.contains("list.getHeight() - list.getPaddingTop() - list.getPaddingBottom()"));
@@ -23,8 +21,8 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void chatResolvesTheCurrentSourceRowAfterScrollingAndBeforeFocusing() throws IOException {
-        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
-        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String timeline = read("src/main/java/com/nexachat/feature/chat/model/ChatTimeline.java");
+        String chat = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("viewModel.getCitationJumps().observe(getViewLifecycleOwner()"));
         assertTrue(chat.contains("timeline.renderCitationJump(jump);"));
         assertTrue(chat.contains("timeline.detach();"));
@@ -40,7 +38,7 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void citationFocusResumesAfterSheetWindowClosesBeforeTheDeadline() throws IOException {
-        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        String timeline = read("src/main/java/com/nexachat/feature/chat/model/ChatTimeline.java");
         assertTrue(timeline.contains("focusAttachedCitation(binding.messageList, pendingCitationFocus)"));
         String clear = timeline.substring(timeline.indexOf("private void clearPendingCitationFocus"),
                 timeline.indexOf("private void cancelPendingCitationFocus"));
@@ -53,7 +51,7 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void sourceIsDispatchedAfterSheetDismissal() throws IOException {
-        String sheet = read("src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/ask/ui/AskBottomSheetFragment.java");
         String click = sheet.substring(sheet.indexOf("private void handleCitationClick"),
                 sheet.indexOf("private void dismissSheet"));
         int verify = click.indexOf("viewModel.openCitation(turn, target, verified ->");
@@ -73,7 +71,7 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void pagedMessageJumpResolvesOnCommitWithBoundedTimeoutFeedback() throws IOException {
-        String timeline = read("src/main/java/com/nexachat/feature/chat/ChatTimeline.java");
+        String timeline = read("src/main/java/com/nexachat/feature/chat/model/ChatTimeline.java");
         int start = timeline.indexOf("private void jumpToLoadedMessage(String messageId)");
         int end = timeline.indexOf("void renderCitationJump");
         assertTrue(start >= 0 && end > start);
@@ -99,7 +97,7 @@ public final class ChatJumpFocusContractTest {
                         && timeline.substring(commit, commitEnd).contains("resolvePendingJump();"));
         assertTrue("detach must cancel the pending jump timeout",
                 timeline.substring(timeline.indexOf("void detach()"),
-                        timeline.indexOf("@Nullable ChatViewModel.CitationJumpResult pendingCitation()"))
+                        timeline.indexOf("pendingCitation()"))
                         .contains("cancelPendingJump();"));
     }
 
@@ -115,7 +113,7 @@ public final class ChatJumpFocusContractTest {
 
     @Test
     public void normalDismissalTracksTheOpenerAndWaitsForWindowFocus() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(fragment.contains("showAsk(v.getId())"));
         assertTrue(fragment.contains("showAsk(R.id.moreButton)"));
         assertTrue(fragment.contains("putInt(ARG_ASK_OPENER_ID, openerId)"));

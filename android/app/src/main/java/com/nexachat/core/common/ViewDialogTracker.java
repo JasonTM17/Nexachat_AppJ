@@ -7,7 +7,6 @@ import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-
 /**
  * Tracks active {@link AlertDialog} instances bound to a Fragment view or binder so
  * {@code onDestroyView()} dismisses every open dialog cleanly without window leaks or

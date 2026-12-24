@@ -15,7 +15,6 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-
 /**
  * Removes location and other metadata boxes from ISO BMFF video containers (MP4/QuickTime)
  * without re-encoding and without moving any byte of the remaining file structure.

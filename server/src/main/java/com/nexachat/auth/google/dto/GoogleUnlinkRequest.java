@@ -2,7 +2,6 @@ package com.nexachat.auth.google.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 /**
  * Unlinks the Google account after a password re-authentication.
  *

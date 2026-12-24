@@ -1,13 +1,12 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.feed.FeedService;
+import com.nexachat.feed.service.FeedService;
 import com.nexachat.feed.dto.CreateCommentRequest;
 import com.nexachat.feed.dto.CreatePostRequest;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -17,7 +16,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -25,7 +23,6 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * ADMIN-only user activity history: unified timeline across public feed,
  * message metadata (including encrypted rows without body), friend requests,
@@ -33,7 +30,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * pagination/filtering, audit rows, no-store caching and per-actor rate limit.
  * Also covers the comment reaction emoji whitelist removal on the real path.
  */
-class AdminUserActivityIT extends SecurityITBase {
+public class AdminUserActivityIT extends SecurityITBase {
 
     private static final String SCAM = "Chuyển khoản gấp để nhận thưởng";
 
@@ -45,7 +42,7 @@ class AdminUserActivityIT extends SecurityITBase {
     }
 
     @Test
-    void activityEndpointEnforcesAdminRoleAuditPaginationAndShapes() throws Exception {
+    public void activityEndpointEnforcesAdminRoleAuditPaginationAndShapes() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered moderator = register(ItPhoneRanges.nextPhone(getClass()));
         jdbcTemplate.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", moderator.userId());
@@ -378,7 +375,7 @@ class AdminUserActivityIT extends SecurityITBase {
     }
 
     @Test
-    void deletedTargetUserIsReadableAndMissingUserIsNotFound() throws Exception {
+    public void deletedTargetUserIsReadableAndMissingUserIsNotFound() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.nextPhone(getClass()));
         jdbcTemplate.update("UPDATE users SET deleted_at = now() WHERE id = ?", target.userId());
@@ -394,7 +391,7 @@ class AdminUserActivityIT extends SecurityITBase {
     }
 
     @Test
-    void rateLimitCapsReadsAt30PerMinuteAndOnlySuccessfulReadsAudit() throws Exception {
+    public void rateLimitCapsReadsAt30PerMinuteAndOnlySuccessfulReadsAudit() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.nextPhone(getClass()));
         String path = activityPath(target.userId()) + "?purpose=SECURITY&size=1";
@@ -408,7 +405,7 @@ class AdminUserActivityIT extends SecurityITBase {
     }
 
     @Test
-    void commentReactionAcceptsNormalizedExtraEmojiAndRejectsInvalidInput() throws Exception {
+    public void commentReactionAcceptsNormalizedExtraEmojiAndRejectsInvalidInput() throws Exception {
         Registered author = register(ItPhoneRanges.nextPhone(getClass()));
         FeedService.Result post = feedService.create(author.userId(),
                 new CreatePostRequest("reaction host", null, UUID.randomUUID()));

@@ -1,7 +1,6 @@
 package com.nexachat.scheduled;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,7 +17,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -32,11 +30,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.scheduled.repository.ScheduledMessageRepository;
+import com.nexachat.scheduled.scheduler.ScheduledMessageScheduler;
 /**
  * Durable-dispatcher coverage: send+mark, replay sends, membership/suspension
  * outcomes at dispatch time, the retry backoff, the 24h dead-letter, lease
@@ -50,13 +48,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ScheduledMessageDispatchIT {
+public class ScheduledMessageDispatchIT {
 
     private static final String PHONE_PREFIX =
             ItPhoneRanges.prefixFor(ScheduledMessageDispatchIT.class);
 
     @DynamicPropertySource
-    static void scheduledProperties(DynamicPropertyRegistry registry) {
+    public static void scheduledProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -90,7 +88,7 @@ class ScheduledMessageDispatchIT {
     private TestUser carol;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ScheduledMessageDispatchIT.class);
         String tag = "SMD" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -99,7 +97,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @BeforeEach
-    void clearScheduled() {
+    public void clearScheduled() {
         jdbcTemplate.update(
                 "DELETE FROM scheduled_messages WHERE sender_id IN"
                         + " (SELECT id FROM users WHERE phone LIKE ?)",
@@ -113,7 +111,7 @@ class ScheduledMessageDispatchIT {
     // --------------------------------------------------------------- success
 
     @Test
-    void aDueRowIsSentThroughTheNormalPathAndMarkedSent() throws Exception {
+    public void aDueRowIsSentThroughTheNormalPathAndMarkedSent() throws Exception {
         UUID conversationId = createGroup(alice, "Dispatch", bob);
         UUID clientMessageId = UUID.randomUUID();
         UUID scheduledId = createScheduled(bob, conversationId, "hop 9h",
@@ -145,7 +143,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void aReplayedSendStillMarksTheRowSent() throws Exception {
+    public void aReplayedSendStillMarksTheRowSent() throws Exception {
         UUID conversationId = createGroup(alice, "Replay send", bob);
         UUID clientMessageId = UUID.randomUUID();
 
@@ -170,7 +168,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void aRowNotYetDueIsNotClaimedEarly() throws Exception {
+    public void aRowNotYetDueIsNotClaimedEarly() throws Exception {
         UUID conversationId = createGroup(alice, "Future", bob);
         createScheduled(bob, conversationId, "later",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -182,7 +180,7 @@ class ScheduledMessageDispatchIT {
     // ------------------------------------------------------- business failures
 
     @Test
-    void aSenderWhoLeftTheConversationFailsWithNotMember() throws Exception {
+    public void aSenderWhoLeftTheConversationFailsWithNotMember() throws Exception {
         UUID conversationId = createGroup(alice, "Left", bob);
         UUID scheduledId = createScheduled(bob, conversationId, "left early",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -209,7 +207,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void aDeletedSenderFailsWithAccountDeleted() throws Exception {
+    public void aDeletedSenderFailsWithAccountDeleted() throws Exception {
         UUID conversationId = createGroup(alice, "Tombstone", bob);
         UUID scheduledId = createScheduled(bob, conversationId, "ghost",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -232,7 +230,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void aSuspendedSenderReleasesTheClaimAndRetriesAfterUnsuspend() throws Exception {
+    public void aSuspendedSenderReleasesTheClaimAndRetriesAfterUnsuspend() throws Exception {
         UUID conversationId = createGroup(alice, "Suspended", bob);
         UUID scheduledId = createScheduled(bob, conversationId, "after unsuspend",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -273,7 +271,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void aRowPastTheDeadLetterHorizonIsFailedNotSent() throws Exception {
+    public void aRowPastTheDeadLetterHorizonIsFailedNotSent() throws Exception {
         UUID conversationId = createGroup(alice, "Dead letter", bob);
         UUID scheduledId = createScheduled(bob, conversationId, "a day late",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -293,7 +291,7 @@ class ScheduledMessageDispatchIT {
     // ----------------------------------------------------------- claim protocol
 
     @Test
-    void aLeasedRowIsRecoveredOnlyAfterTheLeaseExpires() throws Exception {
+    public void aLeasedRowIsRecoveredOnlyAfterTheLeaseExpires() throws Exception {
         UUID conversationId = createGroup(alice, "Lease", bob);
         UUID scheduledId = createScheduled(bob, conversationId, "lease test",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -322,7 +320,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void twoSchedulersDoNotDoubleSend() throws Exception {
+    public void twoSchedulersDoNotDoubleSend() throws Exception {
         UUID conversationId = createGroup(alice, "Race", bob);
         UUID first = createScheduled(bob, conversationId, "race one",
                 Instant.now().plus(2, ChronoUnit.HOURS), UUID.randomUUID());
@@ -359,7 +357,7 @@ class ScheduledMessageDispatchIT {
     }
 
     @Test
-    void wakeTimeCoversDueRetryAndLeaseExpiry() {
+    public void wakeTimeCoversDueRetryAndLeaseExpiry() {
         UUID conversationId = randomConversationSeed();
         Instant dbNow = databaseNow();
         UUID id = seedRow(conversationId, bob.id(), dbNow.plus(10, ChronoUnit.MINUTES));

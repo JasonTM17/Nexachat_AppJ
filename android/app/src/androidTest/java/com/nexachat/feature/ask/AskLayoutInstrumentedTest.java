@@ -1,7 +1,6 @@
 package com.nexachat.feature.ask;
 
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.util.DisplayMetrics;
@@ -19,7 +18,7 @@ import java.util.Locale;
 import java.util.concurrent.FutureTask;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.ask.model.AskSuggestions;
 @RunWith(AndroidJUnit4.class)
 public final class AskLayoutInstrumentedTest {
     private static View measure(int layout, int visible, int width, int height, String language)

@@ -7,10 +7,8 @@ import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import javax.xml.parsers.DocumentBuilderFactory;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-
 public final class ActiveNowPeerLayoutContractTest {
 
     private static final String ANDROID_NS = "http://schemas.android.com/apk/res/android";

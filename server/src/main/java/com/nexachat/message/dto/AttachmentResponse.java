@@ -1,9 +1,7 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.util.UUID;
-
 /**
  * One attachment as the client renders it: a URL to stream plus display
  * metadata. {@code url} resolves via {@code StorageService.resolveUrl} so the

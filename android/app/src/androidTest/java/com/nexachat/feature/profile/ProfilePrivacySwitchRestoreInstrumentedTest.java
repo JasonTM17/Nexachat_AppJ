@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
@@ -21,11 +20,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.data.SettingsRepository;
-import com.nexachat.summary.AiConsentApi;
-import com.nexachat.summary.AiConsentRepository;
-import com.nexachat.summary.AiSummaryConsentRequest;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.data.repository.SettingsRepository;
+import com.nexachat.summary.api.AiConsentApi;
+import com.nexachat.summary.repository.AiConsentRepository;
+import com.nexachat.summary.dto.AiSummaryConsentRequest;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
@@ -48,7 +47,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.feature.profile.ui.ProfileFragment;
 /**
  * The privacy switches render repository state, so a view-state restore must never
  * replay their listeners: same-value writes are deduplicated before the network, which

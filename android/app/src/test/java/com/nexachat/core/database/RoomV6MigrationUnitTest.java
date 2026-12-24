@@ -3,7 +3,6 @@ package com.nexachat.core.database;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -12,7 +11,6 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
-
 /** DDL contract for the v5 → v6 schema step (member role column on conversations). */
 public final class RoomV6MigrationUnitTest {
 

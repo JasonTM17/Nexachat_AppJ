@@ -1,7 +1,6 @@
 package com.nexachat.feed;
 
-import com.nexachat.attachment.StorageService;
-
+import com.nexachat.attachment.service.StorageService;
 import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -10,13 +9,14 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-
+import com.nexachat.feed.service.FeedImageService;
+import com.nexachat.feed.support.FeedStore;
 /** Synthetic image bytes for feed variant tests (no production data). */
-final class FeedImageVariantFixtures {
+public final class FeedImageVariantFixtures {
 
     private FeedImageVariantFixtures() {}
 
-    static byte[] jpeg(int width, int height) throws IOException {
+    public static byte[] jpeg(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -30,7 +30,7 @@ final class FeedImageVariantFixtures {
     }
 
     /** Half transparent left, opaque red right, on a 4:3 canvas. */
-    static byte[] pngWithTransparency(int width, int height) throws IOException {
+    public static byte[] pngWithTransparency(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         Graphics2D graphics = image.createGraphics();
         try {
@@ -44,7 +44,7 @@ final class FeedImageVariantFixtures {
         return write(image, "png");
     }
 
-    static BufferedImage decode(byte[] bytes) throws IOException {
+    public static BufferedImage decode(byte[] bytes) throws IOException {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
         if (image == null) {
             throw new IOException("Unreadable test image");
@@ -53,7 +53,7 @@ final class FeedImageVariantFixtures {
     }
 
     /** Valid SOF0 header claiming 16384x16384 pixels without pixel data. */
-    static byte[] oversizedJpegHeader() {
+    public static byte[] oversizedJpegHeader() {
         byte[] prefix = new byte[] {
                 (byte) 0xff, (byte) 0xd8,
                 (byte) 0xff, (byte) 0xc0,
@@ -70,11 +70,11 @@ final class FeedImageVariantFixtures {
         return prefix;
     }
 
-    static byte[] bytes(String text) {
+    public static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.US_ASCII);
     }
 
-    static FeedImageService.ImageContent content(FeedStore.ImageRow row, byte[] bytes) {
+    public static FeedImageService.ImageContent content(FeedStore.ImageRow row, byte[] bytes) {
         return new FeedImageService.ImageContent(row,
                 new StorageService.StreamHandle(new ByteArrayInputStream(bytes), bytes.length));
     }

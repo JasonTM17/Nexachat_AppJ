@@ -1,7 +1,6 @@
 package com.nexachat.scheduled;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -19,7 +18,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -28,14 +26,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * REST coverage for the author-scoped scheduled-message endpoints.
  *
@@ -48,12 +44,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ScheduledMessageFlowIT {
+public class ScheduledMessageFlowIT {
 
     private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ScheduledMessageFlowIT.class);
 
     @DynamicPropertySource
-    static void scheduledProperties(DynamicPropertyRegistry registry) {
+    public static void scheduledProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -83,7 +79,7 @@ class ScheduledMessageFlowIT {
     private TestUser dave;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ScheduledMessageFlowIT.class);
         String tag = "SMF" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -93,7 +89,7 @@ class ScheduledMessageFlowIT {
     }
 
     @BeforeEach
-    void clearScheduled() {
+    public void clearScheduled() {
         jdbcTemplate.update(
                 "DELETE FROM scheduled_messages WHERE sender_id IN"
                         + " (SELECT id FROM users WHERE phone LIKE ?)",
@@ -103,7 +99,7 @@ class ScheduledMessageFlowIT {
     // -------------------------------------------------------------- create
 
     @Test
-    void createReturns201AndEchoesTheClampedSendAt() throws Exception {
+    public void createReturns201AndEchoesTheClampedSendAt() throws Exception {
         UUID conversationId = createGroup(alice, "Clamp", bob);
 
         JsonNode soon = createScheduled(bob, conversationId, "too soon",
@@ -138,7 +134,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void replayingAPendingKeyReturns200WithTheStoredRow() throws Exception {
+    public void replayingAPendingKeyReturns200WithTheStoredRow() throws Exception {
         UUID conversationId = createGroup(alice, "Replay", bob);
         UUID key = UUID.randomUUID();
         Instant sendAt = Instant.now().plus(2, ChronoUnit.HOURS);
@@ -158,7 +154,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void replayingATerminalKeyIsRejectedWithTheStatus() throws Exception {
+    public void replayingATerminalKeyIsRejectedWithTheStatus() throws Exception {
         UUID conversationId = createGroup(alice, "Terminal replay", bob);
         UUID key = UUID.randomUUID();
         UUID id = createScheduled(bob, conversationId, "doomed",
@@ -175,7 +171,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void reusingAKeyAcrossConversationsIsAValidationError() throws Exception {
+    public void reusingAKeyAcrossConversationsIsAValidationError() throws Exception {
         UUID first = createGroup(alice, "First room", bob);
         UUID second = createGroup(alice, "Second room", bob);
         UUID key = UUID.randomUUID();
@@ -190,7 +186,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void theFiftyPendingCeilingIsPerSenderPerConversation() throws Exception {
+    public void theFiftyPendingCeilingIsPerSenderPerConversation() throws Exception {
         UUID conversationId = createGroup(alice, "Ceiling", bob, carol);
         seedPending(conversationId, bob, 50);
         // carol's rows do not count against bob.
@@ -220,7 +216,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void schedulingIntoAnE2eeConversationIsRejectedLikeASend() throws Exception {
+    public void schedulingIntoAnE2eeConversationIsRejectedLikeASend() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         jdbcTemplate.update(
                 "UPDATE conversations SET e2ee_enabled = true WHERE id = ?", conversationId);
@@ -234,7 +230,7 @@ class ScheduledMessageFlowIT {
     // ------------------------------------------------------------------ list
 
     @Test
-    void listShowsOnlyTheCallersRowsOrderedBySendAt() throws Exception {
+    public void listShowsOnlyTheCallersRowsOrderedBySendAt() throws Exception {
         UUID conversationId = createGroup(alice, "Private board", bob, carol);
         Instant later = Instant.now().plus(3, ChronoUnit.HOURS);
         Instant sooner = Instant.now().plus(1, ChronoUnit.HOURS);
@@ -267,7 +263,7 @@ class ScheduledMessageFlowIT {
     // ---------------------------------------------------------------- cancel
 
     @Test
-    void cancelRemovesTheRowFromTheLiveList() throws Exception {
+    public void cancelRemovesTheRowFromTheLiveList() throws Exception {
         UUID conversationId = createGroup(alice, "Cancel", bob);
         UUID id = createScheduled(bob, conversationId, "cancel me",
                         Instant.now().plus(2, ChronoUnit.HOURS))
@@ -291,7 +287,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void editUpdatesBodyAndSendAtAndEchoesTheRow() throws Exception {
+    public void editUpdatesBodyAndSendAtAndEchoesTheRow() throws Exception {
         UUID conversationId = createGroup(alice, "Edit", bob);
         UUID id = createScheduled(bob, conversationId, "before",
                         Instant.now().plus(2, ChronoUnit.HOURS))
@@ -314,7 +310,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void editHonorsTheClaimGuardAndOwnership() throws Exception {
+    public void editHonorsTheClaimGuardAndOwnership() throws Exception {
         UUID conversationId = createGroup(alice, "Edit guard", bob);
         UUID id = createScheduled(bob, conversationId, "claimed",
                         Instant.now().plus(2, ChronoUnit.HOURS))
@@ -359,7 +355,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void aClaimedRowIsNotCancelableUntilTheLeaseExpires() throws Exception {
+    public void aClaimedRowIsNotCancelableUntilTheLeaseExpires() throws Exception {
         UUID conversationId = createGroup(alice, "Dispatching", bob);
         UUID id = createScheduled(bob, conversationId, "claimed",
                         Instant.now().plus(2, ChronoUnit.HOURS))
@@ -386,7 +382,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void cancelIsAuthorScopedAndConversationScoped() throws Exception {
+    public void cancelIsAuthorScopedAndConversationScoped() throws Exception {
         UUID conversationId = createGroup(alice, "Owned", bob);
         UUID otherConversation = createGroup(alice, "Other", bob);
         UUID id = createScheduled(bob, conversationId, "bob's",
@@ -417,7 +413,7 @@ class ScheduledMessageFlowIT {
     // ------------------------------------------------------------ validation
 
     @Test
-    void validationRejectsBadInput() throws Exception {
+    public void validationRejectsBadInput() throws Exception {
         UUID conversationId = createGroup(alice, "Validate", bob);
         Instant sendAt = Instant.now().plus(2, ChronoUnit.HOURS);
 
@@ -450,7 +446,7 @@ class ScheduledMessageFlowIT {
     }
 
     @Test
-    void nonMemberCannotSchedule() throws Exception {
+    public void nonMemberCannotSchedule() throws Exception {
         UUID conversationId = createGroup(alice, "Closed", bob);
         createScheduled(dave, conversationId, "intruder",
                         Instant.now().plus(2, ChronoUnit.HOURS))
@@ -464,7 +460,7 @@ class ScheduledMessageFlowIT {
     // -------------------------------------------------------- account delete
 
     @Test
-    void deletingTheAccountCancelsItsPendingRows() throws Exception {
+    public void deletingTheAccountCancelsItsPendingRows() throws Exception {
         // A dedicated account: deletion tombstones the user, so it must not be
         // one of the shared fixtures or every later group build would 404.
         TestUser ghost = registerUser("SMF Ghost " + System.nanoTime());

@@ -2,11 +2,9 @@ package com.nexachat.feature.contacts;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 public final class ListRowLargeTypeSourceTest {
 
     @Test

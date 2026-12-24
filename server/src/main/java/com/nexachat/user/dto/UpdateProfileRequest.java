@@ -1,7 +1,6 @@
 package com.nexachat.user.dto;
 
 import jakarta.validation.constraints.Size;
-
 /**
  * PATCH /users/me body. {@code displayName} and {@code bio} are optional:
  * absent/null means "no change"; a present-but-blank {@code displayName} is

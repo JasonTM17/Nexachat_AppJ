@@ -1,7 +1,6 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.auth.google.GoogleTestKeys;
 import com.nexachat.auth.google.JwksServer;
@@ -18,7 +17,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -34,13 +32,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.service.JwtService;
 /**
  * Google sign-in, link and unlink against a real PostgreSQL and a loopback
  * JWKS endpoint serving locally generated keys. No request ever reaches Google.
@@ -50,13 +47,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * audience and expiry.
  */
 @Import(GoogleSignInIT.DeletionPauseConfiguration.class)
-class GoogleSignInIT extends SecurityITBase {
+public class GoogleSignInIT extends SecurityITBase {
 
     private static final String PHONE = ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556001");
     private static final JwksServer JWKS = JwksServer.start(List.of(GoogleTestKeys.keyA()));
 
     @DynamicPropertySource
-    static void googleProperties(DynamicPropertyRegistry registry) {
+    public static void googleProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.google.signin.enabled", () -> "true");
         registry.add("nexachat.google.signin.web-client-id", () -> GoogleTestKeys.AUDIENCE);
         registry.add("nexachat.google.signin.android-client-ids", () -> GoogleTestKeys.ANDROID_CLIENT_ID);
@@ -64,7 +61,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @AfterAll
-    static void stopJwks() {
+    public static void stopJwks() {
         JWKS.close();
     }
 
@@ -75,14 +72,14 @@ class GoogleSignInIT extends SecurityITBase {
     private TestAccountDeletionPause deletionPause;
 
     @BeforeEach
-    void cleanNonces() {
+    public void cleanNonces() {
         deletionPause.reset();
         jdbcTemplate.update("DELETE FROM google_signin_nonces");
         jdbcTemplate.update("DELETE FROM user_identities");
     }
 
     @Test
-    void nonceIsIssuedHashedAndSingleUse() throws Exception {
+    public void nonceIsIssuedHashedAndSingleUse() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
 
@@ -91,9 +88,9 @@ class GoogleSignInIT extends SecurityITBase {
         String storedAccessTokenIdHash = jdbcTemplate.queryForObject(
                 "SELECT access_token_id_hash FROM google_signin_nonces", String.class);
         assertThat(stored).hasSize(64).isNotEqualTo(nonce);
-        assertThat(stored).isEqualTo(com.nexachat.auth.google.GoogleNonceService.sha256Hex(nonce));
+        assertThat(stored).isEqualTo(com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(nonce));
         assertThat(storedAccessTokenIdHash).hasSize(64).isNotEqualTo(user.accessToken())
-                .isEqualTo(com.nexachat.auth.google.GoogleNonceService.sha256Hex(
+                .isEqualTo(com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(
                         jwtService.parseAccessTokenClaims(user.accessToken()).tokenId()));
 
         String token = GoogleTestKeys.token(nonce);
@@ -109,7 +106,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void signInIssuesTokensThatRotate() throws Exception {
+    public void signInIssuesTokensThatRotate() throws Exception {
         Registered user = register(PHONE);
         String linkNonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(linkNonce), linkNonce).andExpect(status().isNoContent());
@@ -137,7 +134,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkedAccountCanSignInAgainAfterItsRefreshTokenExpires() throws Exception {
+    public void linkedAccountCanSignInAgainAfterItsRefreshTokenExpires() throws Exception {
         Registered user = register(PHONE);
         String linkNonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(linkNonce), linkNonce).andExpect(status().isNoContent());
@@ -152,7 +149,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void unlinkedAccountIs404WithoutRevealingAccounts() throws Exception {
+    public void unlinkedAccountIs404WithoutRevealingAccounts() throws Exception {
         String nonce = issueNonce();
         String token = GoogleTestKeys.token(nonce);
         postJson("/api/v1/auth/google", Map.of("idToken", token, "nonce", nonce))
@@ -161,7 +158,7 @@ class GoogleSignInIT extends SecurityITBase {
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT consumed_at IS NOT NULL FROM google_signin_nonces WHERE nonce_hash = ?",
-                Boolean.class, com.nexachat.auth.google.GoogleNonceService.sha256Hex(nonce)))
+                Boolean.class, com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(nonce)))
                 .isTrue();
         postJson("/api/v1/auth/google", Map.of("idToken", token, "nonce", nonce))
                 .andExpect(status().isUnauthorized())
@@ -169,7 +166,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void publicSignInNonceCannotBeReusedToLinkUnderAnotherAccount() throws Exception {
+    public void publicSignInNonceCannotBeReusedToLinkUnderAnotherAccount() throws Exception {
         Registered first = register(PHONE);
         Registered second = register(ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556012"));
         String nonce = issueNonce();
@@ -184,7 +181,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkNonceCannotBeUsedUnderAnotherAuthenticatedAccount() throws Exception {
+    public void linkNonceCannotBeUsedUnderAnotherAuthenticatedAccount() throws Exception {
         Registered nonceOwner = register(PHONE);
         Registered other = register(ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556013"));
         String nonce = issueLinkNonce(nonceOwner);
@@ -199,7 +196,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkNonceCannotBeUsedByAnotherSessionOfTheSameAccount() throws Exception {
+    public void linkNonceCannotBeUsedByAnotherSessionOfTheSameAccount() throws Exception {
         Registered requestingSession = register(PHONE);
         Registered otherSession = login(PHONE);
         assertThat(otherSession.accessToken()).isNotEqualTo(requestingSession.accessToken());
@@ -215,7 +212,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkNonceRequiresAnAccessTokenIdentifier() throws Exception {
+    public void linkNonceRequiresAnAccessTokenIdentifier() throws Exception {
         Registered user = register(PHONE);
         String legacyAccessToken = TestAccessTokens.accessTokenIssuedAt(
                 jwtProperties, user.userId(), Instant.now());
@@ -226,13 +223,13 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void expiredLinkNonceCannotBeConsumed() throws Exception {
+    public void expiredLinkNonceCannotBeConsumed() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         jdbcTemplate.update("UPDATE google_signin_nonces"
                         + " SET expires_at = created_at + INTERVAL '1 microsecond'"
                         + " WHERE nonce_hash = ?",
-                com.nexachat.auth.google.GoogleNonceService.sha256Hex(nonce));
+                com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(nonce));
 
         link(user, GoogleTestKeys.token(nonce), nonce)
                 .andExpect(status().isUnauthorized())
@@ -240,13 +237,13 @@ class GoogleSignInIT extends SecurityITBase {
 
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT consumed_at IS NULL FROM google_signin_nonces WHERE nonce_hash = ?",
-                Boolean.class, com.nexachat.auth.google.GoogleNonceService.sha256Hex(nonce))).isTrue();
+                Boolean.class, com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(nonce))).isTrue();
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM user_identities", Integer.class)).isZero();
     }
 
     @Test
-    void linkRequiresTheCurrentPassword() throws Exception {
+    public void linkRequiresTheCurrentPassword() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         String token = GoogleTestKeys.token(nonce);
@@ -263,7 +260,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkingIsIdempotentForTheSameAccount() throws Exception {
+    public void linkingIsIdempotentForTheSameAccount() throws Exception {
         Registered user = register(PHONE);
         String first = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(first), first).andExpect(status().isNoContent());
@@ -277,7 +274,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void oneGoogleAccountCannotBeLinkedToTwoUsers() throws Exception {
+    public void oneGoogleAccountCannotBeLinkedToTwoUsers() throws Exception {
         Registered first = register(PHONE);
         Registered second = register(ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556002"));
         String nonce = issueLinkNonce(first);
@@ -290,7 +287,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentLinksCannotAssignOneGoogleAccountToTwoUsers() throws Exception {
+    public void concurrentLinksCannotAssignOneGoogleAccountToTwoUsers() throws Exception {
         Registered first = register(PHONE);
         Registered second = register(ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556002"));
         String firstNonce = issueLinkNonce(first);
@@ -332,7 +329,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkingASecondGoogleAccountToTheSameUserIsRefused() throws Exception {
+    public void linkingASecondGoogleAccountToTheSameUserIsRefused() throws Exception {
         Registered user = register(PHONE);
         String first = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(first), first).andExpect(status().isNoContent());
@@ -347,7 +344,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void unlinkNeedsThePasswordAndStopsGoogleSignIn() throws Exception {
+    public void unlinkNeedsThePasswordAndStopsGoogleSignIn() throws Exception {
         Registered user = register(PHONE);
         String linkNonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(linkNonce), linkNonce).andExpect(status().isNoContent());
@@ -378,7 +375,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkedIdentitiesAreListedForTheOwnerOnly() throws Exception {
+    public void linkedIdentitiesAreListedForTheOwnerOnly() throws Exception {
         Registered owner = register(PHONE);
         Registered other = register(ItPhoneRanges.phoneFor(GoogleSignInIT.class, "+84905556003"));
         String nonce = issueLinkNonce(owner);
@@ -397,7 +394,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void identityRowsAreRemovedWithTheirUser() throws Exception {
+    public void identityRowsAreRemovedWithTheirUser() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(nonce), nonce).andExpect(status().isNoContent());
@@ -410,7 +407,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void accountDeletionRemovesGoogleDataAndDeletedIdentityCannotSignIn() throws Exception {
+    public void accountDeletionRemovesGoogleDataAndDeletedIdentityCannotSignIn() throws Exception {
         Registered user = register(PHONE);
         String linkNonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(linkNonce), linkNonce).andExpect(status().isNoContent());
@@ -419,7 +416,7 @@ class GoogleSignInIT extends SecurityITBase {
                 SELECT COUNT(*) FROM google_signin_nonces
                 WHERE user_id = ? AND nonce_hash = ?
                 """, Integer.class, user.userId(),
-                com.nexachat.auth.google.GoogleNonceService.sha256Hex(unusedLinkNonce))).isEqualTo(1);
+                com.nexachat.auth.google.service.GoogleNonceService.sha256Hex(unusedLinkNonce))).isEqualTo(1);
         int refreshRowsBeforeDeletion = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM refresh_tokens WHERE user_id = ?", Integer.class, user.userId());
 
@@ -458,7 +455,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void linkNonceRequestWaitingBehindDeletionCannotLeaveOwnedNonce() throws Exception {
+    public void linkNonceRequestWaitingBehindDeletionCannotLeaveOwnedNonce() throws Exception {
         Registered user = register(PHONE);
         CountDownLatch deletionAtTombstone = new CountDownLatch(1);
         CountDownLatch resumeDeletion = new CountDownLatch(1);
@@ -543,18 +540,18 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @TestConfiguration
-    static class DeletionPauseConfiguration {
+    public static class DeletionPauseConfiguration {
         @Bean
         @Primary
-        TestAccountDeletionPause testAccountDeletionPause() {
+        public TestAccountDeletionPause testAccountDeletionPause() {
             return new TestAccountDeletionPause();
         }
     }
 
-    static final class TestAccountDeletionPause implements com.nexachat.user.AccountDeletionCoordination {
-        volatile Runnable beforeTombstone = () -> {};
+    static final class TestAccountDeletionPause implements com.nexachat.user.service.AccountDeletionCoordination {
+        public volatile Runnable beforeTombstone = () -> {};
 
-        void reset() {
+        public void reset() {
             beforeTombstone = () -> {};
         }
 
@@ -565,7 +562,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void unlinkIsRefusedWhenTheAccountHasNoPassword() throws Exception {
+    public void unlinkIsRefusedWhenTheAccountHasNoPassword() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(nonce), nonce).andExpect(status().isNoContent());
@@ -581,7 +578,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void rejectsTokensForAnotherAudienceIssuerExpiryOrKey() throws Exception {
+    public void rejectsTokensForAnotherAudienceIssuerExpiryOrKey() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(nonce), nonce).andExpect(status().isNoContent());
@@ -597,7 +594,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void adoptsKeysGoogleRotatesInAfterACachedFetch() throws Exception {
+    public void adoptsKeysGoogleRotatesInAfterACachedFetch() throws Exception {
         Registered user = register(PHONE);
         String nonce = issueLinkNonce(user);
         link(user, GoogleTestKeys.token(nonce), nonce).andExpect(status().isNoContent());
@@ -614,7 +611,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void jwksFetchFailureRejectsAnUnknownSigningKeyGenerically() throws Exception {
+    public void jwksFetchFailureRejectsAnUnknownSigningKeyGenerically() throws Exception {
         JWKS.failWith(503);
         try {
             assertSignInRejected(claims -> claims.key = GoogleTestKeys.keyC());
@@ -624,7 +621,7 @@ class GoogleSignInIT extends SecurityITBase {
     }
 
     @Test
-    void nonceEndpointIsRateLimitedPerIp() throws Exception {
+    public void nonceEndpointIsRateLimitedPerIp() throws Exception {
         for (int attempt = 0; attempt < 30; attempt++) {
             postJson("/api/v1/auth/google/nonce", Map.of(), null, remoteAddr("10.30.0.1"))
                     .andExpect(status().isOk());

@@ -9,7 +9,6 @@ import com.nexachat.core.storage.TokenCipher;
 import java.security.GeneralSecurityException;
 import java.util.Objects;
 import java.util.UUID;
-
 /**
  * Per-user E2EE identity: a random UUID deviceId plus a raw 32-byte X25519 key
  * pair whose private half is sealed at rest with the Android-Keystore AES-GCM

@@ -3,17 +3,14 @@ package com.nexachat.migration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import com.nexachat.testutil.PostgresTestDatabase;
-
 import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
 /**
  * Proves the per-conversation AI opt-out migration applies on an empty schema
  * and on a populated V11 schema, and that both foreign keys cascade.

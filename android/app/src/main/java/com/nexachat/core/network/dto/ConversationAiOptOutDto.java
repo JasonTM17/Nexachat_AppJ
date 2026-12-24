@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Caller-scoped AI opt-out state returned by {@code /conversations/{id}/ai-opt-out}. */
 public final class ConversationAiOptOutDto {
     @Nullable private final String conversationId;

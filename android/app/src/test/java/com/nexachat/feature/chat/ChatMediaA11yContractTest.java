@@ -1,12 +1,10 @@
 package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /**
  * Album cells and sticker tiles are sibling targets with identical content, so
  * their TalkBack names must carry a position (or another distinguishing token)
@@ -28,7 +26,7 @@ public final class ChatMediaA11yContractTest {
 
     @Test
     public void stickerTilesAnnounceTheirPositionInThePack() throws Exception {
-        String adapter = readSource("feature/chat/sticker/StickerAdapter.java");
+        String adapter = readSource("feature/chat/sticker/adapter/StickerAdapter.java");
         assertTrue("sticker tiles must not repeat the pack name alone",
                 adapter.contains("R.string.sticker_grid_content_description"));
         assertTrue("the adapter must pass the 1-based tile position and the pack size",

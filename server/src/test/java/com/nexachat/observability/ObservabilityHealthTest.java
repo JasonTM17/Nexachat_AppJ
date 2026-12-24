@@ -1,6 +1,6 @@
 package com.nexachat.observability;
 
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,12 +16,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.nio.file.Path;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Health content and management-port isolation. The management server runs on
  * its own loopback port; the main API port must not serve actuator endpoints.
@@ -29,13 +26,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-class ObservabilityHealthTest extends ObservabilityHealthTestBase {
+public class ObservabilityHealthTest extends ObservabilityHealthTestBase {
 
     private static final int MANAGEMENT_PORT = freePort();
     private static final Path STORAGE_ROOT = tempStorageRoot();
 
     @DynamicPropertySource
-    static void observabilityProperties(DynamicPropertyRegistry registry) {
+    public static void observabilityProperties(DynamicPropertyRegistry registry) {
         registry.add("management.server.port", () -> String.valueOf(MANAGEMENT_PORT));
         registry.add("management.server.address", () -> "127.0.0.1");
         registry.add("management.endpoints.web.exposure.include",
@@ -53,7 +50,7 @@ class ObservabilityHealthTest extends ObservabilityHealthTestBase {
     private JwtService jwtService;
 
     @Test
-    void actuatorIsNotServedOnTheMainPort() {
+    public void actuatorIsNotServedOnTheMainPort() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(serverPort, "/actuator/health"), String.class);
 
@@ -61,7 +58,7 @@ class ObservabilityHealthTest extends ObservabilityHealthTestBase {
     }
 
     @Test
-    void healthIncludesDiskFlywayAndPing() {
+    public void healthIncludesDiskFlywayAndPing() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(managementPort, "/actuator/health"), String.class);
 
@@ -73,7 +70,7 @@ class ObservabilityHealthTest extends ObservabilityHealthTestBase {
     }
 
     @Test
-    void livenessAndReadinessGroupsAreExposed() {
+    public void livenessAndReadinessGroupsAreExposed() {
         ResponseEntity<String> liveness =
                 rest.getForEntity(url(managementPort, "/actuator/health/liveness"), String.class);
         ResponseEntity<String> readiness =
@@ -88,7 +85,7 @@ class ObservabilityHealthTest extends ObservabilityHealthTestBase {
     }
 
     @Test
-    void metricsRequireAuthenticationWithoutAToken() {
+    public void metricsRequireAuthenticationWithoutAToken() {
         ResponseEntity<String> response =
                 rest.getForEntity(url(managementPort, "/actuator/metrics"), String.class);
 
@@ -96,7 +93,7 @@ class ObservabilityHealthTest extends ObservabilityHealthTestBase {
     }
 
     @Test
-    void metricsAndPrometheusAreExposedWithATokenWhenTheFlagIsOn() {
+    public void metricsAndPrometheusAreExposedWithATokenWhenTheFlagIsOn() {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(accessToken(jwtService, UUID.randomUUID()));
         HttpEntity<Void> entity = new HttpEntity<>(headers);

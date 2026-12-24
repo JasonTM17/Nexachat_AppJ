@@ -8,7 +8,6 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import androidx.datastore.preferences.core.MutablePreferences;
 import androidx.datastore.preferences.core.Preferences;
 import androidx.datastore.rxjava3.RxDataStore;
@@ -45,7 +44,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Call;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionBoundRequest;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.interceptor.AuthInterceptor;
+import com.nexachat.core.network.interceptor.TokenAuthenticator;
 /**
  * End-to-end interceptor coverage for the cached access-token path: cold restart
  * loads once, repeated requests avoid decrypt/DataStore, refresh rotation updates
@@ -58,11 +62,11 @@ public final class AuthInterceptorTokenCacheTest {
     private static final class CountingCipher implements TokenCipher {
         private static final int XOR = 0x5A;
         private final byte[] fakeIv = new byte[AesGcmTokenCipher.IV_LENGTH];
-        final AtomicInteger decryptCalls = new AtomicInteger();
-        volatile CountDownLatch decryptEntered;
-        volatile CountDownLatch decryptRelease;
+        public final AtomicInteger decryptCalls = new AtomicInteger();
+        public volatile CountDownLatch decryptEntered;
+        public volatile CountDownLatch decryptRelease;
 
-        CountingCipher() {
+        public CountingCipher() {
             for (int i = 0; i < fakeIv.length; i++) {
                 fakeIv[i] = (byte) (i + 1);
             }
@@ -103,10 +107,10 @@ public final class AuthInterceptorTokenCacheTest {
     }
 
     private static final class FakeDataStore {
-        final BehaviorProcessor<Preferences> state =
+        public final BehaviorProcessor<Preferences> state =
                 BehaviorProcessor.createDefault(new MutablePreferences());
-        final AtomicInteger dataSubscriptions = new AtomicInteger();
-        final RxDataStore<Preferences> rx = mockDataStore();
+        public final AtomicInteger dataSubscriptions = new AtomicInteger();
+        public final RxDataStore<Preferences> rx = mockDataStore();
 
         @SuppressWarnings({"unchecked", "rawtypes"})
         private RxDataStore<Preferences> mockDataStore() {

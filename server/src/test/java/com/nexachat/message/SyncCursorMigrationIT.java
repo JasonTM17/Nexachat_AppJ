@@ -5,18 +5,15 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-class SyncCursorMigrationIT {
+public class SyncCursorMigrationIT {
 
     @Test
-    void emptyDatabaseMigratesToV32AndValidates() {
+    public void emptyDatabaseMigratesToV32AndValidates() {
         try (PostgresTestDatabase database = PostgresTestDatabase.create("sync-cursor-empty")) {
             Flyway flyway = flyway(database);
             flyway.migrate();
@@ -36,7 +33,7 @@ class SyncCursorMigrationIT {
     }
 
     @Test
-    void populatedV31BackfillIsDeterministicAndIncludesTombstonesAndEmptyConversations() {
+    public void populatedV31BackfillIsDeterministicAndIncludesTombstonesAndEmptyConversations() {
         try (PostgresTestDatabase first = PostgresTestDatabase.create("sync-cursor-populated-a");
              PostgresTestDatabase second = PostgresTestDatabase.create("sync-cursor-populated-b")) {
             Map<UUID, Long> firstVersions = migratePopulatedV31(first);
@@ -46,7 +43,7 @@ class SyncCursorMigrationIT {
     }
 
     @Test
-    void failedBackfillRollsBackTheEntireV32Migration() {
+    public void failedBackfillRollsBackTheEntireV32Migration() {
         try (PostgresTestDatabase database = PostgresTestDatabase.create("sync-cursor-failure")) {
             Flyway flyway = flyway(database, "31");
             flyway.migrate();

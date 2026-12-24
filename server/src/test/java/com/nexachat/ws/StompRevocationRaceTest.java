@@ -1,11 +1,11 @@
 package com.nexachat.ws;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.user.UserAuthValidity;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.user.model.UserAuthValidity;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageChannel;
@@ -26,7 +26,6 @@ import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.handler.AbstractWebSocketHandler;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
-
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Optional;
@@ -38,7 +37,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.time.Duration;
 import java.io.IOException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
@@ -47,13 +45,17 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class StompRevocationRaceTest {
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.service.StompSessionRegistry;
+import com.nexachat.ws.support.StompRevocationFence;
+import com.nexachat.ws.support.StompSessionWriteLockDecoratorFactory;
+public class StompRevocationRaceTest {
 
     private static final UUID CONVERSATION_ID = UUID.fromString("afec692f-2a7a-4c23-aaf6-aab60c70629e");
 
     @Test
-    void revocationWriteFenceWaitsForReadersAndRemainsHeldUntilTransactionCompletion() throws Exception {
+    public void revocationWriteFenceWaitsForReadersAndRemainsHeldUntilTransactionCompletion() throws Exception {
         UUID userId = UUID.randomUUID();
         StompRevocationFence fence = new StompRevocationFence(mock(UserRepository.class));
         CountDownLatch readerAttempting = new CountDownLatch(1);
@@ -100,7 +102,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void revocationWriteFenceReleasesAfterTransactionRollback() throws Exception {
+    public void revocationWriteFenceReleasesAfterTransactionRollback() throws Exception {
         UUID userId = UUID.randomUUID();
         StompRevocationFence fence = new StompRevocationFence(mock(UserRepository.class));
         TransactionSynchronizationManager.initSynchronization();
@@ -126,7 +128,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void queuedSendIsRejectedWhenResetCommitsBeforeInboundHandlerStarts() {
+    public void queuedSendIsRejectedWhenResetCommitsBeforeInboundHandlerStarts() {
         UUID userId = UUID.randomUUID();
         String sessionId = "queued-inbound";
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
@@ -153,7 +155,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void queuedTopicDeliveryIsDroppedWhenResetCommitsBeforeSocketWrite() {
+    public void queuedTopicDeliveryIsDroppedWhenResetCommitsBeforeSocketWrite() {
         UUID userId = UUID.randomUUID();
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Instant expiresAt = Instant.now().plusSeconds(300);
@@ -188,15 +190,15 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void queuedDeliveryUsesTheActorVersionEvenWhenTheCutoffIsUnchanged() {
+    public void queuedDeliveryUsesTheActorVersionEvenWhenTheCutoffIsUnchanged() {
         UUID userId = UUID.randomUUID();
         Instant issuedAt = Instant.now().minusSeconds(2);
         Instant expiresAt = Instant.now().plusSeconds(300);
         Instant cutoff = issuedAt.minusSeconds(1);
         UserRepository users = mock(UserRepository.class);
         when(users.findAuthValidityById(userId)).thenReturn(
-                Optional.of(new UserAuthValidity(userId, cutoff, com.nexachat.user.User.Role.USER, false, 1L)),
-                Optional.of(new UserAuthValidity(userId, cutoff, com.nexachat.user.User.Role.USER, false, 2L)));
+                Optional.of(new UserAuthValidity(userId, cutoff, com.nexachat.user.entity.User.Role.USER, false, 1L)),
+                Optional.of(new UserAuthValidity(userId, cutoff, com.nexachat.user.entity.User.Role.USER, false, 2L)));
         StompAuthChannelInterceptor interceptor = interceptor(users, mock(StompSessionRegistry.class));
         MessageChannel channel = mock(MessageChannel.class);
         MessageHandler handler = mock(MessageHandler.class);
@@ -211,7 +213,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void concurrentSocketWritesSerializeBeforeTheDecoratorCanBufferARevokedFrame() throws Exception {
+    public void concurrentSocketWritesSerializeBeforeTheDecoratorCanBufferARevokedFrame() throws Exception {
         UUID userId = UUID.randomUUID();
         String sessionId = "decorated-outbound";
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
@@ -350,7 +352,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void rawProtocolErrorWriteCannotBufferAnActorFrameAcrossResetCommit() throws Exception {
+    public void rawProtocolErrorWriteCannotBufferAnActorFrameAcrossResetCommit() throws Exception {
         UUID userId = UUID.randomUUID();
         String sessionId = "decorated-protocol-error";
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
@@ -475,7 +477,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void outboundSessionLeaseIsReleasedAfterHandlerFailure() {
+    public void outboundSessionLeaseIsReleasedAfterHandlerFailure() {
         UUID userId = UUID.randomUUID();
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Instant expiresAt = Instant.now().plusSeconds(300);
@@ -494,7 +496,7 @@ class StompRevocationRaceTest {
     }
 
     @Test
-    void actorMetadataIsInternalWhenBrokerFramesAreTagged() {
+    public void actorMetadataIsInternalWhenBrokerFramesAreTagged() {
         UUID userId = UUID.randomUUID();
         Instant issuedAt = Instant.now().minusSeconds(10).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         Instant expiresAt = Instant.now().plusSeconds(300);
@@ -575,11 +577,11 @@ class StompRevocationRaceTest {
             tasks.add(task);
         }
 
-        int size() {
+        public int size() {
             return tasks.size();
         }
 
-        void runNext() {
+        public void runNext() {
             tasks.remove().run();
         }
     }

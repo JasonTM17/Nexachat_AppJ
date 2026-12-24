@@ -1,13 +1,11 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Source guards for two visual fixes verified against live builds:
  * 1. The feed toolbar notification bell drawable must declare an on-surface tint so it stays visible in light theme.
@@ -37,7 +35,7 @@ public final class FeedBellAndReelsRailContractTest {
 
     @Test
     public void reelsOverlayStacksEngagementRailAboveShareActions() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         int at = source.indexOf("private void arrangeOverlayActions()");
         assertTrue("arrangeOverlayActions() must exist", at >= 0);
         String body = source.substring(at, Math.min(source.length(), at + 2200));

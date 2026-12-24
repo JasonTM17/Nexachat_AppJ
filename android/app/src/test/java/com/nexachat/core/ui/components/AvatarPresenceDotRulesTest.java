@@ -1,11 +1,9 @@
 package com.nexachat.core.ui.components;
 
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public final class AvatarPresenceDotRulesTest {
 
   private static final float DENSITY = 2.75f;

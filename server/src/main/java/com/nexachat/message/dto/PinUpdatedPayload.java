@@ -1,10 +1,8 @@
 package com.nexachat.message.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Payload of a {@code PIN_UPDATED} envelope: {@code {messageId, pinned,
  * messageCreatedAt}} — the message's pin state inside the envelope's

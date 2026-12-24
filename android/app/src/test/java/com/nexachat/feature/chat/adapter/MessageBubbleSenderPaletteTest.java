@@ -4,15 +4,12 @@ import com.nexachat.R;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 public final class MessageBubbleSenderPaletteTest {
     private static final int[] EXPECTED_COLOR_RESOURCES = {
             R.color.colorPrimary,

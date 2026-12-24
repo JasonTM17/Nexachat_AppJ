@@ -9,7 +9,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.storage.RecallWindowConfig;
@@ -32,7 +31,10 @@ import javax.inject.Provider;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 /** Concurrent refresh callers must share one network rotation. */
 public final class TokenRefresherSingleFlightTest {
 

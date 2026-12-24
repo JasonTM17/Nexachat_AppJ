@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** Public author identity on a feed post or comment: id, display name and avatar only. */
 public final class FeedAuthorDto {
     @Nullable private final String id;

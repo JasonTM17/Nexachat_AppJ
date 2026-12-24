@@ -1,9 +1,9 @@
 package com.nexachat.retention;
 
-import com.nexachat.attachment.PendingPresignStore;
-import com.nexachat.attachment.StorageService;
-import com.nexachat.message.SyncProperties;
-import com.nexachat.ops.ScheduledAdvisoryLock;
+import com.nexachat.attachment.support.PendingPresignStore;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.ops.support.ScheduledAdvisoryLock;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -13,10 +13,8 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
-
 import java.time.OffsetDateTime;
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -29,12 +27,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.retention.config.RetentionProperties;
+import com.nexachat.retention.exception.RetentionFeedCleaner;
+import com.nexachat.retention.service.RetentionAttachmentCleaner;
+import com.nexachat.retention.service.RetentionJobRunner;
+import com.nexachat.retention.service.RetentionPollCleaner;
 /** B4-T5: Dry-run mode counts candidate orphans without deleting DB rows or S3 objects. */
-class RetentionDryRunTest {
+public class RetentionDryRunTest {
 
     @Test
-    void retentionFeedCleanerDryRunCountsCandidatesWithoutDeletions() {
+    public void retentionFeedCleanerDryRunCountsCandidatesWithoutDeletions() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         StorageService storage = mock(StorageService.class);
         RetentionProperties props = new RetentionProperties();
@@ -59,7 +61,7 @@ class RetentionDryRunTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void presignedUploadsCleanupQueuesObjectAfterRowDeleteAndReportsStorageFailure() {
+    public void presignedUploadsCleanupQueuesObjectAfterRowDeleteAndReportsStorageFailure() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         StorageService storage = mock(StorageService.class);
         PendingPresignStore store = mock(PendingPresignStore.class);

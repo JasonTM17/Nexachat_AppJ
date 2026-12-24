@@ -6,11 +6,8 @@ import androidx.credentials.exceptions.GetCredentialInterruptedException;
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException;
 import androidx.credentials.exceptions.GetCredentialUnsupportedException;
 import androidx.credentials.exceptions.NoCredentialException;
-
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
-
 /**
  * Each Credential Manager outcome lands on a distinct local reason so the UI
  * can pick an honest message instead of one generic failure.

@@ -7,7 +7,6 @@ import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
 import okhttp3.Request;
 import okhttp3.Response;
-
 /**
  * Keeps the media HTTP client out of the business of caching, while letting Glide's own
  * disk cache do its job.

@@ -10,7 +10,6 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import androidx.datastore.preferences.core.Preferences;
 import androidx.datastore.preferences.core.PreferencesKeys;
 import androidx.datastore.preferences.core.MutablePreferences;
@@ -25,7 +24,6 @@ import java.security.KeyException;
 import java.util.Base64;
 import org.junit.Before;
 import org.junit.Test;
-
 /**
  * JVM coverage for token persistence. The fake cipher exercises the real GCM
  * framing without pretending to test AndroidKeyStore or Cipher.

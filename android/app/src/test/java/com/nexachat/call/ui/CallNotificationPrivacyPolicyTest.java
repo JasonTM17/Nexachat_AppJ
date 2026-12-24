@@ -3,7 +3,6 @@ package com.nexachat.call.ui;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
-
 public final class CallNotificationPrivacyPolicyTest {
     @Test
     public void incomingPublicVersionUsesGenericTextWithoutPeerName() {

@@ -1,0 +1,228 @@
+package com.nexachat.admin.model;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.ops.support.ScheduledAdvisoryLock;
+import com.nexachat.ops.support.ScheduledLockIds;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+import java.nio.charset.StandardCharsets;
+import java.sql.Timestamp;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import com.nexachat.admin.config.AdminAuditProperties;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.support.AdminAuditCsv;
+/**
+ * Background worker for asynchronous audit CSV exports.
+ *
+ * <p>A scheduled poll drains {@code QUEUED} jobs under a cluster advisory lock.
+ * Jobs are claimed atomically with {@code FOR UPDATE SKIP LOCKED}, read the
+ * audit log in keyset chunks (never one unbounded query), persist progress
+ * per chunk and cap output at {@link AdminAuditProperties#HARD_MAX_ROWS}
+ * rows / 64 MiB. Stale {@code RUNNING} jobs are re-queued after ten minutes;
+ * expired {@code READY} jobs lose their content and become {@code EXPIRED}.
+ */
+@Component
+@Profile("!test")
+public class AdminAuditExportJob {
+
+    private static final Logger log = LoggerFactory.getLogger(AdminAuditExportJob.class);
+
+    static final int CHUNK_SIZE = 500;
+    static final int MAX_CONTENT_BYTES = 64 * 1024 * 1024;
+    private static final int MAX_JOBS_PER_POLL = 10;
+    private static final Duration STALE_RUNNING_AFTER = Duration.ofMinutes(10);
+    private static final Duration TERMINAL_RETENTION = Duration.ofDays(30);
+    private static final long HOUSEKEEPING_INTERVAL_NANOS = Duration.ofSeconds(60).toNanos();
+    private volatile long lastHousekeepingNanos;
+
+    private final JdbcTemplate jdbc;
+    private final AdminAuditService audit;
+    private final ObjectMapper objectMapper;
+    private final AdminAuditProperties properties;
+    private final ScheduledAdvisoryLock advisoryLock;
+
+    public AdminAuditExportJob(JdbcTemplate jdbc, AdminAuditService audit,
+                               ObjectMapper objectMapper, AdminAuditProperties properties,
+                               ScheduledAdvisoryLock advisoryLock) {
+        this.jdbc = jdbc;
+        this.audit = audit;
+        this.objectMapper = objectMapper;
+        this.properties = properties;
+        this.advisoryLock = advisoryLock;
+    }
+
+    @Scheduled(fixedDelayString = "${nexachat.admin.audit.export-poll-interval-ms:5000}")
+    public void scheduledPoll() {
+        if (!properties.exportEnabled()) {
+            return;
+        }
+        try {
+            long nowNanos = System.nanoTime();
+            boolean housekeepingDue = lastHousekeepingNanos == 0L
+                    || nowNanos - lastHousekeepingNanos >= HOUSEKEEPING_INTERVAL_NANOS;
+            Boolean acquired = advisoryLock.withLock(ScheduledLockIds.ADMIN_AUDIT_EXPORT, () -> {
+                if (housekeepingDue) {
+                    housekeeping();
+                }
+                processQueued();
+                return Boolean.TRUE;
+            });
+            if (housekeepingDue && Boolean.TRUE.equals(acquired)) {
+                lastHousekeepingNanos = nowNanos;
+            }
+        } catch (RuntimeException failure) {
+            log.warn("Audit export poll failed ({})", failure.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Expires stale artifacts, re-queues abandoned jobs and processes queued
+     * jobs (at most {@value #MAX_JOBS_PER_POLL} per call). Public so tests can
+     * drive the worker deterministically without the scheduler.
+     *
+     * @return number of jobs attempted in this drain
+     */
+    public int drainQueue() {
+        housekeeping();
+        return processQueued();
+    }
+
+    private int processQueued() {
+        int processed = 0;
+        for (int i = 0; i < MAX_JOBS_PER_POLL; i++) {
+            if (!processNextQueued()) {
+                break;
+            }
+            processed++;
+        }
+        return processed;
+    }
+
+    private void housekeeping() {
+        Instant staleCutoff = Timestamp.from(Instant.now().minus(STALE_RUNNING_AFTER)).toInstant();
+        jdbc.update("""
+                UPDATE admin_audit_exports
+                SET status = 'QUEUED', started_at = NULL
+                WHERE status = 'RUNNING' AND started_at < ?
+                """, Timestamp.from(staleCutoff));
+        jdbc.update("""
+                UPDATE admin_audit_exports
+                SET status = 'EXPIRED', content = NULL, byte_size = NULL
+                WHERE status = 'READY' AND expires_at IS NOT NULL AND expires_at <= now()
+                """);
+        jdbc.update("""
+                DELETE FROM admin_audit_exports
+                WHERE status IN ('EXPIRED', 'FAILED')
+                  AND COALESCE(finished_at, created_at) < ?
+                """, Timestamp.from(Instant.now().minus(TERMINAL_RETENTION)));
+    }
+
+    private boolean processNextQueued() {
+        List<ClaimedJob> claimed = jdbc.query("""
+                UPDATE admin_audit_exports
+                SET status = 'RUNNING', started_at = now()
+                WHERE id = (
+                    SELECT id FROM admin_audit_exports
+                    WHERE status = 'QUEUED'
+                    ORDER BY created_at, id
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                RETURNING id, filters::text AS filters, max_rows
+                """, (rs, rowNum) -> new ClaimedJob(
+                rs.getObject("id", UUID.class),
+                rs.getString("filters"),
+                rs.getInt("max_rows")));
+        if (claimed.isEmpty()) {
+            return false;
+        }
+        ClaimedJob job = claimed.getFirst();
+        try {
+            runJob(job);
+        } catch (RuntimeException failure) {
+            markFailed(job.id(), failure);
+        }
+        return true;
+    }
+
+    private void runJob(ClaimedJob job) {
+        AdminAuditFilters filters = AdminAuditFilters.parseJson(job.filtersJson(), objectMapper);
+        int maxRows = Math.min(Math.max(job.maxRows(), 1), AdminAuditProperties.HARD_MAX_ROWS);
+        long counted = audit.count(filters);
+        int totalRows = (int) Math.min(counted, maxRows);
+        jdbc.update("UPDATE admin_audit_exports SET total_rows = ? WHERE id = ? AND status = 'RUNNING'",
+                totalRows, job.id());
+
+        StringBuilder csv = new StringBuilder(AdminAuditCsv.headerLine());
+        int written = 0;
+        Long beforeId = null;
+        while (written < maxRows) {
+            int want = Math.min(CHUNK_SIZE, maxRows - written);
+            List<AdminAuditService.Entry> chunk = audit.exportChunk(filters, beforeId, want);
+            if (chunk.isEmpty()) {
+                break;
+            }
+            AdminAuditCsv.appendRows(csv, chunk, objectMapper);
+            written += chunk.size();
+            beforeId = chunk.getLast().id();
+            if (csv.length() > MAX_CONTENT_BYTES) {
+                throw new IllegalStateException("Export exceeds maximum content size");
+            }
+            jdbc.update("""
+                    UPDATE admin_audit_exports
+                    SET processed_rows = ?, row_count = ?
+                    WHERE id = ? AND status = 'RUNNING'
+                    """, written, written, job.id());
+            if (chunk.size() < want) {
+                break;
+            }
+        }
+
+        byte[] bytes = csv.toString().getBytes(StandardCharsets.UTF_8);
+        if (bytes.length > MAX_CONTENT_BYTES) {
+            throw new IllegalStateException("Export exceeds maximum content size");
+        }
+        Instant now = Instant.now();
+        Instant expiresAt = now.plus(Duration.ofHours(properties.exportExpiryHours()));
+        jdbc.update("""
+                UPDATE admin_audit_exports
+                SET status = 'READY', row_count = ?, processed_rows = ?, total_rows = ?,
+                    content = ?, byte_size = ?, error = NULL, finished_at = ?, expires_at = ?
+                WHERE id = ? AND status = 'RUNNING'
+                """, written, written, totalRows, csv.toString(), (long) bytes.length,
+                Timestamp.from(now), Timestamp.from(expiresAt), job.id());
+    }
+
+    private void markFailed(UUID jobId, RuntimeException failure) {
+        String message = failure.getClass().getSimpleName();
+        if (failure.getMessage() != null && !failure.getMessage().isBlank()) {
+            String detail = failure.getMessage().replaceAll("[\\p{Cntrl}]", " ");
+            message = message + ": " + detail;
+        }
+        if (message.length() > 500) {
+            message = message.substring(0, 500);
+        }
+        try {
+            jdbc.update("""
+                    UPDATE admin_audit_exports
+                    SET status = 'FAILED', error = ?, content = NULL, byte_size = NULL,
+                        finished_at = now(), expires_at = NULL
+                    WHERE id = ? AND status = 'RUNNING'
+                    """, message, jobId);
+        } catch (RuntimeException updateFailure) {
+            log.warn("Could not mark audit export failed ({})",
+                    updateFailure.getClass().getSimpleName());
+        }
+        log.warn("Audit export {} failed ({})", jobId, failure.getClass().getSimpleName());
+    }
+
+    private record ClaimedJob(UUID id, String filtersJson, int maxRows) {
+    }
+}

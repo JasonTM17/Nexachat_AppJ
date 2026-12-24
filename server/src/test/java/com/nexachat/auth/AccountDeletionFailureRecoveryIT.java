@@ -19,24 +19,21 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /** Retries account deletion after rollback at representative persistence boundaries. */
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @Testcontainers
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
-class AccountDeletionFailureRecoveryIT {
+public class AccountDeletionFailureRecoveryIT {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -45,7 +42,7 @@ class AccountDeletionFailureRecoveryIT {
             .withPassword("nexachat");
 
     @DynamicPropertySource
-    static void datasourceProperties(DynamicPropertyRegistry registry) {
+    public static void datasourceProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -59,12 +56,12 @@ class AccountDeletionFailureRecoveryIT {
     @Autowired private ObjectMapper json;
 
     @BeforeEach
-    void resetDatabase() {
+    public void resetDatabase() {
         DatabaseResetSupport.truncateUsersCascade(jdbc);
     }
 
     @Test
-    void retriesAfterAttachmentCleanupFailureAndPreservesPeerHistory() throws Exception {
+    public void retriesAfterAttachmentCleanupFailureAndPreservesPeerHistory() throws Exception {
         Fixture fixture = fixture(
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898001001"),
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898001002"));
@@ -84,7 +81,7 @@ class AccountDeletionFailureRecoveryIT {
     }
 
     @Test
-    void retriesAfterDeviceTokenCleanupFailureWithoutPartialScrub() throws Exception {
+    public void retriesAfterDeviceTokenCleanupFailureWithoutPartialScrub() throws Exception {
         Fixture fixture = fixture(
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898002001"),
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898002002"));
@@ -102,7 +99,7 @@ class AccountDeletionFailureRecoveryIT {
     }
 
     @Test
-    void retriesAfterRefreshSessionRevocationFailureWithoutTombstoning() throws Exception {
+    public void retriesAfterRefreshSessionRevocationFailureWithoutTombstoning() throws Exception {
         Fixture fixture = fixture(
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898003001"),
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898003002"));
@@ -116,7 +113,7 @@ class AccountDeletionFailureRecoveryIT {
     }
 
     @Test
-    void retryAfterTombstoneWriteFailureKeepsOriginalPiiUntilSuccessfulRetry() throws Exception {
+    public void retryAfterTombstoneWriteFailureKeepsOriginalPiiUntilSuccessfulRetry() throws Exception {
         Fixture fixture = fixture(
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898004001"),
                 ItPhoneRanges.phoneFor(AccountDeletionFailureRecoveryIT.class, "+84898004002"));

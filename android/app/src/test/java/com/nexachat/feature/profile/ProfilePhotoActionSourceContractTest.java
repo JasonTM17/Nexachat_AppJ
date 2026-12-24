@@ -2,12 +2,10 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Pins the profile photo action state: avatar upload and cover save share one
  * in-flight guard, but only a cover save/remove may relabel the cover button
@@ -17,7 +15,7 @@ public final class ProfilePhotoActionSourceContractTest {
 
     @Test
     public void coverLabelFollowsCoverSavingRatherThanAvatarUpload() throws Exception {
-        String source = read("com/nexachat/feature/profile/ProfileEditSheet.java");
+        String source = read("com/nexachat/feature/profile/ui/ProfileEditSheet.java");
         String label = statementAfter(source, "binding.editCover.setText(");
         assertTrue("cover saving must be driven by the cover-specific state; got: " + label,
                 label.contains("state.isCoverSaving() ? R.string.profile_cover_saving"));
@@ -27,11 +25,11 @@ public final class ProfilePhotoActionSourceContractTest {
 
     @Test
     public void bothPhotoControlsShareTheAnyPhotoMutationGuard() throws Exception {
-        String source = read("com/nexachat/feature/profile/ProfileFragment.java");
+        String source = read("com/nexachat/feature/profile/ui/ProfileFragment.java");
         assertTrue("render must derive one guard covering both photo mutations",
                 source.contains("boolean photoSaving = state.isPhotoSaving();"));
         assertTrue(source.contains("binding.profileAvatar.setEnabled(!photoSaving);"));
-        String sheet = read("com/nexachat/feature/profile/ProfileEditSheet.java");
+        String sheet = read("com/nexachat/feature/profile/ui/ProfileEditSheet.java");
         assertTrue(sheet.contains("boolean photoSaving = state.isPhotoSaving();"));
         assertTrue(sheet.contains("binding.editCover.setEnabled(!photoSaving);"));
         assertTrue(sheet.contains("binding.editAvatar.setEnabled(!photoSaving);"));

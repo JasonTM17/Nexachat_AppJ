@@ -1,7 +1,7 @@
 package com.nexachat.feature.ask;
 
-import com.nexachat.core.network.SessionBoundRequest;
-import com.nexachat.data.SessionOperationTracker;
+import com.nexachat.core.network.client.SessionBoundRequest;
+import com.nexachat.data.support.SessionOperationTracker;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -12,19 +12,23 @@ import okio.Timeout;
 import retrofit2.Call;
 import retrofit2.Callback;
 import retrofit2.Response;
-
+import com.nexachat.feature.ask.api.AskApi;
+import com.nexachat.feature.ask.dto.AskHistoryValidation;
+import com.nexachat.feature.ask.dto.AskRequest;
+import com.nexachat.feature.ask.dto.AskResponse;
+import com.nexachat.feature.ask.repository.AskRepository;
 /** In-memory API and call double for ask tests. */
-final class FakeAskApi implements AskApi {
-    final List<FakeCall<AskResponse>> calls = new ArrayList<>();
-    final List<FakeCall<AskHistoryValidation>> historyCalls = new ArrayList<>();
-    String conversationId;
-    AskRequest request;
-    SessionBoundRequest session;
-    String historyConversationId;
-    AskHistoryValidation.Request historyRequest;
-    SessionBoundRequest historySession;
+public final class FakeAskApi implements AskApi {
+    public final List<FakeCall<AskResponse>> calls = new ArrayList<>();
+    public final List<FakeCall<AskHistoryValidation>> historyCalls = new ArrayList<>();
+    public String conversationId;
+    public AskRequest request;
+    public SessionBoundRequest session;
+    public String historyConversationId;
+    public AskHistoryValidation.Request historyRequest;
+    public SessionBoundRequest historySession;
 
-    AskRepository repository() {
+    public AskRepository repository() {
         return new AskRepository(this, new SessionOperationTracker(), () -> 41L, Schedulers.trampoline());
     }
 
@@ -49,15 +53,15 @@ final class FakeAskApi implements AskApi {
         return call;
     }
 
-    FakeCall<AskResponse> lastCall() {
+    public FakeCall<AskResponse> lastCall() {
         return calls.get(calls.size() - 1);
     }
 
-    FakeCall<AskHistoryValidation> lastHistoryCall() {
+    public FakeCall<AskHistoryValidation> lastHistoryCall() {
         return historyCalls.get(historyCalls.size() - 1);
     }
 
-    static final class FakeCall<T> implements Call<T> {
+    public static final class FakeCall<T> implements Call<T> {
         private Callback<T> callback;
         private boolean executed;
         private boolean canceled;
@@ -68,16 +72,16 @@ final class FakeAskApi implements AskApi {
             callback = value;
         }
 
-        void succeed(T body) {
+        public void succeed(T body) {
             callback.onResponse(this, Response.success(body));
         }
 
-        void fail(int status, String errorJson) {
+        public void fail(int status, String errorJson) {
             callback.onResponse(this, Response.error(
                     status, ResponseBody.create(null, errorJson)));
         }
 
-        void fail(IOException failure) {
+        public void fail(IOException failure) {
             callback.onFailure(this, failure);
         }
 

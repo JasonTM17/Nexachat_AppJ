@@ -7,26 +7,23 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Google first sign-in creates a phone-less account, a second Google account
  * adds that person by verified email, and either side can open the direct chat.
  */
-class GoogleSignupContactFlowIT extends SecurityITBase {
+public class GoogleSignupContactFlowIT extends SecurityITBase {
 
     private static final JwksServer JWKS = JwksServer.start(List.of(GoogleTestKeys.keyA()));
 
     @DynamicPropertySource
-    static void googleSignupProperties(DynamicPropertyRegistry registry) {
+    public static void googleSignupProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.google.signin.enabled", () -> "true");
         registry.add("nexachat.google.signin.signup-enabled", () -> "true");
         registry.add("nexachat.google.signin.web-client-id", () -> GoogleTestKeys.AUDIENCE);
@@ -35,12 +32,12 @@ class GoogleSignupContactFlowIT extends SecurityITBase {
     }
 
     @AfterAll
-    static void stopJwks() {
+    public static void stopJwks() {
         JWKS.close();
     }
 
     @Test
-    void googleSignupAddsContactByEmailAndOpensDirectChat() throws Exception {
+    public void googleSignupAddsContactByEmailAndOpensDirectChat() throws Exception {
         Account first = signUp("google-signup-flow-ada", "ada.flow@example.com");
         Account second = signUp("google-signup-flow-bao", "bao.flow@example.com");
 

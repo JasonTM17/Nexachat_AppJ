@@ -1,9 +1,8 @@
 package com.nexachat.core.ui.components;
 
 import com.nexachat.core.common.WhitespaceTrim;
-import com.nexachat.core.ui.MessageUiRules;
+import com.nexachat.core.ui.policy.MessageUiRules;
 import java.util.Locale;
-
 /**
  * Deterministic avatar palette index and ARGB color pair rules shared by {@link AvatarView} and the native call view.
  */

@@ -2,10 +2,8 @@ package com.nexachat.poll.dto;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Body of {@code PUT /conversations/{id}/polls/{pollId}/vote}. The list is the
  * complete selection after the write: one option for a single-choice poll, one

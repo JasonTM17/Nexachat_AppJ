@@ -1,7 +1,6 @@
 package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -9,7 +8,6 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The filter chip row stays a horizontal carousel, so it must always hint that more
  * chips sit off the edge and keep "Archived" discoverable at large font scales. When
@@ -78,9 +76,9 @@ public final class InboxFilterScrollContractTest {
 
     private static String readSource() throws Exception {
         File[] candidates = new File[] {
-                new File("src/main/java/com/nexachat/feature/inbox/InboxFragment.java"),
-                new File("app/src/main/java/com/nexachat/feature/inbox/InboxFragment.java"),
-                new File("android/app/src/main/java/com/nexachat/feature/inbox/InboxFragment.java")
+                new File("src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java"),
+                new File("app/src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java"),
+                new File("android/app/src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java")
         };
         for (File candidate : candidates) {
             if (candidate.isFile()) {

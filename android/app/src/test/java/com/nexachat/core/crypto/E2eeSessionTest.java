@@ -16,13 +16,12 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.EncryptedMessage;
 import com.nexachat.core.crypto.E2eeCrypto.KeyPair;
 import com.nexachat.core.crypto.E2eeCrypto.SigningKeyPair;
 import com.nexachat.core.database.InMemoryKeysetTrustDao;
-import com.nexachat.core.network.E2eeApi;
+import com.nexachat.core.network.api.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
@@ -64,7 +63,6 @@ import org.mockito.InOrder;
 import org.mockito.ArgumentCaptor;
 import retrofit2.Call;
 import retrofit2.Response;
-
 /**
  * Device-session behavior: registration on session availability, the
  * conflict-regeneration rule, device-list caching, and the no-identity decrypt

@@ -3,7 +3,6 @@ package com.nexachat.location;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.ItPhoneRanges;
@@ -46,7 +45,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 /**
  * Real-stack proof of the live-location delivery contract that unit tests can
  * only assert against mocks: frames fan out to conversation members over STOMP,
@@ -59,7 +57,7 @@ import org.springframework.web.socket.messaging.WebSocketStompClient;
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class LiveLocationFlowIT {
+public class LiveLocationFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
@@ -71,7 +69,7 @@ class LiveLocationFlowIT {
     private static final double HOME_LON = 105.8542;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -109,7 +107,7 @@ class LiveLocationFlowIT {
             Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, LiveLocationFlowIT.class);
         sharer = registerUser("Live Sharer");
         peer = registerUser("Live Peer");
@@ -120,13 +118,13 @@ class LiveLocationFlowIT {
     }
 
     @AfterAll
-    void closeStompClients() {
+    public void closeStompClients() {
         stompClients.forEach(WebSocketStompClient::stop);
         stompTaskScheduler.shutdownNow();
     }
 
     @Test
-    void liveFramesReachMembersButNotBlockedPeersOrNonMembers() throws Exception {
+    public void liveFramesReachMembersButNotBlockedPeersOrNonMembers() throws Exception {
         UUID group = createGroup(sharer, "Live location fan-out",
                 List.of(peer.id(), blocker.id()));
         // The blocker blocks the sharer, so the outbound gate must drop the
@@ -163,7 +161,7 @@ class LiveLocationFlowIT {
     }
 
     @Test
-    void updateInsideTheMinimumIntervalIsRefusedAndThenDeliversTheNewPosition() throws Exception {
+    public void updateInsideTheMinimumIntervalIsRefusedAndThenDeliversTheNewPosition() throws Exception {
         UUID group = createGroup(sharer, "Live location throttle", List.of(peer.id(), filler.id()));
         BlockingQueue<JsonNode> peerFrames = subscribe(connect(peer), peer, topic(group));
         String sessionId = startSession(group, sharer);
@@ -185,7 +183,7 @@ class LiveLocationFlowIT {
     }
 
     @Test
-    void directStartIsRefusedWhenTheCallerBlockedThePeer() throws Exception {
+    public void directStartIsRefusedWhenTheCallerBlockedThePeer() throws Exception {
         // Dedicated pair: the block edge must not leak into the other cases,
         // which assert that frames do reach an unblocked member.
         TestUser caller = registerUser("Live Direct Caller");
@@ -201,7 +199,7 @@ class LiveLocationFlowIT {
     }
 
     @Test
-    void unknownConversationAndNonMemberAreRefusedWithoutCreatingASession() throws Exception {
+    public void unknownConversationAndNonMemberAreRefusedWithoutCreatingASession() throws Exception {
         UUID group = createGroup(sharer, "Live location admission", List.of(peer.id(), filler.id()));
 
         JsonNode unknown = errorBody(postJson(startPath(UUID.randomUUID()), sharer.accessToken(),
@@ -222,7 +220,7 @@ class LiveLocationFlowIT {
     }
 
     @Test
-    void liveLocationLeavesNoPersistentTrace() {
+    public void liveLocationLeavesNoPersistentTrace() {
         Integer tables = jdbcTemplate.queryForObject(
                 "select count(*) from information_schema.tables where table_schema = 'public' "
                         + "and (table_name like '%live%' or table_name like '%location%')",

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.media.ui.MediaViewerFragment;
 /** Layout contract for accessible media viewer photo zoom. */
 public final class MediaViewerLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

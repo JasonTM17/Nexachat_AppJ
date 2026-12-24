@@ -1,11 +1,9 @@
 package com.nexachat.poll.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 /**
  * Full poll state returned by create, detail, vote, retract and close.
  *

@@ -1,7 +1,8 @@
 package com.nexachat.call.core;
 
 import java.util.Locale;
-
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallMediaType;
 /** Maps server call-log outcomes to localized Android string resource keys. */
 public final class CallLogFormatter {
     public static final String MISSED_KEY = "call_log_missed";

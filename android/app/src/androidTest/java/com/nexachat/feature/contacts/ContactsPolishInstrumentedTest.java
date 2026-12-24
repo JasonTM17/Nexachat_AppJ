@@ -5,7 +5,6 @@ import static android.view.View.MeasureSpec.UNSPECIFIED;
 import static android.view.View.MeasureSpec.makeMeasureSpec;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Rect;
@@ -28,7 +27,6 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 /** Runtime layout checks for the polished contact detail and profile sheet actions. */
 @RunWith(AndroidJUnit4.class)
 public final class ContactsPolishInstrumentedTest {

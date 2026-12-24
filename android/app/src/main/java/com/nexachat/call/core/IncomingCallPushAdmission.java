@@ -3,9 +3,9 @@ package com.nexachat.call.core;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.data.TimeAndJwt;
+import com.nexachat.data.support.TimeAndJwt;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Scheduler;
@@ -14,7 +14,6 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
 import javax.inject.Inject;
-
 /** Re-admits a persisted call notification through the current account and ring checks. */
 public final class IncomingCallPushAdmission {
     private final CallManager callManager;

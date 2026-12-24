@@ -2,9 +2,16 @@ package com.nexachat.message;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.conversation.*;
+import com.nexachat.conversation.controller.*;
+import com.nexachat.conversation.entity.*;
+import com.nexachat.conversation.event.*;
+import com.nexachat.conversation.listener.*;
+import com.nexachat.conversation.repository.*;
+import com.nexachat.conversation.service.*;
+import com.nexachat.conversation.support.*;
 import com.nexachat.message.dto.*;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -18,44 +25,42 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.time.*;
 import java.util.*;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.service.MessageService;
 @Testcontainers
 @SpringBootTest
 @ActiveProfiles("it")
-class LegacySyncOverflowIT {
+public class LegacySyncOverflowIT {
     private static final Instant NOW = Instant.parse("2026-11-13T12:00:00Z");
     private static final Instant SINCE = NOW.minusSeconds(1000);
     @Container
-    static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
+    public static final PostgreSQLContainer<?> DB = new PostgreSQLContainer<>("postgres:16-alpine")
             .withImagePullPolicy(image -> false);
 
     @DynamicPropertySource
-    static void database(DynamicPropertyRegistry registry) {
+    public static void database(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", DB::getJdbcUrl);
         registry.add("spring.datasource.username", DB::getUsername);
         registry.add("spring.datasource.password", DB::getPassword);
     }
 
-    @Autowired MessageService service;
-    @Autowired JdbcTemplate jdbc;
-    @Autowired UserRepository users;
-    @Autowired ConversationRepository conversations;
-    @Autowired ConversationMemberRepository members;
-    @Autowired PlatformTransactionManager transactions;
-    @Autowired ObjectMapper mapper;
+    @Autowired public MessageService service;
+    @Autowired public JdbcTemplate jdbc;
+    @Autowired public UserRepository users;
+    @Autowired public ConversationRepository conversations;
+    @Autowired public ConversationMemberRepository members;
+    @Autowired public PlatformTransactionManager transactions;
+    @Autowired public ObjectMapper mapper;
 
     @Test
-    void walkingFiftyOneEditsAndRecallsLosesNothing() {
+    public void walkingFiftyOneEditsAndRecallsLosesNothing() {
         walk(false);
     }
 
     @Test
-    void boundaryTiesAreReturnedTogetherAcrossConversations() {
+    public void boundaryTiesAreReturnedTogetherAcrossConversations() {
         walk(true);
     }
 
@@ -98,7 +103,7 @@ class LegacySyncOverflowIT {
     }
 
     @Test
-    void normalSmallSyncRetainsExactLegacyJsonBytes() throws Exception {
+    public void normalSmallSyncRetainsExactLegacyJsonBytes() throws Exception {
         Fixture fixture = fixture(1, 1, false, 0);
         SyncResponse actual = sync(fixture.user(), List.of(fixture.watermark()), SINCE);
         var row = jdbc.queryForMap("SELECT * FROM messages WHERE id=?", fixture.edits().get(0));
@@ -154,7 +159,7 @@ class LegacySyncOverflowIT {
     }
 
     private record Fixture(UUID user, UUID conversation, List<UUID> edits, List<UUID> recalls, long maxSeq) {
-        SyncRequest.ConversationWatermark watermark() {
+        public SyncRequest.ConversationWatermark watermark() {
             return new SyncRequest.ConversationWatermark(conversation, maxSeq);
         }
     }

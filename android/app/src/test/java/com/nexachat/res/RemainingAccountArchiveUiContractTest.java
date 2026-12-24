@@ -3,7 +3,6 @@ package com.nexachat.res;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Archive badge contrast, fallback tint wiring, and account/archive control styles. */
 public final class RemainingAccountArchiveUiContractTest {
 
@@ -77,14 +75,14 @@ public final class RemainingAccountArchiveUiContractTest {
 
     @Test
     public void languageSettingsRadioUsesNexaChatBodyLarge() throws Exception {
-        String source = readSource("feature/profile/LanguageSettingsFragment.java");
+        String source = readSource("feature/profile/ui/LanguageSettingsFragment.java");
         assertTrue(source.contains("R.style.TextAppearance_NexaChat_BodyLarge"));
         assertFalse(source.contains("TextAppearance_Material3_BodyLarge"));
     }
 
     @Test
     public void archiveMediaAdapterTintsFallbackPlaceholder() throws Exception {
-        String source = readSource("feature/archive/ArchiveMediaAdapter.java");
+        String source = readSource("feature/archive/adapter/ArchiveMediaAdapter.java");
         assertTrue(source.contains("colorOnSurfaceVariant"));
         assertTrue(source.contains("ic_image"));
         assertFalse(source.contains("setImageResource(R.drawable.ic_image)"));

@@ -4,17 +4,15 @@ import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.feature.chat.ReceiptSummary;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.feature.chat.model.ReceiptSummary;
 import java.util.List;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 public final class MessageListDiffCallbackTest {
 
     private final MessageListDiffCallback callback = new MessageListDiffCallback();

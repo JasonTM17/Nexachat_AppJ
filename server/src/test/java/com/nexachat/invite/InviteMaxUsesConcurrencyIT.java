@@ -1,12 +1,11 @@
 package com.nexachat.invite;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
@@ -21,7 +20,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.util.List;
@@ -30,12 +28,10 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Two direct joins racing past the same link load can both satisfy
  * {@code useCount < maxUses} because the conversation row lock only
@@ -47,10 +43,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class InviteMaxUsesConcurrencyIT {
+public class InviteMaxUsesConcurrencyIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -83,7 +79,7 @@ class InviteMaxUsesConcurrencyIT {
     private TestUser carol;
 
     @BeforeAll
-    void setUp() {
+    public void setUp() {
         alice = createTestUser("Race Alice");
         dave = createTestUser("Race Dave");
         bob = createTestUser("Race Bob");
@@ -91,7 +87,7 @@ class InviteMaxUsesConcurrencyIT {
     }
 
     @Test
-    void concurrentDirectJoinsCannotExceedMaxUses() throws Exception {
+    public void concurrentDirectJoinsCannotExceedMaxUses() throws Exception {
         UUID groupId = createGroup(List.of(dave.id()));
         MvcResult link = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", false, "maxUses", 1))
@@ -169,7 +165,7 @@ class InviteMaxUsesConcurrencyIT {
     }
 
     @Test
-    void revocationQueuedBeforeAJoinMustInvalidateTheJoin() throws Exception {
+    public void revocationQueuedBeforeAJoinMustInvalidateTheJoin() throws Exception {
         UUID groupId = createGroup(List.of(dave.id()));
         MvcResult link = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", false))
@@ -204,7 +200,7 @@ class InviteMaxUsesConcurrencyIT {
     }
 
     @Test
-    void joinQueuedBeforeARevocationCompletesAndTheRevocationStillPersists() throws Exception {
+    public void joinQueuedBeforeARevocationCompletesAndTheRevocationStillPersists() throws Exception {
         UUID groupId = createGroup(List.of(dave.id()));
         MvcResult link = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", false))
@@ -270,7 +266,7 @@ class InviteMaxUsesConcurrencyIT {
     }
 
     @Test
-    void concurrentRotationsMustNotReturnAServerError() throws Exception {
+    public void concurrentRotationsMustNotReturnAServerError() throws Exception {
         UUID groupId = createGroup(List.of(dave.id()));
         MvcResult link = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", false))

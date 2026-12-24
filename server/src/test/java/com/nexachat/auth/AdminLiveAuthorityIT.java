@@ -1,28 +1,25 @@
 package com.nexachat.auth;
 
-import com.nexachat.admin.AdminStepUpService;
-import com.nexachat.admin.AlertRuleService;
-import com.nexachat.admin.AlertService;
-import com.nexachat.admin.AdminUserService;
+import com.nexachat.admin.service.AdminStepUpService;
+import com.nexachat.admin.service.AlertRuleService;
+import com.nexachat.admin.service.AlertService;
+import com.nexachat.admin.service.AdminUserService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.e2ee.E2eeSettingsService;
-import com.nexachat.feed.admin.AdminFeedService;
-import com.nexachat.report.admin.AdminSafetyReportService;
-import com.nexachat.social.SocialSettingsService;
+import com.nexachat.e2ee.service.E2eeSettingsService;
+import com.nexachat.feed.admin.service.AdminFeedService;
+import com.nexachat.report.admin.service.AdminSafetyReportService;
+import com.nexachat.social.service.SocialSettingsService;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockHttpServletRequest;
-
 import java.time.Instant;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-
 /**
  * Live-actor enforcement inside admin service transactions: even when a stale
  * request authority still claims ADMIN, a demoted, suspended or deleted actor

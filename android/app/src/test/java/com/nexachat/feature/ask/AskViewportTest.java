@@ -3,9 +3,9 @@ package com.nexachat.feature.ask;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
-
+import com.nexachat.feature.ask.model.AskSheetViewport;
+import com.nexachat.feature.ask.ui.AskBottomSheetFragment;
 public class AskViewportTest {
     @Test public void openingAnswerKeepsItsFirstLineAboveLongSourcesOnSmallScreens() {
         assertEquals(84, AskBottomSheetFragment.answerScrollY(980, 368, 84));

@@ -1,25 +1,23 @@
 package com.nexachat.feature.summary;
 
 import com.nexachat.R;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryResponse;
-import com.nexachat.summary.SummaryScope;
-import com.nexachat.summary.SummaryUiState;
-import com.nexachat.summary.SummaryViewModel;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.viewmodel.SummaryUiState;
+import com.nexachat.summary.viewmodel.SummaryViewModel;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.util.List;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.summary.ui.SummaryBottomSheetFragment;
 public final class SummarySheetFooterContractTest {
 
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -122,12 +120,12 @@ public final class SummarySheetFooterContractTest {
 
     @Test
     public void consentRefreshConfirmationStartsAPendingAiSelection() throws Exception {
-        File root = new File("src/main/java/com/nexachat/feature/summary/SummaryBottomSheetFragment.java");
+        File root = new File("src/main/java/com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java");
         if (!root.isFile()) {
-            root = new File("app/src/main/java/com/nexachat/feature/summary/SummaryBottomSheetFragment.java");
+            root = new File("app/src/main/java/com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java");
         }
         if (!root.isFile()) {
-            root = new File("android/app/src/main/java/com/nexachat/feature/summary/SummaryBottomSheetFragment.java");
+            root = new File("android/app/src/main/java/com/nexachat/feature/summary/ui/SummaryBottomSheetFragment.java");
         }
         String source = java.nio.file.Files.readString(root.toPath());
         assertTrue(source.contains("viewModel.consumePendingAiConsent(consentRepository, consentSession)"));

@@ -2,9 +2,7 @@ package com.nexachat.core.network.stomp;
 
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.DoubleSupplier;
-
 import javax.inject.Inject;
-
 /**
  * Reconnect backoff calculator: 1s, 2s, 4s, 8s, 16s capped, ±20% jitter, at
  * most {@link #MAX_ATTEMPTS} consecutive attempts before the caller switches

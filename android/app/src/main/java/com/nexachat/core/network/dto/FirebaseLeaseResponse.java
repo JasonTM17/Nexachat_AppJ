@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** S1 lease renewal response. */
 public final class FirebaseLeaseResponse {
     @Nullable private String leaseUntil;

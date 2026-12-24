@@ -4,15 +4,14 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.service.AdminOverviewService;
 /**
  * {@link AdminOverviewService} day bucketing is pinned to UTC. With the DB
  * session timezone set to UTC+7, {@code created_at::date} and
@@ -20,10 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  * computes; bucketing must use {@code AT TIME ZONE 'UTC'} throughout or the
  * first/last series points and the "today" KPIs shift by up to the offset.
  */
-class AdminOverviewServiceTimezoneTest {
+public class AdminOverviewServiceTimezoneTest {
 
     @Test
-    void seriesAndTodayKpisBucketInUtcUnderANonUtcSessionTimezone() throws Exception {
+    public void seriesAndTodayKpisBucketInUtcUnderANonUtcSessionTimezone() throws Exception {
         try (PostgresTestDatabase testDatabase = PostgresTestDatabase.create("overview-tz")) {
             DataSource dataSource = testDatabase.dataSource();
             Flyway.configure()

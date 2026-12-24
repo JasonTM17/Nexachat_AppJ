@@ -1,7 +1,6 @@
 package com.nexachat.core.storage;
 
 import java.util.Objects;
-
 /** Decrypted session tokens loaded from encrypted DataStore preferences. */
 public final class Tokens {
 

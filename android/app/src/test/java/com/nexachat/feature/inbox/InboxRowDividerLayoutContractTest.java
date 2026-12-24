@@ -2,13 +2,11 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The row divider follows the tallest content through a barrier, so a large font scale never presses
  * the preview line against the divider (a fixed bottom padding was ignored by the parent-bottom anchor).

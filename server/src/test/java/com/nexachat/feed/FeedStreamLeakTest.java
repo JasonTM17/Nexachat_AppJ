@@ -1,25 +1,26 @@
 package com.nexachat.feed;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.social.SocialSettingsService;
+import com.nexachat.social.service.SocialSettingsService;
 import org.junit.jupiter.api.Test;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.feed.controller.FeedController;
+import com.nexachat.feed.service.FeedImageService;
+import com.nexachat.feed.service.FeedService;
+import com.nexachat.feed.support.FeedStore;
 /** B4-T2: Deterministic StreamHandle closure in FeedController.image() and video(). */
-class FeedStreamLeakTest {
+public class FeedStreamLeakTest {
 
     @Test
-    void closesStreamHandlesOnFeedImageAndVideoHeaderFailure() {
+    public void closesStreamHandlesOnFeedImageAndVideoHeaderFailure() {
         UUID userId = UUID.randomUUID();
         FeedImageService imageService = mock(FeedImageService.class);
         FeedController feedController = new FeedController(

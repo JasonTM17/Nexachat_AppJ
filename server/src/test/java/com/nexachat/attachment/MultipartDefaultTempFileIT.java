@@ -1,7 +1,6 @@
 package com.nexachat.attachment;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.MultipartConfigElement;
 import org.junit.jupiter.api.AfterAll;
@@ -25,7 +24,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,13 +33,12 @@ import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.StorageService;
 /**
  * Proves the unchanged default with the production Render profile: without
  * {@code NEXACHAT_MULTIPART_TEMP_DIR}, parts are written to the servlet
@@ -52,7 +49,7 @@ import static org.mockito.Mockito.when;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles({"it", "render"})
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MultipartDefaultTempFileIT {
+public class MultipartDefaultTempFileIT {
 
     private static final Path TOMCAT_BASE = createTempDir("nexachat-tomcat-base");
     private static final Path STORAGE_ROOT = createTempDir("nexachat-default-storage");
@@ -61,7 +58,7 @@ class MultipartDefaultTempFileIT {
             + "0000000D4948445200000010000000100806000000");
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -110,7 +107,7 @@ class MultipartDefaultTempFileIT {
     private String accessToken;
 
     @BeforeAll
-    void registerUploader() throws Exception {
+    public void registerUploader() throws Exception {
         String phone = ItPhoneRanges.nextPhone(MultipartDefaultTempFileIT.class);
         ResponseEntity<String> response = restTemplate.postForEntity("/api/v1/auth/register",
                 jsonEntity("""
@@ -123,20 +120,20 @@ class MultipartDefaultTempFileIT {
     }
 
     @BeforeEach
-    void stubStorageUrl() {
+    public void stubStorageUrl() {
         lenient().when(storageService.resolveUrl(anyString()))
                 .thenAnswer(invocation -> "/api/v1/files/" + invocation.getArgument(0));
     }
 
     @AfterAll
-    void cleanUp() throws IOException {
+    public void cleanUp() throws IOException {
         ItPhoneRanges.clean(jdbcTemplate, MultipartDefaultTempFileIT.class);
         deleteRecursively(TOMCAT_BASE);
         deleteRecursively(STORAGE_ROOT);
     }
 
     @Test
-    void defaultLocationIsTheContainerTempDirectoryAndPartsAreDeleted() throws Exception {
+    public void defaultLocationIsTheContainerTempDirectoryAndPartsAreDeleted() throws Exception {
         assertThat(multipartConfig.getLocation()).isBlank();
 
         AtomicReference<Path> partOnDisk = new AtomicReference<>();

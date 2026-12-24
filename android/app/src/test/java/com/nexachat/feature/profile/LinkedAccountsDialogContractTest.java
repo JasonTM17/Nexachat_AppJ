@@ -2,12 +2,10 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /**
  * The Google link/unlink password dialog must paint its whole surface and lift
  * above the keyboard through window resizing. Padding the decor window by the
@@ -34,9 +32,9 @@ public final class LinkedAccountsDialogContractTest {
 
     private static String readSource() throws Exception {
         return readFile(new String[]{
-                "src/main/java/com/nexachat/feature/profile/ProfileFragment.java",
-                "app/src/main/java/com/nexachat/feature/profile/ProfileFragment.java",
-                "android/app/src/main/java/com/nexachat/feature/profile/ProfileFragment.java"});
+                "src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java",
+                "app/src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java",
+                "android/app/src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java"});
     }
 
     private static String readFile(String[] candidates) throws Exception {

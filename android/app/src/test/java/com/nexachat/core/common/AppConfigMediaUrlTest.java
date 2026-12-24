@@ -2,10 +2,8 @@ package com.nexachat.core.common;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-
 import okhttp3.HttpUrl;
 import org.junit.Test;
-
 public final class AppConfigMediaUrlTest {
 
     private static final HttpUrl API = HttpUrl.get(AppConfig.API_BASE_URL);

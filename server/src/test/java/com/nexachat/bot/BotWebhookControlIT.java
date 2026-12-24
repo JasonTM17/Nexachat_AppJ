@@ -1,5 +1,8 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.repository.BotDeliveryRepository;
+import com.nexachat.bot.repository.BotUpdateRepository;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;

@@ -12,10 +12,9 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.ReactionChip;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.support.ReactionChip;
 import java.util.List;
-
 /**
  * Per-row cache of bubble child view references. A RecyclerView holder keeps
  * one instance (also tagged on the root for partial binds), so rebinds do not

@@ -3,13 +3,12 @@ package com.nexachat.notes;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -20,16 +19,14 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.StreamSupport;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @TestPropertySource(properties = "nexachat.notes.enabled=true")
-class NotesFlowIT extends FeatureItSupport {
+public class NotesFlowIT extends FeatureItSupport {
 
     private static final String NOTES = "/api/v1/notes";
     private static final String SOCIAL_NOTES = "/api/social/v1/notes";
@@ -42,12 +39,12 @@ class NotesFlowIT extends FeatureItSupport {
     private int nextFixturePhone = 70;
 
     @BeforeEach
-    void enableNotesOnWebSocial() {
+    public void enableNotesOnWebSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void appliesReciprocalAndDirectionalAudiencesAcrossBothAliases() throws Exception {
+    public void appliesReciprocalAndDirectionalAudiencesAcrossBothAliases() throws Exception {
         Actor author = actor("Notes Author");
         Actor close = actor("Close Friend");
         Actor mutual = actor("Other Friend");
@@ -90,7 +87,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void everyoneOnlyWidensViewingAndFriendsStillControlsPrivateReplies() throws Exception {
+    public void everyoneOnlyWidensViewingAndFriendsStillControlsPrivateReplies() throws Exception {
         Actor author = actor("Everyone author");
         Actor friend = actor("Everyone mutual");
         Actor guest = actor("Everyone viewer");
@@ -129,7 +126,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void editsPreserveExpiryAndExpiredOrRemovedIdsNeverReactivate() throws Exception {
+    public void editsPreserveExpiryAndExpiredOrRemovedIdsNeverReactivate() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         becomeFriends(author, friend);
@@ -180,7 +177,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void validatesOneLineAndCountsGraphemeClusters() throws Exception {
+    public void validatesOneLineAndCountsGraphemeClusters() throws Exception {
         Actor author = actor("Notes Author");
         String emoji = "👩🏽‍💻";
         for (String invalid : List.of("   ", "Hàng một\nHàng hai", "A\u2028B", "x\u0000y", emoji.repeat(81))) {
@@ -193,7 +190,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void bothBlocksAndInactiveAuthorsHideNotesAndDenySendsWithoutCreatingChat() throws Exception {
+    public void bothBlocksAndInactiveAuthorsHideNotesAndDenySendsWithoutCreatingChat() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         becomeFriends(author, friend);
@@ -216,7 +213,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void concurrentRepliesShareOneFreshChatAndDeliverOnlyTheEnteredText() throws Exception {
+    public void concurrentRepliesShareOneFreshChatAndDeliverOnlyTheEnteredText() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         Actor stranger = actor("Unrelated Reader");
@@ -256,7 +253,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void staleEditorCannotExpandAnotherSessionsRestrictedAudience() throws Exception {
+    public void staleEditorCannotExpandAnotherSessionsRestrictedAudience() throws Exception {
         Actor author = actor("Notes Author");
         Actor unselected = actor("Mutual Friend");
         becomeFriends(author, unselected);
@@ -279,7 +276,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void pendingReplyRevalidatesAudienceAfterWaitingOnTheAuthorLock() throws Exception {
+    public void pendingReplyRevalidatesAudienceAfterWaitingOnTheAuthorLock() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         becomeFriends(author, friend);
@@ -325,7 +322,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void removingBothReciprocalEdgesConcurrentlyClearsTheCanonicalClosePair() throws Exception {
+    public void removingBothReciprocalEdgesConcurrentlyClearsTheCanonicalClosePair() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         becomeFriends(author, friend);
@@ -352,7 +349,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void encryptedDirectConversationRejectsPlaintextNotesReplies() throws Exception {
+    public void encryptedDirectConversationRejectsPlaintextNotesReplies() throws Exception {
         Actor author = actor("Notes Author");
         Actor friend = actor("Notes Friend");
         becomeFriends(author, friend);
@@ -368,7 +365,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void noteReplyReplayDoesNotDuplicateActivityAndDeletingTheNoteClearsIt() throws Exception {
+    public void noteReplyReplayDoesNotDuplicateActivityAndDeletingTheNoteClearsIt() throws Exception {
         Actor author = actor("Activity Note Author");
         Actor friend = actor("Activity Note Friend");
         becomeFriends(author, friend);
@@ -395,7 +392,7 @@ class NotesFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void disabledWebSocialAliasLeavesAndroidNotesUsable() throws Exception {
+    public void disabledWebSocialAliasLeavesAndroidNotesUsable() throws Exception {
         Actor author = actor("Notes Author");
         String noteId = publish(author, SOCIAL_NOTES, SOURCE_TEXT, FRIENDS);
         jdbcTemplate.update("UPDATE social_settings SET web_enabled = false WHERE id = 1");

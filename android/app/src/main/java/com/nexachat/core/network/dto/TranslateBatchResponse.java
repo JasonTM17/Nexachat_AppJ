@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.List;
-
 /** Reflective Moshi bean for the translate-batch response envelope. */
 public final class TranslateBatchResponse {
 

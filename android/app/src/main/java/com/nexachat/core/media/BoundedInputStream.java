@@ -3,7 +3,6 @@ package com.nexachat.core.media;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-
 /**
  * Stream that aborts with an {@link IOException} once more than {@code maxBytes}
  * bytes have been consumed, so a hostile or compromised server cannot push an

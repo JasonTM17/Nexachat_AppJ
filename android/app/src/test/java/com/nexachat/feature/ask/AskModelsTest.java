@@ -6,8 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.core.network.SessionBoundRequest;
+import com.nexachat.core.network.client.SessionBoundRequest;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.JsonDataException;
 import com.squareup.moshi.Moshi;
@@ -17,7 +16,18 @@ import okhttp3.Request;
 import org.junit.Test;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.feature.ask.api.AskApi;
+import com.nexachat.feature.ask.dto.AskCitation;
+import com.nexachat.feature.ask.dto.AskHistoryValidation;
+import com.nexachat.feature.ask.dto.AskProvenance;
+import com.nexachat.feature.ask.dto.AskRequest;
+import com.nexachat.feature.ask.dto.AskResponse;
+import com.nexachat.feature.ask.dto.AskVerifiedPriorTurn;
+import com.nexachat.feature.ask.model.AskCitationJump;
+import com.nexachat.feature.ask.model.AskError;
+import com.nexachat.feature.ask.model.AskErrorMapper;
+import com.nexachat.feature.ask.model.AskErrorMapping;
+import com.nexachat.feature.ask.model.AskTurn;
 public final class AskModelsTest {
     @Test
     public void parsesNullAnswerAndUsageWithMoshi() throws Exception {

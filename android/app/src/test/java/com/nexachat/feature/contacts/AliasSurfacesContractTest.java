@@ -15,7 +15,7 @@ import org.junit.Test;
 public final class AliasSurfacesContractTest {
 
     @Test public void profileSheetOffersAliasEditorForContacts() throws IOException {
-        String sheet = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertTrue(sheet.contains("binding.authorProfileAlias.setOnClickListener"));
         assertTrue(sheet.contains("ContactAliasDialog.show("));
         assertTrue(sheet.contains("R.string.contact_alias_set"));
@@ -24,7 +24,7 @@ public final class AliasSurfacesContractTest {
         String layout = read("src/main/res/layout/sheet_author_profile.xml");
         assertTrue(layout.contains("android:id=\"@+id/authorProfileAlias\""));
         assertTrue(layout.contains("android:id=\"@+id/authorProfileRealName\""));
-        String dialog = read("src/main/java/com/nexachat/feature/contacts/ContactAliasDialog.java");
+        String dialog = read("src/main/java/com/nexachat/feature/contacts/ui/ContactAliasDialog.java");
         assertTrue(dialog.contains("contactsRepository.setAlias(userId, requested)"));
         assertTrue(dialog.contains("R.string.contact_alias_saving"));
     }
@@ -32,18 +32,18 @@ public final class AliasSurfacesContractTest {
     @Test public void peopleRowsUseAliasAndSearchRealNameToo() throws IOException {
         String adapter = read("src/main/java/com/nexachat/feature/people/adapter/PeopleAdapter.java");
         assertTrue(adapter.contains("person.label()"));
-        String viewModel = read("src/main/java/com/nexachat/feature/people/PeopleViewModel.java");
+        String viewModel = read("src/main/java/com/nexachat/feature/people/viewmodel/PeopleViewModel.java");
         assertTrue(viewModel.contains("withAliases(rawFriends)"));
         assertTrue(viewModel.contains("ContactDirectory.from(optional.get())"));
         assertTrue(viewModel.contains("PeopleSearch.matches(person.label(), query)"));
         assertTrue(viewModel.contains("PeopleSearch.matches(person.displayName(), query)"));
-        String person = read("src/main/java/com/nexachat/feature/people/FriendsRepository.java");
+        String person = read("src/main/java/com/nexachat/feature/people/repository/FriendsRepository.java");
         assertTrue(person.contains("public Person withAlias("));
         assertTrue(person.contains("public String label()"));
     }
 
     @Test public void inboxResolvesAliasForDirectTitlesAndGroupSenders() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/inbox/InboxFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java");
         assertTrue(fragment.contains("ContactDirectoryViewModel"));
         assertTrue(fragment.contains("adapter.setContactDirectory(contactDirectory)"));
         String adapter = read("src/main/java/com/nexachat/feature/inbox/adapter/ConversationListAdapter.java");
@@ -52,12 +52,12 @@ public final class AliasSurfacesContractTest {
         String helper = read("src/main/java/com/nexachat/feature/inbox/adapter/ConversationPreviewHelper.java");
         assertTrue(helper.contains("directory.labelFor(conversation.getOtherUserId()"));
         assertTrue(helper.contains("directory.labelFor(conversation.getLastMessageSenderId(), sender)"));
-        String rail = read("src/main/java/com/nexachat/feature/inbox/ActiveNowStripBinder.java");
+        String rail = read("src/main/java/com/nexachat/feature/inbox/ui/ActiveNowStripBinder.java");
         assertTrue(rail.contains("ContactDirectory directory"));
     }
 
     @Test public void chatResolvesAliasInHeaderMessagesQuotesAndTyping() throws IOException {
-        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String fragment = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(fragment.contains("ContactDirectoryViewModel"));
         assertTrue(fragment.contains("adapter.setContactDirectory(contactDirectory)"));
         assertTrue(fragment.contains("displayedPeerName()"));

@@ -6,16 +6,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.database.ConversationEntity;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.entity.ConversationEntity;
 import io.reactivex.rxjava3.core.Maybe;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Provider;
 import org.junit.Test;
-
 /** Ensures Room stays out of Application injection until an incoming caller name is resolved. */
 public final class RoomCallPeerNameResolverTest {
 

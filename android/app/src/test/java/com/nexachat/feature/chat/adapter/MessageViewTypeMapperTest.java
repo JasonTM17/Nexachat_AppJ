@@ -4,21 +4,19 @@ import com.nexachat.R;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.AttachmentDtoJsonAdapterFactory;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.Collections;
 import java.util.List;
 import com.squareup.moshi.JsonAdapter;
 import com.squareup.moshi.Moshi;
 import com.squareup.moshi.Types;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 public final class MessageViewTypeMapperTest {
 
     @Test

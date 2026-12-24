@@ -1,15 +1,14 @@
 package com.nexachat.call.ui;
 
-import com.nexachat.call.core.CallEndReason;
+import com.nexachat.call.model.CallEndReason;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
-
 public final class CallActivityLaunchPolicyTest {
     @Test
     public void restoredOutgoingActivityFinishesWhenManagerLostItsCall() {

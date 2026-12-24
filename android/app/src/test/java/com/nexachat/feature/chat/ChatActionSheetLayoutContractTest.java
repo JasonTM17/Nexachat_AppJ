@@ -4,17 +4,14 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /** Layout contracts for the chat bubble, date chip and message action sheet. */
 public final class ChatActionSheetLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
@@ -86,7 +83,7 @@ public final class ChatActionSheetLayoutContractTest {
 
     @Test
     public void reactionTilesUseSquareRipples() throws Exception {
-        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        String source = readSource("feature/chat/ui/MessageActionSheetFragment.java");
         int start = source.indexOf("private static void populateReactionButtons(");
         int end = source.indexOf("private void confirmDelete(", start);
         assertTrue("reaction tile builder must exist", start >= 0 && end > start);
@@ -145,7 +142,7 @@ public final class ChatActionSheetLayoutContractTest {
 
     @Test
     public void ownMessageActionSheetDropsReportWhilePeerKeepsIt() throws Exception {
-        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        String source = readSource("feature/chat/ui/MessageActionSheetFragment.java");
         int guard = source.indexOf("if (ChatBubbleRules.shouldOfferReport(message))");
         int entry = source.indexOf("MessageActionKind.REPORT");
         assertTrue("report entry must be guarded by the pure own-message rule",
@@ -156,7 +153,7 @@ public final class ChatActionSheetLayoutContractTest {
 
     @Test
     public void deleteActionKeepsErrorTintedTileAndLabel() throws Exception {
-        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        String source = readSource("feature/chat/ui/MessageActionSheetFragment.java");
         int start = source.indexOf("case DELETE ->");
         int end = source.indexOf("default ->", start);
         assertTrue("delete action branch must exist", start >= 0 && end > start);
@@ -188,7 +185,7 @@ public final class ChatActionSheetLayoutContractTest {
         assertEquals("", caption.getAttributeNS(ANDROID, "maxLines"));
         assertEquals("", caption.getAttributeNS(ANDROID, "ellipsize"));
 
-        String source = readSource("feature/chat/MessageActionSheetFragment.java");
+        String source = readSource("feature/chat/ui/MessageActionSheetFragment.java");
         int start = source.indexOf("private static void bindMessageActionRow(");
         int end = source.indexOf("private static void populateReactionButtons(", start);
         assertTrue("action row binder must exist", start >= 0 && end > start);
@@ -201,7 +198,7 @@ public final class ChatActionSheetLayoutContractTest {
 
     @Test
     public void attachmentPickerIsADesignedBottomSheet() throws Exception {
-        String source = readSource("feature/chat/AttachmentPickerSheet.java");
+        String source = readSource("feature/chat/ui/AttachmentPickerSheet.java");
         assertTrue("attachment picker must use the shared bottom-sheet scaffold",
                 source.contains("extends NexaBottomSheetFragment"));
         assertTrue("attachment picker must lift its rows above the navigation bar",

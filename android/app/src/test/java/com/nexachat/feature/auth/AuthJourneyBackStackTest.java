@@ -2,7 +2,6 @@ package com.nexachat.feature.auth;
 
 import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
-
 import android.content.Context;
 import android.os.Bundle;
 import android.util.Log;
@@ -17,7 +16,7 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModelProvider;
 import android.view.View;
 import com.nexachat.databinding.FragmentCompleteProfileBinding;
-import com.nexachat.feature.feed.ShortVideoLinks;
+import com.nexachat.feature.feed.model.ShortVideoLinks;
 import org.mockito.ArgumentCaptor;
 import androidx.navigation.NavBackStackEntry;
 import androidx.navigation.NavController;
@@ -38,7 +37,12 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
-
+import com.nexachat.feature.auth.service.AuthNav;
+import com.nexachat.feature.auth.ui.CompleteProfileFragment;
+import com.nexachat.feature.auth.ui.LoginFragment;
+import com.nexachat.feature.auth.ui.RegisterFragment;
+import com.nexachat.feature.auth.viewmodel.AuthViewModel;
+import com.nexachat.feature.auth.viewmodel.CompleteProfileViewModel;
 /** Runs the real Navigation controller with a no-UI destination navigator. */
 public final class AuthJourneyBackStackTest {
     @Rule public final InstantTaskExecutorRule executor = new InstantTaskExecutorRule();

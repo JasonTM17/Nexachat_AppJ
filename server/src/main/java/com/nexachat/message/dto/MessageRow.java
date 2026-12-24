@@ -1,10 +1,8 @@
 package com.nexachat.message.dto;
 
-import com.nexachat.message.Message;
-
+import com.nexachat.message.entity.Message;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Read-side projection for message lists and post-insert read-back (plan
  * §9.3.7 — direct projection query, no entity graph). Carries the sender's

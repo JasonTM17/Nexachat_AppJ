@@ -4,15 +4,14 @@ import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.service.AdminOverviewService;
 /**
  * Overview workload KPIs stay truthful in the default reference-only mode:
  * open safety/feed reports, overdue reports and active message/content safety

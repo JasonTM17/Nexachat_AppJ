@@ -4,13 +4,13 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.R;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
+import com.nexachat.feature.notes.model.NoteExpiry;
+import com.nexachat.feature.notes.ui.NotesRail;
 public class NotesUiContractTest {
     @Test
     public void expirationUsesServerDeltaAndMonotonicRequestTime() {
@@ -41,7 +41,7 @@ public class NotesUiContractTest {
 
     @Test
     public void editorBackUsesTheDialogDispatcherAndCannotCloseWhileBusy() throws Exception {
-        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        String source = readSource("src/main/java/com/nexachat/feature/notes/ui/NotesRail.java");
         assertTrue("API 33+ predictive back must reach the editor close path",
                 source.contains("editor.getOnBackPressedDispatcher().addCallback"));
         assertTrue("the dialog callback asks for the dirty-draft confirmation",
@@ -71,7 +71,7 @@ public class NotesUiContractTest {
 
     @Test
     public void photoPickerClosesTheEditorBeforeLaunching() throws Exception {
-        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        String source = readSource("src/main/java/com/nexachat/feature/notes/ui/NotesRail.java");
         int pickerStart = source.indexOf("photoPickerLauncher.run();");
         assertTrue(pickerStart > 0);
         assertTrue("the editor must be dismissed so the picker result can reopen it",
@@ -80,7 +80,7 @@ public class NotesUiContractTest {
 
     @Test
     public void editorDraftIsHookedIntoTheHostSavedStateRegistry() throws Exception {
-        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        String source = readSource("src/main/java/com/nexachat/feature/notes/ui/NotesRail.java");
         assertTrue("the host fragment's saved state registry must own the draft",
                 source.contains("registerSavedStateProvider(NoteEditorDraft.STATE_KEY"));
         assertTrue("restored drafts must be consumed when the view is recreated",
@@ -95,7 +95,7 @@ public class NotesUiContractTest {
 
     @Test
     public void backgroundedDraftsReopenWhenTheRailReturnsToForeground() throws Exception {
-        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        String source = readSource("src/main/java/com/nexachat/feature/notes/ui/NotesRail.java");
         assertTrue("a lifecycle-captured editor draft must reopen after the feed refreshes",
                 source.contains("if (dialog == null && savedDraftSnapshot != null)"));
         assertTrue("the reopened editor must restore text, audience and media flags",

@@ -2,11 +2,11 @@ package com.nexachat.feature.contacts;
 
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-
 import com.nexachat.core.network.dto.UserDto;
-import com.nexachat.data.Contact;
+import com.nexachat.data.support.Contact;
 import org.junit.Test;
-
+import com.nexachat.feature.contacts.ui.ContactDetailBinder;
+import com.nexachat.feature.contacts.viewmodel.ContactsViewModel;
 /**
  * Rotation keeps the selected contact in the ViewModel while the dialog shell
  * is torn down; a user dismiss clears it so it does not return after recreation.

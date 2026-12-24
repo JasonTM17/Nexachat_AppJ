@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** Reflective Moshi bean for {@code POST /api/v1/auth/google}. */
 public final class GoogleSignInRequest {
     private final String idToken;

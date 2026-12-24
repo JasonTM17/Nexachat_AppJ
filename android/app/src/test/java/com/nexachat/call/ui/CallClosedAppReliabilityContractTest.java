@@ -1,13 +1,11 @@
 package com.nexachat.call.ui;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Source guards for closed-app call screen wakefulness and single-ring ownership. */
 public final class CallClosedAppReliabilityContractTest {
 

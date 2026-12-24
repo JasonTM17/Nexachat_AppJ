@@ -38,7 +38,6 @@ import okhttp3.Request;
 import okhttp3.Response;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
-
 /** Raw OkHttp WebSocket plus STOMP 1.2 client. Reconnect policy stays in RealtimeSession. */
 @Singleton
 public final class StompClient {

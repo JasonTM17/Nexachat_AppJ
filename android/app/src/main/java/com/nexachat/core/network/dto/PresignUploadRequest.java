@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi request body for attachment and feed-media presign requests. */
 public final class PresignUploadRequest {
 

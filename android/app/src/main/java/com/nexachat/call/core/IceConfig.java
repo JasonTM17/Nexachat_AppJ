@@ -3,7 +3,6 @@ package com.nexachat.call.core;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-
 /** ICE server settings supplied by the authenticated API. */
 public final class IceConfig {
     public static final class IceServer {

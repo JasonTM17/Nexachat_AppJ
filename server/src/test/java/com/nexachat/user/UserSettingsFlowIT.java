@@ -1,15 +1,15 @@
 package com.nexachat.user;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.summary.PreparedSummaryProvider;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryFallbackReason;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryProviderSelector;
-import com.nexachat.summary.SummaryMessage;
-import com.nexachat.summary.SummaryWindow;
+import com.nexachat.summary.service.PreparedSummaryProvider;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryFallbackReason;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.service.SummaryProviderSelector;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryWindow;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.AfterAll;
@@ -26,7 +26,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Instant;
@@ -34,13 +33,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 @SpringBootTest(properties = {
         "nexachat.summary.provider=auto",
         "nexachat.summary.llm.enabled=true",
@@ -48,14 +47,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 })
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class UserSettingsFlowIT {
+public class UserSettingsFlowIT {
 
     private static final String SETTINGS_URI = "/api/v1/users/me/settings";
     private static final AtomicInteger FAKE_LLM_REQUESTS = new AtomicInteger();
     private static volatile HttpServer fakeLlmServer;
 
     @DynamicPropertySource
-    static void datasourceProperties(DynamicPropertyRegistry registry) {
+    public static void datasourceProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL",
                 "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -88,7 +87,7 @@ class UserSettingsFlowIT {
     }
 
     @AfterAll
-    static void stopFakeLlmServer() {
+    public static void stopFakeLlmServer() {
         if (fakeLlmServer != null) {
             fakeLlmServer.stop(0);
         }
@@ -114,14 +113,14 @@ class UserSettingsFlowIT {
     private String accessToken;
 
     @BeforeEach
-    void createUser() {
+    public void createUser() {
         user = userRepository.saveAndFlush(User.create(
                 ItPhoneRanges.nextPhone(UserSettingsFlowIT.class), "x".repeat(60), "Settings fixture"));
         accessToken = jwtService.generateAccessToken(user);
     }
 
     @AfterEach
-    void removeUser() {
+    public void removeUser() {
         SecurityContextHolder.clearContext();
         if (user != null) {
             userRepository.deleteById(user.getId());
@@ -129,7 +128,7 @@ class UserSettingsFlowIT {
     }
 
     @Test
-    void getAndPatchExposeIndependentPresenceAndSummaryConsentSettings() throws Exception {
+    public void getAndPatchExposeIndependentPresenceAndSummaryConsentSettings() throws Exception {
         FAKE_LLM_REQUESTS.set(0);
         mockMvc.perform(get(SETTINGS_URI).header("Authorization", bearer()))
                 .andExpect(status().isOk())
@@ -211,7 +210,7 @@ class UserSettingsFlowIT {
     }
 
     @Test
-    void settingsRequireAuthenticationForGetAndPatch() throws Exception {
+    public void settingsRequireAuthenticationForGetAndPatch() throws Exception {
         mockMvc.perform(get(SETTINGS_URI))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(patch(SETTINGS_URI)

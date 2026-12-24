@@ -2,11 +2,9 @@ package com.nexachat.feature.shortcut;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import java.util.List;
 import org.junit.Test;
-
 public final class ConversationShortcutsTest {
 
     @Test

@@ -8,23 +8,24 @@ import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
-
 import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HexFormat;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
-
-class StillImageStorageTest {
-    @TempDir Path tempDir;
+import com.nexachat.attachment.config.S3StorageProperties;
+import com.nexachat.attachment.service.LocalStorageService;
+import com.nexachat.attachment.service.S3StorageService;
+import com.nexachat.attachment.service.StorageService;
+public class StillImageStorageTest {
+    @TempDir public Path tempDir;
 
     @Test
-    void localBackendStoresEachAllowedSignatureWithMintedKeyAndRetainsSource() throws Exception {
+    public void localBackendStoresEachAllowedSignatureWithMintedKeyAndRetainsSource() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("root").toString());
         var signatures = new String[][] {
                 {"ffd8ff00112233", "image/jpeg", ".jpg"},
@@ -45,7 +46,7 @@ class StillImageStorageTest {
     }
 
     @Test
-    void s3RequestBodyCanReplayExactFileForSdkRetriesWithoutTakingSourceOwnership() throws Exception {
+    public void s3RequestBodyCanReplayExactFileForSdkRetriesWithoutTakingSourceOwnership() throws Exception {
         byte[] bytes = HexFormat.of().parseHex("89504e470d0a1a0a00112233");
         Path source = Files.write(tempDir.resolve("stage.tmp"), bytes);
         S3Client client = mock(S3Client.class);
@@ -74,7 +75,7 @@ class StillImageStorageTest {
     }
 
     @Test
-    void bothBackendsRejectInvalidMagicOversizedActualFileAndUnsafeSubdir() throws Exception {
+    public void bothBackendsRejectInvalidMagicOversizedActualFileAndUnsafeSubdir() throws Exception {
         var local = new LocalStorageService(tempDir.resolve("root").toString());
         S3Client client = mock(S3Client.class);
         Path disguised = Files.write(tempDir.resolve("disguised.png"), new byte[] {1, 2, 3});

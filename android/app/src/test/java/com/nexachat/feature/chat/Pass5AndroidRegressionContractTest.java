@@ -1,14 +1,12 @@
 package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.junit.Test;
-
 public final class Pass5AndroidRegressionContractTest {
 
     private static String readSource(String relative) throws IOException {
@@ -37,13 +35,13 @@ public final class Pass5AndroidRegressionContractTest {
     @Test
     public void glossaryEditorGatesSaveUntilLoadedAndPreservesSearchAndE2eeAttachOpacity()
             throws IOException {
-        String chat = readSource("java/com/nexachat/feature/chat/ChatFragment.java");
+        String chat = readSource("java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue(chat.contains("binding.composerBar.attachButton.setAlpha(1f)"));
         assertTrue(chat.contains("SAVED_SEARCH_OPEN"));
         assertTrue(chat.contains("SAVED_SEARCH_QUERY"));
         assertTrue(chat.contains("new ChatTranslationDialogs("));
         assertTrue(chat.contains(".bind(content, getViewLifecycleOwner())"));
-        String dialogs = readSource("java/com/nexachat/feature/chat/ChatTranslationDialogs.java");
+        String dialogs = readSource("java/com/nexachat/feature/chat/model/ChatTranslationDialogs.java");
         assertTrue(dialogs.contains("positive.setEnabled(glossaryLoaded[0] && !glossarySaving[0])"));
         assertTrue(dialogs.contains("editor.setOnDismissListener(ignored -> glossarySubs.dispose())"));
         assertTrue(chat.contains("dialogTracker.dismissAll()"));
@@ -53,15 +51,15 @@ public final class Pass5AndroidRegressionContractTest {
     public void remainingFragmentsAndBindersDismissTrackedDialogsInOnDestroyView()
             throws IOException {
         for (String path : new String[] {
-                "java/com/nexachat/feature/inbox/InboxFragment.java",
-                "java/com/nexachat/feature/group/GroupDetailFragment.java",
-                "java/com/nexachat/feature/profile/RecoveryEmailManageFragment.java",
-                "java/com/nexachat/feature/profile/ProfileFragment.java" }) {
+                "java/com/nexachat/feature/inbox/ui/InboxFragment.java",
+                "java/com/nexachat/feature/group/ui/GroupDetailFragment.java",
+                "java/com/nexachat/feature/profile/ui/RecoveryEmailManageFragment.java",
+                "java/com/nexachat/feature/profile/ui/ProfileFragment.java" }) {
             String src = readSource(path);
             assertTrue(path + " must call dialogTracker.dismissAll()",
                     src.contains("dialogTracker.dismissAll()"));
         }
-        String contactBinder = readSource("java/com/nexachat/feature/contacts/ContactDetailBinder.java");
+        String contactBinder = readSource("java/com/nexachat/feature/contacts/ui/ContactDetailBinder.java");
         assertTrue(contactBinder.contains("dialogTracker.dismissAll()"));
     }
 }

@@ -3,7 +3,6 @@ package com.nexachat.notification;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-
 import android.app.Notification;
 import android.content.Context;
 import android.os.Build;
@@ -13,11 +12,12 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
-import com.nexachat.core.database.MessageEntity;
+import com.nexachat.core.database.entity.MessageEntity;
 import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.notification.policy.NotificationWorkRequest;
+import com.nexachat.notification.service.MessageNotifications;
 @RunWith(AndroidJUnit4.class)
 public final class MessageNotificationPrivacyInstrumentedTest {
     @Test

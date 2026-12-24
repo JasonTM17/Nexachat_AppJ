@@ -11,7 +11,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import javax.inject.Singleton;
-
 @Module
 @InstallIn(SingletonComponent.class)
 public final class StorageModule {

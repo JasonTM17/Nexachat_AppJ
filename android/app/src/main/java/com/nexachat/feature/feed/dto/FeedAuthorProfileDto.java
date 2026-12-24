@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** Public feed profile for an author visible to the caller. */
 public final class FeedAuthorProfileDto {
     @Nullable private final String userId;

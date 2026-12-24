@@ -8,24 +8,21 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Staff moderation of the public feed: the report queue, hide/unhide for posts
  * and comments, report resolution, the role gate, and the audit rows every
  * action leaves behind.
  */
-class FeedAdminFlowIT extends FeatureItSupport {
+public class FeedAdminFlowIT extends FeatureItSupport {
 
     @MockitoSpyBean
-    private com.nexachat.admin.AdminAuditService auditSpy;
+    private com.nexachat.admin.service.AdminAuditService auditSpy;
 
     private UUID createPost(Actor author, String body) throws Exception {
         return UUID.fromString(json(postAs(author, "/api/v1/feed/posts", Map.of(
@@ -58,12 +55,12 @@ class FeedAdminFlowIT extends FeatureItSupport {
     // ship off by default, so each test opts back in after the shared reset.
     // The kill-switch and video-gate denial paths live in SocialSettingsFlowIT.
     @BeforeEach
-    void enableSocial() {
+    public void enableSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void reportQueueListsFeedReportsWithTargetState() throws Exception {
+    public void reportQueueListsFeedReportsWithTargetState() throws Exception {
         Actor author = newUser("Queue Author");
         Actor reporter = newUser("Queue Reporter");
         Actor moderator = withRole(newUser("Queue Moderator"), "MODERATOR");
@@ -86,7 +83,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingAPostRemovesItFromTheFeedAndIsAudited() throws Exception {
+    public void hidingAPostRemovesItFromTheFeedAndIsAudited() throws Exception {
         Actor author = newUser("Hidden Author");
         Actor reader = newUser("Hidden Reader");
         Actor moderator = withRole(newUser("Hiding Moderator"), "MODERATOR");
@@ -112,7 +109,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingACommentRemovesItFromTheThreadAndIsAudited() throws Exception {
+    public void hidingACommentRemovesItFromTheThreadAndIsAudited() throws Exception {
         Actor author = newUser("Comment Hide Host");
         Actor moderator = withRole(newUser("Comment Moderator"), "MODERATOR");
         UUID postId = createPost(author, "thread");
@@ -137,7 +134,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingAndUnhidingACommentMovesThePostCommentCountOnlyOnChange() throws Exception {
+    public void hidingAndUnhidingACommentMovesThePostCommentCountOnlyOnChange() throws Exception {
         Actor author = newUser("Count Host");
         Actor moderator = withRole(newUser("Count Moderator"), "MODERATOR");
         UUID postId = createPost(author, "count me");
@@ -170,7 +167,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingACommentItsAuthorDeletedIsANoOpAndKeepsTheCount() throws Exception {
+    public void hidingACommentItsAuthorDeletedIsANoOpAndKeepsTheCount() throws Exception {
         Actor author = newUser("Deleting Comment Author");
         Actor moderator = withRole(newUser("Late Hide Moderator"), "MODERATOR");
         UUID postId = createPost(author, "thread with a deleted comment");
@@ -200,7 +197,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hideIsIdempotentAndKeepsOneAuditRow() throws Exception {
+    public void hideIsIdempotentAndKeepsOneAuditRow() throws Exception {
         Actor author = newUser("Idempotent Author");
         Actor moderator = withRole(newUser("Idempotent Moderator"), "MODERATOR");
         UUID postId = createPost(author, "hide twice");
@@ -215,7 +212,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hideRequiresAReason() throws Exception {
+    public void hideRequiresAReason() throws Exception {
         Actor author = newUser("No Reason Author");
         Actor moderator = withRole(newUser("No Reason Moderator"), "MODERATOR");
         UUID postId = createPost(author, "needs a reason");
@@ -232,7 +229,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingAMissingPostIsNotFound() throws Exception {
+    public void hidingAMissingPostIsNotFound() throws Exception {
         Actor moderator = withRole(newUser("Missing Moderator"), "MODERATOR");
 
         postAs(moderator, "/api/v1/admin/feed/posts/" + UUID.randomUUID() + "/hide",
@@ -242,7 +239,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void resolvingAReportMarksItAndIsAudited() throws Exception {
+    public void resolvingAReportMarksItAndIsAudited() throws Exception {
         Actor author = newUser("Resolve Author");
         Actor reporter = newUser("Resolve Reporter");
         Actor moderator = withRole(newUser("Resolve Moderator"), "MODERATOR");
@@ -263,7 +260,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void resolvingWithAnUnknownStatusIsRejected() throws Exception {
+    public void resolvingWithAnUnknownStatusIsRejected() throws Exception {
         Actor author = newUser("Bad Status Author");
         Actor reporter = newUser("Bad Status Reporter");
         Actor moderator = withRole(newUser("Bad Status Moderator"), "MODERATOR");
@@ -277,7 +274,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void plainUsersCannotReachTheAdminFeed() throws Exception {
+    public void plainUsersCannotReachTheAdminFeed() throws Exception {
         Actor author = newUser("Plain Author");
         Actor plain = newUser("Plain User");
         UUID postId = createPost(author, "not yours to hide");
@@ -313,7 +310,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void reportedVideoIsStaffOnlyAuditedAndUnavailableAfterDelete() throws Exception {
+    public void reportedVideoIsStaffOnlyAuditedAndUnavailableAfterDelete() throws Exception {
         Actor author = newUser("Video Report Author");
         Actor reader = newUser("Video Report Reader");
         Actor reporter = newUser("Video Reporter");
@@ -402,7 +399,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void failedAuditYieldsNoVideoBytes() throws Exception {
+    public void failedAuditYieldsNoVideoBytes() throws Exception {
         Actor author = newUser("Audit Fail Author");
         Actor reporter = newUser("Audit Fail Reporter");
         Actor moderator = withRole(newUser("Audit Fail Moderator"), "MODERATOR");
@@ -431,7 +428,7 @@ class FeedAdminFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void hidingPostDeniesOwnerMediaReadAndCommentLeakWhileStaffVideoPreviewWorks() throws Exception {
+    public void hidingPostDeniesOwnerMediaReadAndCommentLeakWhileStaffVideoPreviewWorks() throws Exception {
         Actor author = newUser("Mod Media Author");
         Actor commenter = newUser("Mod Commenter");
         Actor bystander = newUser("Mod Bystander");

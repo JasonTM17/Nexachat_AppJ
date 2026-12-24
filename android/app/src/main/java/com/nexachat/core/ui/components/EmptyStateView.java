@@ -15,7 +15,6 @@ import androidx.annotation.StringRes;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
-
 /**
  * Full-surface empty-state placeholder for Android XML layouts.
  */

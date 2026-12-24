@@ -1,9 +1,9 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallEndReason;
+import com.nexachat.call.model.CallEndReason;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.CallStatusDisplay;
 import com.nexachat.call.ui.FirebaseCallStatusDisplayAdapter.State;
 import com.nexachat.core.realtime.ephemeral.FirebaseCallStatusListener;
@@ -12,12 +12,10 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
 public final class FirebaseCallStatusDisplaySessionTest {
     private static final String CALL_ID = "33333333-3333-4333-8333-333333333333";
     private static final String CONVERSATION_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

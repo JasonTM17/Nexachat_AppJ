@@ -2,10 +2,8 @@ package com.nexachat.testutil;
 
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.MessageSearchProjection;
-
 import java.time.Instant;
 import java.util.UUID;
-
 /** Exact native projection adapter for unit-test message fixtures. */
 public final class MessageProjectionFixture {
     private MessageProjectionFixture() {}

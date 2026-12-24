@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.AttachmentDto;
-
 /** Bounded process-local bridge for BlurHash values omitted from Room attachment JSON. */
 public final class AttachmentBlurHashRegistry {
 

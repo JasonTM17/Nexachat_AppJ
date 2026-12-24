@@ -1,14 +1,16 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.service.BotOwnerService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.bot.dto.BotOwnerDtos.PatchBotRequest;
-import com.nexachat.conversation.GroupService;
+import com.nexachat.conversation.service.GroupService;
 import com.nexachat.conversation.dto.AddMemberRequest;
-import com.nexachat.message.MessageSendDispatcher;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageSendDispatcher;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.ws.StompUserPrincipal;
-import com.nexachat.ws.WsMessageController;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.controller.WsMessageController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;

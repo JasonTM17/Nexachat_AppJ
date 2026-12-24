@@ -2,10 +2,9 @@ package com.nexachat.data;
 
 import java.util.List;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
-
+import com.nexachat.data.model.ConversationSummary;
 public final class ConversationSummaryEqualsTest {
 
     @Test

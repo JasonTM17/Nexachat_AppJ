@@ -2,17 +2,15 @@ package com.nexachat.recovery;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.password.PasswordEncoder;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,14 +20,19 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
-class EmailOtpClockBoundaryTest {
+import com.nexachat.recovery.model.EmailOtpRecord;
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.recovery.repository.EmailOtpRepository;
+import com.nexachat.recovery.service.EmailOtpService;
+import com.nexachat.recovery.service.OtpAttemptRecorder;
+import com.nexachat.recovery.support.OtpCodeHasher;
+public class EmailOtpClockBoundaryTest {
 
     private static final UUID USER_ID = UUID.fromString("11111111-1111-4111-8111-111111111111");
     private static final Instant NOW = Instant.parse("2026-11-11T12:00:00Z");
 
     @Test
-    void codeExpiresAtTheExactExpiryInstant() {
+    public void codeExpiresAtTheExactExpiryInstant() {
         UserRepository users = mock(UserRepository.class);
         EmailOtpRepository otps = mock(EmailOtpRepository.class);
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);
@@ -50,7 +53,7 @@ class EmailOtpClockBoundaryTest {
     }
 
     @Test
-    void resendCooldownAllowsExactlySixtySecondsAndRejectsOneNanosecondBefore() {
+    public void resendCooldownAllowsExactlySixtySecondsAndRejectsOneNanosecondBefore() {
         UserRepository users = mock(UserRepository.class);
         EmailOtpRepository otps = mock(EmailOtpRepository.class);
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);
@@ -77,7 +80,7 @@ class EmailOtpClockBoundaryTest {
     }
 
     @Test
-    void beginEmailVerificationRejectsPasswordChangedAfterReauthentication() {
+    public void beginEmailVerificationRejectsPasswordChangedAfterReauthentication() {
         UserRepository users = mock(UserRepository.class);
         EmailOtpRepository otps = mock(EmailOtpRepository.class);
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);
@@ -97,7 +100,7 @@ class EmailOtpClockBoundaryTest {
     }
 
     @Test
-    void emailChangeReauthenticationFailsClosedForPasswordlessAndWrongPasswords() {
+    public void emailChangeReauthenticationFailsClosedForPasswordlessAndWrongPasswords() {
         UserRepository users = mock(UserRepository.class);
         EmailOtpRepository otps = mock(EmailOtpRepository.class);
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);
@@ -132,7 +135,7 @@ class EmailOtpClockBoundaryTest {
     }
 
     @Test
-    void removeEmailFailsClosedWhenPasswordEncoderIsUnavailableOnPasswordedAccount() {
+    public void removeEmailFailsClosedWhenPasswordEncoderIsUnavailableOnPasswordedAccount() {
         UserRepository users = mock(UserRepository.class);
         EmailOtpRepository otps = mock(EmailOtpRepository.class);
         OtpCodeHasher hasher = mock(OtpCodeHasher.class);

@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -15,7 +14,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Layout, accessibility, string-parity and wiring contracts for the Shorts comments sheet. */
 public final class ShortVideoCommentsContractTest {
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
@@ -120,9 +118,9 @@ public final class ShortVideoCommentsContractTest {
         assertTrue("error banner must sit immediately above the composer",
                 composerIndex > errorIndex);
 
-        String sheet = source("src/main/java/com/nexachat/feature/feed/ShortVideoCommentsSheet.java");
+        String sheet = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoCommentsSheet.java");
         String controller = source(
-                "src/main/java/com/nexachat/feature/feed/ShortVideoCommentsController.java");
+                "src/main/java/com/nexachat/feature/feed/service/ShortVideoCommentsController.java");
         assertTrue(sheet.contains("binding.commentsSendError.setText("));
         assertTrue(sheet.contains("R.string.feed_comment_failed"));
         assertTrue(sheet.contains("R.string.feed_comment_rate_limited"));
@@ -196,7 +194,7 @@ public final class ShortVideoCommentsContractTest {
 
     @Test
     public void shortsOpensTheInPlaceSheetAndBackClosesItBeforeLeaving() throws Exception {
-        String fragment = source("src/main/java/com/nexachat/feature/feed/ShortVideoFragment.java");
+        String fragment = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoFragment.java");
         assertTrue(fragment.contains("binding.clipCommentButton.setOnClickListener(ignored -> openComments());"));
         assertTrue(fragment.contains("binding.clipCommentCount.setOnClickListener(ignored -> openComments());"));
         int railStart = fragment.indexOf("private void setupRightRailAndScrubber()");
@@ -220,7 +218,7 @@ public final class ShortVideoCommentsContractTest {
 
     @Test
     public void sheetReusesPostDetailViewModelCommentAdapterAndChildSheets() throws Exception {
-        String sheet = source("src/main/java/com/nexachat/feature/feed/ShortVideoCommentsSheet.java");
+        String sheet = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoCommentsSheet.java");
         assertTrue(sheet.contains("new ViewModelProvider(this).get(PostDetailViewModel.class)"));
         assertTrue(sheet.contains("new ShortVideoCommentsController(viewModel, postId, initialCount)"));
         assertTrue(sheet.contains("new CommentAdapter(new CommentAdapter.Listener()"));
@@ -252,7 +250,7 @@ public final class ShortVideoCommentsContractTest {
 
     @Test
     public void sheetSavesDraftReplyAndEditStateAndReleasesViews() throws Exception {
-        String sheet = source("src/main/java/com/nexachat/feature/feed/ShortVideoCommentsSheet.java");
+        String sheet = source("src/main/java/com/nexachat/feature/feed/ui/ShortVideoCommentsSheet.java");
         assertTrue(sheet.contains("public void onSaveInstanceState(@NonNull Bundle outState)"));
         assertTrue(sheet.contains("controller.snapshot()"));
         assertTrue(sheet.contains("controller.restore(new ShortVideoCommentsController.Snapshot("));

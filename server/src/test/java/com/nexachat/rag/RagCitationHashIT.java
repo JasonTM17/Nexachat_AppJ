@@ -1,10 +1,10 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -14,15 +14,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.RagHashes;
 /**
  * A cached ask answer records a hash over its cited messages. Retrieval builds
  * that hash from {@link RagMessage#editedAt()} instants while validation reloads
@@ -31,10 +31,10 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles("it")
-class RagCitationHashIT {
+public class RagCitationHashIT {
 
     @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
+    public static void properties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -54,7 +54,7 @@ class RagCitationHashIT {
     private UUID conversationId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = userRepository.save(
                 User.create(ItPhoneRanges.nextPhone(RagCitationHashIT.class),
                         "x".repeat(60), "Rag citation caller"));
@@ -64,7 +64,7 @@ class RagCitationHashIT {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         if (conversationId != null) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
         }
@@ -74,7 +74,7 @@ class RagCitationHashIT {
     }
 
     @Test
-    void citationsOfAnEditedMessageStayValid() {
+    public void citationsOfAnEditedMessageStayValid() {
         Instant editedAt = Instant.parse("2026-01-02T03:04:05.123456Z");
         RagMessage message = insertMessage("The release ships on Friday.", editedAt);
 
@@ -86,7 +86,7 @@ class RagCitationHashIT {
     }
 
     @Test
-    void citationsOfAnUneditedMessageStayValid() {
+    public void citationsOfAnUneditedMessageStayValid() {
         RagMessage message = insertMessage("The release ships on Friday.", null);
 
         String citedHash = RagHashes.citationsHash(List.of(message));

@@ -9,17 +9,15 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import com.nexachat.mail.MailSender;
-import com.nexachat.mail.OtpEmail;
-import com.nexachat.recovery.OtpPurpose;
-
+import com.nexachat.mail.service.MailSender;
+import com.nexachat.mail.model.OtpEmail;
+import com.nexachat.recovery.model.OtpPurpose;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -27,27 +25,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @Import(AccountRecoveryFlowTest.MailTestConfiguration.class)
-class AccountRecoveryFlowTest extends SecurityITBase {
+public class AccountRecoveryFlowTest extends SecurityITBase {
 
     @Autowired
     private CapturingMailSender mailSender;
 
     @BeforeEach
-    void clearCapturedMail() {
+    public void clearCapturedMail() {
         mailSender.clear();
     }
 
     @Test
-    void publicDeletionRequestAlwaysReturnsAnEmptyAcceptedResponse() throws Exception {
+    public void publicDeletionRequestAlwaysReturnsAnEmptyAcceptedResponse() throws Exception {
         postJson("/api/v1/account-deletion/request", Map.of("phone", "+84909990001"))
                 .andExpect(status().isAccepted())
                 .andExpect(content().json("{}", true));
     }
 
     @Test
-    void unknownDeletionConfirmationHasOneGenericCodeError() throws Exception {
+    public void unknownDeletionConfirmationHasOneGenericCodeError() throws Exception {
         postJson("/api/v1/account-deletion/confirm", Map.of(
                 "phone", "+84909990002", "code", "123456"))
                 .andExpect(status().isBadRequest())
@@ -55,14 +52,14 @@ class AccountRecoveryFlowTest extends SecurityITBase {
     }
 
     @Test
-    void publicPasswordResetRequestAlwaysReturnsAnEmptyAcceptedResponse() throws Exception {
+    public void publicPasswordResetRequestAlwaysReturnsAnEmptyAcceptedResponse() throws Exception {
         postJson("/api/v1/auth/password-reset/request", Map.of("phone", "+84909990003"))
                 .andExpect(status().isAccepted())
                 .andExpect(content().json("{}", true));
     }
 
     @Test
-    void unknownPasswordResetConfirmationHasOneGenericCodeError() throws Exception {
+    public void unknownPasswordResetConfirmationHasOneGenericCodeError() throws Exception {
         postJson("/api/v1/auth/password-reset/confirm", Map.of(
                 "phone", "+84909990004", "code", "123456", "newPassword", "newpass123"))
                 .andExpect(status().isBadRequest())
@@ -70,7 +67,7 @@ class AccountRecoveryFlowTest extends SecurityITBase {
     }
 
     @Test
-    void authenticatedRecoveryEmailCanBeRequested() throws Exception {
+    public void authenticatedRecoveryEmailCanBeRequested() throws Exception {
         Registered user = register("+84905551991");
 
         mockMvc.perform(put("/api/v1/users/me/email")
@@ -82,7 +79,7 @@ class AccountRecoveryFlowTest extends SecurityITBase {
     }
 
     @Test
-    void disabledMailKeepsPublicRequestNeutralAndAuthenticatedEmailReturnsUnavailable() throws Exception {
+    public void disabledMailKeepsPublicRequestNeutralAndAuthenticatedEmailReturnsUnavailable() throws Exception {
         Registered user = register("+84905551993");
         mockMvc.perform(put("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + user.accessToken())
@@ -112,7 +109,7 @@ class AccountRecoveryFlowTest extends SecurityITBase {
     }
 
     @Test
-    void browserCorsIsLimitedToTheConfiguredDeletionRoutes() throws Exception {
+    public void browserCorsIsLimitedToTheConfiguredDeletionRoutes() throws Exception {
         mockMvc.perform(options("/api/v1/account-deletion/request")
                         .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
@@ -134,18 +131,18 @@ class AccountRecoveryFlowTest extends SecurityITBase {
     }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class MailTestConfiguration {
+    public static class MailTestConfiguration {
         @Bean
         @Primary
-        CapturingMailSender capturingMailSender() {
+        public CapturingMailSender capturingMailSender() {
             return new CapturingMailSender();
         }
     }
 
-    static final class CapturingMailSender implements MailSender {
+    public static final class CapturingMailSender implements MailSender {
         private final LinkedBlockingQueue<SentOtp> sent = new LinkedBlockingQueue<>();
-        private final LinkedBlockingQueue<com.nexachat.mail.WelcomeEmail> sentWelcomes = new LinkedBlockingQueue<>();
-        private final LinkedBlockingQueue<com.nexachat.mail.AnnouncementEmail> sentAnnouncements = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.model.WelcomeEmail> sentWelcomes = new LinkedBlockingQueue<>();
+        private final LinkedBlockingQueue<com.nexachat.mail.model.AnnouncementEmail> sentAnnouncements = new LinkedBlockingQueue<>();
         private final AtomicReference<SendBarrier> nextBarrier = new AtomicReference<>();
         private volatile boolean available = true;
         private volatile SentOtp lastAttempted;
@@ -178,24 +175,24 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         }
 
         @Override
-        public void sendWelcome(com.nexachat.mail.WelcomeEmail email) {
+        public void sendWelcome(com.nexachat.mail.model.WelcomeEmail email) {
             sentWelcomes.add(email);
         }
 
         @Override
-        public void sendAnnouncement(com.nexachat.mail.AnnouncementEmail email) {
+        public void sendAnnouncement(com.nexachat.mail.model.AnnouncementEmail email) {
             sentAnnouncements.add(email);
         }
 
-        OtpEmail lastEmail() {
+        public OtpEmail lastEmail() {
             return lastEmail;
         }
 
-        List<SentOtp> messages() {
+        public List<SentOtp> messages() {
             return List.copyOf(sent);
         }
 
-        void clear() {
+        public void clear() {
             sent.clear();
             sentWelcomes.clear();
             sentAnnouncements.clear();
@@ -204,19 +201,19 @@ class AccountRecoveryFlowTest extends SecurityITBase {
             lastAttempted = null;
         }
 
-        void setAvailable(boolean available) {
+        public void setAvailable(boolean available) {
             this.available = available;
         }
 
-        void failNextSend(CountDownLatch entered, CountDownLatch release) {
+        public void failNextSend(CountDownLatch entered, CountDownLatch release) {
             nextBarrier.set(new SendBarrier(entered, release));
         }
 
-        SentOtp lastAttempted() {
+        public SentOtp lastAttempted() {
             return lastAttempted;
         }
 
-        SentOtp take() throws InterruptedException {
+        public SentOtp take() throws InterruptedException {
             return sent.poll(5, TimeUnit.SECONDS);
         }
 
@@ -224,6 +221,6 @@ class AccountRecoveryFlowTest extends SecurityITBase {
         }
     }
 
-    record SentOtp(String recipient, OtpPurpose purpose, String code) {
+    public record SentOtp(String recipient, OtpPurpose purpose, String code) {
     }
 }

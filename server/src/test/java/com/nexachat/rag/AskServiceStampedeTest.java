@@ -1,14 +1,13 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,7 +27,6 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -39,14 +37,31 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskPriorTurn;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagStats;
 /**
  * A burst of identical concurrent ask requests is a cold-cache stampede: every
  * caller misses the exact and semantic caches and reaches the embedding and
  * answer providers. These tests count provider entries with latches and a fake
  * cache; they never sleep and never hit a real provider.
  */
-class AskServiceStampedeTest {
+public class AskServiceStampedeTest {
 
     private static final int CALLERS = 8;
     private static final long WAIT_SECONDS = 10;
@@ -83,7 +98,7 @@ class AskServiceStampedeTest {
     private RetrievalResult retrieval;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         conversationId = UUID.randomUUID();
         userId = UUID.randomUUID();
         consented.set(true);
@@ -136,12 +151,12 @@ class AskServiceStampedeTest {
     }
 
     @AfterEach
-    void stopExecutor() {
+    public void stopExecutor() {
         executor.shutdownNow();
     }
 
     @Test
-    void concurrentIdenticalQuestionsMakeOneProviderCall() throws Exception {
+    public void concurrentIdenticalQuestionsMakeOneProviderCall() throws Exception {
         CountDownLatch callersAdmitted = new CountDownLatch(CALLERS);
         CountDownLatch releaseProvider = new CountDownLatch(1);
         doAnswer(invocation -> {
@@ -177,7 +192,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void concurrentQuestionsFromDifferentUsersAreNotShared() throws Exception {
+    public void concurrentQuestionsFromDifferentUsersAreNotShared() throws Exception {
         UUID otherUserId = UUID.randomUUID();
         CountDownLatch providerEntrances = new CountDownLatch(2);
         CountDownLatch releaseProvider = new CountDownLatch(1);
@@ -198,7 +213,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void requestWithoutConsentDoesNotJoinConsentedInFlightAsk() throws Exception {
+    public void requestWithoutConsentDoesNotJoinConsentedInFlightAsk() throws Exception {
         CountDownLatch providerEntered = new CountDownLatch(1);
         CountDownLatch releaseProvider = new CountDownLatch(1);
         answerWith(releaseProvider, providerEntered);
@@ -225,7 +240,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void revokeAndReenableDoesNotJoinOrReturnAnOldConsentEpochAsk() throws Exception {
+    public void revokeAndReenableDoesNotJoinOrReturnAnOldConsentEpochAsk() throws Exception {
         CountDownLatch firstProviderEntered = new CountDownLatch(1);
         CountDownLatch secondProviderEntered = new CountDownLatch(1);
         CountDownLatch releaseProvider = new CountDownLatch(1);
@@ -260,7 +275,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void concurrentQuestionsInDifferentLanguagesAreNotShared() throws Exception {
+    public void concurrentQuestionsInDifferentLanguagesAreNotShared() throws Exception {
         CountDownLatch providerEntrances = new CountDownLatch(2);
         CountDownLatch releaseProvider = new CountDownLatch(1);
         answerWith(releaseProvider, providerEntrances);
@@ -278,7 +293,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void aFailedAnswerIsNotReusedByTheNextRequest() {
+    public void aFailedAnswerIsNotReusedByTheNextRequest() {
         when(retrievalService.retrieve(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(), any()))
                 .thenThrow(new IllegalStateException("retrieval is down"))
                 .thenReturn(retrieval);
@@ -297,7 +312,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void distinctQuestionsStaySeparateWithLegacyInput() throws Exception {
+    public void distinctQuestionsStaySeparateWithLegacyInput() throws Exception {
         CountDownLatch entered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         answerWith(release, entered);
@@ -316,23 +331,23 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void aNewAdmissionDoesNotJoinThePreviousMembershipFlight() throws Exception {
+    public void aNewAdmissionDoesNotJoinThePreviousMembershipFlight() throws Exception {
         assertNewVisibilityFlight(() -> admittedFrom.set(Instant.parse("2026-01-01T00:00:00Z")), false);
     }
 
     @Test
-    void aNewContextRevisionDoesNotJoinOrReturnOldWork() throws Exception {
+    public void aNewContextRevisionDoesNotJoinOrReturnOldWork() throws Exception {
         assertNewVisibilityFlight(() -> context.set(new RagQuestionCache.ContextSnapshot(2, null)), true);
     }
 
     @Test
-    void anExpiryBoundaryDoesNotJoinOrReturnOldWork() throws Exception {
+    public void anExpiryBoundaryDoesNotJoinOrReturnOldWork() throws Exception {
         context.set(new RagQuestionCache.ContextSnapshot(1, Instant.now().plusSeconds(60)));
         assertNewVisibilityFlight(() -> context.set(new RagQuestionCache.ContextSnapshot(1, null)), true);
     }
 
     @Test
-    void aStalledLeaderTimesOutWithoutExtraProviderWorkAndLaterRequestsRecover() throws Exception {
+    public void aStalledLeaderTimesOutWithoutExtraProviderWorkAndLaterRequestsRecover() throws Exception {
         properties.getAsk().setSingleFlightWaitMs(25);
         CountDownLatch firstEntered = new CountDownLatch(1);
         CountDownLatch releaseFirst = new CountDownLatch(1);
@@ -362,7 +377,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void interruptedFollowerStopsPromptlyAndPreservesTheInterruptFlag() throws Exception {
+    public void interruptedFollowerStopsPromptlyAndPreservesTheInterruptFlag() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         answerWith(release, entered);
@@ -391,7 +406,7 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void aLateOldLeaderCannotRemoveItsReplacementFlight() throws Exception {
+    public void aLateOldLeaderCannotRemoveItsReplacementFlight() throws Exception {
         properties.getAsk().setSingleFlightWaitMs(25);
         CountDownLatch oldEntered = new CountDownLatch(1);
         CountDownLatch newEntered = new CountDownLatch(1);

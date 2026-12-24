@@ -2,7 +2,6 @@ package com.nexachat.invite.dto;
 
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Representation of a group join request for listing and status views.
  */

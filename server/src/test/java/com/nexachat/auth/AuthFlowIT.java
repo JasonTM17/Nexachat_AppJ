@@ -1,13 +1,12 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.social.SocialSessionController;
+import com.nexachat.social.controller.SocialSessionController;
 import com.nexachat.testutil.TestAccessTokens;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,7 +32,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -42,7 +40,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
 /**
  * End-to-end coverage of the auth slice against a real PostgreSQL. The
  * {@code it} profile keeps every autoconfiguration — Flyway applies
@@ -61,10 +61,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class AuthFlowIT {
+public class AuthFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -99,13 +99,13 @@ class AuthFlowIT {
      * first (no cascade on {@code created_by}), then the users themselves.
      */
     @BeforeEach
-    void cleanItUsers() {
+    public void cleanItUsers() {
         ItPhoneRanges.clean(jdbcTemplate, AuthFlowIT.class);
         rateLimitService.reset();
     }
 
     @Test
-    void registerLoginRefreshReuse() throws Exception {
+    public void registerLoginRefreshReuse() throws Exception {
         String phone = "+84815001122";
 
         // 1. Register → 201 with the full token payload.
@@ -164,7 +164,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void concurrentRefreshRotationAllowsOneWinnerAndRevokesTheFamily() throws Exception {
+    public void concurrentRefreshRotationAllowsOneWinnerAndRevokesTheFamily() throws Exception {
         String phone = "+84815007788";
         MvcResult registered = postJson("/api/v1/auth/register",
                 Map.of("phone", phone, "password", "secret123", "displayName", "Race User"))
@@ -210,7 +210,7 @@ class AuthFlowIT {
 
 
     @Test
-    void passwordChangeRevokedTokenDoesNotFamilyRevokeKeptSession() throws Exception {
+    public void passwordChangeRevokedTokenDoesNotFamilyRevokeKeptSession() throws Exception {
         String phone = "+84815006611";
         MvcResult registered = postJson("/api/v1/auth/register",
                 Map.of("phone", phone, "password", "secret123", "displayName", "Keep Session"))
@@ -242,7 +242,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void loggedOutTokenDoesNotFamilyRevokeOtherSessions() throws Exception {
+    public void loggedOutTokenDoesNotFamilyRevokeOtherSessions() throws Exception {
         String phone = "+84815006612";
         MvcResult registered = postJson("/api/v1/auth/register",
                 Map.of("phone", phone, "password", "secret123", "displayName", "Logout Reuse"))
@@ -272,7 +272,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void wrongLoginIs401Not404() throws Exception {
+    public void wrongLoginIs401Not404() throws Exception {
         // Unknown phone → 401 INVALID_CREDENTIALS (never 404 — anti-enumeration).
         postJson("/api/v1/auth/login", Map.of("phone", "+84815003344", "password", "secret123"))
                 .andExpect(status().isUnauthorized())
@@ -291,7 +291,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void duplicatePhoneIs409() throws Exception {
+    public void duplicatePhoneIs409() throws Exception {
         Map<String, String> body =
                 Map.of("phone", "+84815004466", "password", "secret123", "displayName", "Dup User");
 
@@ -303,7 +303,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void protectedEndpointRequiresBearer() throws Exception {
+    public void protectedEndpointRequiresBearer() throws Exception {
         // No Authorization header → 401 UNAUTHORIZED.
         mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized())
@@ -319,7 +319,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void socialLogoutKeepsOtherAccountCookieAndDoesNotRevokeEitherAccount() throws Exception {
+    public void socialLogoutKeepsOtherAccountCookieAndDoesNotRevokeEitherAccount() throws Exception {
         JsonNode own = registerSocialLogoutFixture("+84815009991");
         JsonNode other = registerSocialLogoutFixture("+84815009992");
         String ownAccess = own.get("accessToken").asText();
@@ -342,7 +342,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void socialLogoutRevokesOwnedRotatedLineageAndClearsItsCookie() throws Exception {
+    public void socialLogoutRevokesOwnedRotatedLineageAndClearsItsCookie() throws Exception {
         JsonNode own = registerSocialLogoutFixture("+84815009993");
         String predecessor = own.get("refreshToken").asText();
         JsonNode rotated = objectMapper.readTree(postJson("/api/v1/auth/refresh", Map.of("refreshToken", predecessor))
@@ -365,7 +365,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void socialLogoutWithBodyLeavesAnUnrelatedBrowserCookieAlone() throws Exception {
+    public void socialLogoutWithBodyLeavesAnUnrelatedBrowserCookieAlone() throws Exception {
         JsonNode own = registerSocialLogoutFixture("+84815009994");
         JsonNode other = registerSocialLogoutFixture("+84815009995");
 
@@ -385,7 +385,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void socialLogoutOnlyKeepsExpiredBearerCookieClearForLegacyCompatibility() throws Exception {
+    public void socialLogoutOnlyKeepsExpiredBearerCookieClearForLegacyCompatibility() throws Exception {
         JsonNode own = registerSocialLogoutFixture("+84815009996");
         Cookie cookie = new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, own.get("refreshToken").asText());
         String expired = TestAccessTokens.accessTokenIssuedAt(jwtProperties,
@@ -411,7 +411,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void expiredBearerLogoutLeavesAnotherAccountsLegacyCookieAlone() throws Exception {
+    public void expiredBearerLogoutLeavesAnotherAccountsLegacyCookieAlone() throws Exception {
         JsonNode own = registerSocialLogoutFixture("+84815009997");
         JsonNode other = registerSocialLogoutFixture("+84815009998");
         Cookie otherCookie = new Cookie(SocialSessionController.REFRESH_COOKIE_NAME,
@@ -439,7 +439,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void accessTokenForDeletedUserIsRejected() throws Exception {
+    public void accessTokenForDeletedUserIsRejected() throws Exception {
         User user = userRepository.saveAndFlush(
                 User.create("+84815008881", "x".repeat(60), "Deleted User"));
         String accessToken = jwtService.generateAccessToken(user);
@@ -453,7 +453,7 @@ class AuthFlowIT {
     }
 
     @Test
-    void registerValidationErrors() throws Exception {
+    public void registerValidationErrors() throws Exception {
         // Blank phone + 5-char password → 400 VALIDATION_FAILED with field details.
         postJson("/api/v1/auth/register",
                 Map.of("phone", "", "password", "short", "displayName", "X"))

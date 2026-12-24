@@ -2,9 +2,8 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-
 import org.junit.Test;
-
+import com.nexachat.feature.profile.model.ProfileCoverEditor;
 public final class ProfileCoverPickerContinuityTest {
 
     @Test

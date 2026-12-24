@@ -3,11 +3,9 @@ package com.nexachat.core.realtime.ephemeral;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.data.PeerPresence;
+import com.nexachat.data.support.PeerPresence;
 import java.util.List;
 import org.junit.Test;
-
 public final class EphemeralTimeRulesTest {
     @Test
     public void presenceStaysOnlineWhileAnyDeviceLeaseIsCurrent() {

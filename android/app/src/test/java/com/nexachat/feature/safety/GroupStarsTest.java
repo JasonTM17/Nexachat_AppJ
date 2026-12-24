@@ -3,7 +3,6 @@ package com.nexachat.feature.safety;
 import static org.junit.Assert.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import com.nexachat.core.network.dto.MessageDto;
@@ -16,7 +15,8 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
-
+import com.nexachat.feature.safety.repository.SafetyRepository;
+import com.nexachat.feature.safety.viewmodel.StarredMessagesViewModel;
 public final class GroupStarsTest {
     @Rule public final InstantTaskExecutorRule instantExecutor = new InstantTaskExecutorRule();
 

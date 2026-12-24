@@ -11,12 +11,9 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import javax.xml.parsers.DocumentBuilderFactory;
-
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /** Offline presence dot fill must clear the 3:1 icon floor on all six inbox avatar fills per theme. */
 public final class InboxPresenceOfflineDotContrastTest {
 

@@ -1,8 +1,8 @@
 package com.nexachat.feed;
 
-import com.nexachat.attachment.MultipartTempDirectory;
-import com.nexachat.attachment.StorageService;
-import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.support.MultipartTempDirectory;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.UploadAdmission;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.testutil.FeedImageFixtures;
@@ -13,12 +13,10 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -26,11 +24,13 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class FeedImageServiceRaceTest {
+import com.nexachat.feed.service.FeedImageService;
+import com.nexachat.feed.support.FeedRateLimits;
+import com.nexachat.feed.support.FeedStore;
+public class FeedImageServiceRaceTest {
 
     @Test
-    void bindTransactionAcquiresLockAndReChecksUnboundLimitToCloseToctouRace() {
+    public void bindTransactionAcquiresLockAndReChecksUnboundLimitToCloseToctouRace() {
         FeedStore store = mock(FeedStore.class);
         FeedRateLimits rateLimits = mock(FeedRateLimits.class);
         StorageService storage = mock(StorageService.class);

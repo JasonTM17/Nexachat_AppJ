@@ -1,7 +1,6 @@
 package com.nexachat.invite.dto;
 
 import java.util.UUID;
-
 /**
  * Safe preview of a group for an invite link.
  * Never includes member lists to protect member privacy.

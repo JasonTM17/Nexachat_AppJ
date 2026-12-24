@@ -4,21 +4,19 @@ import org.junit.jupiter.api.Test;
 import org.mockito.invocation.Invocation;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.user.repository.AccountDeletionJdbcSupport;
 /** Regressions for canonical lock order and revision bumps during account deletion (R-5). */
-class AccountDeletionLockOrderTest {
+public class AccountDeletionLockOrderTest {
 
     @Test
-    void deleteRemainingUserRecordsLocksReportsAndMessageAlertsDeterministically() {
+    public void deleteRemainingUserRecordsLocksReportsAndMessageAlertsDeterministically() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         @SuppressWarnings("unchecked")
         ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
@@ -81,7 +79,7 @@ class AccountDeletionLockOrderTest {
     }
 
     @Test
-    void softDeleteFeedContentUpdatesPublicCommentsBeforePublicPostsAtomically() {
+    public void softDeleteFeedContentUpdatesPublicCommentsBeforePublicPostsAtomically() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         @SuppressWarnings("unchecked")
         ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
@@ -115,12 +113,12 @@ class AccountDeletionLockOrderTest {
     }
 
     @Test
-    void optOutLocksUserRowBeforeModifyingConversationAiOptOuts() {
+    public void optOutLocksUserRowBeforeModifyingConversationAiOptOuts() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         @SuppressWarnings("unchecked")
         ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
         when(provider.getIfAvailable()).thenReturn(jdbc);
-        var repo = new com.nexachat.summary.JdbcConversationAiOptOutRepository(provider);
+        var repo = new com.nexachat.summary.repository.JdbcConversationAiOptOutRepository(provider);
         UUID conversationId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
 

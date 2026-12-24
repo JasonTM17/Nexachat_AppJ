@@ -2,14 +2,12 @@ package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.util.List;
 import org.junit.Test;
-
 /** Incoming mentions highlight the bubble; my own @all/@me bubbles keep outgoing surface paint. */
 public final class MessageMentionBubblePolicyTest {
 

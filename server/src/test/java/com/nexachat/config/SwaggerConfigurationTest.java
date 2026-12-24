@@ -6,20 +6,17 @@ import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
-
 import java.io.IOException;
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Verifies Swagger/OpenAPI configuration defaults across profiles and enforces that
  * {@code prod} and {@code render} fail closed whenever any Swagger flag is enabled.
  */
-class SwaggerConfigurationTest {
+public class SwaggerConfigurationTest {
 
     @Test
-    void productionAndRenderYamlsHardDisableSwaggerWithoutEnvOverrides() throws IOException {
+    public void productionAndRenderYamlsHardDisableSwaggerWithoutEnvOverrides() throws IOException {
         for (String resource : List.of("application-prod.yml", "application-render.yml")) {
             PropertySource<?> yaml = new YamlPropertySourceLoader()
                     .load(resource, new ClassPathResource(resource))
@@ -31,7 +28,7 @@ class SwaggerConfigurationTest {
     }
 
     @Test
-    void devYamlEnablesSwaggerByDefault() throws IOException {
+    public void devYamlEnablesSwaggerByDefault() throws IOException {
         PropertySource<?> yaml = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .get(0);
@@ -46,7 +43,7 @@ class SwaggerConfigurationTest {
     }
 
     @Test
-    void productionSwaggerGuardRejectsForcedEnableFlagsInProdAndRender() {
+    public void productionSwaggerGuardRejectsForcedEnableFlagsInProdAndRender() {
         for (String profile : List.of("prod", "render")) {
             for (String flag : List.of(
                     "nexachat.swagger.enabled=true",
@@ -66,7 +63,7 @@ class SwaggerConfigurationTest {
     }
 
     @Test
-    void openApiBeanExistsOnlyInNonProdWhenEnabled() {
+    public void openApiBeanExistsOnlyInNonProdWhenEnabled() {
         new ApplicationContextRunner()
                 .withPropertyValues("nexachat.swagger.enabled=true")
                 .withUserConfiguration(OpenApiConfig.class)

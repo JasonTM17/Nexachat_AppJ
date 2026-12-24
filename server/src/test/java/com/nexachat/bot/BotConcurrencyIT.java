@@ -1,10 +1,13 @@
 package com.nexachat.bot;
 
-import com.nexachat.message.MessageCreatedEvent;
-import com.nexachat.message.MessageService;
+
+import com.nexachat.bot.support.BotCatalog;
+import com.nexachat.bot.service.BotService;
+import com.nexachat.message.event.MessageCreatedEvent;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.ws.StompUserPrincipal;
-import com.nexachat.ws.WsMessageController;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.controller.WsMessageController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;

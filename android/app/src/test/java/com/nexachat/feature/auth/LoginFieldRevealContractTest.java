@@ -1,18 +1,16 @@
 package com.nexachat.feature.auth;
 
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
 /** Login validation must reveal the invalid field after the IME resizes the window. */
 public final class LoginFieldRevealContractTest {
 
     @Test
     public void invalidIdentifierAndMissingFieldsRevealTheirLayout() throws Exception {
-        String source = readSource("src/main/java/com/nexachat/feature/auth/LoginFragment.java");
+        String source = readSource("src/main/java/com/nexachat/feature/auth/ui/LoginFragment.java");
         assertTrue(source.contains("revealField(binding.phoneLayout, binding.phoneInput)"));
         assertTrue(source.contains("revealField(binding.passwordLayout, binding.passwordInput)"));
         assertTrue("the helper requests focus and scrolls after the IME settles",

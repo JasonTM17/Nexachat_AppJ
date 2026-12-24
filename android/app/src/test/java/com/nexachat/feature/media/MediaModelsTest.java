@@ -4,11 +4,10 @@ import android.net.Uri;
 import com.nexachat.core.common.ApiError;
 import java.util.Locale;
 import org.junit.Test;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
 import static org.mockito.Mockito.mock;
-
+import com.nexachat.feature.media.model.PendingAttachment;
 public final class MediaModelsTest {
 
     private static final ApiError UPLOAD_ERROR = new ApiError.Network("down");

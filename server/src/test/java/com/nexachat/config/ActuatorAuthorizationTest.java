@@ -1,12 +1,15 @@
 package com.nexachat.config;
 
-import com.nexachat.admin.AdminAuditService;
-import com.nexachat.auth.AuthSecurityErrorHandler;
-import com.nexachat.auth.JwtAuthFilter;
-import com.nexachat.auth.RateLimitService;
+
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.config.filter.SecurityHeadersFilter;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.auth.service.AuthSecurityErrorHandler;
+import com.nexachat.auth.config.JwtAuthFilter;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.bot.security.BotTokenAuthFilter;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.social.SocialSettingsService;
+import com.nexachat.social.service.SocialSettingsService;
 import jakarta.servlet.Filter;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletRequest;

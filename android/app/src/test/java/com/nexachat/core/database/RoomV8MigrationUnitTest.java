@@ -6,7 +6,6 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -16,7 +15,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
-
+import com.nexachat.core.database.entity.CallLogEntity;
+import com.nexachat.core.database.entity.ConversationEntity;
+import com.nexachat.core.database.entity.OfflineOutboxEntity;
+import com.nexachat.core.database.entity.UserEntity;
+import com.nexachat.core.database.support.OutboxState;
 public final class RoomV8MigrationUnitTest {
 
     /** DDL smoke only; real row-preservation behavior is covered by RoomMigrationInstrumentedTest. */

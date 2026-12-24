@@ -1,5 +1,10 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.support.BotTokenReceipt;
+import com.nexachat.feature.bot.owner.model.FreshTokenEvent;
+import com.nexachat.feature.bot.owner.support.TokenClipboardGuard;
+import com.nexachat.feature.bot.owner.support.TokenWindowGuard;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -440,7 +445,7 @@ public final class BotTokenReceiptTest {
         }
 
         String source = readSource(
-                "src/main/java/com/nexachat/feature/bot/owner/BotTokenReceipt.java");
+                "src/main/java/com/nexachat/feature/bot/owner/support/BotTokenReceipt.java");
         assertTrue(source.contains("R.layout.dialog_bot_token"));
         assertTrue(source.contains("MaterialAlertDialogBuilder"));
         assertTrue(source.contains("R.string.bot_token_title"));

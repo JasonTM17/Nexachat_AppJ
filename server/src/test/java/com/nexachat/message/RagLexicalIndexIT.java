@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -11,11 +10,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * Proves the RAG lexical candidate predicate is served by the V8 trigram index
  * on a large conversation where only a small fraction of rows match.
@@ -23,10 +19,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-class RagLexicalIndexIT {
+public class RagLexicalIndexIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -42,7 +38,7 @@ class RagLexicalIndexIT {
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void lexicalCandidateQueryUsesTheTrigramIndex() {
+    public void lexicalCandidateQueryUsesTheTrigramIndex() {
         UUID userId = UUID.randomUUID();
         UUID conversationId = UUID.randomUUID();
         String directKey = "rag-trgm-" + conversationId;

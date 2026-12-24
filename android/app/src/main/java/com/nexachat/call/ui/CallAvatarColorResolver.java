@@ -6,9 +6,8 @@ import android.util.TypedValue;
 import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 import com.nexachat.R;
-import com.nexachat.core.ui.AvatarInitialsSizing;
+import com.nexachat.core.ui.policy.AvatarInitialsSizing;
 import com.nexachat.core.ui.components.AvatarPalette;
-
 /** Applies the existing app avatar palette index to a native call-screen initials view. */
 public final class CallAvatarColorResolver {
     private static final int[] BACKGROUND_RESOURCES = {

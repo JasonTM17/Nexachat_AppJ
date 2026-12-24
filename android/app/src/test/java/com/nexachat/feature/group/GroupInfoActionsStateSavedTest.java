@@ -3,12 +3,11 @@ package com.nexachat.feature.group;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import org.junit.Test;
-
+import com.nexachat.feature.group.service.GroupInfoActions;
 /** Architecture audit A1 low defect: group-info helper must not show dialogs/sheets after state save. */
 public final class GroupInfoActionsStateSavedTest {
 
@@ -22,7 +21,7 @@ public final class GroupInfoActionsStateSavedTest {
 
     @Test
     public void helperGuardsFragmentStateAndEveryDialogEntryPoint() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/group/GroupInfoActions.java");
+        String source = read("src/main/java/com/nexachat/feature/group/service/GroupInfoActions.java");
         assertTrue(source.contains("canShowDialogs(fragment.isAdded(), fragment.isStateSaved())"));
         int guards = 0;
         int from = 0;

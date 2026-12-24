@@ -4,24 +4,21 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-
 /** Wiring contract for Ask sheet scrolling, accessibility, and history verification. */
 public final class AskSheetContractTest {
 
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
     private static final String SHEET_SOURCE =
-            "src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java";
+            "src/main/java/com/nexachat/feature/ask/ui/AskBottomSheetFragment.java";
 
     @Test
     public void renderScrollsToBottomWhenTurnsGrow() throws Exception {
@@ -119,10 +116,10 @@ public final class AskSheetContractTest {
                 source.contains("hint.equalsIgnoreCase(base.toString().trim())"));
         assertTrue(source.contains("R.plurals.ask_answer_ready"));
 
-        String viewModel = read("src/main/java/com/nexachat/feature/ask/AskViewModel.java");
+        String viewModel = read("src/main/java/com/nexachat/feature/ask/viewmodel/AskViewModel.java");
         assertTrue("abstain clears the matching composer draft",
                 viewModel.contains("turn.getStatus() == AskTurn.Status.NOT_FOUND"));
-        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("direct chats pass the peer name into Ask starters",
                 chat.contains("state.getPeerName() : null"));
     }

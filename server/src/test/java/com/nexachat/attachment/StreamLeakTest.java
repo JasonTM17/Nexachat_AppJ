@@ -1,29 +1,30 @@
 package com.nexachat.attachment;
 
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.HandlerMapping;
-
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.controller.AttachmentController;
+import com.nexachat.attachment.controller.FileController;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.StorageService;
 /** B4-T2: Deterministic StreamHandle closure when response header assembly throws. */
-class StreamLeakTest {
+public class StreamLeakTest {
 
     @Test
-    void closesStreamHandlesAcrossFileAndAttachmentControllersWhenHeaderBuildingThrows() {
+    public void closesStreamHandlesAcrossFileAndAttachmentControllersWhenHeaderBuildingThrows() {
         UUID userId = UUID.randomUUID();
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);

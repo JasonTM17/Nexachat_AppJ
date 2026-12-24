@@ -2,8 +2,8 @@ package com.nexachat.notification;
 
 import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.conversation.dto.AddMemberRequest;
-import com.nexachat.message.MessageCreatedEvent;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.event.MessageCreatedEvent;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.junit.jupiter.api.Test;
@@ -11,23 +11,24 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-
+import com.nexachat.notification.entity.UserDeviceToken;
+import com.nexachat.notification.listener.NotificationEventListener;
+import com.nexachat.notification.repository.UserDeviceTokenRepository;
+import com.nexachat.notification.service.FcmPushService;
 /**
  * Push recipients must be admitted at creation and still eligible when the
  * AFTER_COMMIT callback runs.
  */
 @RecordApplicationEvents
-class NotificationAdmissionScopeIT extends ConcurrentDatabaseITSupport {
+public class NotificationAdmissionScopeIT extends ConcurrentDatabaseITSupport {
 
     @Autowired private MessageService messages;
     @Autowired private NotificationEventListener notifications;
@@ -37,7 +38,7 @@ class NotificationAdmissionScopeIT extends ConcurrentDatabaseITSupport {
 
     @Test
     @SuppressWarnings("unchecked")
-    void memberAdmittedAfterMessageCreationIsNotPushed() {
+    public void memberAdmittedAfterMessageCreationIsNotPushed() {
         var owner = user("Owner");
         var early = user("Early");
         var late = user("Late");
@@ -66,7 +67,7 @@ class NotificationAdmissionScopeIT extends ConcurrentDatabaseITSupport {
 
     @Test
     @SuppressWarnings("unchecked")
-    void dispatchChecksMembershipEvenWhenTheEventCarriesAnAdmissionSnapshot() {
+    public void dispatchChecksMembershipEvenWhenTheEventCarriesAnAdmissionSnapshot() {
         var owner = user("Owner");
         var retained = user("Retained");
         var removed = user("Removed");

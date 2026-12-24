@@ -2,7 +2,6 @@ package com.nexachat.feature.contacts;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -25,7 +24,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.contacts.model.ContactSections;
 @RunWith(AndroidJUnit4.class)
 public final class ContactSectionLabelInstrumentedTest {
     @Test

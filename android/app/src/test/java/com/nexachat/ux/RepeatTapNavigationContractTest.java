@@ -2,12 +2,10 @@ package com.nexachat.ux;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Repeat taps on group-info tiles/rows and chat shared-content cards must not
  * push duplicate destinations, double-request a chat, or pop past the chat screen.
@@ -16,7 +14,7 @@ public final class RepeatTapNavigationContractTest {
 
     @Test
     public void groupInfoOpensAndExitsAreGuardedAgainstRepeatTaps() throws Exception {
-        String source = read("com/nexachat/feature/group/GroupInfoActions.java");
+        String source = read("com/nexachat/feature/group/service/GroupInfoActions.java");
         assertTrue("media/starred tiles must push through the destination guard",
                 source.contains("SafeNavigation.navigateIfAt(fragment, R.id.groupDetailFragment, destination, args)"));
         assertFalse("must not keep an unguarded raw navigate for tiles",
@@ -42,7 +40,7 @@ public final class RepeatTapNavigationContractTest {
 
     @Test
     public void chatSharedContentNavigationIsGuardedAgainstRepeatTaps() throws Exception {
-        String source = read("com/nexachat/feature/chat/ChatAttachmentActions.java");
+        String source = read("com/nexachat/feature/chat/service/ChatAttachmentActions.java");
         assertTrue(source.contains("private boolean contactChatInFlight;"));
 
         String contact = methodBody(source, "void onMessageContact(");

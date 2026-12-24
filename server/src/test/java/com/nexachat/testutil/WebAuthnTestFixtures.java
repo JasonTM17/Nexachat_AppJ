@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-
 /**
  * Shared test fixtures for admin passkey tests: a tiny definite-length CBOR
  * encoder, EC P-256 / RSA key generation, COSE key and WebAuthn

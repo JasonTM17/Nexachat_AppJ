@@ -2,7 +2,7 @@ package com.nexachat.notes;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,7 +24,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
-
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -32,7 +31,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -43,10 +41,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * API-level regression for B2 bug 1: each note image upload holds exactly one
- * {@link com.nexachat.attachment.UploadAdmission} permit. With the Render
+ * {@link com.nexachat.attachment.support.UploadAdmission} permit. With the Render
  * profile's two-permit gate, two overlapping note uploads — or a note upload
  * overlapping an attachment upload — must both complete instead of one
  * request holding both permits and every concurrent upload failing 429.
@@ -59,14 +56,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class NotesUploadAdmissionIT {
+public class NotesUploadAdmissionIT {
 
     /** Minimal PNG (signature + IHDR start) — passes the magic-byte whitelist. */
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A"
             + "0000000D4948445200000010000000100806000000");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -102,7 +99,7 @@ class NotesUploadAdmissionIT {
     private String accessToken;
 
     @BeforeAll
-    void registerUploader() throws Exception {
+    public void registerUploader() throws Exception {
         deleteUploaders();
         String phone = ItPhoneRanges.nextPhone(NotesUploadAdmissionIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -123,7 +120,7 @@ class NotesUploadAdmissionIT {
     }
 
     @AfterAll
-    void deleteUploader() {
+    public void deleteUploader() {
         deleteUploaders();
     }
 
@@ -133,7 +130,7 @@ class NotesUploadAdmissionIT {
     }
 
     @BeforeEach
-    void resetStorage() {
+    public void resetStorage() {
         Mockito.reset(storageService);
         lenient().when(storageService.resolveUrl(anyString()))
                 .thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
@@ -152,7 +149,7 @@ class NotesUploadAdmissionIT {
     }
 
     @Test
-    void twoConcurrentNoteImageUploadsBothCompleteOnATwoPermitGate() throws Exception {
+    public void twoConcurrentNoteImageUploadsBothCompleteOnATwoPermitGate() throws Exception {
         CountDownLatch entered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         when(storageService.store(eq("notes"), anyString(), anyString(), any(byte[].class)))
@@ -185,7 +182,7 @@ class NotesUploadAdmissionIT {
     }
 
     @Test
-    void noteUploadHoldingOnePermitLeavesTheSecondForAnAttachmentUpload() throws Exception {
+    public void noteUploadHoldingOnePermitLeavesTheSecondForAnAttachmentUpload() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         when(storageService.store(eq("notes"), anyString(), anyString(), any(byte[].class)))

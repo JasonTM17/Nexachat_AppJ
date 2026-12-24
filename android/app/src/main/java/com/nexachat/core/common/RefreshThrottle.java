@@ -3,7 +3,6 @@ package com.nexachat.core.common;
 import androidx.annotation.NonNull;
 import java.util.Objects;
 import java.util.function.LongSupplier;
-
 /**
  * Clock-injected refresh throttle for resume/foreground refresh triggers.
  * One instance tracks the last refresh attempt of one owner (a ViewModel).

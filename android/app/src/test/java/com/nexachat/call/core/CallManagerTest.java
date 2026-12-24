@@ -15,7 +15,11 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallEvent;
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.repository.CallRepository;
 public final class CallManagerTest {
     private ManualScheduler scheduler;
     private FakeSignaling signaling;
@@ -1358,12 +1362,12 @@ public final class CallManagerTest {
     }
 
     private static final class TerminalScenario {
-        final String actions;
-        final CallState state;
-        final CallEndReason reason;
-        final int mediaStops;
+        public final String actions;
+        public final CallState state;
+        public final CallEndReason reason;
+        public final int mediaStops;
 
-        TerminalScenario(String actions, CallState state, CallEndReason reason, int mediaStops) {
+        public TerminalScenario(String actions, CallState state, CallEndReason reason, int mediaStops) {
             this.actions = actions;
             this.state = state;
             this.reason = reason;
@@ -1460,7 +1464,7 @@ public final class CallManagerTest {
         private final Clock clock;
         private final TimeAdvancer timeAdvancer;
 
-        ManualScheduler(Clock clock, TimeAdvancer timeAdvancer) {
+        public ManualScheduler(Clock clock, TimeAdvancer timeAdvancer) {
             this.clock = clock;
             this.timeAdvancer = timeAdvancer;
         }
@@ -1477,7 +1481,7 @@ public final class CallManagerTest {
             return () -> entry.cancelled = true;
         }
 
-        void runCurrent() {
+        public void runCurrent() {
             while (!immediate.isEmpty()) {
                 List<Runnable> batch = new ArrayList<>(immediate);
                 immediate.clear();
@@ -1485,7 +1489,7 @@ public final class CallManagerTest {
             }
         }
 
-        void advanceBy(long millis) {
+        public void advanceBy(long millis) {
             timeAdvancer.advanceBy(millis);
             for (Scheduled entry : scheduled) {
                 if (!entry.cancelled && entry.dueAt <= clock.now()) {
@@ -1497,11 +1501,11 @@ public final class CallManagerTest {
         }
 
         private static final class Scheduled {
-            final Runnable task;
-            final long dueAt;
-            boolean cancelled;
+            public final Runnable task;
+            public final long dueAt;
+            public boolean cancelled;
 
-            Scheduled(Runnable task, long dueAt) {
+            public Scheduled(Runnable task, long dueAt) {
                 this.task = task;
                 this.dueAt = dueAt;
             }
@@ -1509,14 +1513,14 @@ public final class CallManagerTest {
     }
 
     private static final class FakeSignaling implements CallSignalingClient {
-        final List<CallSignal> sent = new ArrayList<>();
+        public final List<CallSignal> sent = new ArrayList<>();
         /** Unlike {@link #sent}, only frames the transport actually accepted. */
-        final List<CallSignal> delivered = new ArrayList<>();
-        Listener listener;
-        int startCount;
-        int stopCount;
-        boolean connected = true;
-        boolean throwOnSend;
+        public final List<CallSignal> delivered = new ArrayList<>();
+        public Listener listener;
+        public int startCount;
+        public int stopCount;
+        public boolean connected = true;
+        public boolean throwOnSend;
 
         @Override
         public void start(Listener listener) {
@@ -1542,30 +1546,30 @@ public final class CallManagerTest {
             return connected;
         }
 
-        void emit(CallEvent event) {
+        public void emit(CallEvent event) {
             listener.onEvent(event);
         }
 
-        void disconnect() {
+        public void disconnect() {
             connected = false;
             listener.onDisconnected();
         }
 
-        void connect() {
+        public void connect() {
             connected = true;
             listener.onConnected();
         }
 
-        CallSignal lastSignal() {
+        public CallSignal lastSignal() {
             return sent.get(sent.size() - 1);
         }
     }
 
     private static final class FakePeerNameResolver implements CallPeerNameResolver {
-        String unknownName = "Unknown caller";
-        String result;
-        boolean defer;
-        Callback pending;
+        public String unknownName = "Unknown caller";
+        public String result;
+        public boolean defer;
+        public Callback pending;
 
         @Override
         public String unknownCallerDisplayName() {
@@ -1581,21 +1585,21 @@ public final class CallManagerTest {
             }
         }
 
-        void resolveLater(String displayName) {
+        public void resolveLater(String displayName) {
             pending.onResolved(displayName);
         }
     }
 
     private static final class FakeMediaEngine implements CallMediaEngine {
-        int startCount;
-        int stopCount;
-        int switchCount;
-        int replayCount;
-        boolean lastCaller;
-        Listener listener;
-        CallMediaType lastMediaType;
-        Boolean cameraEnabled;
-        final List<CallSignal> remoteSignals = new ArrayList<>();
+        public int startCount;
+        public int stopCount;
+        public int switchCount;
+        public int replayCount;
+        public boolean lastCaller;
+        public Listener listener;
+        public CallMediaType lastMediaType;
+        public Boolean cameraEnabled;
+        public final List<CallSignal> remoteSignals = new ArrayList<>();
 
         @Override
         public void start(boolean isCaller, IceConfig config, Listener listener) {

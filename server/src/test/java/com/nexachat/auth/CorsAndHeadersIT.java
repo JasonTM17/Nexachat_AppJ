@@ -1,29 +1,25 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Environment hardening: cross-origin requests are admitted only from the
  * configured allow-list, security headers are pinned, and actuator exposure
  * stays limited to the public health probe.
  */
-class CorsAndHeadersIT extends SecurityITBase {
+public class CorsAndHeadersIT extends SecurityITBase {
 
     @Test
-    void corsPreflightAdmitsConfiguredOriginOnlyOnPublicDeletionRoutes() throws Exception {
+    public void corsPreflightAdmitsConfiguredOriginOnlyOnPublicDeletionRoutes() throws Exception {
         mockMvc.perform(options("/api/v1/account-deletion/request")
                         .header(HttpHeaders.ORIGIN, ALLOWED_ORIGIN)
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
@@ -40,7 +36,7 @@ class CorsAndHeadersIT extends SecurityITBase {
     }
 
     @Test
-    void corsIsNotEnabledForAuthenticatedApiRoutes() throws Exception {
+    public void corsIsNotEnabledForAuthenticatedApiRoutes() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(CorsAndHeadersIT.class, "+84905551501"));
 
         mockMvc.perform(get("/api/v1/users/me")
@@ -58,7 +54,7 @@ class CorsAndHeadersIT extends SecurityITBase {
     }
 
     @Test
-    void authResponsesCarryNoStoreAndSecurityHeaders() throws Exception {
+    public void authResponsesCarryNoStoreAndSecurityHeaders() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType("application/json")
                         .content("{}"))
@@ -70,7 +66,7 @@ class CorsAndHeadersIT extends SecurityITBase {
     }
 
     @Test
-    void protectedResponsesCarryNosniffWithoutCachingSecrets() throws Exception {
+    public void protectedResponsesCarryNosniffWithoutCachingSecrets() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(CorsAndHeadersIT.class, "+84905551502"));
 
         mockMvc.perform(get("/api/v1/users/me")
@@ -82,7 +78,7 @@ class CorsAndHeadersIT extends SecurityITBase {
     }
 
     @Test
-    void actuatorExposesHealthOnly() throws Exception {
+    public void actuatorExposesHealthOnly() throws Exception {
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("UP"));

@@ -3,11 +3,11 @@ package com.nexachat.feature.encryption;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.feature.encryption.ui.EncryptionFragment;
+import com.nexachat.feature.encryption.viewmodel.EncryptionViewModel;
 public final class EncryptionStatusRulesTest {
 
     private static EncryptionViewModel.UiState state(

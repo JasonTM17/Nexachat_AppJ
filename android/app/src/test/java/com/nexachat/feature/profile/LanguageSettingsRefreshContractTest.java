@@ -2,12 +2,10 @@ package com.nexachat.feature.profile;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Guards the language switch path: notification-channel label refresh does
  * binder work and must not run synchronously inside the main-thread click
@@ -35,9 +33,9 @@ public final class LanguageSettingsRefreshContractTest {
 
     private static String read() throws Exception {
         for (Path candidate : new Path[]{
-                Path.of("src/main/java/com/nexachat/feature/profile/LanguageSettingsFragment.java"),
-                Path.of("app/src/main/java/com/nexachat/feature/profile/LanguageSettingsFragment.java"),
-                Path.of("android/app/src/main/java/com/nexachat/feature/profile/LanguageSettingsFragment.java")
+                Path.of("src/main/java/com/nexachat/feature/profile/ui/LanguageSettingsFragment.java"),
+                Path.of("app/src/main/java/com/nexachat/feature/profile/ui/LanguageSettingsFragment.java"),
+                Path.of("android/app/src/main/java/com/nexachat/feature/profile/ui/LanguageSettingsFragment.java")
         }) {
             if (Files.isRegularFile(candidate)) {
                 return new String(Files.readAllBytes(candidate), StandardCharsets.UTF_8);

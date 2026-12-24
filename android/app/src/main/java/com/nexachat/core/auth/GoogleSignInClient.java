@@ -3,9 +3,7 @@ package com.nexachat.core.auth;
 import android.content.Context;
 import android.os.CancellationSignal;
 import androidx.annotation.Nullable;
-
 import io.reactivex.rxjava3.core.Single;
-
 /**
  * Thin seam over Google Credential Manager so the sign-in flow can be tested
  * on the JVM and the Activity context stays a call argument, never a field.

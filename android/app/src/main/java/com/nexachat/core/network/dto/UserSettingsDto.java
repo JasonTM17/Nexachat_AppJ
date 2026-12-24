@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /**
  * {@code GET}/{@code PATCH /api/v1/users/me/settings}.
  *

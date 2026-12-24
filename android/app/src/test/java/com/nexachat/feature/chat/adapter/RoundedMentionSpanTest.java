@@ -12,13 +12,11 @@ import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import org.junit.Test;
 import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
-
 /** Verifies rounded pill bounds, horizontal breathing room and clean text-only mode. */
 public final class RoundedMentionSpanTest {
 

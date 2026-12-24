@@ -1,12 +1,11 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.llm.Redactor;
-
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.llm.support.Redactor;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
@@ -22,15 +21,35 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
-
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
-
-final class RagRepresentativeEvaluation {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskReason;
+import com.nexachat.rag.model.AskSpeakerLookup;
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagExtractiveAnswerer;
+import com.nexachat.rag.support.RagQuestionTerms;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public final class RagRepresentativeEvaluation {
 
     private static final Instant START = Instant.parse("2026-01-01T00:00:00Z");
     private static final Clock CLOCK = Clock.fixed(START.plusSeconds(86_400), ZoneOffset.UTC);
@@ -41,7 +60,7 @@ final class RagRepresentativeEvaluation {
 
     private RagRepresentativeEvaluation() {}
 
-    static Report run(RagRepresentativeCorpus corpus) {
+    public static Report run(RagRepresentativeCorpus corpus) {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         Map<UUID, RagMessage> eligible = new HashMap<>();
         AtomicInteger providerRoutes = new AtomicInteger();
@@ -216,45 +235,45 @@ final class RagRepresentativeEvaluation {
 
     private record AnswerRetrieval(String question, UUID senderId, RetrievalResult result) {}
 
-    record CaseResult(RagRepresentativeCorpus.Question question, int rank, int answerEligibleRank,
+    public record CaseResult(RagRepresentativeCorpus.Question question, int rank, int answerEligibleRank,
                       AskMode mode, AskReason reason,
                       boolean supportedAnswer, boolean abstained, int providerRoutes, boolean scopeViolation,
                       int citations, long validCitations, int admittedGoldRank, boolean groundedGold, boolean goldInPrompt) {}
 
-    record Report(String split, long seed, List<CaseResult> cases) {
-        List<CaseResult> positives() {
+    public record Report(String split, long seed, List<CaseResult> cases) {
+        public List<CaseResult> positives() {
             return cases.stream().filter(result -> result.question().answerable()).toList();
         }
 
-        List<CaseResult> negatives() {
+        public List<CaseResult> negatives() {
             return cases.stream().filter(result -> !result.question().answerable()).toList();
         }
 
-        double recallAt(int k) {
+        public double recallAt(int k) {
             List<CaseResult> positives = positives();
             return (double) positives.stream().filter(result -> result.rank() > 0 && result.rank() <= k).count()
                     / positives.size();
         }
 
-        double reciprocalRank() {
+        public double reciprocalRank() {
             return positives().stream().mapToDouble(result -> result.rank() == 0 ? 0 : 1.0 / result.rank())
                     .average().orElseThrow();
         }
 
-        int citationCount() {
+        public int citationCount() {
             return cases.stream().mapToInt(CaseResult::citations).sum();
         }
 
-        double citationValidity() {
+        public double citationValidity() {
             return citationCount() == 0 ? 0 : (double) cases.stream().mapToLong(CaseResult::validCitations).sum()
                     / citationCount();
         }
 
-        double zeroLlm() {
+        public double zeroLlm() {
             return (double) cases.stream().filter(result -> result.providerRoutes() == 0).count() / cases.size();
         }
 
-        void print() {
+        public void print() {
             for (CaseResult result : cases) {
                 System.out.printf(Locale.ROOT,
                         "rag-slice-case: split=%s id=%s language=%s category=%s rank=%d answerEligibleRank=%d mode=%s reason=%s "

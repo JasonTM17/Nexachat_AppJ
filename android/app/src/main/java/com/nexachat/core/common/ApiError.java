@@ -2,7 +2,6 @@ package com.nexachat.core.common;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /**
  * Domain-facing error vocabulary produced by parsing the server's error
  * envelope ({@code {"error":{"code":…}}}). UI maps each variant to a string

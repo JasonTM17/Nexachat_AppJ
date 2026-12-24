@@ -1,9 +1,7 @@
 package com.nexachat.user.dto;
 
-import com.nexachat.user.User;
-
+import com.nexachat.user.entity.User;
 import java.util.UUID;
-
 /** Owner-only profile shape. Recovery email is intentionally absent from UserResponse. */
 public record MyProfileResponse(
         UUID id,

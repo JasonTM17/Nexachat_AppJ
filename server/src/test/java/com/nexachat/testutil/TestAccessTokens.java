@@ -1,15 +1,13 @@
 package com.nexachat.testutil;
 
-import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
-
 /**
  * Mints signed access tokens with an explicit issue instant.
  *

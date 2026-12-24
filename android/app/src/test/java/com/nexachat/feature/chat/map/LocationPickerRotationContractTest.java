@@ -1,12 +1,10 @@
 package com.nexachat.feature.chat.map;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /**
  * Rotation of the map picker keeps the chosen place, resolved address, map
  * center and geocoder availability, and does not auto-center or reset the
@@ -16,7 +14,7 @@ public final class LocationPickerRotationContractTest {
 
     @Test
     public void pickerSavesItsSelectionAndSkipsAutoCenterOnRestore() throws Exception {
-        String source = read("com/nexachat/feature/chat/map/LocationPickerDialog.java");
+        String source = read("com/nexachat/feature/chat/map/ui/LocationPickerDialog.java");
         for (String key : new String[]{
                 "STATE_CHOSEN_PLACE", "STATE_RESOLVED_ADDRESS", "STATE_ADDRESS_FALLBACK",
                 "STATE_GEOCODER_AVAILABLE", "STATE_CENTERED_ON_USER",

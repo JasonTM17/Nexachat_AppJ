@@ -1,17 +1,16 @@
 package com.nexachat.call;
 
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.firebase.call.FirebaseCallStatusProjectionService;
-import com.nexachat.firebase.client.FirebaseRtdbClient;
-import com.nexachat.message.CallSystemMessageWriter;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.firebase.call.service.FirebaseCallStatusProjectionService;
+import com.nexachat.firebase.client.service.FirebaseRtdbClient;
+import com.nexachat.message.service.CallSystemMessageWriter;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -24,15 +23,21 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class FirebaseCallStatusProjectionServiceTest {
+import com.nexachat.call.entity.CallRecord;
+import com.nexachat.call.event.CallStatusProjectionEvent;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallSignal;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.repository.CallRecordRepository;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
+public class FirebaseCallStatusProjectionServiceTest {
 
     private static final Instant START = Instant.parse("2026-11-05T08:00:00Z");
     private static final UUID CONVERSATION_ID = UUID.fromString("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
@@ -40,7 +45,7 @@ class FirebaseCallStatusProjectionServiceTest {
     private static final UUID CALLEE_ID = UUID.fromString("22222222-2222-4222-8222-222222222222");
 
     @Test
-    void rejectsRingTimeoutAboveTheClientValidatorLeaseLimit() {
+    public void rejectsRingTimeoutAboveTheClientValidatorLeaseLimit() {
         assertThatThrownBy(() -> new FirebaseCallStatusProjectionService(
                 new RecordingRtdbClient(), mock(CallService.class), Clock.systemUTC(), 45_001))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -48,7 +53,7 @@ class FirebaseCallStatusProjectionServiceTest {
     }
 
     @Test
-    void projectsPersistedTransitionsWithBoundedExpiryAndNoSignalingFields() {
+    public void projectsPersistedTransitionsWithBoundedExpiryAndNoSignalingFields() {
         AdjustableClock clock = new AdjustableClock(START);
         List<CallStatusProjectionEvent> events = new ArrayList<>();
         CallService calls = callService(clock, event -> {
@@ -93,7 +98,7 @@ class FirebaseCallStatusProjectionServiceTest {
     }
 
     @Test
-    void timeoutPublishesEndedStateAndExpiresTheRingingProjection() {
+    public void timeoutPublishesEndedStateAndExpiresTheRingingProjection() {
         AdjustableClock clock = new AdjustableClock(START);
         List<CallStatusProjectionEvent> events = new ArrayList<>();
         CallService calls = callService(clock, event -> {
@@ -119,7 +124,7 @@ class FirebaseCallStatusProjectionServiceTest {
     }
 
     @Test
-    void renewsActiveLeaseButARecreatedCallServiceCannotRenewLostInMemoryState() {
+    public void renewsActiveLeaseButARecreatedCallServiceCannotRenewLostInMemoryState() {
         AdjustableClock clock = new AdjustableClock(START);
         List<CallStatusProjectionEvent> events = new ArrayList<>();
         CallService calls = callService(clock, event -> {
@@ -154,7 +159,7 @@ class FirebaseCallStatusProjectionServiceTest {
     }
 
     @Test
-    void deletesAStatusWhenItsLeaseHasAlreadyExpired() {
+    public void deletesAStatusWhenItsLeaseHasAlreadyExpired() {
         AdjustableClock clock = new AdjustableClock(START);
         List<CallStatusProjectionEvent> events = new ArrayList<>();
         CallService calls = callService(clock, event -> {
@@ -165,7 +170,7 @@ class FirebaseCallStatusProjectionServiceTest {
                 new FirebaseCallStatusProjectionService(firebase, calls, clock, 45_000);
         CallSession oldTerminal = new CallSession(
                 UUID.randomUUID(), CONVERSATION_ID, CALLER_ID, CALLEE_ID,
-                CallState.ENDED, com.nexachat.call.CallEndReason.MISSED,
+                CallState.ENDED, com.nexachat.call.model.CallEndReason.MISSED,
                 START, null, START.plusSeconds(60), 0L);
 
         clock.advance(Duration.ofSeconds(121));
@@ -211,7 +216,7 @@ class FirebaseCallStatusProjectionServiceTest {
                 systemMessages, users, events,
                 "stun:stun.l.google.com:19302",
                 "", "", "", "",
-                mock(com.nexachat.user.UserBlockRepository.class));
+                mock(com.nexachat.user.repository.UserBlockRepository.class));
     }
 
     private static final class RecordingRtdbClient implements FirebaseRtdbClient {

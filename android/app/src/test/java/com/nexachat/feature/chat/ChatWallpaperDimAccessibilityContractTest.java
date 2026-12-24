@@ -2,17 +2,15 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Regression contract for wallpaper scrim changes made without a touch drag. */
 public final class ChatWallpaperDimAccessibilityContractTest {
 
     @Test public void nonTouchDimChangesPersistWhileTouchDragsCommitOnce() throws Exception {
-        String binder = readSource("com/nexachat/feature/chat/ChatWallpaperBinder.java");
+        String binder = readSource("com/nexachat/feature/chat/ui/ChatWallpaperBinder.java");
 
         assertTrue("non-touch changes must listen to value changes",
                 binder.contains("dimSlider.addOnChangeListener((slider, value, fromUser) -> {"));
@@ -29,7 +27,7 @@ public final class ChatWallpaperDimAccessibilityContractTest {
     }
 
     @Test public void swatchesAndCustomPhotoAnnounceSelectedState() throws Exception {
-        String binder = readSource("com/nexachat/feature/chat/ChatWallpaperBinder.java");
+        String binder = readSource("com/nexachat/feature/chat/ui/ChatWallpaperBinder.java");
         assertTrue(binder.contains("tile.setSelected(selected);"));
         assertTrue(binder.contains("ViewCompat.setStateDescription(tile, selected"));
         assertTrue(binder.contains("photoButton.setSelected(isPhoto);"));

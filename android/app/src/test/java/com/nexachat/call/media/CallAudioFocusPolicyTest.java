@@ -3,7 +3,6 @@ package com.nexachat.call.media;
 import android.media.AudioManager;
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
-
 /**
  * The focus decision table the engine applies. Android constant values are inlined
  * at compile time, so the policy runs in a plain JVM test.

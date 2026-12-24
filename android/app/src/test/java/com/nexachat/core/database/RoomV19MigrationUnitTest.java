@@ -5,12 +5,10 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Room 19 adds the per-user message-star table; additive table + index only. */
 public final class RoomV19MigrationUnitTest {
 

@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /**
  * {@code PATCH /users/me/settings} body — partial update for privacy and notification flags.
  * Bound by Moshi's reflective Java adapter.

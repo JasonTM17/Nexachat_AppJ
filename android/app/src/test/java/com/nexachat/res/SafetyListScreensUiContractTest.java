@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,7 +17,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Safety list screens (blocked users, starred messages) follow the shared
  * state-view contract: a real empty state with icon and copy, an error state
@@ -82,14 +80,14 @@ public final class SafetyListScreensUiContractTest {
 
     @Test
     public void blockedAndStarredRowsAnnounceTheirContent() throws Exception {
-        String blocked = readSource("feature/safety/BlockedUserAdapter.java")
+        String blocked = readSource("feature/safety/adapter/BlockedUserAdapter.java")
                 .replaceAll("\\s+", " ");
         assertTrue("BlockedUserAdapter must name each row for screen readers",
                 blocked.contains("holder.itemView.setContentDescription(name)"));
         assertTrue("BlockedUserAdapter unblock label must name the person",
                 blocked.contains("R.string.cd_unblock_user_named"));
 
-        String starred = readSource("feature/safety/StarredMessageAdapter.java")
+        String starred = readSource("feature/safety/adapter/StarredMessageAdapter.java")
                 .replaceAll("\\s+", " ");
         assertTrue("StarredMessageAdapter must announce sender and snippet per row",
                 starred.contains("R.string.cd_starred_message_row"));
@@ -108,8 +106,8 @@ public final class SafetyListScreensUiContractTest {
     @Test
     public void inviteLoadingIndicatorsKeepTheSharedLoadingLabel() throws Exception {
         for (String sourceName : new String[] {
-                "feature/invite/InviteManageFragment.java",
-                "feature/invite/InviteJoinFragment.java"}) {
+                "feature/invite/ui/InviteManageFragment.java",
+                "feature/invite/ui/InviteJoinFragment.java"}) {
             String source = readSource(sourceName).replaceAll("\\s+", " ");
             assertTrue(sourceName + " must label its loading state with loading_status",
                     source.contains("R.string.loading_status"));

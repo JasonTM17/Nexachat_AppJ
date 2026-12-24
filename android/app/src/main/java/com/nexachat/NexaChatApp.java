@@ -10,18 +10,18 @@ import androidx.work.Configuration;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.service.CallNotificationObserver;
 import com.nexachat.core.media.MediaCacheCleaner;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.telemetry.CrashReporter;
-import com.nexachat.core.ui.ThemeMapper;
-import com.nexachat.data.SettingsRepository;
-import com.nexachat.feature.groupcall.GroupCallWebViewWarmup;
-import com.nexachat.feature.streak.StreakCheckInCoordinator;
-import com.nexachat.notification.AppUpdateNotifications;
-import com.nexachat.notification.DeviceTokenWorkScheduler;
-import com.nexachat.notification.NotificationAppVisibility;
-import com.nexachat.notification.NotificationChannelLabels;
+import com.nexachat.core.ui.support.ThemeMapper;
+import com.nexachat.data.repository.SettingsRepository;
+import com.nexachat.feature.groupcall.model.GroupCallWebViewWarmup;
+import com.nexachat.feature.streak.service.StreakCheckInCoordinator;
+import com.nexachat.notification.service.AppUpdateNotifications;
+import com.nexachat.notification.service.DeviceTokenWorkScheduler;
+import com.nexachat.notification.policy.NotificationAppVisibility;
+import com.nexachat.notification.policy.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -31,7 +31,6 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
 import javax.inject.Provider;
-
 /**
  * Application entry point; Hilt-generated component attaches here; modules under {@code core/} and {@code data/} supply bindings.
  */

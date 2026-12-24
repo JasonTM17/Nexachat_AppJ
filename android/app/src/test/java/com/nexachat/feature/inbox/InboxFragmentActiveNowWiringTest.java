@@ -6,16 +6,14 @@ import java.io.FileInputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import org.junit.Test;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 public final class InboxFragmentActiveNowWiringTest {
 
     @Test
     public void inboxFragment_delegatesActiveNowStripToBinder() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         assertTrue(source.contains("ActiveNowStripBinder"));
         assertTrue(source.contains("activeNowStripBinder.bind("));
         assertFalse("Active Now must not wipe the strip on every render",
@@ -25,7 +23,7 @@ public final class InboxFragmentActiveNowWiringTest {
     @Test
     public void inboxFragment_stacksViewAllWhenTheHeaderRowOverflows() throws Exception {
         String source = readUtf8(locateJavaFile(
-                "com/nexachat/feature/inbox/InboxFragment.java"));
+                "com/nexachat/feature/inbox/ui/InboxFragment.java"));
         assertTrue("header row must be addressed through view binding",
                 source.contains("binding.activeNowHeaderRow"));
         assertTrue("overflow must consult ActiveNowHeaderRules",

@@ -1,7 +1,6 @@
 package com.nexachat.core.network.stomp.dto;
 
 import androidx.annotation.Nullable;
-
 /**
  * Reflective Moshi bean for a {@code LOCATION_LIVE_UPDATED} frame payload. The
  * server owns the absolute {@code expiresAt}, so it stays a raw string and the

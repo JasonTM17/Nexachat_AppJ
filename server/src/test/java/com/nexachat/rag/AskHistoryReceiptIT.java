@@ -2,8 +2,8 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
@@ -17,7 +17,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
@@ -29,15 +28,13 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.doReturn;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class AskHistoryReceiptIT extends FeatureItSupport {
+public class AskHistoryReceiptIT extends FeatureItSupport {
     private static final FakeOpenAiServer LLM = startServer();
     private static final String QUESTION = "When is the server migration scheduled?";
     private static final String BROAD_QUESTION = "Please summarize the budget approval and the project value "
@@ -46,7 +43,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     private static final String TOKEN_ENDPOINT = "/ask/history/validate";
 
     @DynamicPropertySource
-    static void providerProperties(DynamicPropertyRegistry registry) {
+    public static void providerProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.summary.llm.enabled", () -> true);
         registry.add("nexachat.summary.llm.api-key", () -> "test-only-key");
         registry.add("nexachat.summary.llm.base-url", LLM::baseUrl);
@@ -68,7 +65,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     private UUID uncitedId;
 
     @BeforeEach
-    void createFixture() {
+    public void createFixture() {
         caller = newUser("Ask history caller");
         peer = newUser("Ask history peer");
         outsider = newUser("Ask history outsider");
@@ -78,7 +75,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @AfterEach
-    void removeFixture() {
+    public void removeFixture() {
         for (UUID id : ownedConversations) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", id);
         }
@@ -90,12 +87,12 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @AfterAll
-    static void closeProvider() {
+    public static void closeProvider() {
         LLM.close();
     }
 
     @Test
-    void checksEachReceiptInOrderWithoutReturningTheAnswer() throws Exception {
+    public void checksEachReceiptInOrderWithoutReturningTheAnswer() throws Exception {
         String receipt = currentReceipt();
         int providerCalls = LLM.requestCount();
 
@@ -111,7 +108,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void rejectsAnOversizedValidationBatch() throws Exception {
+    public void rejectsAnOversizedValidationBatch() throws Exception {
         validate(caller, conversationId, Collections.nCopies(100, "unknown-receipt"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
@@ -119,7 +116,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
 
     @ParameterizedTest
     @EnumSource(SourceChange.class)
-    void invalidatesHistoryWhenAnUncitedSourceOrItsPermissionChanges(SourceChange change) throws Exception {
+    public void invalidatesHistoryWhenAnUncitedSourceOrItsPermissionChanges(SourceChange change) throws Exception {
         String receipt = currentReceipt();
         assertValidation(caller, conversationId, List.of(receipt), List.of(true));
 
@@ -139,7 +136,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void restoringTheSameConsentValueDoesNotRestoreOldHistory() throws Exception {
+    public void restoringTheSameConsentValueDoesNotRestoreOldHistory() throws Exception {
         setConsent(true);
         String receipt = currentReceipt();
         assertValidation(caller, conversationId, List.of(receipt), List.of(true));
@@ -151,7 +148,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void rejoiningDoesNotRestoreHistoryFromEarlierAdmission() throws Exception {
+    public void rejoiningDoesNotRestoreHistoryFromEarlierAdmission() throws Exception {
         String receipt = currentReceipt();
         jdbcTemplate.update("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
                 conversationId, caller.id());
@@ -165,7 +162,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void anUncitedSourceCanExpireBeforeAnyDatabaseCleanup() throws Exception {
+    public void anUncitedSourceCanExpireBeforeAnyDatabaseCleanup() throws Exception {
         Instant expiresAt = Instant.now().plusSeconds(300).truncatedTo(ChronoUnit.MILLIS);
         jdbcTemplate.update("UPDATE messages SET expires_at = ? WHERE id = ?",
                 OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC), uncitedId);
@@ -180,7 +177,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void switchingToEndToEndEncryptionInvalidatesAnEarlierReceipt() throws Exception {
+    public void switchingToEndToEndEncryptionInvalidatesAnEarlierReceipt() throws Exception {
         String directKey = java.util.stream.Stream.of(caller.id(), peer.id()).map(UUID::toString)
                 .sorted().collect(java.util.stream.Collectors.joining(":"));
         jdbcTemplate.update("UPDATE conversations SET type = 'DIRECT', direct_key = ? WHERE id = ?",
@@ -194,7 +191,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void verifiedFollowUpUsesItsProvedPriorTurnWhileLegacyTextIsOmitted() throws Exception {
+    public void verifiedFollowUpUsesItsProvedPriorTurnWhileLegacyTextIsOmitted() throws Exception {
         addText(caller, "The budget was approved for the release plan and project milestones.");
         addText(peer, "The secret project value is alpha-bravo. The review and rollout are ready.");
         setConsent(true);
@@ -225,7 +222,7 @@ class AskHistoryReceiptIT extends FeatureItSupport {
     }
 
     @Test
-    void invalidatedFollowUpDoesNotReachTheProvider() throws Exception {
+    public void invalidatedFollowUpDoesNotReachTheProvider() throws Exception {
         setConsent(true);
         JsonNode answer = lookupAnswer();
         Map<String, String> turn = Map.of("question", QUESTION, "answer", answer.path("answer").asText(),
@@ -329,5 +326,5 @@ class AskHistoryReceiptIT extends FeatureItSupport {
         }
     }
 
-    enum SourceChange { EDIT, RECALL, OPT_OUT, OPT_OUT_THEN_CLEAR }
+    public enum SourceChange { EDIT, RECALL, OPT_OUT, OPT_OUT_THEN_CLEAR }
 }

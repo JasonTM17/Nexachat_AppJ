@@ -1,21 +1,21 @@
 package com.nexachat.observability;
 
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.call.CallRegistry;
-import com.nexachat.call.CallSession;
-import com.nexachat.call.CallState;
-import com.nexachat.message.MessageRepository;
-import com.nexachat.message.MessageService;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallState;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.MessageResponse;
-import com.nexachat.notification.PushResult;
-import com.nexachat.rag.AskExecution;
-import com.nexachat.rag.AskMode;
-import com.nexachat.rag.AskResponse;
-import com.nexachat.summary.PreparedSummaryProvider;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryGeneration;
-import com.nexachat.summary.SummaryProvider;
-import com.nexachat.summary.SummaryResponse;
+import com.nexachat.notification.model.PushResult;
+import com.nexachat.rag.model.AskExecution;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.summary.service.PreparedSummaryProvider;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryGeneration;
+import com.nexachat.summary.service.SummaryProvider;
+import com.nexachat.summary.dto.SummaryResponse;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -25,7 +25,6 @@ import org.aspectj.lang.Signature;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -34,18 +33,27 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class ObservabilityAspectsTest {
+import com.nexachat.observability.aspect.AiMetricsAspect;
+import com.nexachat.observability.aspect.AuthFailureMetricsAspect;
+import com.nexachat.observability.aspect.CallStateMetricsAspect;
+import com.nexachat.observability.aspect.FcmPushMetricsAspect;
+import com.nexachat.observability.aspect.IdempotencyMetricsAspect;
+import com.nexachat.observability.aspect.MessageMetricsAspect;
+import com.nexachat.observability.aspect.RateLimitMetricsAspect;
+import com.nexachat.observability.aspect.RepositoryTimingAspect;
+import com.nexachat.observability.config.ObservabilityProperties;
+import com.nexachat.observability.metrics.ObservabilityMetrics;
+import com.nexachat.observability.metrics.StompMetricsListener;
+public class ObservabilityAspectsTest {
 
     private final SimpleMeterRegistry registry = new SimpleMeterRegistry();
     private final ObservabilityMetrics metrics = new ObservabilityMetrics(registry);
 
     @Test
-    void messageSendRecordsCreatedAndReplay() {
+    public void messageSendRecordsCreatedAndReplay() {
         MessageMetricsAspect aspect = new MessageMetricsAspect(metrics);
         MessageResponse text = mock(MessageResponse.class);
         when(text.type()).thenReturn("TEXT");
@@ -61,7 +69,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void idempotencyReplayIsCountedOnlyWhenTheActionDidNotRun() throws Throwable {
+    public void idempotencyReplayIsCountedOnlyWhenTheActionDidNotRun() throws Throwable {
         IdempotencyMetricsAspect aspect = new IdempotencyMetricsAspect(metrics);
         AtomicBoolean actionRan = new AtomicBoolean();
 
@@ -90,7 +98,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void idempotencyFailureIsNotCountedAsReplay() throws Throwable {
+    public void idempotencyFailureIsNotCountedAsReplay() throws Throwable {
         IdempotencyMetricsAspect aspect = new IdempotencyMetricsAspect(metrics);
         Object[] args = args("key", () -> {
         });
@@ -109,7 +117,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void pushResultsAreClassified() throws Throwable {
+    public void pushResultsAreClassified() throws Throwable {
         FcmPushMetricsAspect aspect = new FcmPushMetricsAspect(metrics);
         ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
         when(joinPoint.proceed()).thenReturn(CompletableFuture.completedFuture(
@@ -122,7 +130,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void callTransitionsUseBoundedStateTags() {
+    public void callTransitionsUseBoundedStateTags() {
         CallStateMetricsAspect aspect = new CallStateMetricsAspect(metrics);
         CallSession ringing = CallSession.ringing(
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
@@ -144,7 +152,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void ragAndSummaryRequestsUseModeAndProviderTags() {
+    public void ragAndSummaryRequestsUseModeAndProviderTags() {
         AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
         AskResponse ask = new AskResponse("answer", List.of(), AskMode.LLM,
                 new AskResponse.Usage(1, 100, false));
@@ -167,7 +175,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void ragAskExecutionAdviceCountsTheProductionEntryPointResult() {
+    public void ragAskExecutionAdviceCountsTheProductionEntryPointResult() {
         AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
         AskResponse ask = new AskResponse("answer", List.of(), AskMode.EXTRACTIVE,
                 new AskResponse.Usage(0, 0, false));
@@ -183,7 +191,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void ragLlmLatencyRecordsFailureOnNullAnswer() throws Throwable {
+    public void ragLlmLatencyRecordsFailureOnNullAnswer() throws Throwable {
         AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
         ProceedingJoinPoint joinPoint = mock(ProceedingJoinPoint.class);
         when(joinPoint.proceed()).thenReturn(null);
@@ -195,7 +203,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void summaryLlmLatencySkipsTheLocalProvider() throws Throwable {
+    public void summaryLlmLatencySkipsTheLocalProvider() throws Throwable {
         AiMetricsAspect aspect = new AiMetricsAspect(metrics, "lexical");
         SummaryProvider local = mock(SummaryProvider.class);
         when(local.id()).thenReturn("LOCAL");
@@ -211,7 +219,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void rateLimitRejectionsUseTheRulePrefixOnly() {
+    public void rateLimitRejectionsUseTheRulePrefixOnly() {
         RateLimitMetricsAspect aspect = new RateLimitMetricsAspect(metrics);
         JoinPoint joinPoint = mock(JoinPoint.class);
         when(joinPoint.getArgs()).thenReturn(new Object[] { "message-send|user:" + UUID.randomUUID() });
@@ -229,7 +237,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void rateLimitRejectionsCollapseIdentityAndUnknownPartsToBoundedTags() {
+    public void rateLimitRejectionsCollapseIdentityAndUnknownPartsToBoundedTags() {
         RateLimitMetricsAspect aspect = new RateLimitMetricsAspect(metrics);
         UUID firstUser = UUID.randomUUID();
         UUID secondUser = UUID.randomUUID();
@@ -263,7 +271,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void authFailuresUseThePreciseReason() {
+    public void authFailuresUseThePreciseReason() {
         AuthFailureMetricsAspect aspect = new AuthFailureMetricsAspect(metrics);
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/users/me");
         request.setAttribute("nexachat.authErrorCode", "TOKEN_EXPIRED");
@@ -277,7 +285,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void repositoryTimingRecordsSuccessAndFailure() throws Throwable {
+    public void repositoryTimingRecordsSuccessAndFailure() throws Throwable {
         RepositoryTimingAspect aspect = new RepositoryTimingAspect(
                 metrics, new ObservabilityProperties(1L));
         ProceedingJoinPoint success = mock(ProceedingJoinPoint.class);
@@ -308,7 +316,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void systemMessagesAreCountedSeparately() {
+    public void systemMessagesAreCountedSeparately() {
         MessageMetricsAspect aspect = new MessageMetricsAspect(metrics);
         aspect.recordSystemMessage(mock(MessageResponse.class));
 
@@ -317,7 +325,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void pushErrorAndUnregisteredAreClassified() throws Throwable {
+    public void pushErrorAndUnregisteredAreClassified() throws Throwable {
         FcmPushMetricsAspect aspect = new FcmPushMetricsAspect(metrics);
 
         ProceedingJoinPoint failure = mock(ProceedingJoinPoint.class);
@@ -337,14 +345,14 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void callTransitionOptionalIsRecorded() {
+    public void callTransitionOptionalIsRecorded() {
         CallStateMetricsAspect aspect = new CallStateMetricsAspect(metrics);
         CallSession ringing = CallSession.ringing(
                 UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
                 Instant.now());
         CallSession ended = new CallSession(ringing.callId(), ringing.conversationId(),
                 ringing.callerId(), ringing.calleeId(), CallState.ENDED,
-                com.nexachat.call.CallEndReason.COMPLETED, ringing.startedAt(),
+                com.nexachat.call.model.CallEndReason.COMPLETED, ringing.startedAt(),
                 Instant.now(), Instant.now(), 10L);
         CallRegistry.Transition transition =
                 new CallRegistry.Transition(ended, true, false, ringing);
@@ -361,7 +369,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void accessDeniedIsCountedAsForbidden() {
+    public void accessDeniedIsCountedAsForbidden() {
         AuthFailureMetricsAspect aspect = new AuthFailureMetricsAspect(metrics);
         aspect.recordAccessDenied(mock(JoinPoint.class));
 
@@ -370,7 +378,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void allowedRateLimitIsNotCounted() {
+    public void allowedRateLimitIsNotCounted() {
         RateLimitMetricsAspect aspect = new RateLimitMetricsAspect(metrics);
         JoinPoint joinPoint = mock(JoinPoint.class);
         when(joinPoint.getArgs()).thenReturn(new Object[] { "message-send|user:1" });
@@ -382,7 +390,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void repositorySlowCallLogsMethodNameOnly() throws Throwable {
+    public void repositorySlowCallLogsMethodNameOnly() throws Throwable {
         ch.qos.logback.classic.Logger logger =
                 (ch.qos.logback.classic.Logger) LoggerFactory.getLogger(RepositoryTimingAspect.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
@@ -413,7 +421,7 @@ class ObservabilityAspectsTest {
     }
 
     @Test
-    void stompListenerCountsEveryLifecycleEvent() {
+    public void stompListenerCountsEveryLifecycleEvent() {
         StompMetricsListener listener = new StompMetricsListener(metrics);
 
         listener.onConnect(mock(org.springframework.web.socket.messaging.SessionConnectEvent.class));

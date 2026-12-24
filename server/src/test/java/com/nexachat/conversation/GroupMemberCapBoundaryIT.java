@@ -1,10 +1,10 @@
 package com.nexachat.conversation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -21,18 +21,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Boundary of the group member cap (cap {@value #CAP} here) across every
  * membership entry path — create, join via link, admin add, join-request
@@ -45,12 +42,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class GroupMemberCapBoundaryIT {
+public class GroupMemberCapBoundaryIT {
 
     private static final int CAP = 4;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -82,7 +79,7 @@ class GroupMemberCapBoundaryIT {
     }
 
     @BeforeAll
-    void cleanPreviousRuns() {
+    public void cleanPreviousRuns() {
         ItPhoneRanges.clean(jdbcTemplate, GroupMemberCapBoundaryIT.class);
     }
 
@@ -95,7 +92,7 @@ class GroupMemberCapBoundaryIT {
      */
     @ParameterizedTest
     @CsvSource({"2,201", "3,201", "4,400"})
-    void createBoundary(int listedMembers, int expectedStatus) throws Exception {
+    public void createBoundary(int listedMembers, int expectedStatus) throws Exception {
         TestUser creator = createUser("CapCreate");
         List<UUID> listed = new ArrayList<>();
         for (int i = 0; i < listedMembers; i++) {
@@ -124,7 +121,7 @@ class GroupMemberCapBoundaryIT {
      */
     @ParameterizedTest
     @CsvSource({"2,200", "3,200", "4,400"})
-    void joinBoundary(int membersBefore, int expectedStatus) throws Exception {
+    public void joinBoundary(int membersBefore, int expectedStatus) throws Exception {
         TestUser admin = createUser("CapJoinAdmin");
         UUID groupId = createGroup(admin, freshUsers(membersBefore - 1, "CapJoinSeed"));
         Link link = createLink(admin, groupId, false, null);
@@ -155,7 +152,7 @@ class GroupMemberCapBoundaryIT {
      */
     @ParameterizedTest
     @CsvSource({"2,1,204", "3,1,204", "4,1,400", "3,2,400"})
-    void addMembersBoundary(int membersBefore, int addCount, int expectedStatus) throws Exception {
+    public void addMembersBoundary(int membersBefore, int addCount, int expectedStatus) throws Exception {
         TestUser admin = createUser("CapAddAdmin");
         UUID groupId = createGroup(admin, freshUsers(membersBefore - 1, "CapAddSeed"));
         List<UUID> candidates = freshUsers(addCount, "CapAddCandidate");
@@ -184,7 +181,7 @@ class GroupMemberCapBoundaryIT {
      */
     @ParameterizedTest
     @CsvSource({"2,200", "3,200", "4,400"})
-    void approveBoundary(int membersBefore, int expectedStatus) throws Exception {
+    public void approveBoundary(int membersBefore, int expectedStatus) throws Exception {
         // A pending request cannot be created once the group is full, so the
         // request is seeded while there is still room and the group is then
         // filled to membersBefore before the approval fires.

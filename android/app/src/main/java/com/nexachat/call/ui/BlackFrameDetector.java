@@ -1,11 +1,8 @@
 package com.nexachat.call.ui;
 
 import androidx.annotation.NonNull;
-
 import java.nio.ByteBuffer;
-
 import org.webrtc.VideoFrame;
-
 /**
  * Cheap check for a remote video frame that is entirely black. Some peers keep sending black frames
  * after turning their camera off; the call screen treats those like a stopped camera. Only a sparse

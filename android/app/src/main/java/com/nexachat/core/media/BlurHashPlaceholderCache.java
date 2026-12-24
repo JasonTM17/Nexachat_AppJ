@@ -2,7 +2,6 @@ package com.nexachat.core.media;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /** Caches placeholder factories' drawable state by hash without retaining views. */
 public final class BlurHashPlaceholderCache<T> {
 

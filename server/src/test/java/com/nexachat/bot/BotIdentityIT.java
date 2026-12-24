@@ -1,5 +1,8 @@
 package com.nexachat.bot;
 
+
+import com.nexachat.bot.support.BotCatalog;
+import com.nexachat.bot.repository.BotRegistryRepository;
 import com.nexachat.testutil.PostgresTestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;

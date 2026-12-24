@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.core.crypto.E2eeCrypto.DevicePublicKey;
 import com.nexachat.core.crypto.E2eeCrypto.EncryptedMessage;
 import com.nexachat.core.crypto.E2eeCrypto.Envelope;
@@ -18,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.Test;
-
 /** Round-trip, tamper and fixed-vector coverage for the E2EE v1 wire format. */
 public final class E2eeCryptoTest {
 

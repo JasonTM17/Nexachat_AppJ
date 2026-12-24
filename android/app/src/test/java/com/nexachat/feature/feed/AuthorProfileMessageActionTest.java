@@ -3,13 +3,12 @@ package com.nexachat.feature.feed;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import com.nexachat.R;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
+import com.nexachat.feature.feed.model.AuthorProfileSheetPolicy;
 /**
  * Peer-profile sheet Message action: hidden in the direct chat where it would
  * only bounce back to the same conversation, and a real navigation (never a
@@ -41,11 +40,11 @@ public final class AuthorProfileMessageActionTest {
 
     @Test
     public void directChatCallerHidesMessage() throws Exception {
-        String chat = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String chat = read("src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java");
         assertTrue("direct chat opens the peer sheet without Message",
                 chat.contains("AuthorProfileSheetFragment.forDirectChatPeer("));
 
-        String sheet = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertTrue("forDirectChatPeer passes isMine=false, showFilter=false, showMessage=false",
                 sheet.contains("return newInstance(authorId, displayName, avatarUrl, false, false, false);"));
         assertTrue("Message is hidden for own/self and direct-chat origins",
@@ -56,13 +55,13 @@ public final class AuthorProfileMessageActionTest {
 
     @Test
     public void activityAndGroupCallersKeepMessageVisible() throws Exception {
-        String activity = normalize(read("src/main/java/com/nexachat/feature/activity/ActivityFragment.java"));
+        String activity = normalize(read("src/main/java/com/nexachat/feature/activity/ui/ActivityFragment.java"));
         assertTrue("activity follow rows open the sheet with Message visible",
                 activity.contains("AuthorProfileSheetFragment.newInstance( item.actorId(), item.actorName(), item.actorAvatarUrl(), false, false)"));
         assertTrue("activity hosts the sheet on its child manager",
                 activity.contains("FragmentManager fm = getChildFragmentManager();"));
 
-        String group = normalize(read("src/main/java/com/nexachat/feature/group/GroupDetailFragment.java"));
+        String group = normalize(read("src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java"));
         assertTrue("group members open the same profile sheet", group.contains("AuthorProfileSheetFragment.newInstance("));
         assertTrue("group member profile sheet hides the feed-only filter",
                 group.contains("selected.getAvatarUrl(), isMine, false)"));
@@ -72,7 +71,7 @@ public final class AuthorProfileMessageActionTest {
 
     @Test
     public void openChatNavigatesOrDismissesAndNeverLeavesADeadButton() throws Exception {
-        String sheet = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         assertFalse("the old destination whitelist silently returned for chat/activity origins",
                 sheet.contains("destination.getId() != R.id.publicFeedFragment"));
         assertTrue(sheet.contains("AuthorProfileSheetPolicy.afterConversationOpened("));
@@ -95,7 +94,7 @@ public final class AuthorProfileMessageActionTest {
 
     @Test
     public void feedFilterResultFlowIsUnchanged() throws Exception {
-        String sheet = read("src/main/java/com/nexachat/feature/feed/AuthorProfileSheetFragment.java");
+        String sheet = read("src/main/java/com/nexachat/feature/feed/ui/AuthorProfileSheetFragment.java");
         int filter = sheet.indexOf("RESULT_FILTER_AUTHOR");
         assertTrue(filter >= 0);
         String filterBlock = sheet.substring(sheet.indexOf("binding.authorProfileFilter.setOnClickListener"),

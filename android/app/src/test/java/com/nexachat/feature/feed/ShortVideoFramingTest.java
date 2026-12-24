@@ -2,9 +2,8 @@ package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
-
+import com.nexachat.feature.feed.ui.ShortVideoStage;
 public final class ShortVideoFramingTest {
     @Test
     public void ordinaryVerticalVideoFillsTallPortraitWithoutStretching() {

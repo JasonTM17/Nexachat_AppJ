@@ -2,7 +2,6 @@ package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -10,7 +9,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.core.ui.support.SnackbarDurations;
 /**
  * Every Snackbar that offers an Undo action must stay on screen long enough
  * for the action to be reached: {@link SnackbarDurations#UNDO_MS} (5 s)
@@ -20,11 +19,11 @@ import org.junit.Test;
 public final class UndoSnackbarDurationContractTest {
 
     private static final List<String> UNDO_SNACKBAR_FILES = List.of(
-            "src/main/java/com/nexachat/feature/inbox/InboxFragment.java",
-            "src/main/java/com/nexachat/feature/chat/ChatFragment.java",
-            "src/main/java/com/nexachat/feature/chat/ChatArchiveExit.java",
-            "src/main/java/com/nexachat/feature/chat/ChatFeedback.java",
-            "src/main/java/com/nexachat/feature/group/GroupDetailFragment.java");
+            "src/main/java/com/nexachat/feature/inbox/ui/InboxFragment.java",
+            "src/main/java/com/nexachat/feature/chat/ui/ChatFragment.java",
+            "src/main/java/com/nexachat/feature/chat/model/ChatArchiveExit.java",
+            "src/main/java/com/nexachat/feature/chat/model/ChatFeedback.java",
+            "src/main/java/com/nexachat/feature/group/ui/GroupDetailFragment.java");
 
     @Test
     public void everyUndoActionSnackbarUsesTheLongDuration() throws Exception {

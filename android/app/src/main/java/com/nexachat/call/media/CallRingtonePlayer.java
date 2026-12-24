@@ -11,7 +11,6 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
-
 /** Plays the user's default ringtone and a repeating vibration while an incoming call rings. */
 public final class CallRingtonePlayer {
     private static final long[] VIBRATION_PATTERN = {0L, 700L, 500L, 700L, 1800L};

@@ -2,14 +2,12 @@ package com.nexachat.res;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** E-4: every note card reserves the same two-line text block so rows align. */
 public final class NoteCardLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

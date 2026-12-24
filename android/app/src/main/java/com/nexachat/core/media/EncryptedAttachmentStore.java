@@ -20,7 +20,6 @@ import javax.crypto.CipherOutputStream;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
-
 /**
  * AES/GCM file store for downloaded attachments, keyed from AndroidKeyStore.
  *

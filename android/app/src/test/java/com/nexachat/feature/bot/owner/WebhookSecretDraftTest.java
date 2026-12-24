@@ -1,13 +1,21 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.dto.FreshBotCredentialDto;
+import com.nexachat.feature.bot.owner.api.MyBotsApi;
+import com.nexachat.feature.bot.owner.repository.MyBotsRepository;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos;
+import com.nexachat.feature.bot.owner.repository.RetrofitMyBotsRepository;
+import com.nexachat.feature.bot.owner.model.WebhookSecretDraft;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.nexachat.feature.bot.owner.OwnerBotDtos.DeliveryDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.DeliveryDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
 import com.squareup.moshi.Moshi;
 import java.lang.reflect.Field;
 import java.util.ArrayList;

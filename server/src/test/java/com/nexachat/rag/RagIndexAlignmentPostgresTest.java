@@ -8,7 +8,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -16,9 +15,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.config.HardeningP8Properties;
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.HybridRagRetriever;
 /**
  * Real-PostgreSQL evidence for the V82 RAG index/query alignment:
  * partial indexes exist, EXPLAIN uses the GIN/partial indexes on a large
@@ -26,7 +30,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * rows (and FTS ranks) as the pre-rewrite reference SQL.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class RagIndexAlignmentPostgresTest {
+public class RagIndexAlignmentPostgresTest {
 
     private PostgresTestDatabase database;
     private JdbcTemplate jdbc;
@@ -57,7 +61,7 @@ class RagIndexAlignmentPostgresTest {
     private Instant earliestEligibleExpiry;
 
     @BeforeAll
-    void setUpDatabase() {
+    public void setUpDatabase() {
         database = PostgresTestDatabase.create("rag-index-align");
         Flyway.configure()
                 .dataSource(database.dataSource())
@@ -77,14 +81,14 @@ class RagIndexAlignmentPostgresTest {
     }
 
     @AfterAll
-    void tearDownDatabase() {
+    public void tearDownDatabase() {
         if (database != null) {
             database.close();
         }
     }
 
     @Test
-    void v82IndexesExistAndRedundantTextOnlyExpiryIndexIsRemoved() {
+    public void v82IndexesExistAndRedundantTextOnlyExpiryIndexIsRemoved() {
         List<String> indexes = jdbc.queryForList("""
                 SELECT indexname FROM pg_indexes
                 WHERE schemaname = 'public' AND tablename = 'messages'
@@ -104,7 +108,7 @@ class RagIndexAlignmentPostgresTest {
     }
 
     @Test
-    void contextSnapshotUsesConversationExpiryIndexAndExcludesIneligibleRows() {
+    public void contextSnapshotUsesConversationExpiryIndexAndExcludesIneligibleRows() {
         RagQuestionCache cache = new RagQuestionCache(
                 jdbc, new ObjectMapper(), new JdbcRagMessageIndex(jdbc), Clock.systemUTC(), new RagProperties());
 
@@ -118,7 +122,7 @@ class RagIndexAlignmentPostgresTest {
     }
 
     @Test
-    void ftsQueryUsesGinIndexesAndMatchesLegacyRowsRanksAndMediaMatches() {
+    public void ftsQueryUsesGinIndexesAndMatchesLegacyRowsRanksAndMediaMatches() {
         HybridRagRetriever retriever = new HybridRagRetriever(jdbc, new HardeningP8Properties());
         List<String> terms = List.of("kiểm", "kê", "kho", "hợp", "đồng");
         String tsQuery = HybridRagRetriever.buildSafeOrTsQuery(terms);
@@ -164,7 +168,7 @@ class RagIndexAlignmentPostgresTest {
     }
 
     @Test
-    void lexicalQueryUsesTrigramAndMediaIndexesAndMatchesLegacyRowsForLongShortAndMediaTerms() {
+    public void lexicalQueryUsesTrigramAndMediaIndexesAndMatchesLegacyRowsForLongShortAndMediaTerms() {
         JdbcRagMessageIndex index = new JdbcRagMessageIndex(jdbc);
         List<String> terms = List.of("kiem", "ke", "kho", "hop", "dong");
 

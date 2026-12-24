@@ -8,7 +8,6 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
@@ -24,7 +23,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.inject.Provider;
 import org.junit.Test;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 /**
  * A process restored from a task snapshot (or started for WorkManager/push)
  * skips the splash refresh that bootstraps session admission. Without a warm-up

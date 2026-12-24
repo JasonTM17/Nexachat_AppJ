@@ -2,14 +2,13 @@ package com.nexachat.conversation;
 
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxEntry;
-import com.nexachat.presence.PresenceService;
-import com.nexachat.streak.StreakService;
+import com.nexachat.presence.service.PresenceService;
+import com.nexachat.streak.service.StreakService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -17,15 +16,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.InboxHydrationRepository;
+import com.nexachat.conversation.service.InboxService;
 @ExtendWith(MockitoExtension.class)
-class InboxDirectProjectionTest {
+public class InboxDirectProjectionTest {
 
     @Mock private ConversationMemberRepository members;
     @Mock private InboxHydrationRepository hydration;
@@ -37,7 +38,7 @@ class InboxDirectProjectionTest {
     private final UUID direct = UUID.randomUUID();
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         inbox = new InboxService(members, hydration, presence,
                 Clock.fixed(Instant.parse("2026-12-06T00:00:00Z"), ZoneOffset.UTC));
         inbox.setStreakService(streaks);
@@ -55,7 +56,7 @@ class InboxDirectProjectionTest {
     }
 
     @Test
-    void groupOnlyOmitsBothDirectProjectionReaders() {
+    public void groupOnlyOmitsBothDirectProjectionReaders() {
         page(List.of(row(group, Conversation.Type.GROUP)));
         InboxEntry entry = inbox.listInbox(viewer, null).getFirst();
         assertThat(entry.peerPresence()).isNull();
@@ -65,7 +66,7 @@ class InboxDirectProjectionTest {
     }
 
     @Test
-    void mixedPageSendsOnlyDirectIdsAndPreservesOutput() {
+    public void mixedPageSendsOnlyDirectIdsAndPreservesOutput() {
         page(List.of(row(group, Conversation.Type.GROUP), row(direct, Conversation.Type.DIRECT)));
         InboxEntry.PeerPresence online = new InboxEntry.PeerPresence(true, null);
         when(presence.peerPresenceFromRows(anyCollection(), anyCollection()))

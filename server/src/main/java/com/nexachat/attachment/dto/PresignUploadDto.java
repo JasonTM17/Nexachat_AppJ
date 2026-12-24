@@ -5,11 +5,9 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
-
 /** Request and response DTOs for 2-step S3 presigned media uploads (Phase 7). */
 public final class PresignUploadDto {
 

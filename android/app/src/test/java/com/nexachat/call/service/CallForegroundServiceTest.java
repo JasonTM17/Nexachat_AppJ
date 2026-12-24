@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.Manifest;
 import android.app.Service;
 import android.content.Context;
@@ -22,7 +21,7 @@ import androidx.lifecycle.LiveData;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.core.IncomingCallPushAdmission;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallNotificationActionRouter;
@@ -36,7 +35,6 @@ import java.lang.reflect.Field;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.MockedStatic;
-
 /** Exercises real service command routing without starting an Android process. */
 public final class CallForegroundServiceTest {
     private static final int START_ID = 17;
@@ -224,7 +222,7 @@ public final class CallForegroundServiceTest {
         when(published.getValue()).thenReturn(CallSession.idle());
         setServiceField("listener", new CallManager.CallListener() {
             @Override public void onCallChanged(CallSession session) { }
-            @Override public void onCallError(com.nexachat.call.core.CallError error) { }
+            @Override public void onCallError(com.nexachat.call.model.CallError error) { }
         });
 
         Intent start = startAction(false);

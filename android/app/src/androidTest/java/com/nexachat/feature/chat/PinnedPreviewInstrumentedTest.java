@@ -3,7 +3,6 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.view.ContextThemeWrapper;
@@ -15,7 +14,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
-
+import com.nexachat.feature.chat.model.ChatInteractionsViews;
 public final class PinnedPreviewInstrumentedTest {
     @Test
     public void fullMessageScrollsAndTapStillJumpsAtDoubleFontSize() {

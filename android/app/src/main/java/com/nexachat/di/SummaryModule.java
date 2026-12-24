@@ -1,16 +1,16 @@
 package com.nexachat.di;
 
-import com.nexachat.summary.AiConsentApi;
-import com.nexachat.summary.AiConsentRepository;
-import com.nexachat.summary.SummaryApi;
-import com.nexachat.summary.SummaryRepository;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryResponse;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.data.SessionOperationTracker;
-import com.nexachat.feature.ask.AskApi;
-import com.nexachat.feature.ask.AskRepository;
+import com.nexachat.summary.api.AiConsentApi;
+import com.nexachat.summary.repository.AiConsentRepository;
+import com.nexachat.summary.api.SummaryApi;
+import com.nexachat.summary.repository.SummaryRepository;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.data.support.SessionOperationTracker;
+import com.nexachat.feature.ask.api.AskApi;
+import com.nexachat.feature.ask.repository.AskRepository;
 import android.os.Handler;
 import android.os.Looper;
 import dagger.Module;
@@ -23,7 +23,6 @@ import javax.inject.Singleton;
 import okhttp3.OkHttpClient;
 import retrofit2.Call;
 import retrofit2.Retrofit;
-
 /** Hilt bindings for the Java summary data layer. */
 @Module
 @InstallIn(SingletonComponent.class)
@@ -50,13 +49,13 @@ public final class SummaryModule {
         return new SummaryApi() {
             @Override
             public Call<SummaryResponse> summarize(String conversationId, SummaryRequest request,
-                    com.nexachat.core.network.SessionBoundRequest session) {
+                    com.nexachat.core.network.client.SessionBoundRequest session) {
                 return automatic.summarize(conversationId, request, session);
             }
 
             @Override
             public Call<SummaryResponse> summarizeLocally(String conversationId, SummaryRequest request,
-                    com.nexachat.core.network.SessionBoundRequest session) {
+                    com.nexachat.core.network.client.SessionBoundRequest session) {
                 return local.summarizeLocally(conversationId, request, session);
             }
         };

@@ -1,9 +1,7 @@
 package com.nexachat.conversation.dto;
 
-import com.nexachat.conversation.ConversationMember;
-
+import com.nexachat.conversation.entity.ConversationMember;
 import java.util.UUID;
-
 /**
  * Batch member read model for the inbox: like {@link ConversationMemberView}
  * but carries the owning {@code conversationId} for grouping and

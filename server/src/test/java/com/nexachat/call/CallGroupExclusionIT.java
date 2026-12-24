@@ -3,20 +3,24 @@ package com.nexachat.call;
 import com.nexachat.testutil.FeatureItSupport;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.call.exception.CallException;
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallSignal;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
 /**
  * B-01: a group-call seat and a direct call are mutually exclusive in both
  * directions. Direct invites/accepts consult {@code group_call_sessions};
  * {@code group-call/join} keeps consulting the direct call registry.
  */
-class CallGroupExclusionIT extends FeatureItSupport {
+public class CallGroupExclusionIT extends FeatureItSupport {
 
     @Autowired
     private CallService calls;
@@ -24,7 +28,7 @@ class CallGroupExclusionIT extends FeatureItSupport {
     private CallRegistry registry;
 
     @Test
-    void groupCallParticipantIsBusyForDirectInvite() throws Exception {
+    public void groupCallParticipantIsBusyForDirectInvite() throws Exception {
         Actor caller = newUser("Caller"), callee = newUser("Callee"), other = newUser("Other");
         UUID direct = openDirect(caller, callee);
         UUID group = createGroup(caller, "Call room", callee, other);
@@ -53,7 +57,7 @@ class CallGroupExclusionIT extends FeatureItSupport {
     }
 
     @Test
-    void groupCallParticipantCannotSendDirectInviteAndDirectCallBlocksGroupJoin() throws Exception {
+    public void groupCallParticipantCannotSendDirectInviteAndDirectCallBlocksGroupJoin() throws Exception {
         Actor caller = newUser("Caller"), callee = newUser("Callee"), other = newUser("Other");
         UUID direct = openDirect(caller, callee);
         UUID group = createGroup(caller, "Call room", callee, other);
@@ -81,7 +85,7 @@ class CallGroupExclusionIT extends FeatureItSupport {
     }
 
     @Test
-    void acceptIsRefusedWhenEitherPartyHoldsAGroupLease() throws Exception {
+    public void acceptIsRefusedWhenEitherPartyHoldsAGroupLease() throws Exception {
         Actor caller = newUser("Caller"), callee = newUser("Callee"), other = newUser("Other");
         UUID direct = openDirect(caller, callee);
         UUID group = createGroup(caller, "Call room", callee, other);

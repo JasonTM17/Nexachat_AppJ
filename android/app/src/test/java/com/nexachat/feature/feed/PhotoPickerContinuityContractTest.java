@@ -1,18 +1,16 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Fragment wiring for restoring picker context after activity recreation. */
 public final class PhotoPickerContinuityContractTest {
 
     @Test
     public void feedRestoresAndSavesThePendingWallpaperPick() throws Exception {
-        String source = read("com/nexachat/feature/feed/PublicFeedFragment.java");
+        String source = read("com/nexachat/feature/feed/ui/PublicFeedFragment.java");
         assertTrue(source.contains("STATE_WALLPAPER_PICK_EPOCH"));
         assertTrue(source.contains("STATE_WALLPAPER_PICK_REVISION"));
         assertTrue(source.contains("wallpaperEditor.restorePendingPick("));
@@ -22,7 +20,7 @@ public final class PhotoPickerContinuityContractTest {
 
     @Test
     public void profileRestoresAndSavesThePendingCoverOwner() throws Exception {
-        String source = read("com/nexachat/feature/profile/ProfileFragment.java");
+        String source = read("com/nexachat/feature/profile/ui/ProfileFragment.java");
         assertTrue(source.contains("STATE_COVER_PICKING_FOR"));
         assertTrue(source.contains("coverEditor.restorePendingOwner("));
         assertTrue(source.contains("outState.putString(STATE_COVER_PICKING_FOR, owner)"));
@@ -30,7 +28,7 @@ public final class PhotoPickerContinuityContractTest {
 
     @Test
     public void wallpaperTapWhileLoadingIsReopenedOnceTheStateIsReady() throws Exception {
-        String source = read("com/nexachat/feature/feed/PersonalWallpaperEditor.java");
+        String source = read("com/nexachat/feature/feed/model/PersonalWallpaperEditor.java");
         assertTrue(source.contains("pendingOpen = pick;"));
         assertTrue(source.contains("if (!state.busy() && pendingOpen != null) {"));
         assertTrue(source.contains("open(next);"));

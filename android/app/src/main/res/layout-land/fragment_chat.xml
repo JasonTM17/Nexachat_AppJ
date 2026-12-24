@@ -63,7 +63,7 @@
         app:layout_constraintEnd_toStartOf="@id/e2eeLock"
         app:layout_constraintTop_toTopOf="@id/chatToolbar">
 
-        <com.nexachat.feature.streak.StreakBadge
+        <com.nexachat.feature.streak.ui.StreakBadge
             android:id="@+id/chatStreakBadge"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
@@ -173,7 +173,7 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintBottom_toTopOf="@id/composerBar" />
 
-    <com.nexachat.feature.summary.UnreadBannerView android:id="@+id/unreadBanner" android:layout_width="0dp" android:layout_height="wrap_content" android:visibility="gone" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/pinnedBanner" />
+    <com.nexachat.feature.summary.ui.UnreadBannerView android:id="@+id/unreadBanner" android:layout_width="0dp" android:layout_height="wrap_content" android:visibility="gone" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/pinnedBanner" />
 
     <LinearLayout
         android:id="@+id/chatSearchBar"
@@ -301,7 +301,7 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <com.nexachat.feature.chat.sticker.StickerPickerView
+    <com.nexachat.feature.chat.sticker.adapter.StickerPickerView
         android:id="@+id/stickerPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"

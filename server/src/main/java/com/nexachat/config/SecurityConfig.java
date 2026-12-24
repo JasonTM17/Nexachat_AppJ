@@ -1,17 +1,21 @@
 package com.nexachat.config;
 
-import com.nexachat.admin.AdminAuditService;
-import com.nexachat.admin.AdminProperties;
-import com.nexachat.admin.MessageMonitorDenialFilter;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.auth.AuthSecurityErrorHandler;
-import com.nexachat.auth.BcryptBoundedPasswordEncoder;
-import com.nexachat.auth.JwtAuthFilter;
-import com.nexachat.auth.JwtProperties;
+
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.config.filter.SecurityHeadersFilter;
+import com.nexachat.config.properties.SecurityProperties;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.config.MessageMonitorDenialFilter;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.auth.service.AuthSecurityErrorHandler;
+import com.nexachat.auth.support.BcryptBoundedPasswordEncoder;
+import com.nexachat.auth.config.JwtAuthFilter;
+import com.nexachat.auth.config.JwtProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.bot.security.BotTokenAuthFilter;
-import com.nexachat.social.SocialSessionController;
+import com.nexachat.social.controller.SocialSessionController;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;

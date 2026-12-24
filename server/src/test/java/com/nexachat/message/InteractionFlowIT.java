@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,18 +17,15 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end coverage of the phase-10 interactions slice (TC-INT-01..04)
  * against a real PostgreSQL — same env-JDBC pattern as {@code MessageFlowIT}.
@@ -48,10 +44,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class InteractionFlowIT {
+public class InteractionFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -79,7 +75,7 @@ class InteractionFlowIT {
     private TestUser carol; // never joins a conversation — the non-member probe
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, InteractionFlowIT.class);
         String tag = "ITN" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -164,7 +160,7 @@ class InteractionFlowIT {
     // ============================================================ TC-INT-01
 
     @Test
-    void reactTwiceTogglesOffAndViewersSeeByMe() throws Exception {
+    public void reactTwiceTogglesOffAndViewersSeeByMe() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID messageId = sendRest(conversationId, alice, "react to me");
 
@@ -222,7 +218,7 @@ class InteractionFlowIT {
     // ============================================================ TC-INT-02
 
     @Test
-    void nonAdminPinInGroupIsForbiddenButDirectMemberPins() throws Exception {
+    public void nonAdminPinInGroupIsForbiddenButDirectMemberPins() throws Exception {
         TestUser spectator = registerUser("Minimum-roster fixture");
         // GROUP: alice is creator (ADMIN), bob a plain MEMBER.
         MvcResult group = postJson("/api/v1/conversations/group", alice.accessToken(),
@@ -289,7 +285,7 @@ class InteractionFlowIT {
     // ============================================================ TC-INT-03
 
     @Test
-    void fourthPinHitsPinLimitAndUnpinFreesTheSlot() throws Exception {
+    public void fourthPinHitsPinLimitAndUnpinFreesTheSlot() throws Exception {
         // Dedicated alice↔carol room — pin counts must not leak across tests.
         UUID conversationId = openDirectConversation(alice, carol);
         UUID m1 = sendRest(conversationId, alice, "one");
@@ -346,7 +342,7 @@ class InteractionFlowIT {
     // ============================================================ TC-INT-04
 
     @Test
-    void replySendReturnsReplyToPreviewEndToEnd() throws Exception {
+    public void replySendReturnsReplyToPreviewEndToEnd() throws Exception {
         UUID conversationId = openDirectConversation(alice, bob);
         UUID originalId = sendRest(conversationId, alice, "original question?");
 

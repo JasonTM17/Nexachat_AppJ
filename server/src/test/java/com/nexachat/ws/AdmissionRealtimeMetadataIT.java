@@ -1,7 +1,6 @@
 package com.nexachat.ws;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.zaxxer.hikari.HikariDataSource;
@@ -31,7 +30,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -44,13 +42,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Per-message realtime metadata obeys the same admission boundary as the
  * message itself — same env-JDBC + {@link WebSocketStompClient} pattern as
@@ -65,14 +61,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class AdmissionRealtimeMetadataIT {
+public class AdmissionRealtimeMetadataIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
     private static final long NEGATIVE_POLL_MS = 900;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -109,7 +105,7 @@ class AdmissionRealtimeMetadataIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, AdmissionRealtimeMetadataIT.class);
         String tag = "ARM" + System.nanoTime();
         owner = registerUser(tag + " Owner");
@@ -118,7 +114,7 @@ class AdmissionRealtimeMetadataIT {
     }
 
     @AfterAll
-    void closeStompClients() {
+    public void closeStompClients() {
         stompClients.forEach(WebSocketStompClient::stop);
         stompTaskScheduler.shutdownNow();
     }
@@ -171,7 +167,7 @@ class AdmissionRealtimeMetadataIT {
     }
 
     @Test
-    void lateJoinerReceivesNoInteractionFramesForPreAdmissionMessage() throws Exception {
+    public void lateJoinerReceivesNoInteractionFramesForPreAdmissionMessage() throws Exception {
         UUID conversationId = createGroup(owner, "Metadata scope", List.of(watcher.id()));
         UUID message = sendRest(conversationId, owner, "before late joiner");
         postJson("/api/v1/conversations/" + conversationId + "/members", owner.accessToken(),

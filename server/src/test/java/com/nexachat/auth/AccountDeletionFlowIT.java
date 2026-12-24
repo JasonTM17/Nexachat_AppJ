@@ -1,15 +1,13 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.user.DeletedAccountPolicy;
+import com.nexachat.user.support.DeletedAccountPolicy;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -19,20 +17,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class AccountDeletionFlowIT extends SecurityITBase {
+public class AccountDeletionFlowIT extends SecurityITBase {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
     @Test
-    void deleteAccountRevokesSessionsAndFreesPhoneForReregistration() throws Exception {
+    public void deleteAccountRevokesSessionsAndFreesPhoneForReregistration() throws Exception {
         String phone = ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553001");
         Registered victim = register(phone, "secret123");
 
@@ -51,7 +47,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void wrongPasswordReturnsWrongPasswordWithoutDeleting() throws Exception {
+    public void wrongPasswordReturnsWrongPasswordWithoutDeleting() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553002"), "secret123");
         deleteMe(user.accessToken(), "bad-password")
                 .andExpect(status().isUnauthorized())
@@ -61,7 +57,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void deletedUserIsExcludedFromSearch() throws Exception {
+    public void deletedUserIsExcludedFromSearch() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553003"), "secret123");
         Registered caller = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553004"), "secret123");
         setDisplayName(user.userId(), "UniqueAlpha53003");
@@ -81,7 +77,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void directChatHistoryRemainsVisibleToPeerWithDeletedAttribution() throws Exception {
+    public void directChatHistoryRemainsVisibleToPeerWithDeletedAttribution() throws Exception {
         Registered alice = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553005"), "secret123");
         Registered bob = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553006"), "secret123");
         UUID conversationId = openDirect(alice, bob);
@@ -106,7 +102,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void deletionRemovesGroupMembershipAndContacts() throws Exception {
+    public void deletionRemovesGroupMembershipAndContacts() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553007"), "secret123");
         Registered member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553008"), "secret123");
 
@@ -126,7 +122,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void soleAdminDeletionPromotesEarliestRemainingMember() throws Exception {
+    public void soleAdminDeletionPromotesEarliestRemainingMember() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553009"), "secret123");
         Registered early = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553010"), "secret123");
         Registered late = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553011"), "secret123");
@@ -153,7 +149,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void promotionTieBreaksOnUserIdWhenJoinedAtEqual() throws Exception {
+    public void promotionTieBreaksOnUserIdWhenJoinedAtEqual() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553012"), "secret123");
         Registered userA = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553013"), "secret123");
         Registered userB = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553014"), "secret123");
@@ -181,7 +177,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void soleAdminDeletionWhenLastMemberLeavesEmptyGroup() throws Exception {
+    public void soleAdminDeletionWhenLastMemberLeavesEmptyGroup() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553015"), "secret123");
         Registered member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553024"), "secret123");
         UUID groupId = createGroup(admin, List.of(member.userId()));
@@ -198,7 +194,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void soleAdminDeletionHandOverInTwoGroupsAtOnce() throws Exception {
+    public void soleAdminDeletionHandOverInTwoGroupsAtOnce() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553016"), "secret123");
         Registered g1Member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553017"), "secret123");
         Registered g2Member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553018"), "secret123");
@@ -215,7 +211,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentDeletionOfTwoAdminsStillLeavesAGroupAdmin() throws Exception {
+    public void concurrentDeletionOfTwoAdminsStillLeavesAGroupAdmin() throws Exception {
         Registered adminA = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553019"), "secret123");
         Registered adminB = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553020"), "secret123");
         Registered member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553021"), "secret123");
@@ -257,7 +253,7 @@ class AccountDeletionFlowIT extends SecurityITBase {
     }
 
     @Test
-    void inAppSelfLeaveStillRejectsSoleAdminWithOtherMembers() throws Exception {
+    public void inAppSelfLeaveStillRejectsSoleAdminWithOtherMembers() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553022"), "secret123");
         Registered member = register(ItPhoneRanges.phoneFor(AccountDeletionFlowIT.class, "+84905553023"), "secret123");
         UUID groupId = createGroup(admin, List.of(member.userId()));

@@ -1,7 +1,6 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,7 +12,6 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -34,15 +32,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.RefreshReplayConfiguration;
+import com.nexachat.auth.config.RefreshReplayProperties;
+import com.nexachat.auth.service.TokenService;
+import com.nexachat.auth.support.RefreshReplayCleanup;
 /** Regression coverage for durable recovery of a committed keyed refresh. */
 @Import(RefreshRotationReplayIT.ReplayTestConfiguration.class)
-class RefreshRotationReplayIT extends SecurityITBase {
+public class RefreshRotationReplayIT extends SecurityITBase {
 
     private static final String SYNTHETIC_KEY = syntheticReplayKey();
 
@@ -64,20 +64,20 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @BeforeEach
-    void setReplayClock() {
+    public void setReplayClock() {
         boundaryProbe.clear();
         replayClock.set(Instant.now().plusSeconds(5).truncatedTo(java.time.temporal.ChronoUnit.MICROS));
         replayProperties.setKey(SYNTHETIC_KEY);
     }
 
     @AfterEach
-    void clearReplayProbe() {
+    public void clearReplayProbe() {
         boundaryProbe.clear();
         replayProperties.setKey(SYNTHETIC_KEY);
     }
 
     @Test
-    void retryAfterLostResponseReturnsTheOriginalResponse() throws Exception {
+    public void retryAfterLostResponseReturnsTheOriginalResponse() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552751"));
         String key = UUID.randomUUID().toString();
 
@@ -98,7 +98,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentIdenticalRequestsShareOneCommittedPair() throws Exception {
+    public void concurrentIdenticalRequestsShareOneCommittedPair() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552752"));
         String key = UUID.randomUUID().toString();
         CountDownLatch firstOwnsUserLock = new CountDownLatch(1);
@@ -144,7 +144,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void distinctOrMissingKeyOnSpentPredecessorKeepsStrictReuseBehavior() throws Exception {
+    public void distinctOrMissingKeyOnSpentPredecessorKeepsStrictReuseBehavior() throws Exception {
         Registered distinct = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552753"));
         String firstKey = UUID.randomUUID().toString();
         postRefresh(distinct.refreshToken(), firstKey).andExpect(status().isOk());
@@ -162,7 +162,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void sameKeyIsScopedToEachPredecessorAndAccount() throws Exception {
+    public void sameKeyIsScopedToEachPredecessorAndAccount() throws Exception {
         Registered accountA = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552755"));
         Registered secondDeviceA = login(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552755"));
         Registered accountB = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552756"));
@@ -183,7 +183,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void malformedBlankNonV4OrNoncanonicalKeysFailBeforeMutation() throws Exception {
+    public void malformedBlankNonV4OrNoncanonicalKeysFailBeforeMutation() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552757"));
         List<String> malformed = List.of("", " ", "123e4567-e89b-12d3-a456-426614174000",
                 "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", "a".repeat(37));
@@ -203,7 +203,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void replayRecoveryUsesDatabaseTimeDespiteApplicationClockSkew() throws Exception {
+    public void replayRecoveryUsesDatabaseTimeDespiteApplicationClockSkew() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552758"));
         String key = UUID.randomUUID().toString();
         postRefresh(session.refreshToken(), key).andExpect(status().isOk());
@@ -223,7 +223,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void clearedExpiredCiphertextRetainsKnownKeyTombstone() throws Exception {
+    public void clearedExpiredCiphertextRetainsKnownKeyTombstone() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552759"));
         String key = UUID.randomUUID().toString();
         postRefresh(session.refreshToken(), key).andExpect(status().isOk());
@@ -247,7 +247,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void cleanupUsesDatabaseTimeInsteadOfApplicationClock() throws Exception {
+    public void cleanupUsesDatabaseTimeInsteadOfApplicationClock() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552773"));
         postRefresh(session.refreshToken(), UUID.randomUUID().toString()).andExpect(status().isOk());
         replayClock.set(Instant.parse("2100-01-01T00:00:00Z"));
@@ -265,7 +265,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void advancedLoggedOutOrExpiredSuccessorCannotBeRecovered() throws Exception {
+    public void advancedLoggedOutOrExpiredSuccessorCannotBeRecovered() throws Exception {
         Registered advanced = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552760"));
         String firstKey = UUID.randomUUID().toString();
         JsonNode firstResponse = response(postRefresh(advanced.refreshToken(), firstKey)
@@ -302,17 +302,17 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void missingEncryptionKeyUsesLegacyStrictRotation() throws Exception {
+    public void missingEncryptionKeyUsesLegacyStrictRotation() throws Exception {
         assertUnavailableEncryptionKeyUsesLegacyStrictRotation("", ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552763"));
     }
 
     @Test
-    void malformedEncryptionKeyUsesLegacyStrictRotation() throws Exception {
+    public void malformedEncryptionKeyUsesLegacyStrictRotation() throws Exception {
         assertUnavailableEncryptionKeyUsesLegacyStrictRotation("not-base64", ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552772"));
     }
 
     @Test
-    void knownExpiredTokenRevokesOtherSessionsAndInvalidatesTheirCachedResponses() throws Exception {
+    public void knownExpiredTokenRevokesOtherSessionsAndInvalidatesTheirCachedResponses() throws Exception {
         Registered cached = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552769"));
         Registered expiring = login(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552769"));
         String key = UUID.randomUUID().toString();
@@ -330,7 +330,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void changedKeyAndTamperedPayloadReturnNonrevokingRecoveryUnavailable() throws Exception {
+    public void changedKeyAndTamperedPayloadReturnNonrevokingRecoveryUnavailable() throws Exception {
         Registered changed = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552764"));
         String changedKey = UUID.randomUUID().toString();
         postRefresh(changed.refreshToken(), changedKey).andExpect(status().isOk());
@@ -356,7 +356,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void rollbackBeforeCommitAllowsOneRetryAndPostCommitFaultRecoversOriginal() throws Exception {
+    public void rollbackBeforeCommitAllowsOneRetryAndPostCommitFaultRecoversOriginal() throws Exception {
         Registered rollback = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552766"));
         String rollbackKey = UUID.randomUUID().toString();
         boundaryProbe.armOnce(RefreshReplayConfiguration.Boundary.AFTER_ROTATION_STORED,
@@ -389,7 +389,7 @@ class RefreshRotationReplayIT extends SecurityITBase {
     }
 
     @Test
-    void keyedRetriesStillConsumeTheExistingIpRateLimit() throws Exception {
+    public void keyedRetriesStillConsumeTheExistingIpRateLimit() throws Exception {
         Registered session = register(ItPhoneRanges.phoneFor(RefreshRotationReplayIT.class, "+84905552768"));
         String key = UUID.randomUUID().toString();
         for (int attempt = 0; attempt < 30; attempt++) {
@@ -476,24 +476,24 @@ class RefreshRotationReplayIT extends SecurityITBase {
     private static final class PlannedFailure extends RuntimeException { }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class ReplayTestConfiguration {
+    public static class ReplayTestConfiguration {
         @Bean
         @Primary
-        ReplayTestClock replayTestClock() {
+        public ReplayTestClock replayTestClock() {
             return new ReplayTestClock();
         }
 
         @Bean
         @Primary
-        ReplayBoundaryProbe replayBoundaryProbe() {
+        public ReplayBoundaryProbe replayBoundaryProbe() {
             return new ReplayBoundaryProbe();
         }
     }
 
-    static final class ReplayTestClock extends Clock {
+    public static final class ReplayTestClock extends Clock {
         private final AtomicReference<Instant> now = new AtomicReference<>(Instant.now());
 
-        void set(Instant value) {
+        public void set(Instant value) {
             now.set(value);
         }
 
@@ -513,17 +513,17 @@ class RefreshRotationReplayIT extends SecurityITBase {
         }
     }
 
-    static final class ReplayBoundaryProbe implements RefreshReplayConfiguration.BoundaryHook {
+    public static final class ReplayBoundaryProbe implements RefreshReplayConfiguration.BoundaryHook {
         private final Map<ProbeKey, CopyOnWriteArrayList<Consumer<ProbeEvent>>> handlers = new ConcurrentHashMap<>();
         private final CopyOnWriteArrayList<ProbeEvent> events = new CopyOnWriteArrayList<>();
 
-        void arm(RefreshReplayConfiguration.Boundary boundary, RefreshReplayConfiguration.Operation operation,
+        public void arm(RefreshReplayConfiguration.Boundary boundary, RefreshReplayConfiguration.Operation operation,
                  Consumer<ProbeEvent> consumer) {
             handlers.computeIfAbsent(new ProbeKey(boundary, operation), ignored -> new CopyOnWriteArrayList<>())
                     .add(consumer);
         }
 
-        void armOnce(RefreshReplayConfiguration.Boundary boundary,
+        public void armOnce(RefreshReplayConfiguration.Boundary boundary,
                      RefreshReplayConfiguration.Operation operation, Consumer<ProbeEvent> consumer) {
             AtomicBoolean claimed = new AtomicBoolean();
             arm(boundary, operation, event -> {
@@ -533,12 +533,12 @@ class RefreshRotationReplayIT extends SecurityITBase {
             });
         }
 
-        void clear() {
+        public void clear() {
             handlers.clear();
             events.clear();
         }
 
-        List<ProbeEvent> events() {
+        public List<ProbeEvent> events() {
             return new ArrayList<>(events);
         }
 
@@ -554,9 +554,9 @@ class RefreshRotationReplayIT extends SecurityITBase {
         }
     }
 
-    record ProbeKey(RefreshReplayConfiguration.Boundary boundary,
+    public record ProbeKey(RefreshReplayConfiguration.Boundary boundary,
                     RefreshReplayConfiguration.Operation operation) { }
 
-    record ProbeEvent(RefreshReplayConfiguration.Boundary boundary,
+    public record ProbeEvent(RefreshReplayConfiguration.Boundary boundary,
                      RefreshReplayConfiguration.Operation operation, UUID userId, UUID tokenId) { }
 }

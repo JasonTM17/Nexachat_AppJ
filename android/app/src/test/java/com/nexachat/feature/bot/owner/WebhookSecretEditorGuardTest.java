@@ -1,12 +1,18 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.repository.MyBotsRepository;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel;
+import com.nexachat.feature.bot.owner.support.TokenWindowGuard;
+import com.nexachat.feature.bot.owner.model.WebhookSecretDraft;
+import com.nexachat.feature.bot.owner.support.WebhookSecretEditorGuard;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
-import com.nexachat.feature.bot.owner.MyBotsViewModel.DeliveryDraft;
+import com.nexachat.feature.bot.owner.viewmodel.MyBotsViewModel.DeliveryDraft;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -178,7 +184,7 @@ public final class WebhookSecretEditorGuardTest {
                 secretInput.getAttributeNS(ANDROID, "imeOptions"));
 
         String source = readSource(
-                "src/main/java/com/nexachat/feature/bot/owner/WebhookSecretEditorGuard.java");
+                "src/main/java/com/nexachat/feature/bot/owner/support/WebhookSecretEditorGuard.java");
         assertTrue(source.contains("setSaveEnabled(false)"));
         assertTrue(source.contains("setFreezesText(false)"));
         assertTrue(source.contains("setSaveFromParentEnabled(false)"));
@@ -343,7 +349,7 @@ public final class WebhookSecretEditorGuardTest {
 
     @Test public void guardIsWiredIntoReachableDeliveryEditor() throws Exception {
         String fragment = readSource(
-                "src/main/java/com/nexachat/feature/bot/owner/BotManageFragment.java");
+                "src/main/java/com/nexachat/feature/bot/owner/ui/BotManageFragment.java");
         assertTrue(fragment.contains("new WebhookSecretEditorGuard("));
         assertTrue(fragment.contains("new GuardSecretSession(guard)"));
         assertTrue(fragment.contains("secretSession = createSecretSession(view)"));
@@ -370,7 +376,7 @@ public final class WebhookSecretEditorGuardTest {
         assertFalse(fragment.contains("Snackbar"));
 
         String guard = readSource(
-                "src/main/java/com/nexachat/feature/bot/owner/WebhookSecretEditorGuard.java");
+                "src/main/java/com/nexachat/feature/bot/owner/support/WebhookSecretEditorGuard.java");
         assertFalse(guard.contains("setText("));
         assertTrue(guard.contains("toString()"));
         assertTrue(guard.contains("<redacted>"));

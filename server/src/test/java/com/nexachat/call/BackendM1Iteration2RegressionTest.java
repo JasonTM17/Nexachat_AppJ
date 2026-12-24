@@ -1,25 +1,42 @@
 package com.nexachat.call;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.message.*;
+import com.nexachat.message.config.*;
+import com.nexachat.message.controller.*;
 import com.nexachat.message.dto.MessageDeletionChange;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
+import com.nexachat.message.entity.*;
+import com.nexachat.message.event.*;
+import com.nexachat.message.listener.*;
+import com.nexachat.message.repository.*;
+import com.nexachat.message.service.*;
+import com.nexachat.message.support.*;
 import com.nexachat.notification.*;
+import com.nexachat.notification.config.*;
+import com.nexachat.notification.controller.*;
 import com.nexachat.notification.dto.DeviceTokenRequest;
 import com.nexachat.notification.dto.DeviceTokenResponse;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompAuthChannelInterceptor;
-import com.nexachat.ws.StompUserPrincipal;
+import com.nexachat.notification.entity.*;
+import com.nexachat.notification.exception.*;
+import com.nexachat.notification.listener.*;
+import com.nexachat.notification.model.*;
+import com.nexachat.notification.repository.*;
+import com.nexachat.notification.service.*;
+import com.nexachat.notification.support.*;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
+import com.nexachat.ws.model.StompUserPrincipal;
 import com.nexachat.ws.dto.WsErrorResponse;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
@@ -42,19 +59,22 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.annotation.Transactional;
-
 import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.*;
-
 import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
+import com.nexachat.call.event.CallTerminalEvent;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.scheduler.CallTimeoutScheduler;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Milestone M1 Iteration 2 Remediation Regression Tests")
 public class BackendM1Iteration2RegressionTest {
@@ -66,7 +86,7 @@ public class BackendM1Iteration2RegressionTest {
     // =========================================================================
     @Nested
     @DisplayName("Fix 1: Transactional Async FCM Token Deletion")
-    class AsyncFcmTransactionFixTests {
+    public class AsyncFcmTransactionFixTests {
 
         @Mock private UserDeviceTokenRepository tokenRepository;
         @Mock private UserRepository userRepository;
@@ -79,14 +99,14 @@ public class BackendM1Iteration2RegressionTest {
         private final UUID conversationId = UUID.randomUUID();
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             mockGateway = new MockFcmGateway();
             pushService = new DefaultFcmPushService(tokenRepository, mockGateway, deviceTokenService);
         }
 
         @Test
         @DisplayName("1.1 When FCM gateway reports token unregistered, deviceTokenService.unregisterToken is invoked")
-        void fcmUnregisteredInvokesDeviceTokenService() {
+        public void fcmUnregisteredInvokesDeviceTokenService() {
             mockGateway.setSimulateUnregistered(true);
 
             User user = mock(User.class);
@@ -102,7 +122,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("1.2 UserDeviceTokenRepository methods and DeviceTokenService.unregisterToken have @Transactional annotation")
-        void repositoryAndServiceHaveTransactionalAnnotations() throws NoSuchMethodException {
+        public void repositoryAndServiceHaveTransactionalAnnotations() throws NoSuchMethodException {
             Method repoDeleteByToken = UserDeviceTokenRepository.class.getMethod("deleteByToken", String.class);
             assertThat(repoDeleteByToken.isAnnotationPresent(Transactional.class))
                     .as("UserDeviceTokenRepository.deleteByToken must be @Transactional")
@@ -121,7 +141,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("1.3 DeviceTokenService unregisterToken delegates to repository deleteByToken")
-        void deviceTokenServiceUnregisterDelegatesToRepository() {
+        public void deviceTokenServiceUnregisterDelegatesToRepository() {
             DeviceTokenService service = new DeviceTokenService(tokenRepository, userRepository);
             service.unregisterToken("token-to-delete");
 
@@ -134,13 +154,13 @@ public class BackendM1Iteration2RegressionTest {
     // =========================================================================
     @Nested
     @DisplayName("Fix 2: WebRTC Disconnect Grace Window Collision Reset")
-    class WebRtcGraceTimerCollisionFixTests {
+    public class WebRtcGraceTimerCollisionFixTests {
 
         private final Instant NOW = Instant.parse("2026-11-08T04:00:00Z");
 
         @Test
         @DisplayName("2.1 Subsequent disconnect check cancels prior pending future and resets full grace window")
-        void subsequentDisconnectCancelsPriorTimerAndResetsGrace() {
+        public void subsequentDisconnectCancelsPriorTimerAndResetsGrace() {
             UUID userId = UUID.randomUUID();
             UUID peerId = UUID.randomUUID();
             UUID callId = UUID.randomUUID();
@@ -177,7 +197,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("2.2 Reconnecting cancels pending disconnect grace timer")
-        void reconnectCancelsPendingDisconnectTimer() {
+        public void reconnectCancelsPendingDisconnectTimer() {
             UUID userId = UUID.randomUUID();
             UUID peerId = UUID.randomUUID();
             UUID callId = UUID.randomUUID();
@@ -205,7 +225,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("2.3 Explicit call termination cancels pending disconnect timers for participants")
-        void callTerminalCancelsPendingDisconnectTimers() {
+        public void callTerminalCancelsPendingDisconnectTimers() {
             UUID callerId = UUID.randomUUID();
             UUID calleeId = UUID.randomUUID();
             UUID callId = UUID.randomUUID();
@@ -239,7 +259,7 @@ public class BackendM1Iteration2RegressionTest {
     // =========================================================================
     @Nested
     @DisplayName("Fix 3: Watermark Size Validation & DoS Clamping")
-    class WatermarkClampingFixTests {
+    public class WatermarkClampingFixTests {
 
         @Mock private ConversationRepository conversationRepository;
         @Mock private ConversationMemberRepository memberRepository;
@@ -250,7 +270,7 @@ public class BackendM1Iteration2RegressionTest {
         private final UUID userId = UUID.randomUUID();
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             messageService = new MessageService(
                     messageRepository,
                     mock(MessageAttachmentRepository.class),
@@ -259,7 +279,7 @@ public class BackendM1Iteration2RegressionTest {
                     conversationRepository,
                     memberRepository,
                     mock(PinnedMessageRepository.class),
-                    mock(com.nexachat.attachment.StorageService.class),
+                    mock(com.nexachat.attachment.service.StorageService.class),
                     mock(ApplicationEventPublisher.class),
                     new SyncProperties()
             );
@@ -267,7 +287,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("3.1 Bean validation rejects watermark lists exceeding 100 items")
-        void beanValidationRejectsWatermarksOver100() {
+        public void beanValidationRejectsWatermarksOver100() {
             ValidatorFactory factory = Validation.buildDefaultValidatorFactory();
             Validator validator = factory.getValidator();
 
@@ -289,7 +309,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("3.2 MessageService defensively clamps watermark list to 100 items")
-        void messageServiceClampsWatermarkListTo100() {
+        public void messageServiceClampsWatermarkListTo100() {
             int count = 150;
             List<SyncRequest.ConversationWatermark> watermarks = new ArrayList<>(count);
             lenient().when(memberRepository.findMemberFlags(eq(userId), any())).thenAnswer(invocation -> {
@@ -316,7 +336,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("3.3 A timestamp tie larger than the limit is returned whole and does not cap serverTime")
-        void editedAndDeletedQueriesBoundedByLimit() {
+        public void editedAndDeletedQueriesBoundedByLimit() {
             UUID cId = UUID.randomUUID();
             Instant since = Instant.now().minusSeconds(60);
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
@@ -327,7 +347,7 @@ public class BackendM1Iteration2RegressionTest {
             List<MessageDeletionChange> deletedChanges = new ArrayList<>();
             for (int i = 0; i < 60; i++) {
                 manyEdited.add(new MessageRow(UUID.randomUUID(), cId, (long) i, userId, "User",
-                        com.nexachat.message.Message.Type.TEXT, "txt", null, null, since, since, null));
+                        com.nexachat.message.entity.Message.Type.TEXT, "txt", null, null, since, since, null));
                 UUID deletedId = UUID.randomUUID();
                 manyDeleted.add(deletedId);
                 deletedChanges.add(new DeletionChangeFixture(deletedId, since));
@@ -351,7 +371,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("3.4 Legacy edit and recall pages keep every row and the capped cursor advances")
-        void legacyEditAndRecallPagesKeepEveryRowAndAdvanceTheCappedCursor() {
+        public void legacyEditAndRecallPagesKeepEveryRowAndAdvanceTheCappedCursor() {
             Instant now = Instant.parse("2026-11-13T12:00:00Z");
             ReflectionTestUtils.setField(messageService, "clock", Clock.fixed(now, ZoneOffset.UTC));
             Instant start = now.minusSeconds(1000);
@@ -398,7 +418,7 @@ public class BackendM1Iteration2RegressionTest {
 
         private MessageRow editedRow(UUID conversationId, int seq, Instant editedAt) {
             return new MessageRow(UUID.randomUUID(), conversationId, (long) seq, userId, "User",
-                    com.nexachat.message.Message.Type.TEXT, "txt", null, null,
+                    com.nexachat.message.entity.Message.Type.TEXT, "txt", null, null,
                     editedAt.minusSeconds(10), editedAt, null);
         }
 
@@ -475,7 +495,7 @@ public class BackendM1Iteration2RegressionTest {
     // =========================================================================
     @Nested
     @DisplayName("Fix 4: Token Re-registration & Shared Device Privacy")
-    class TokenReRegistrationPrivacyFixTests {
+    public class TokenReRegistrationPrivacyFixTests {
 
         @Mock private UserDeviceTokenRepository tokenRepository;
         @Mock private UserRepository userRepository;
@@ -485,14 +505,14 @@ public class BackendM1Iteration2RegressionTest {
         private final User userB = mock(User.class);
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             deviceTokenService = new DeviceTokenService(tokenRepository, userRepository);
             when(userRepository.findById(userBId)).thenReturn(Optional.of(userB));
         }
 
         @Test
         @DisplayName("4.1 Registering a shared-device token keeps the prior owner's row")
-        void registeringSharedDeviceTokenKeepsPriorOwnerAssociation() {
+        public void registeringSharedDeviceTokenKeepsPriorOwnerAssociation() {
             // Uniqueness is now (user_id, token): one physical device can hold a
             // row per account, so registering the token for user B must not evict
             // user A's push registration.
@@ -517,7 +537,7 @@ public class BackendM1Iteration2RegressionTest {
     // =========================================================================
     @Nested
     @DisplayName("Fix 5: STOMP Ack Rate Limiting")
-    class StompAckRateLimitingFixTests {
+    public class StompAckRateLimitingFixTests {
 
         @Mock private JwtService jwtService;
         @Mock private UserRepository userRepository;
@@ -532,7 +552,7 @@ public class BackendM1Iteration2RegressionTest {
         private final UUID conversationId = UUID.randomUUID();
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             rateLimitService = new RateLimitService();
             interceptor = new StompAuthChannelInterceptor(
                     jwtService, userRepository, memberRepository, rateLimitService, messaging,
@@ -542,7 +562,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("5.1 /app/chat.delivery.ack is rate limited after exceeding allowance")
-        void deliveryAckIsRateLimited() {
+        public void deliveryAckIsRateLimited() {
             for (int i = 0; i < 3; i++) {
                 Message<?> msg = sendAck("/app/chat.delivery.ack");
                 assertThat(interceptor.preSend(msg, channel)).isSameAs(msg);
@@ -555,7 +575,7 @@ public class BackendM1Iteration2RegressionTest {
 
         @Test
         @DisplayName("5.2 /app/conversations/{id}/delivered is rate limited after exceeding allowance")
-        void conversationDeliveredAckIsRateLimited() {
+        public void conversationDeliveredAckIsRateLimited() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
 
             String dest = "/app/conversations/" + conversationId + "/delivered";
@@ -582,9 +602,9 @@ public class BackendM1Iteration2RegressionTest {
     // Test Scheduled Executor Helper
     // =========================================================================
     private static final class TestScheduledExecutor extends AbstractExecutorService implements ScheduledExecutorService {
-        final List<Runnable> tasks = new ArrayList<>();
-        final List<Long> delays = new ArrayList<>();
-        final List<TestScheduledFuture<?>> futures = new ArrayList<>();
+        public final List<Runnable> tasks = new ArrayList<>();
+        public final List<Long> delays = new ArrayList<>();
+        public final List<TestScheduledFuture<?>> futures = new ArrayList<>();
 
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
@@ -623,7 +643,7 @@ public class BackendM1Iteration2RegressionTest {
         private final long delayMs;
         private boolean cancelled = false;
 
-        TestScheduledFuture(Runnable task, long delayMs) {
+        public TestScheduledFuture(Runnable task, long delayMs) {
             this.task = task;
             this.delayMs = delayMs;
         }

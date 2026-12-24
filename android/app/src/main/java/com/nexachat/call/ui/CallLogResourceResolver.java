@@ -3,7 +3,6 @@ package com.nexachat.call.ui;
 import com.nexachat.R;
 import com.nexachat.call.core.CallLogFormatter;
 import com.nexachat.call.core.CallSession;
-
 /** Resolves stable call-log keys to Android resources at the presentation edge. */
 public final class CallLogResourceResolver {
     public static final class ResolvedCallLog {

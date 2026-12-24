@@ -2,17 +2,15 @@ package com.nexachat.feed;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.streak.StreakService;
+import com.nexachat.streak.service.StreakService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,9 +20,11 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.feed.service.FeedService;
+import com.nexachat.feed.support.FeedRateLimits;
+import com.nexachat.feed.support.FeedStore;
 /** B2-T5: Reaction rate limit rejects before any Postgres INSERT/DELETE or advisory lock runs. */
-class FeedServiceReactOrderTest {
+public class FeedServiceReactOrderTest {
 
     private static final Instant NOW = Instant.parse("2026-12-09T12:00:00Z");
 
@@ -36,7 +36,7 @@ class FeedServiceReactOrderTest {
             Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
-    void rateLimitedReactExecutesZeroInsertOrDeleteWrites() {
+    public void rateLimitedReactExecutesZeroInsertOrDeleteWrites() {
         UUID userId = UUID.randomUUID();
         UUID postId = UUID.randomUUID();
         when(store.findVisiblePost(userId, postId)).thenReturn(Optional.of(new FeedStore.PostRow(

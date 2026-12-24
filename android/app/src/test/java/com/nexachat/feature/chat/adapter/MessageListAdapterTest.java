@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.view.View;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.ListUpdateCallback;
@@ -20,12 +19,12 @@ import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessageMention;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatColor;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
-import com.nexachat.data.GroupMember;
-import com.nexachat.data.ReactionChip;
-import com.nexachat.feature.chat.TranslationUiState;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
+import com.nexachat.data.support.GroupMember;
+import com.nexachat.data.support.ReactionChip;
+import com.nexachat.feature.chat.viewmodel.TranslationUiState;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -33,7 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.junit.Test;
-
 /** Adapter payload notifications and partial/full dispatch without Android loopers. */
 public final class MessageListAdapterTest {
 

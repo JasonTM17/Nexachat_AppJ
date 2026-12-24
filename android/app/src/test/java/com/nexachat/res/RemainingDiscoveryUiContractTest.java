@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStreamReader;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 public final class RemainingDiscoveryUiContractTest {
     private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
 
@@ -38,7 +36,7 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void cachedContactFailureKeepsRowsAndOffersOneRetryAction() throws Exception {
-        String contacts = readMainJava("com/nexachat/feature/contacts/ContactsFragment.java");
+        String contacts = readMainJava("com/nexachat/feature/contacts/ui/ContactsFragment.java");
 
         assertContains(contacts, "boolean showError = error != null && contacts.isEmpty();");
         assertContains(contacts, "lastCachedRefreshErrorId");
@@ -51,8 +49,8 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void contactDialogsUseTheDefinedTypeRoles() throws Exception {
-        String contacts = readMainJava("com/nexachat/feature/contacts/ContactsFragment.java");
-        String detail = readMainJava("com/nexachat/feature/contacts/ContactDetailBinder.java");
+        String contacts = readMainJava("com/nexachat/feature/contacts/ui/ContactsFragment.java");
+        String detail = readMainJava("com/nexachat/feature/contacts/ui/ContactDetailBinder.java");
 
         // The add-contact dialog carries a real title so its typography comes
         // from the dialog theme rather than a hand-built text view.
@@ -67,7 +65,7 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void addContactDialogScrollsAndAnnouncesChangingFeedback() throws Exception {
-        String contacts = readMainJava("com/nexachat/feature/contacts/ContactsFragment.java");
+        String contacts = readMainJava("com/nexachat/feature/contacts/ui/ContactsFragment.java");
 
         assertContains(contacts, "new ScrollView(requireContext())");
         assertContains(contacts, "scroll.setFillViewport(true)");
@@ -83,7 +81,7 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void groupRenameIconUsesTheCurrentThemeInk() throws Exception {
-        String group = readMainJava("com/nexachat/feature/group/GroupDetailFragment.java");
+        String group = readMainJava("com/nexachat/feature/group/ui/GroupDetailFragment.java");
 
         assertContains(group, "renameItem.getIcon().mutate().setTint(");
         assertContains(group,
@@ -92,7 +90,7 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void groupEditActionsAreAdminOnlyAndRemainNamedAndReachable() throws Exception {
-        String group = readMainJava("com/nexachat/feature/group/GroupDetailFragment.java");
+        String group = readMainJava("com/nexachat/feature/group/ui/GroupDetailFragment.java");
         String members = readMainJava("com/nexachat/feature/group/adapter/GroupMemberAdapter.java");
         Element title = findElementById(readLayout("fragment_group_detail.xml"), "groupTitle");
 
@@ -120,8 +118,8 @@ public final class RemainingDiscoveryUiContractTest {
 
     @Test
     public void inviteManagerWaitsForInitialDataAndRetriesTheCompleteLoad() throws Exception {
-        String fragment = readMainJava("com/nexachat/feature/invite/InviteManageFragment.java");
-        String viewModel = readMainJava("com/nexachat/feature/invite/InviteManageViewModel.java");
+        String fragment = readMainJava("com/nexachat/feature/invite/ui/InviteManageFragment.java");
+        String viewModel = readMainJava("com/nexachat/feature/invite/viewmodel/InviteManageViewModel.java");
 
         assertContains(fragment,
                 "binding.linkStatus.setVisibility(state.isLoaded() ? View.VISIBLE : View.GONE)");

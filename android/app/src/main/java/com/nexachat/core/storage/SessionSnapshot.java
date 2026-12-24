@@ -2,7 +2,6 @@ package com.nexachat.core.storage;
 
 import androidx.annotation.NonNull;
 import java.util.Objects;
-
 /** Durable session revision and lifecycle state stored alongside credentials. */
 public final class SessionSnapshot {
     public enum Lifecycle {

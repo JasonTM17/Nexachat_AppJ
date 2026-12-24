@@ -1,16 +1,13 @@
 package com.nexachat.ops;
 
 import org.junit.jupiter.api.Test;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class ContainerBuildSpecTest {
+public class ContainerBuildSpecTest {
 
   @Test
-  void dockerfileUsesNonRootUserPinnedBasesJvmAndLivenessProbe() throws Exception {
+  public void dockerfileUsesNonRootUserPinnedBasesJvmAndLivenessProbe() throws Exception {
     Path dockerfile = Path.of("Dockerfile").toAbsolutePath();
     if (!Files.isRegularFile(dockerfile)) {
       dockerfile = Path.of("server", "Dockerfile").toAbsolutePath();
@@ -28,7 +25,7 @@ class ContainerBuildSpecTest {
   }
 
   @Test
-  void dockerignoreExcludesTestsAndSecrets() throws Exception {
+  public void dockerignoreExcludesTestsAndSecrets() throws Exception {
     Path ignore = Path.of("server", ".dockerignore").toAbsolutePath();
     if (!Files.isRegularFile(ignore)) {
       ignore = Path.of(".dockerignore").toAbsolutePath();

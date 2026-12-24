@@ -1,17 +1,15 @@
 package com.nexachat.summary.engine;
 
 import org.junit.jupiter.api.Test;
-
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-
-class GoldSetEvaluationTest {
+public class GoldSetEvaluationTest {
     private static final double MIN_DECISION_RECALL = 0.80;
     private static final double MIN_ACTION_RECALL = 0.75;
     private static final double MIN_QUESTION_RECALL = 0.80;
 
     @Test
-    void heldOutGoldenConversationsMeetRecallAndCitationThresholds() {
+    public void heldOutGoldenConversationsMeetRecallAndCitationThresholds() {
         var all = SummaryGoldSet.load();
         var heldOut = all.stream().filter(conversation -> conversation.split().equals("HOLDOUT")).toList();
         var development = all.stream().filter(conversation -> conversation.split().equals("DEV")).toList();

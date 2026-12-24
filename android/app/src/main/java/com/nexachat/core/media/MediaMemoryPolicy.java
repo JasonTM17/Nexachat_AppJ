@@ -5,7 +5,6 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-
 /**
  * Bounded Glide RAM budget (memory cache + bitmap pool) derived from the process heap class.
  *

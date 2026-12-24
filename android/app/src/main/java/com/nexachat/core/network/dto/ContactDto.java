@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.Nullable;
 import java.util.Objects;
 import com.squareup.moshi.Json;
-
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class ContactDto {
     @Json(name = "contactUserId") @Nullable private final String contactUserId;

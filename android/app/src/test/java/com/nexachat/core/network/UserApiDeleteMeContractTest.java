@@ -2,7 +2,6 @@ package com.nexachat.core.network;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertThrows;
-
 import com.nexachat.core.network.dto.DeleteAccountRequest;
 import com.squareup.moshi.Moshi;
 import java.io.IOException;
@@ -15,7 +14,7 @@ import org.junit.Test;
 import retrofit2.Response;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.core.network.api.UserApi;
 public final class UserApiDeleteMeContractTest {
 
     private MockWebServer server;

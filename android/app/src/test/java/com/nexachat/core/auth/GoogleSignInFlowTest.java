@@ -6,13 +6,10 @@ import com.nexachat.core.common.Unit;
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.GoogleNonceResponse;
 import com.nexachat.core.network.dto.UserDto;
-import com.nexachat.data.AuthRepository;
-import com.nexachat.data.AuthSessionResult;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.model.AuthSessionResult;
 import org.junit.Test;
-
 import io.reactivex.rxjava3.core.Single;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -22,7 +19,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 /**
  * The nonce -> Credential Manager -> server chain, including every short
  * circuit, without Android classes: the fake client ignores the context.

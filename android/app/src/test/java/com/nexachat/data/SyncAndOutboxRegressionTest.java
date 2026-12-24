@@ -17,27 +17,26 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import androidx.work.ListenableWorker;
 import androidx.work.WorkerParameters;
 import com.nexachat.core.database.AppDatabase;
-import com.nexachat.core.database.ConversationDao;
-import com.nexachat.core.database.ConversationEntity;
-import com.nexachat.core.database.ConversationWatermark;
-import com.nexachat.core.database.MessageDao;
-import com.nexachat.core.database.MessageEntity;
-import com.nexachat.core.database.OfflineOutboxDao;
-import com.nexachat.core.database.OfflineOutboxEntity;
-import com.nexachat.core.database.OutboxState;
-import com.nexachat.core.database.ReactionDao;
-import com.nexachat.core.network.MessageApi;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.entity.ConversationEntity;
+import com.nexachat.core.database.support.ConversationWatermark;
+import com.nexachat.core.database.dao.MessageDao;
+import com.nexachat.core.database.entity.MessageEntity;
+import com.nexachat.core.database.dao.OfflineOutboxDao;
+import com.nexachat.core.database.entity.OfflineOutboxEntity;
+import com.nexachat.core.database.support.OutboxState;
+import com.nexachat.core.database.dao.ReactionDao;
+import com.nexachat.core.network.api.MessageApi;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
-import com.nexachat.feature.chat.ChatBubbleRules;
+import com.nexachat.feature.chat.model.ChatBubbleRules;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -59,7 +58,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.repository.MessageRepository;
+import com.nexachat.data.support.IdempotencyUtils;
+import com.nexachat.data.sync.OutboxSyncWorker;
+import com.nexachat.data.sync.SyncEngine;
 /**
  * Regression probes for the Android offline sync and outbox mechanisms:
  * 1. RFC 4122 UUIDv5 idempotency key generator determinism, bit patterns, and collision resistance.

@@ -1,7 +1,6 @@
 package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
-
 /** One emoji tally on a post; {@code mine} marks the caller's own reaction. */
 public final class FeedReactionDto {
     @Nullable private final String emoji;

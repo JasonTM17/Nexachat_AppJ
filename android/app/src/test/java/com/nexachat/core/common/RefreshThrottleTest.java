@@ -2,10 +2,8 @@ package com.nexachat.core.common;
 
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.util.concurrent.atomic.AtomicLong;
 import org.junit.Test;
-
 public final class RefreshThrottleTest {
 
     @Test

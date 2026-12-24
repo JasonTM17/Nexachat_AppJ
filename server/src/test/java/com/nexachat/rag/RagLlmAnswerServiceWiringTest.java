@@ -1,11 +1,11 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.LlmClient;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -16,21 +16,23 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.io.IOException;
 import java.time.Clock;
 import java.util.concurrent.Semaphore;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
-
-class RagLlmAnswerServiceWiringTest {
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.support.RagOutputValidator;
+import com.nexachat.rag.support.RagPromptBuilder;
+import com.nexachat.rag.support.RagStats;
+public class RagLlmAnswerServiceWiringTest {
 
     private final ApplicationContextRunner runner = new ApplicationContextRunner()
             .withUserConfiguration(WiringConfiguration.class);
 
     @Test
-    void serviceWiresTheDocumentedDefaults() {
+    public void serviceWiresTheDocumentedDefaults() {
         runner.run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context).hasSingleBean(RagLlmAnswerService.class);
@@ -43,7 +45,7 @@ class RagLlmAnswerServiceWiringTest {
     }
 
     @Test
-    void serviceWiresConfiguredBulkheadProperties() {
+    public void serviceWiresConfiguredBulkheadProperties() {
         runner.withPropertyValues(
                         "nexachat.rag.llm.max-concurrent=2",
                         "nexachat.rag.llm.bulkhead-wait-ms=25")
@@ -59,7 +61,7 @@ class RagLlmAnswerServiceWiringTest {
     }
 
     @Test
-    void applicationYamlReadsBulkheadValuesFromTheirEnvironmentVariables() throws IOException {
+    public void applicationYamlReadsBulkheadValuesFromTheirEnvironmentVariables() throws IOException {
         PropertySource<?> application = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .get(0);
@@ -73,40 +75,40 @@ class RagLlmAnswerServiceWiringTest {
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(RagProperties.class)
     @Import(RagLlmAnswerService.class)
-    static class WiringConfiguration {
+    public static class WiringConfiguration {
 
         @Bean
-        LlmClient llmClient() {
+        public LlmClient llmClient() {
             return mock(LlmClient.class);
         }
 
         @Bean
-        RagPromptBuilder ragPromptBuilder() {
+        public RagPromptBuilder ragPromptBuilder() {
             return new RagPromptBuilder(new ObjectMapper(), new Redactor());
         }
 
         @Bean
-        RagOutputValidator ragOutputValidator() {
+        public RagOutputValidator ragOutputValidator() {
             return new RagOutputValidator(new ObjectMapper());
         }
 
         @Bean
-        CircuitBreaker ragCircuitBreaker() {
+        public CircuitBreaker ragCircuitBreaker() {
             return new CircuitBreaker(Clock.systemUTC());
         }
 
         @Bean
-        SummaryConsentRepository summaryConsentRepository() {
+        public SummaryConsentRepository summaryConsentRepository() {
             return mock(SummaryConsentRepository.class);
         }
 
         @Bean
-        RagStats ragStats() {
+        public RagStats ragStats() {
             return new RagStats();
         }
 
         @Bean
-        ConversationAiOptOuts conversationAiOptOuts() {
+        public ConversationAiOptOuts conversationAiOptOuts() {
             return ConversationAiOptOuts.none();
         }
     }

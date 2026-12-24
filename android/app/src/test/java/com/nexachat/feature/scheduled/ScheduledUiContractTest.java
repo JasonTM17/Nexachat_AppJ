@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -16,7 +15,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /** Layout, copy, and wiring contracts for the restyled schedule sheets. */
 public final class ScheduledUiContractTest {
 
@@ -176,7 +174,7 @@ public final class ScheduledUiContractTest {
 
     @Test
     public void scheduleSendSheetWiresPresetsWithoutLosingExistingFlow() throws Exception {
-        String source = source("com/nexachat/feature/scheduled/ScheduleSendSheet.java");
+        String source = source("com/nexachat/feature/scheduled/ui/ScheduleSendSheet.java");
         for (String marker : new String[]{
                 "ScheduleTimePresets.timeFor(",
                 "ScheduleTimePresets.isAvailable(",
@@ -201,7 +199,7 @@ public final class ScheduledUiContractTest {
 
     @Test
     public void scheduledListAndAdapterKeepBehaviorWithRestyleMarkers() throws Exception {
-        String adapter = source("com/nexachat/feature/scheduled/ScheduledMessageAdapter.java");
+        String adapter = source("com/nexachat/feature/scheduled/adapter/ScheduledMessageAdapter.java");
         for (String marker : new String[]{
                 "PreviewText.SCHEDULED.bindExpandable(binding.scheduledBody, binding.scheduledToggle, body)",
                 "ScheduledMessageText.statusLine(context, message)",
@@ -211,7 +209,7 @@ public final class ScheduledUiContractTest {
                 "listener.onMenu(message, binding.scheduledMenu)"}) {
             assertTrue("missing adapter marker: " + marker, adapter.contains(marker));
         }
-        String sheet = source("com/nexachat/feature/scheduled/ScheduledMessageListSheet.java");
+        String sheet = source("com/nexachat/feature/scheduled/ui/ScheduledMessageListSheet.java");
         for (String marker : new String[]{
                 "destructiveLabel(context, R.string.scheduled_action_cancel)",
                 "edit.setIcon(R.drawable.ic_edit)",

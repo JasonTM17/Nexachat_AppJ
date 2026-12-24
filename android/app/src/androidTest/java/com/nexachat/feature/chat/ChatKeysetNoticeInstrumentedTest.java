@@ -3,7 +3,6 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.LocaleList;
@@ -20,7 +19,6 @@ import com.nexachat.R;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 /**
  * The persistent keyset notice in the chat layout: it exists in portrait and
  * landscape, starts hidden, carries the exact localized copy, and its action

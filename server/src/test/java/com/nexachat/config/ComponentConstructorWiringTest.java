@@ -1,7 +1,6 @@
 package com.nexachat.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
-
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
@@ -14,7 +13,6 @@ import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
 import org.springframework.stereotype.Component;
-
 /**
  * A Spring bean that declares more than one constructor is only instantiable
  * when exactly one of them is marked {@code @Autowired}; otherwise the container
@@ -22,11 +20,11 @@ import org.springframework.stereotype.Component;
  * Unit tests that call a constructor directly never see this, so the wiring is
  * asserted over every scanned component instead.
  */
-class ComponentConstructorWiringTest {
+public class ComponentConstructorWiringTest {
 
     @Test
     @DisplayName("every multi-constructor component marks exactly one public @Autowired constructor")
-    void multiConstructorComponentsDeclareOneAutowiredConstructor() throws ClassNotFoundException {
+    public void multiConstructorComponentsDeclareOneAutowiredConstructor() throws ClassNotFoundException {
         ClassPathScanningCandidateComponentProvider scanner =
                 new ClassPathScanningCandidateComponentProvider(false);
         scanner.addIncludeFilter(new AnnotationTypeFilter(Component.class));

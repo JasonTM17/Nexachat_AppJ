@@ -6,7 +6,6 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.R;
 import java.time.Instant;
-
 /**
  * Relative timestamps for list rows (activity, notices, feed posts, comments).
  * Fresh items use the shared localized "Just now" label instead of the platform

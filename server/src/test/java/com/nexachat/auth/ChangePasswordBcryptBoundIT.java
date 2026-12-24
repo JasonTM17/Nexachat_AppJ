@@ -1,22 +1,18 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import org.junit.jupiter.api.Test;
-
 import java.util.Map;
-
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Change-password must reject a 73-byte current password when the stored secret is exactly 72
  * bytes (bcrypt prefix match without the bounded encoder) and must reject over-long new passwords.
  */
-class ChangePasswordBcryptBoundIT extends SecurityITBase {
+public class ChangePasswordBcryptBoundIT extends SecurityITBase {
 
     @Test
-    void changePassword_seventyThreeByteOldPassword_rejectsBcryptPrefixMatch() throws Exception {
+    public void changePassword_seventyThreeByteOldPassword_rejectsBcryptPrefixMatch() throws Exception {
         String password72 = "a".repeat(72);
         Registered user = register(ItPhoneRanges.phoneFor(ChangePasswordBcryptBoundIT.class, "+84905551301"), password72);
         String token = accessTokenIssuedBeforeRevocation(user.userId());
@@ -34,7 +30,7 @@ class ChangePasswordBcryptBoundIT extends SecurityITBase {
     }
 
     @Test
-    void changePassword_overLongNewPassword_returnsValidationFailed() throws Exception {
+    public void changePassword_overLongNewPassword_returnsValidationFailed() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(ChangePasswordBcryptBoundIT.class, "+84905551302"));
         String token = accessTokenIssuedBeforeRevocation(user.userId());
         String overLongNew = "b".repeat(73);

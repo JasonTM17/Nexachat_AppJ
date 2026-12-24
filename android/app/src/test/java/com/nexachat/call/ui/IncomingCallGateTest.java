@@ -5,8 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
-
+import com.nexachat.call.model.CallState;
 public final class IncomingCallGateTest {
 
     @Test

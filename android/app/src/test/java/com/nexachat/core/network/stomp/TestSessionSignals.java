@@ -1,10 +1,9 @@
 package com.nexachat.core.network.stomp;
 
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import io.reactivex.rxjava3.core.Flowable;
 import java.util.concurrent.atomic.AtomicLong;
 import static org.mockito.Mockito.when;
-
 /** Adapts legacy mock flows to the epoch-tagged production session signal contract. */
 public final class TestSessionSignals {
 

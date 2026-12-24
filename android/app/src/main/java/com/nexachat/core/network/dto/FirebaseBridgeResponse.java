@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** S1 bridge bootstrap response. The custom token is never logged or persisted. */
 public final class FirebaseBridgeResponse {
     @Nullable private String customToken;

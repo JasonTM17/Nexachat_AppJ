@@ -1,15 +1,22 @@
 package com.nexachat.summary;
 
 import org.junit.jupiter.api.Test;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class SummaryOptOutRulesTest {
+import com.nexachat.summary.dto.SummaryCachePayload;
+import com.nexachat.summary.model.SummaryCacheEntry;
+import com.nexachat.summary.model.SummaryContent;
+import com.nexachat.summary.model.SummaryGeneration;
+import com.nexachat.summary.model.SummaryItem;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryParticipant;
+import com.nexachat.summary.model.SummaryWindow;
+import com.nexachat.summary.service.SummaryService;
+public class SummaryOptOutRulesTest {
 
     private final UUID conversationId = UUID.randomUUID();
     private final UUID optedOutSender = UUID.randomUUID();
@@ -23,21 +30,21 @@ class SummaryOptOutRulesTest {
                     "The public detail.", Instant.EPOCH, null)));
 
     @Test
-    void cachedExternalSummaryCitingAnOptedOutAuthorIsNotReplayable() {
+    public void cachedExternalSummaryCitingAnOptedOutAuthorIsNotReplayable() {
         SummaryCacheEntry entry = entry("LLM", List.of(optedOutMessage), List.of(optedOutSender));
 
         assertThat(SummaryService.replayAllowed(entry, window, Set.of(optedOutSender))).isFalse();
     }
 
     @Test
-    void cachedExternalSummaryCitingASafeAuthorIsReplayable() {
+    public void cachedExternalSummaryCitingASafeAuthorIsReplayable() {
         SummaryCacheEntry entry = entry("LLM", List.of(safeMessage), List.of(safeSender));
 
         assertThat(SummaryService.replayAllowed(entry, window, Set.of(optedOutSender))).isTrue();
     }
 
     @Test
-    void cachedLocalSummaryMayStillCiteAnOptedOutAuthor() {
+    public void cachedLocalSummaryMayStillCiteAnOptedOutAuthor() {
         SummaryCacheEntry entry = entry("LOCAL", List.of(optedOutMessage), List.of(optedOutSender));
 
         assertThat(SummaryService.replayAllowed(entry, window, Set.of(optedOutSender))).isTrue();
@@ -58,7 +65,7 @@ class SummaryOptOutRulesTest {
     }
 
     @Test
-    void externalSummaryFlagsOmittedContextWhileLocalDoesNot() {
+    public void externalSummaryFlagsOmittedContextWhileLocalDoesNot() {
         assertThat(SummaryService.contextOmitted(
                 generation("LLM"), window, Set.of(optedOutSender))).isTrue();
         assertThat(SummaryService.contextOmitted(

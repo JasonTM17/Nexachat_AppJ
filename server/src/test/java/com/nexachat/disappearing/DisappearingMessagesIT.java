@@ -4,7 +4,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.disappearing.dto.DisappearingRequest;
-import com.nexachat.message.MessageService;
+import com.nexachat.message.service.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.message.dto.SyncRequest;
 import com.nexachat.message.dto.SyncResponse;
@@ -22,14 +22,13 @@ import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-
+import com.nexachat.disappearing.scheduler.DisappearingMessagePurger;
+import com.nexachat.disappearing.service.DisappearingMessagesService;
 /**
  * Populated-PostgreSQL coverage for the disappearing-messages feature: the
  * set-timer API's authz and allow-list, insert-time {@code expires_at}
@@ -44,7 +43,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 @ActiveProfiles("it")
 @TestPropertySource(properties = "nexachat.storage.root=${java.io.tmpdir}/nexachat-disappearing-it")
 @Testcontainers
-class DisappearingMessagesIT {
+public class DisappearingMessagesIT {
 
     @Container
     private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine")
@@ -53,7 +52,7 @@ class DisappearingMessagesIT {
             .withPassword("nexachat");
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
@@ -75,14 +74,14 @@ class DisappearingMessagesIT {
     private final List<UUID> conversationIds = new ArrayList<>();
 
     @BeforeEach
-    void createUsers() {
+    public void createUsers() {
         aliceId = insertUser("alice");
         bobId = insertUser("bob");
         carolId = insertUser("carol");
     }
 
     @AfterEach
-    void removeSyntheticRows() {
+    public void removeSyntheticRows() {
         for (UUID id : conversationIds) {
             jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", id);
         }
@@ -94,7 +93,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void directMemberSetsTimerAndNewMessagesStampExpiry() {
+    public void directMemberSetsTimerAndNewMessagesStampExpiry() {
         UUID conversationId = insertConversation("DIRECT", aliceId,
                 member(aliceId, "MEMBER"), member(bobId, "MEMBER"));
 
@@ -120,7 +119,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void timerChangeDoesNotRetroactivelyStampExistingHistory() {
+    public void timerChangeDoesNotRetroactivelyStampExistingHistory() {
         UUID conversationId = insertConversation("DIRECT", aliceId,
                 member(aliceId, "MEMBER"), member(bobId, "MEMBER"));
         UUID beforeId = messageService.send(aliceId, conversationId,
@@ -141,7 +140,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void groupTimerIsAdminOnlyAndAllowListed() {
+    public void groupTimerIsAdminOnlyAndAllowListed() {
         UUID conversationId = insertConversation("GROUP", aliceId,
                 member(aliceId, "ADMIN"), member(bobId, "MEMBER"));
 
@@ -171,7 +170,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void idempotentSetEmitsOneSystemLineAndClearingRestoresUnstampedSends() {
+    public void idempotentSetEmitsOneSystemLineAndClearingRestoresUnstampedSends() {
         UUID conversationId = insertConversation("DIRECT", aliceId,
                 member(aliceId, "MEMBER"), member(bobId, "MEMBER"));
 
@@ -201,7 +200,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void purgeExpiresThroughSharedDeleteCascadeAndIsIdempotent() {
+    public void purgeExpiresThroughSharedDeleteCascadeAndIsIdempotent() {
         UUID conversationId = insertConversation("DIRECT", aliceId,
                 member(aliceId, "MEMBER"), member(bobId, "MEMBER"));
         disappearingService.setTimer(aliceId, conversationId, new DisappearingRequest(3600));
@@ -240,7 +239,7 @@ class DisappearingMessagesIT {
     }
 
     @Test
-    void deltaSyncCarriesTimerAndExpiry() {
+    public void deltaSyncCarriesTimerAndExpiry() {
         UUID conversationId = insertConversation("DIRECT", aliceId,
                 member(aliceId, "MEMBER"), member(bobId, "MEMBER"));
         disappearingService.setTimer(aliceId, conversationId, new DisappearingRequest(3600));

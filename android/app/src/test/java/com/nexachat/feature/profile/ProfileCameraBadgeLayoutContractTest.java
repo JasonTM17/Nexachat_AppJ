@@ -3,15 +3,12 @@ package com.nexachat.feature.profile;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
-
 /** Profile hero avatar camera badge stays fully visible. */
 public final class ProfileCameraBadgeLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

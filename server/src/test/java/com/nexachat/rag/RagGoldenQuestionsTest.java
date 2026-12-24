@@ -1,29 +1,50 @@
 package com.nexachat.rag;
 
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class RagGoldenQuestionsTest {
+import com.nexachat.rag.config.HardeningP5Properties;
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.dto.AskRequest;
+import com.nexachat.rag.dto.AskResponse;
+import com.nexachat.rag.model.AskMode;
+import com.nexachat.rag.model.AskPriorTurn;
+import com.nexachat.rag.model.RagContextItem;
+import com.nexachat.rag.model.RagLlmAnswer;
+import com.nexachat.rag.model.RagLlmOutcome;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.model.RetrievalResult;
+import com.nexachat.rag.model.ScoredMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.service.AskRateLimiter;
+import com.nexachat.rag.service.AskService;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.service.RagLlmAnswerService;
+import com.nexachat.rag.service.RagRetrievalService;
+import com.nexachat.rag.support.RagContextBuilder;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagQueryRewriter;
+import com.nexachat.rag.support.RagScorer;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
+public class RagGoldenQuestionsTest {
 
     @Test
-    void allEightEnAndViStarterChipsRetrieveContextOnActiveChat() {
+    public void allEightEnAndViStarterChipsRetrieveContextOnActiveChat() {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID convId = UUID.randomUUID();
         UUID alice = UUID.randomUUID();
@@ -98,7 +119,7 @@ class RagGoldenQuestionsTest {
     }
 
     @Test
-    void multiMessageAdjacentWindowAndFollowUpRewriteSucceedWhileNoiseVectorsStayBounded() {
+    public void multiMessageAdjacentWindowAndFollowUpRewriteSucceedWhileNoiseVectorsStayBounded() {
         InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
         UUID convId = UUID.randomUUID();
         UUID alice = UUID.randomUUID();

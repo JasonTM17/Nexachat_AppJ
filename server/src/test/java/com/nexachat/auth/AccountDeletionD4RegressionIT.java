@@ -1,22 +1,21 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.attachment.AttachmentService;
-import com.nexachat.attachment.AvatarController;
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.controller.AvatarController;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.testutil.TestWaits;
-import com.nexachat.recovery.EmailOtpService;
-import com.nexachat.recovery.OtpMail;
-import com.nexachat.recovery.OtpPurpose;
-import com.nexachat.user.AccountDeletionService;
-import com.nexachat.user.AccountDeletionCoordination;
-import com.nexachat.user.DeletedAccountPolicy;
-import com.nexachat.user.UserRepository;
+import com.nexachat.recovery.service.EmailOtpService;
+import com.nexachat.recovery.model.OtpMail;
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.user.service.AccountDeletionService;
+import com.nexachat.user.service.AccountDeletionCoordination;
+import com.nexachat.user.support.DeletedAccountPolicy;
+import com.nexachat.user.repository.UserRepository;
 import com.nexachat.user.dto.UserResponse;
-import com.nexachat.ws.StompAuthChannelInterceptor;
+import com.nexachat.ws.config.StompAuthChannelInterceptor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +34,6 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.awaitility.core.ConditionTimeoutException;
-
 import java.io.IOException;
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -63,9 +61,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.auth.config.RefreshReplayConfiguration;
 @Import(AccountDeletionD4RegressionIT.PauseConfig.class)
-class AccountDeletionD4RegressionIT extends SecurityITBase {
+public class AccountDeletionD4RegressionIT extends SecurityITBase {
 
     private static final byte[] PNG_BYTES = new byte[] {
             (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
@@ -103,13 +101,13 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     private PlatformTransactionManager transactionManager;
 
     @BeforeEach
-    void resetPause() {
+    public void resetPause() {
         pause.reset();
         refreshBoundaryProbe.reset();
     }
 
     @Test
-    void concurrentProfilePatchCannotReviveTombstone() throws Exception {
+    public void concurrentProfilePatchCannotReviveTombstone() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553101"), "secret123");
         CountDownLatch patchMayProceed = new CountDownLatch(1);
         pause.whenBeforeTombstone = () -> {
@@ -164,7 +162,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionSetsAccessTokenCutoffAndRevokesRefreshTokens() throws Exception {
+    public void deletionSetsAccessTokenCutoffAndRevokesRefreshTokens() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553102"), "secret123");
         deleteMe(user.accessToken(), "secret123").andExpect(status().isNoContent());
 
@@ -178,7 +176,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void refreshWaitingBehindDeletionFailsAsInvalidWithoutCreatingASession() throws Exception {
+    public void refreshWaitingBehindDeletionFailsAsInvalidWithoutCreatingASession() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553119"), "secret123");
         CountDownLatch deletionAtTombstone = new CountDownLatch(1);
         CountDownLatch refreshAtOwnerLock = new CountDownLatch(1);
@@ -240,7 +238,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void recoveryOtpDeletionWaitingLoginCannotIssueSession() throws Exception {
+    public void recoveryOtpDeletionWaitingLoginCannotIssueSession() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553120"), "secret123");
         jdbcTemplate.update("UPDATE users SET email = ?, email_verified_at = ? WHERE id = ?",
                 "delete-login-race@example.com", Timestamp.from(Instant.now()), user.userId());
@@ -292,7 +290,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionRejectsPreviouslyIssuedAccessTokenOnStompConnect() throws Exception {
+    public void deletionRejectsPreviouslyIssuedAccessTokenOnStompConnect() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553117"), "secret123");
         deleteMe(user.accessToken(), "secret123").andExpect(status().isNoContent());
 
@@ -306,7 +304,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionScrubsAiTablesAndCaches() throws Exception {
+    public void deletionScrubsAiTablesAndCaches() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553103"), "secret123");
         Registered peer = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553104"), "secret123");
         UUID conversationId = openDirect(user, peer);
@@ -378,7 +376,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionAdvancesAiConsentEpochWhenConsentWasAlreadyFalse() throws Exception {
+    public void deletionAdvancesAiConsentEpochWhenConsentWasAlreadyFalse() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553105"), "secret123");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT ai_summary_consent FROM users WHERE id = ?", Boolean.class, user.userId())).isFalse();
@@ -394,7 +392,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentGroupAddCannotOutliveAccountDeletion() throws Exception {
+    public void concurrentGroupAddCannotOutliveAccountDeletion() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553201"), "secret123");
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553202"), "secret123");
         Registered existing = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553203"), "secret123");
@@ -409,7 +407,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentGroupCreationCannotIncludeDeletingUser() throws Exception {
+    public void concurrentGroupCreationCannotIncludeDeletingUser() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553204"), "secret123");
         Registered actor = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553205"), "secret123");
         Registered spectator = register(ItPhoneRanges.nextPhone(AccountDeletionD4RegressionIT.class), "secret123");
@@ -425,7 +423,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentDirectCreationCannotIncludeDeletingUser() throws Exception {
+    public void concurrentDirectCreationCannotIncludeDeletingUser() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553206"), "secret123");
         Registered actor = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553207"), "secret123");
 
@@ -440,7 +438,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentDirectInviteJoinCannotOutliveAccountDeletion() throws Exception {
+    public void concurrentDirectInviteJoinCannotOutliveAccountDeletion() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553208"), "secret123");
         Registered owner = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553209"), "secret123");
         Registered existing = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553210"), "secret123");
@@ -455,7 +453,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentApprovalInviteJoinCannotPersistRequestAfterDeletionCleanup() throws Exception {
+    public void concurrentApprovalInviteJoinCannotPersistRequestAfterDeletionCleanup() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553211"), "secret123");
         Registered owner = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553212"), "secret123");
         Registered existing = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553213"), "secret123");
@@ -472,7 +470,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentApprovalCannotAddPendingUserAfterDeletionCleanup() throws Exception {
+    public void concurrentApprovalCannotAddPendingUserAfterDeletionCleanup() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553214"), "secret123");
         Registered owner = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553215"), "secret123");
         Registered existing = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553216"), "secret123");
@@ -496,7 +494,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletedUserCannotBeAddedToGroupOrDirect() throws Exception {
+    public void deletedUserCannotBeAddedToGroupOrDirect() throws Exception {
         Registered victim = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553105"), "secret123");
         Registered actor = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553106"), "secret123");
         Registered spectator = register(ItPhoneRanges.nextPhone(AccountDeletionD4RegressionIT.class), "secret123");
@@ -515,7 +513,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletionRemovesUnboundUploadsLabelsAndPasswordHash() throws Exception {
+    public void deletionRemovesUnboundUploadsLabelsAndPasswordHash() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553107"), "secret123");
         UUID attachmentId = UUID.randomUUID();
         StorageService.StoredFile stored = storageService.store(
@@ -555,7 +553,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentAttachmentUploadCannotOutliveDeletionCleanup() throws Exception {
+    public void concurrentAttachmentUploadCannotOutliveDeletionCleanup() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553217"), "secret123");
         Set<String> attachmentsBefore = storedKeys("attachments");
 
@@ -568,7 +566,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void attachmentUploadDeletesStoredFileWhenDatabaseTransactionRollsBack() throws Exception {
+    public void attachmentUploadDeletesStoredFileWhenDatabaseTransactionRollsBack() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553218"), "secret123");
         java.util.concurrent.atomic.AtomicReference<String> uploadedUrl =
                 new java.util.concurrent.atomic.AtomicReference<>();
@@ -589,7 +587,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void avatarReplacementDeletesOldFileAfterCommit() throws Exception {
+    public void avatarReplacementDeletesOldFileAfterCommit() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553219"), "secret123");
         String firstUrl = uploadAvatar(user).getResponse().getContentAsString();
         String firstAvatarUrl = objectMapper.readTree(firstUrl).get("avatarUrl").asText();
@@ -609,7 +607,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void avatarReplacementRollbackKeepsOldFileAndDeletesNewFile() throws Exception {
+    public void avatarReplacementRollbackKeepsOldFileAndDeletesNewFile() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553220"), "secret123");
         String firstBody = uploadAvatar(user).getResponse().getContentAsString();
         String firstUrl = objectMapper.readTree(firstBody).get("avatarUrl").asText();
@@ -639,7 +637,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void concurrentAvatarUploadRejectedByDeletionLeavesNoStoredFile() throws Exception {
+    public void concurrentAvatarUploadRejectedByDeletionLeavesNoStoredFile() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553221"), "secret123");
         Set<String> avatarsBefore = storedKeys("avatars");
 
@@ -651,7 +649,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void avatarFileIsDeletedOnlyAfterAccountDeletionTransactionCommits() throws Exception {
+    public void avatarFileIsDeletedOnlyAfterAccountDeletionTransactionCommits() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553119"), "secret123");
         StorageService.StoredFile avatar = storageService.store(
                 "avatars", "avatar.png", "image/png", PNG_BYTES);
@@ -677,7 +675,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void accountDeletionKeepsAvatarFileStillReferencedByAGroup() throws Exception {
+    public void accountDeletionKeepsAvatarFileStillReferencedByAGroup() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553222"), "secret123");
         Registered peer = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553223"), "secret123");
         UUID groupId = createGroup(user, List.of(peer.userId()));
@@ -702,7 +700,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void avatarReplacementKeepsOldFileStillReferencedByAGroup() throws Exception {
+    public void avatarReplacementKeepsOldFileStillReferencedByAGroup() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553224"), "secret123");
         Registered peer = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553225"), "secret123");
         UUID groupId = createGroup(user, List.of(peer.userId()));
@@ -727,7 +725,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void groupLeaveOnDeletionUsesDeletedAccountSentinel() throws Exception {
+    public void groupLeaveOnDeletionUsesDeletedAccountSentinel() throws Exception {
         Registered admin = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553108"), "secret123");
         Registered member = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553109"), "secret123");
         setDisplayName(member.userId(), "Real Member Name");
@@ -742,7 +740,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void repeatedDeleteWithSameTokenReturnsTokenInvalid() throws Exception {
+    public void repeatedDeleteWithSameTokenReturnsTokenInvalid() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553110"), "secret123");
         deleteMe(user.accessToken(), "secret123").andExpect(status().isNoContent());
 
@@ -752,7 +750,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void deletedUserResponseIncludesDeletedFlagAndOmitsPhone() throws Exception {
+    public void deletedUserResponseIncludesDeletedFlagAndOmitsPhone() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553111"), "secret123");
         Registered peer = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553112"), "secret123");
         UUID conversationId = openDirect(user, peer);
@@ -782,7 +780,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void refreshAfterDeletionIsRejected() throws Exception {
+    public void refreshAfterDeletionIsRejected() throws Exception {
         Registered user = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553113"), "secret123");
         String refreshToken = user.refreshToken();
         deleteMe(user.accessToken(), "secret123").andExpect(status().isNoContent());
@@ -796,7 +794,7 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @Test
-    void pendingJoinRequestRemovedOnDeletion() throws Exception {
+    public void pendingJoinRequestRemovedOnDeletion() throws Exception {
         Registered owner = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553114"), "secret123");
         Registered requester = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553115"), "secret123");
         Registered placeholder = register(ItPhoneRanges.phoneFor(AccountDeletionD4RegressionIT.class, "+84905553116"), "secret123");
@@ -823,24 +821,24 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
     }
 
     @TestConfiguration
-    static class PauseConfig {
+    public static class PauseConfig {
         @Bean
         @Primary
-        TestAccountDeletionPause testAccountDeletionPause() {
+        public TestAccountDeletionPause testAccountDeletionPause() {
             return new TestAccountDeletionPause();
         }
 
         @Bean
         @Primary
-        TestRefreshBoundaryProbe testRefreshBoundaryProbe() {
+        public TestRefreshBoundaryProbe testRefreshBoundaryProbe() {
             return new TestRefreshBoundaryProbe();
         }
     }
 
-    static final class TestRefreshBoundaryProbe implements RefreshReplayConfiguration.BoundaryHook {
-        volatile Runnable beforeRotateUserLock = () -> {};
+    public static final class TestRefreshBoundaryProbe implements RefreshReplayConfiguration.BoundaryHook {
+        public volatile Runnable beforeRotateUserLock = () -> {};
 
-        void reset() {
+        public void reset() {
             beforeRotateUserLock = () -> {};
         }
 
@@ -856,20 +854,20 @@ class AccountDeletionD4RegressionIT extends SecurityITBase {
         }
     }
 
-    static final class TestAccountDeletionPause implements AccountDeletionCoordination {
-        volatile Runnable whenBeforeTombstone = () -> {};
+    public static final class TestAccountDeletionPause implements AccountDeletionCoordination {
+        public volatile Runnable whenBeforeTombstone = () -> {};
         private volatile CountDownLatch resumeDeletion = new CountDownLatch(1);
 
-        void reset() {
+        public void reset() {
             whenBeforeTombstone = () -> {};
             resumeDeletion = new CountDownLatch(1);
         }
 
-        void resume() {
+        public void resume() {
             resumeDeletion.countDown();
         }
 
-        void awaitResume() throws InterruptedException {
+        public void awaitResume() throws InterruptedException {
             resumeDeletion.await(30, TimeUnit.SECONDS);
         }
 

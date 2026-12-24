@@ -1,10 +1,8 @@
 package com.nexachat.reminder.dto;
 
-import com.nexachat.reminder.ReminderRepeat;
-
+import com.nexachat.reminder.model.ReminderRepeat;
 import java.time.Instant;
 import java.util.UUID;
-
 /**
  * Wire shape of a reminder on the shared conversation board.
  *

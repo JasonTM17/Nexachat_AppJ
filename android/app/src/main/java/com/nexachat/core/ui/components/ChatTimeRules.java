@@ -5,7 +5,6 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.TimeZone;
-
 /**
  * Calendar and clock rules for chat date separators and relative timestamps.
  * Shared by the chat presentation helpers.

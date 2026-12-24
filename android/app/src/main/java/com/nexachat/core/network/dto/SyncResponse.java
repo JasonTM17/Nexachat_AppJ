@@ -3,7 +3,6 @@ package com.nexachat.core.network.dto;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.List;
-
 /**
  * Payload returned by POST /api/v1/sync containing delta bundles per conversation.
  */

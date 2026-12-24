@@ -3,10 +3,9 @@ package com.nexachat.feature.chat.adapter;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.feature.chat.ReceiptSummary;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.feature.chat.model.ReceiptSummary;
 import java.util.Objects;
-
 /**
  * RecyclerView row model for {@link MessageListAdapter} (message bubble or date pill).
  */

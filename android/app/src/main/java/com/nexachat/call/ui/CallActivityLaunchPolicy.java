@@ -1,8 +1,7 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
-
+import com.nexachat.call.model.CallState;
 /** Decides whether a call screen may start a call, attach to one, or close. */
 public final class CallActivityLaunchPolicy {
     public enum Decision { START_OUTGOING, ATTACH_TO_LIVE_CALL, FINISH }

@@ -1,15 +1,15 @@
 package com.nexachat.admin;
 
-import com.nexachat.auth.HardeningP2Properties;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.config.HardeningP2Properties;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.config.ClientIpResolver;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.user.User;
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,7 +19,6 @@ import org.springframework.jdbc.core.RowMapper;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -27,7 +26,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +35,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.controller.AdminMessageMonitorController;
+import com.nexachat.admin.repository.AlertRepository;
+import com.nexachat.admin.repository.AlertRuleRepository;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.service.AdminStepUpService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.service.AlertService;
 /** Durable, shared per-actor reveal budget wiring for both disclosure surfaces. */
 class AdminRevealBudgetTest {
 

@@ -1,19 +1,17 @@
 package com.nexachat.attachment;
 
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
+import com.nexachat.message.entity.MessageAttachment;
+import com.nexachat.message.repository.MessageAttachmentRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.servlet.HandlerMapping;
-
 import java.io.ByteArrayInputStream;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -22,12 +20,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.controller.AttachmentController;
+import com.nexachat.attachment.controller.FileController;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.MediaResponseHelper;
 /** B4-T1: Range with DB metadata avoids 64 KB prefix/suffix sniffs; .webp resolves image/webp. */
-class FileControllerRangeTest {
+public class FileControllerRangeTest {
 
     @Test
-    void persistedAttachmentMetadataSkipsPrefixAndSuffixSniffReadsOnRangeRequest() {
+    public void persistedAttachmentMetadataSkipsPrefixAndSuffixSniffReadsOnRangeRequest() {
         UUID userId = UUID.randomUUID();
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
@@ -56,7 +58,7 @@ class FileControllerRangeTest {
     }
 
     @Test
-    void webpAvatarResolvesExplicitWebpMimeAndAttachmentContentHonorsIfNoneMatch() {
+    public void webpAvatarResolvesExplicitWebpMimeAndAttachmentContentHonorsIfNoneMatch() {
         UUID userId = UUID.randomUUID();
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
@@ -87,7 +89,7 @@ class FileControllerRangeTest {
     }
 
     @Test
-    void authorizedAttachmentRowIsReusedWithoutASecondStorageKeyLookup() {
+    public void authorizedAttachmentRowIsReusedWithoutASecondStorageKeyLookup() {
         UUID userId = UUID.randomUUID();
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
@@ -113,7 +115,7 @@ class FileControllerRangeTest {
     }
 
     @Test
-    void serverGeneratedAvatarRangeKeepsExisting206NoStoreBehavior() {
+    public void serverGeneratedAvatarRangeKeepsExisting206NoStoreBehavior() {
         UUID userId = UUID.randomUUID();
         String key = "avatars/123e4567-e89b-12d3-a456-426614174000.png";
         StorageService storage = mock(StorageService.class);
@@ -145,7 +147,7 @@ class FileControllerRangeTest {
     }
 
     @Test
-    void disappearingMessageAttachmentUsesNoStoreOmitsEtagAndSkipsNotModified() {
+    public void disappearingMessageAttachmentUsesNoStoreOmitsEtagAndSkipsNotModified() {
         UUID userId = UUID.randomUUID();
         UUID attId = UUID.randomUUID();
         Instant created = Instant.parse("2026-12-01T00:00:00Z");
@@ -155,7 +157,7 @@ class FileControllerRangeTest {
         FileController fileController = new FileController(storage, attachmentService);
         AttachmentController attachmentController = new AttachmentController(attachmentService);
 
-        com.nexachat.message.Message disappearingMessage = mock(com.nexachat.message.Message.class);
+        com.nexachat.message.entity.Message disappearingMessage = mock(com.nexachat.message.entity.Message.class);
         when(disappearingMessage.getExpiresAt()).thenReturn(created.plusSeconds(3600));
         MessageAttachment row = MessageAttachment.upload(
                 null, "attachments/ephemeral.png", "ephemeral.png", "image/png", 8L, null, null, null, null);

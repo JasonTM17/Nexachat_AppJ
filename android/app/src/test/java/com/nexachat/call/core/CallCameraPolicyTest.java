@@ -3,12 +3,9 @@ package com.nexachat.call.core;
 import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK;
 import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_EXTERNAL;
 import static android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT;
-
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import org.junit.Test;
-
 public final class CallCameraPolicyTest {
 
     @Test

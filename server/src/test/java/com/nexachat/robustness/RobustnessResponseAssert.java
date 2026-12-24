@@ -1,10 +1,8 @@
 package com.nexachat.robustness;
 
 import org.springframework.test.web.servlet.ResultMatcher;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-
 /**
  * Assertions shared across hostile-input probes: never 5xx on the client path,
  * uniform error envelope, and no leaked implementation detail in the body.

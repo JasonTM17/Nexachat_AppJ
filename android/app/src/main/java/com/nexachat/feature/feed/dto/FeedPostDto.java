@@ -2,7 +2,6 @@ package com.nexachat.feature.feed.dto;
 
 import androidx.annotation.Nullable;
 import java.util.List;
-
 /** One public post. {@code mine} is the server's answer for the caller. */
 public final class FeedPostDto {
     @Nullable private final String id;

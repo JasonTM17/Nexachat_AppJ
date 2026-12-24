@@ -1,7 +1,6 @@
 package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
-
 /** Reflective Moshi bean for {@code POST /api/v1/conversations/{id}/wallpaper/photo}. */
 public final class WallpaperResponse {
     @Nullable private final String wallpaperKey;

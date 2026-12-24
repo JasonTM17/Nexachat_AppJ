@@ -1,10 +1,9 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.notification.MockFcmGateway;
+import com.nexachat.notification.service.MockFcmGateway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -20,7 +19,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -28,7 +26,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,15 +33,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc(printOnlyOnFailure = false)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageMentionFlowIT {
+public class MessageMentionFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -69,7 +65,7 @@ class MessageMentionFlowIT {
     private TestUser dave;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "ITM" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
@@ -78,13 +74,13 @@ class MessageMentionFlowIT {
     }
 
     @BeforeEach
-    void clearPreviousTestConversations() {
+    public void clearPreviousTestConversations() {
         jdbcTemplate.update("DELETE FROM conversations WHERE created_by = ?", alice.id());
         mockFcmGateway.clear();
     }
 
     @Test
-    void mentionMetadataRoundTripsThroughHistoryDeltaEditsAndTombstones() throws Exception {
+    public void mentionMetadataRoundTripsThroughHistoryDeltaEditsAndTombstones() throws Exception {
         UUID conversationId = openGroup(alice, bob, carol);
         JsonNode created = objectMapper.readTree(send(conversationId, alice, "Hi @Bob",
                         List.of(mention(bob, 3, 4)), false)
@@ -153,7 +149,7 @@ class MessageMentionFlowIT {
     }
 
     @Test
-    void validationAndAuthorizationRejectInvalidOrOutOfGroupMentions() throws Exception {
+    public void validationAndAuthorizationRejectInvalidOrOutOfGroupMentions() throws Exception {
         UUID groupId = openGroup(alice, bob, carol);
 
         assertError("VALIDATION_FAILED", 400,
@@ -204,7 +200,7 @@ class MessageMentionFlowIT {
     }
 
     @Test
-    void contentOnlyEditRequiresResentMentionsAndStripsDepartedMention() throws Exception {
+    public void contentOnlyEditRequiresResentMentionsAndStripsDepartedMention() throws Exception {
         UUID groupId = openGroup(alice, bob, carol);
         UUID bobMessage = UUID.fromString(objectMapper.readTree(send(groupId, alice, "Hi @Bob",
                         List.of(mention(bob, 3, 4)), false)
@@ -249,7 +245,7 @@ class MessageMentionFlowIT {
     }
 
     @Test
-    void mutedMembersReceiveOnlyDirectOrAllMentionsWithMentionFlag() throws Exception {
+    public void mutedMembersReceiveOnlyDirectOrAllMentionsWithMentionFlag() throws Exception {
         UUID conversationId = openGroup(alice, bob, carol);
         String bobToken = "mention-bob-" + UUID.randomUUID();
         String carolToken = "mention-carol-" + UUID.randomUUID();

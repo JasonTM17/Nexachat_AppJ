@@ -18,7 +18,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
-
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
@@ -26,9 +25,9 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
-
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.RateLimitService;
 /**
  * Shared base for the server security integration tests.
  *
@@ -41,7 +40,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @SpringBootTest
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
-abstract class SecurityITBase {
+public abstract class SecurityITBase {
 
     /** Phone the security configuration designates as the RAG-stats admin. */
     protected static final String ADMIN_PHONE = "+84900000001";
@@ -56,7 +55,7 @@ abstract class SecurityITBase {
     private static final int RESET_MAX_ATTEMPTS = 4;
 
     @DynamicPropertySource
-    static void securityItProperties(DynamicPropertyRegistry registry) {
+    public static void securityItProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -106,7 +105,7 @@ abstract class SecurityITBase {
      * instead of inheriting a previous test's budget.
      */
     @BeforeEach
-    void resetUsers() {
+    public void resetUsers() {
         truncateUsersCascade();
         rateLimitService.reset();
     }

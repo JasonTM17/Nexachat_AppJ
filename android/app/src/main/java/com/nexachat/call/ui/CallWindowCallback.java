@@ -11,10 +11,8 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
-
 import java.util.List;
 import java.util.function.Predicate;
-
 /** Lets the call screen handle a key before the focused control receives it. */
 final class CallWindowCallback implements Window.Callback {
     private final Window.Callback delegate;

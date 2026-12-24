@@ -9,9 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * The json-logs profile must select the JSON console appender; every other
  * profile keeps Spring Boot's pattern console.
@@ -21,13 +19,13 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @SpringBootTest
 @ActiveProfiles({"test", "json-logs"})
-class JsonLogsProfileTest extends ObservabilityHealthTestBase {
+public class JsonLogsProfileTest extends ObservabilityHealthTestBase {
 
     @Autowired
     private ConfigurableEnvironment environment;
 
     @Test
-    void jsonLogsProfileUsesTheRedactingJsonAppender() {
+    public void jsonLogsProfileUsesTheRedactingJsonAppender() {
         LoggingSystem loggingSystem = LoggingSystem.get(getClass().getClassLoader());
         loggingSystem.cleanUp();
         loggingSystem.initialize(new LoggingInitializationContext(environment), null, null);

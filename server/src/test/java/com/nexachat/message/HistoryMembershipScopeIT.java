@@ -6,23 +6,23 @@ import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.message.service.MessageService;
+import com.nexachat.message.service.PinService;
+import com.nexachat.message.service.StarService;
 /** History, forward resync and search obey the same admission boundary as /sync. */
-class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
+public class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private PinService pins;
     @Autowired private StarService stars;
-    @Autowired private com.nexachat.archive.ArchiveService archive;
-    @Autowired private com.nexachat.summary.SummaryWindowService summaryWindows;
-    @Autowired private com.nexachat.rag.RagMessageIndex ragIndex;
-    @Autowired private com.nexachat.rag.RagRetrievalService retrieval;
+    @Autowired private com.nexachat.archive.service.ArchiveService archive;
+    @Autowired private com.nexachat.summary.service.SummaryWindowService summaryWindows;
+    @Autowired private com.nexachat.rag.support.RagMessageIndex ragIndex;
+    @Autowired private com.nexachat.rag.service.RagRetrievalService retrieval;
 
     private record Scenario(UUID conversation, UUID owner, UUID reader,
                             MessageResponse before, MessageResponse hidden, MessageResponse visible) { }
@@ -50,7 +50,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void backwardHistoryExcludesTheAbsenceInterval() {
+    public void backwardHistoryExcludesTheAbsenceInterval() {
         Scenario s = rejoined();
         var page = messages.getHistory(s.reader(), s.conversation(), null, null, 50);
         assertThat(page.items()).extracting(MessageResponse::id)
@@ -58,7 +58,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void forwardResyncCannotReadTheAbsenceIntervalEvenFromTheGapBoundary() {
+    public void forwardResyncCannotReadTheAbsenceIntervalEvenFromTheGapBoundary() {
         Scenario s = rejoined();
         var page = messages.getHistory(s.reader(), s.conversation(), null, s.hidden().seq() - 1, 1);
         assertThat(page.items()).extracting(MessageResponse::id).doesNotContain(s.hidden().id());
@@ -68,7 +68,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void quoteOfAnInaccessibleMessageIsNotHydrated() {
+    public void quoteOfAnInaccessibleMessageIsNotHydrated() {
         Scenario s = rejoined();
         var page = messages.getHistory(s.reader(), s.conversation(), null, null, 50);
         assertThat(page.items()).singleElement().satisfies(message -> {
@@ -78,7 +78,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void searchExcludesTheAbsenceInterval() {
+    public void searchExcludesTheAbsenceInterval() {
         Scenario s = rejoined();
         var page = messages.search(s.reader(), s.conversation(), "needle", 50, null);
         assertThat(page.items()).extracting(MessageResponse::id)
@@ -86,7 +86,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void pinnedGapMessageIsNotListedToTheRejoinedMember() {
+    public void pinnedGapMessageIsNotListedToTheRejoinedMember() {
         Scenario s = rejoined();
         pins.pin(s.owner(), s.conversation(), new com.nexachat.message.dto.PinRequest(s.hidden().id()));
         pins.pin(s.owner(), s.conversation(), new com.nexachat.message.dto.PinRequest(s.visible().id()));
@@ -97,7 +97,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void archivedLinksFromTheAbsenceIntervalAreNotBrowsable() {
+    public void archivedLinksFromTheAbsenceIntervalAreNotBrowsable() {
         Scenario s = rejoined();
         var forReader = archive.browse(s.reader(), s.conversation(), "LINK", null, null, null, 50, null);
         assertThat(forReader.items()).extracting(i -> i.messageId()).containsExactly(s.visible().id());
@@ -106,20 +106,20 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void summaryWindowExcludesTheAbsenceInterval() {
+    public void summaryWindowExcludesTheAbsenceInterval() {
         Scenario s = rejoined();
         var forReader = summaryWindows.load(s.conversation(), s.reader(),
-                new com.nexachat.summary.SummaryRequest(com.nexachat.summary.SummaryScope.LAST_N, 50, null, null));
+                new com.nexachat.summary.dto.SummaryRequest(com.nexachat.summary.model.SummaryScope.LAST_N, 50, null, null));
         assertThat(forReader.window().messages()).extracting(m -> m.id())
                 .containsExactly(s.visible().id());
         var forOwner = summaryWindows.load(s.conversation(), s.owner(),
-                new com.nexachat.summary.SummaryRequest(com.nexachat.summary.SummaryScope.LAST_N, 50, null, null));
+                new com.nexachat.summary.dto.SummaryRequest(com.nexachat.summary.model.SummaryScope.LAST_N, 50, null, null));
         assertThat(forOwner.window().messages()).extracting(m -> m.id())
                 .contains(s.before().id(), s.hidden().id(), s.visible().id());
     }
 
     @Test
-    void askRetrievalAndSharedAnswersExcludeTheAbsenceInterval() {
+    public void askRetrievalAndSharedAnswersExcludeTheAbsenceInterval() {
         Scenario s = rejoined();
         Instant readerJoined = jdbc.queryForObject(
                 "SELECT joined_at FROM conversation_members WHERE conversation_id=? AND user_id=?",
@@ -136,7 +136,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void editResponseOmitsTheQuoteOfAMessageOutsideAdmission() {
+    public void editResponseOmitsTheQuoteOfAMessageOutsideAdmission() {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -164,7 +164,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void aRejoinedMemberCannotEditOrDeleteAMessageFromTheirAbsence() {
+    public void aRejoinedMemberCannotEditOrDeleteAMessageFromTheirAbsence() {
         Scenario s = rejoined();
         // The fence answers MESSAGE_NOT_FOUND (not NOT_MESSAGE_AUTHOR): the
         // re-admitted member must not be able to probe or mutate pre-join
@@ -184,7 +184,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void aGroupAdminAdmittedOnlyAfterTheMessageCannotDeleteIt() {
+    public void aGroupAdminAdmittedOnlyAfterTheMessageCannotDeleteIt() {
         Scenario s = rejoined();
         var lateAdmin = user("LateAdmin");
         groups.addMembers(s.owner(), s.conversation(),
@@ -206,7 +206,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void aRejoinedMemberCannotReplyToAMessageFromTheirAbsence() {
+    public void aRejoinedMemberCannotReplyToAMessageFromTheirAbsence() {
         Scenario s = rejoined();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.send(s.reader(), s.conversation(),
                         new SendMessageRequest(UUID.randomUUID(), "TEXT", "quoting the gap", s.hidden().id(), List.of())))
@@ -220,7 +220,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void anUninterruptedMemberStillSeesEverything() {
+    public void anUninterruptedMemberStillSeesEverything() {
         var owner = user("Owner");
         var reader = user("Reader");
         UUID conversation = group(owner, reader);
@@ -233,7 +233,7 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void archiveBrowseAndStarredLookupEnforceSuppressionAndAdmissionBoundaries() {
+    public void archiveBrowseAndStarredLookupEnforceSuppressionAndAdmissionBoundaries() {
         Scenario s = rejoined();
         MessageResponse suppressedLink = messages.send(s.owner(), s.conversation(), new SendMessageRequest(
                 UUID.randomUUID(), "TEXT", "https://example.test/blocked-link", null, List.of())).message();

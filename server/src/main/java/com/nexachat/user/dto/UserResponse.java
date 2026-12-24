@@ -1,11 +1,9 @@
 package com.nexachat.user.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.nexachat.user.DeletedAccountPolicy;
-import com.nexachat.user.User;
-
+import com.nexachat.user.support.DeletedAccountPolicy;
+import com.nexachat.user.entity.User;
 import java.util.UUID;
-
 /**
  * Public user shape — the {@code user} object in auth responses, profile updates, and search results.
  * Deliberately excludes passwordHash; entities never leave the service layer.

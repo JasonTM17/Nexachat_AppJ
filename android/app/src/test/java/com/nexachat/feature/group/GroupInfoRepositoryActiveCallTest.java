@@ -4,10 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.core.network.ApiResult;
-import com.nexachat.data.SessionOperationTracker;
-import com.nexachat.feature.groupcall.GroupCallActiveDto;
+import com.nexachat.core.network.client.ApiResult;
+import com.nexachat.data.support.SessionOperationTracker;
+import com.nexachat.feature.groupcall.dto.GroupCallActiveDto;
 import com.squareup.moshi.Moshi;
 import java.io.IOException;
 import okhttp3.mockwebserver.MockResponse;
@@ -18,7 +17,7 @@ import org.junit.Before;
 import org.junit.Test;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
+import com.nexachat.feature.group.repository.GroupInfoRepository;
 /** Wire contract for the active-call endpoint and its old-server group-info fallback. */
 public final class GroupInfoRepositoryActiveCallTest {
     private MockWebServer server;

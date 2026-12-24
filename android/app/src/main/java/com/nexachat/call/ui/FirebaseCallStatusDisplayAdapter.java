@@ -2,7 +2,6 @@ package com.nexachat.call.ui;
 
 import com.nexachat.BuildConfig;
 import com.google.firebase.database.DataSnapshot;
-
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -10,9 +9,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-
 import javax.inject.Inject;
-
 /**
  * Converts an authenticated Firebase call-status snapshot into passive display data.
  * It never changes CallManager, signaling, or call controls.

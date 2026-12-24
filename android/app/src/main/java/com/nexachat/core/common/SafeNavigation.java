@@ -9,7 +9,6 @@ import androidx.navigation.NavController;
 import androidx.navigation.NavDestination;
 import androidx.navigation.NavOptions;
 import androidx.navigation.fragment.NavHostFragment;
-
 /**
  * Guards Navigation Component transitions against rapid double-taps, saved-state
  * timing windows, and duplicate destination pushes.

@@ -8,7 +8,6 @@ import org.springframework.jdbc.datasource.SingleConnectionDataSource;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -20,17 +19,16 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.ops.support.ScheduledAdvisoryLock;
 @SpringBootTest
 @ActiveProfiles("it")
-class ScheduledAdvisoryLockIT {
+public class ScheduledAdvisoryLockIT {
 
     private static final long TEST_LOCK = 2_530_099L;
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -46,7 +44,7 @@ class ScheduledAdvisoryLockIT {
     private ScheduledAdvisoryLock advisoryLock;
 
     @Test
-    void onlyOneConnectionAcquiresTheLockConcurrently() throws Exception {
+    public void onlyOneConnectionAcquiresTheLockConcurrently() throws Exception {
         CountDownLatch start = new CountDownLatch(1);
         // A session advisory lock is reentrant. Pin two different physical
         // sessions instead of letting the pool reuse one session for both calls.
@@ -81,7 +79,7 @@ class ScheduledAdvisoryLockIT {
     }
 
     @Test
-    void withLockHoldsOnOneSessionAndReleasesIt() throws Exception {
+    public void withLockHoldsOnOneSessionAndReleasesIt() throws Exception {
         long lockId = TEST_LOCK + 1;
         AtomicInteger holderPid = new AtomicInteger();
 

@@ -9,7 +9,6 @@ import java.nio.file.Path;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 /** Layout contract for the Google-only deletion code flow. */
 public final class DeleteAccountLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

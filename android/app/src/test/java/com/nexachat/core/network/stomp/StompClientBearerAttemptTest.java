@@ -12,9 +12,8 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import io.reactivex.rxjava3.core.Maybe;
@@ -41,7 +40,6 @@ import okhttp3.WebSocketListener;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 /** CONNECT bearer selection and attempt-generation suppression. */
 public final class StompClientBearerAttemptTest {
 

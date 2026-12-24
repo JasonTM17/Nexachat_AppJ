@@ -2,7 +2,6 @@ package com.nexachat.core.database;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
@@ -20,7 +19,9 @@ import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.database.entity.MessageEntity;
+import com.nexachat.core.database.entity.OutboxEntity;
+import com.nexachat.core.database.support.OutboxState;
 /**
  * Instrumented proof that the Room migration chain is real.
  *

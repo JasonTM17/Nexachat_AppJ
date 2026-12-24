@@ -1,16 +1,15 @@
 package com.nexachat.core.realtime.ephemeral;
 
 import androidx.annotation.NonNull;
-import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.core.network.client.TokenRefresher;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
-import com.nexachat.data.PeerPresence;
-import com.nexachat.data.TimeAndJwt;
-import com.nexachat.data.TypingEvent;
+import com.nexachat.data.support.PeerPresence;
+import com.nexachat.data.support.TimeAndJwt;
+import com.nexachat.data.model.TypingEvent;
 import io.reactivex.rxjava3.core.Flowable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /** Adapts the existing STOMP stream without changing durable realtime handling. */
 @Singleton
 public final class StompEphemeralStateSource {

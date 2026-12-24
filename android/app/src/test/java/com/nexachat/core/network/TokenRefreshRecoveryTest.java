@@ -11,7 +11,6 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.storage.PendingRefresh;
@@ -29,7 +28,10 @@ import javax.inject.Provider;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 /** Idempotent key persistence and ambiguous refresh failure recovery. */
 public final class TokenRefreshRecoveryTest {
 
@@ -86,10 +88,10 @@ public final class TokenRefreshRecoveryTest {
     }
 
     private static final class Fixture {
-        final TokenStore store;
-        final AtomicReference<Tokens> state;
+        public final TokenStore store;
+        public final AtomicReference<Tokens> state;
 
-        Fixture(TokenStore store, AtomicReference<Tokens> state) {
+        public Fixture(TokenStore store, AtomicReference<Tokens> state) {
             this.store = store;
             this.state = state;
         }

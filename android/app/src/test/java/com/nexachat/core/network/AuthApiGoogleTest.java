@@ -6,21 +6,18 @@ import com.nexachat.core.network.dto.GoogleSignInRequest;
 import com.nexachat.core.network.dto.GoogleUnlinkRequest;
 import com.nexachat.core.network.dto.LinkedIdentitiesResponse;
 import com.squareup.moshi.Moshi;
-
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
-
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import okhttp3.mockwebserver.RecordedRequest;
 import retrofit2.Retrofit;
 import retrofit2.converter.moshi.MoshiConverterFactory;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.core.network.api.AuthApi;
 /**
  * Wire contract for the Google auth endpoints. The server is a MockWebServer:
  * this asserts the method, path, body and JSON shape Retrofit produces (and

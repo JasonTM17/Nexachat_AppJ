@@ -5,9 +5,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.mock;
-
 import androidx.sqlite.db.SupportSQLiteDatabase;
-import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.model.ConversationSummary;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,7 +17,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
-
+import com.nexachat.core.database.entity.ConversationEntity;
 public final class RoomV10MigrationUnitTest {
 
     /** DDL smoke only; real row-preservation behavior is covered by the migration instrumented tests. */

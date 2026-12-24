@@ -19,27 +19,24 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
-class ContactByEmailIT {
+public class ContactByEmailIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL",
                 "jdbc:postgresql://localhost:5433/nexachat_cmp_cemail"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -67,7 +64,7 @@ class ContactByEmailIT {
     }
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String like = "phone LIKE '" + ItPhoneRanges.prefixFor(ContactByEmailIT.class) + "%'";
         jdbcTemplate.update(
                 "DELETE FROM conversations WHERE created_by IN (SELECT id FROM users WHERE " + like + ")");
@@ -104,7 +101,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(1)
-    void searchEmail_exactMatch_isCaseInsensitive() throws Exception {
+    public void searchEmail_exactMatch_isCaseInsensitive() throws Exception {
         mockMvc.perform(get("/api/v1/users/search")
                         .param("email", "  " + bobVerifiedEmail.toUpperCase() + "  ")
                         .header("Authorization", "Bearer " + alice.accessToken()))
@@ -125,7 +122,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(2)
-    void searchEmail_unknownUnverifiedAndDeleted_matchPhoneEmptySemantics() throws Exception {
+    public void searchEmail_unknownUnverifiedAndDeleted_matchPhoneEmptySemantics() throws Exception {
         mockMvc.perform(get("/api/v1/users/search")
                         .param("email", "nobody-" + UUID.randomUUID() + "@example.com")
                         .header("Authorization", "Bearer " + alice.accessToken()))
@@ -162,7 +159,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(3)
-    void addContact_byEmail_lifecycle() throws Exception {
+    public void addContact_byEmail_lifecycle() throws Exception {
         mockMvc.perform(post("/api/v1/contacts")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -214,7 +211,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(4)
-    void unknownEmail_addContact_usesEmailSpecificNotFoundMessage() throws Exception {
+    public void unknownEmail_addContact_usesEmailSpecificNotFoundMessage() throws Exception {
         String unknownEmail = "ghost-" + UUID.randomUUID() + "@example.com";
         MvcResult byEmail = mockMvc.perform(post("/api/v1/contacts")
                         .header("Authorization", "Bearer " + alice.accessToken())
@@ -243,7 +240,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(5)
-    void addContact_xorValidation_and_rateLimit() throws Exception {
+    public void addContact_xorValidation_and_rateLimit() throws Exception {
         mockMvc.perform(post("/api/v1/contacts")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)

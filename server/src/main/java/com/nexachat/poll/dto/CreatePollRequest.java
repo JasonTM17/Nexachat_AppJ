@@ -3,10 +3,8 @@ package com.nexachat.poll.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-
 import java.time.Instant;
 import java.util.List;
-
 /**
  * Body of {@code POST /conversations/{id}/polls}. Bean validation covers the
  * wire limits; {@code PollService} trims and re-checks the same bounds, rejects

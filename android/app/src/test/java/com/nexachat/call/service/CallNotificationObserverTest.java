@@ -9,18 +9,16 @@ import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import android.content.Context;
 import android.content.Intent;
 import androidx.lifecycle.LiveData;
-import com.nexachat.call.core.CallEndReason;
+import com.nexachat.call.model.CallEndReason;
 import com.nexachat.call.core.CallManager;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import org.junit.Test;
 import org.mockito.MockedStatic;
-
 /** Regression coverage for closed-app incoming call notification lifecycle. */
 public final class CallNotificationObserverTest {
 

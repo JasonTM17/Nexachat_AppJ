@@ -3,7 +3,6 @@ package com.nexachat.core.database;
 import android.content.Context;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
-
 /**
  * Test-only database builders for instrumented tests.
  *

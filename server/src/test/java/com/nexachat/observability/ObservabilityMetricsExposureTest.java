@@ -1,6 +1,6 @@
 package com.nexachat.observability;
 
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.service.JwtService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,12 +15,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import java.nio.file.Path;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 /**
  * With the exposure flag left at its default, metrics and prometheus are not
  * exposed even on the management port; health still is.
@@ -28,13 +25,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @ActiveProfiles("test")
-class ObservabilityMetricsExposureTest extends ObservabilityHealthTestBase {
+public class ObservabilityMetricsExposureTest extends ObservabilityHealthTestBase {
 
     private static final int MANAGEMENT_PORT = freePort();
     private static final Path STORAGE_ROOT = tempStorageRoot();
 
     @DynamicPropertySource
-    static void observabilityProperties(DynamicPropertyRegistry registry) {
+    public static void observabilityProperties(DynamicPropertyRegistry registry) {
         registry.add("management.server.port", () -> String.valueOf(MANAGEMENT_PORT));
         registry.add("management.server.address", () -> "127.0.0.1");
         registry.add("management.endpoints.web.exposure.include", () -> "health");
@@ -49,7 +46,7 @@ class ObservabilityMetricsExposureTest extends ObservabilityHealthTestBase {
     private JwtService jwtService;
 
     @Test
-    void metricsAndPrometheusAreHiddenWithATokenWhenTheFlagIsOff() {
+    public void metricsAndPrometheusAreHiddenWithATokenWhenTheFlagIsOff() {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(accessToken(jwtService, UUID.randomUUID()));
         HttpEntity<Void> entity = new HttpEntity<>(headers);
@@ -67,7 +64,7 @@ class ObservabilityMetricsExposureTest extends ObservabilityHealthTestBase {
     }
 
     @Test
-    void metricsStillRequireAuthenticationWhenTheFlagIsOff() {
+    public void metricsStillRequireAuthenticationWhenTheFlagIsOff() {
         ResponseEntity<String> metrics =
                 rest.getForEntity(url(managementPort, "/actuator/metrics"), String.class);
 

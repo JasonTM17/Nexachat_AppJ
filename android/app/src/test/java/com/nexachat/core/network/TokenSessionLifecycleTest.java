@@ -14,7 +14,6 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.network.dto.AuthResponse;
 import com.nexachat.core.network.dto.RefreshRequest;
 import com.nexachat.core.network.dto.UserDto;
@@ -34,7 +33,10 @@ import javax.inject.Provider;
 import org.junit.Test;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefreshOutcome;
+import com.nexachat.core.network.client.TokenRefresher;
 /** Session-epoch fencing for logout, stale flights, and stale cached success. */
 public final class TokenSessionLifecycleTest {
 
@@ -198,10 +200,10 @@ public final class TokenSessionLifecycleTest {
     }
 
     private static final class Fixture {
-        final TokenStore store;
-        final AtomicReference<Tokens> state;
+        public final TokenStore store;
+        public final AtomicReference<Tokens> state;
 
-        Fixture(TokenStore store, AtomicReference<Tokens> state) {
+        public Fixture(TokenStore store, AtomicReference<Tokens> state) {
             this.store = store;
             this.state = state;
         }

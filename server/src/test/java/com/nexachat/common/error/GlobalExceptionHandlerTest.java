@@ -1,14 +1,12 @@
 package com.nexachat.common.error;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.call.CallException;
+import com.nexachat.call.exception.CallException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
 class GlobalExceptionHandlerTest {
 
     @Test
@@ -45,7 +43,7 @@ class GlobalExceptionHandlerTest {
     void rangeNotSatisfiableKeeps416ContentRangeAndEnvelope() {
         ResponseEntity<com.nexachat.common.dto.ErrorResponse> response =
                 new GlobalExceptionHandler().handleRangeNotSatisfiable(
-                        new com.nexachat.attachment.RangeNotSatisfiableException(10, "Requested range not satisfiable"));
+                        new com.nexachat.attachment.exception.RangeNotSatisfiableException(10, "Requested range not satisfiable"));
 
         assertThat(response.getStatusCode().value()).isEqualTo(416);
         assertThat(response.getHeaders().getFirst("Content-Range")).isEqualTo("bytes */10");

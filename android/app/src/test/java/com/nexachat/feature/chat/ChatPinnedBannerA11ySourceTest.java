@@ -1,11 +1,9 @@
 package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 public final class ChatPinnedBannerA11ySourceTest {
 
     @Test
@@ -20,9 +18,9 @@ public final class ChatPinnedBannerA11ySourceTest {
 
     private static String readChatInteractionsSource() throws Exception {
         return new String(Files.readAllBytes(locate(
-                "src/main/java/com/nexachat/feature/chat/ChatInteractionsViews.java",
-                "android/app/src/main/java/com/nexachat/feature/chat/ChatInteractionsViews.java",
-                "app/src/main/java/com/nexachat/feature/chat/ChatInteractionsViews.java")));
+                "src/main/java/com/nexachat/feature/chat/model/ChatInteractionsViews.java",
+                "android/app/src/main/java/com/nexachat/feature/chat/model/ChatInteractionsViews.java",
+                "app/src/main/java/com/nexachat/feature/chat/model/ChatInteractionsViews.java")));
     }
 
     private static Path locate(String... candidates) {

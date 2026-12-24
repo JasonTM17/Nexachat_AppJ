@@ -4,7 +4,6 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
-
 /**
  * Runtime exception carrying an {@link ApiErrorCode} plus an optional detail
  * map for structured error responses.

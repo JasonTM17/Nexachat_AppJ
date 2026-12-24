@@ -1,7 +1,7 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.bot.BotRegistryRepository;
+import com.nexachat.bot.repository.BotRegistryRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;

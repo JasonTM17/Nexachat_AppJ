@@ -118,18 +118,18 @@
         </activity>
 
         <activity
-            android:name=".notification.NotificationOpenActivity"
+            android:name=".notification.ui.NotificationOpenActivity"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <activity
-            android:name=".core.ui.NexaHostActivity"
+            android:name=".core.ui.activity.NexaHostActivity"
             android:exported="false"
             android:theme="@style/Theme.NexaChat.Views" />
 
         <activity
-            android:name=".notification.ChatBubbleActivity"
+            android:name=".notification.ui.ChatBubbleActivity"
             android:allowEmbedded="true"
             android:documentLaunchMode="always"
             android:exported="false"
@@ -138,17 +138,17 @@
             android:windowSoftInputMode="adjustResize" />
 
         <receiver
-            android:name=".notification.QuickReplyReceiver"
+            android:name=".notification.receiver.QuickReplyReceiver"
             android:exported="false" />
 
         <activity
-            android:name=".feature.groupcall.GroupCallActivity"
+            android:name=".feature.groupcall.ui.GroupCallActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|fontScale|locale|density"
             android:theme="@style/Theme.NexaChat.Views" />
         <service
-            android:name=".feature.groupcall.GroupCallForegroundService"
+            android:name=".feature.groupcall.service.GroupCallForegroundService"
             android:exported="false"
             android:foregroundServiceType="microphone|camera"
             tools:ignore="ForegroundServicePermission" />
@@ -170,12 +170,12 @@
             tools:ignore="ForegroundServicePermission" />
 
         <service
-            android:name=".feature.chat.live.LiveLocationShareService"
+            android:name=".feature.chat.live.service.LiveLocationShareService"
             android:exported="false"
             android:foregroundServiceType="location" />
 
         <service
-            android:name=".notification.NexaFirebaseMessagingService"
+            android:name=".notification.service.NexaFirebaseMessagingService"
             android:exported="false">
             <intent-filter>
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />

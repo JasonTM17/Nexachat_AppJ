@@ -2,13 +2,13 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.nexachat.common.FakeOpenAiServer;
-import com.nexachat.conversation.Conversation;
-import com.nexachat.conversation.ConversationRepository;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.conversation.entity.Conversation;
+import com.nexachat.conversation.repository.ConversationRepository;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryLanguage;
 import com.nexachat.testutil.FeatureItSupport;
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,7 +21,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -32,21 +31,24 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.rag.model.RagCitation;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.RagQuestionCache;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagMessageIndex;
 /** Real source transactions race a paused, synthetic provider response, including uncited context. */
-class RagContextRaceIT extends FeatureItSupport {
+public class RagContextRaceIT extends FeatureItSupport {
     private static final FakeOpenAiServer LLM = startServer();
     private static final String QUESTION = "Please summarize the budget approval and the secret project value "
             + "from the team discussion, including the release plan, review status, rollout timing "
             + "and every other relevant milestone we discussed together.";
 
     @DynamicPropertySource
-    static void providerProperties(DynamicPropertyRegistry registry) {
+    public static void providerProperties(DynamicPropertyRegistry registry) {
         registry.add("nexachat.summary.llm.enabled", () -> true);
         registry.add("nexachat.summary.llm.api-key", () -> "test-only-key");
         registry.add("nexachat.summary.llm.base-url", LLM::baseUrl);
@@ -69,10 +71,10 @@ class RagContextRaceIT extends FeatureItSupport {
     private UUID safeId;
     private UUID secretId;
 
-    enum Mutation { EDIT, RECALL, OPT_OUT, EXPIRY }
+    public enum Mutation { EDIT, RECALL, OPT_OUT, EXPIRY }
 
     @BeforeEach
-    void fixture() {
+    public void fixture() {
         calls.set(0);
         entered = new CountDownLatch(1);
         release = new CountDownLatch(1);
@@ -111,7 +113,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @AfterEach
-    void cleanup() {
+    public void cleanup() {
         release.countDown();
         executor.shutdownNow();
         if (conversationId != null) jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
@@ -120,11 +122,11 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @AfterAll
-    static void closeProvider() { LLM.close(); }
+    public static void closeProvider() { LLM.close(); }
 
     @ParameterizedTest
     @EnumSource(Mutation.class)
-    void anOldUncitedContextCannotRefillOrReplayAfterMutation(Mutation mutation) throws Exception {
+    public void anOldUncitedContextCannotRefillOrReplayAfterMutation(Mutation mutation) throws Exception {
         if (mutation == Mutation.EXPIRY) {
             jdbcTemplate.update("UPDATE messages SET expires_at = clock_timestamp() + interval '2 seconds' WHERE id = ?",
                     secretId);
@@ -164,7 +166,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
-    void viewerRelativeAnswersCannotReplayToAnotherConsentingMember() {
+    public void viewerRelativeAnswersCannotReplayToAnotherConsentingMember() {
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", peer.getId());
         assertThat(save(cache.contextSnapshot(conversationId))).isTrue();
 
@@ -176,7 +178,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
-    void replayIgnoresRowsFromThePreviousAnswerPolicy() {
+    public void replayIgnoresRowsFromThePreviousAnswerPolicy() {
         RagQuestionCache.ContextSnapshot snapshot = cache.contextSnapshot(conversationId);
         assertThat(save(snapshot)).isTrue();
         // Recreate the previous policy's storage key with the exact same hash and source revision.
@@ -194,7 +196,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
-    void sourceRevisionRollsBackAndNoOpUpdatesKeepValidCache() {
+    public void sourceRevisionRollsBackAndNoOpUpdatesKeepValidCache() {
         RagQuestionCache.ContextSnapshot before = cache.contextSnapshot(conversationId);
         assertThat(save(before)).isTrue();
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
@@ -214,7 +216,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
-    void cachedAnswerExpiresNoLaterThanUncitedSource() {
+    public void cachedAnswerExpiresNoLaterThanUncitedSource() {
         jdbcTemplate.update("UPDATE messages SET expires_at = clock_timestamp() + interval '5 minutes' WHERE id = ?",
                 secretId);
         RagQuestionCache.ContextSnapshot snapshot = cache.contextSnapshot(conversationId);
@@ -225,7 +227,7 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
-    void cacheFillObservesAConcurrentSourceCommitBeforeItCanStore() throws Exception {
+    public void cacheFillObservesAConcurrentSourceCommitBeforeItCanStore() throws Exception {
         RagQuestionCache.ContextSnapshot before = cache.contextSnapshot(conversationId);
         CountDownLatch sourceChanged = new CountDownLatch(1);
         CountDownLatch commitSource = new CountDownLatch(1);

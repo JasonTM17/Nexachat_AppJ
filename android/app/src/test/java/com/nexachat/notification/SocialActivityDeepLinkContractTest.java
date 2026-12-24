@@ -13,7 +13,7 @@ public final class SocialActivityDeepLinkContractTest {
 
     @Test
     public void fcmForwardsTargetIdsAndSessionEpochToNotification() throws Exception {
-        String source = read("src/main/java/com/nexachat/notification/FcmMessageProcessor.java");
+        String source = read("src/main/java/com/nexachat/notification/service/FcmMessageProcessor.java");
         assertTrue(source.contains("String targetId = data.get(\"targetId\");"));
         assertTrue(source.contains("String actorId = data.get(\"actorId\");"));
         assertTrue(source.contains(
@@ -24,7 +24,7 @@ public final class SocialActivityDeepLinkContractTest {
     @Test
     public void pendingIntentCarriesTargetExtrasAndStaysImmutable() throws Exception {
         String source = read(
-                "src/main/java/com/nexachat/notification/SocialActivityNotifications.java");
+                "src/main/java/com/nexachat/notification/service/SocialActivityNotifications.java");
         assertTrue(source.contains("NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER"));
         assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_NOTIFICATION_ID"));
         assertTrue(source.contains("NexaHostActivity.EXTRA_ACTIVITY_KIND"));
@@ -40,7 +40,7 @@ public final class SocialActivityDeepLinkContractTest {
 
     @Test
     public void notificationTrampolineMintsActivityHandoffNonce() throws Exception {
-        String open = read("src/main/java/com/nexachat/notification/NotificationOpenActivity.java");
+        String open = read("src/main/java/com/nexachat/notification/ui/NotificationOpenActivity.java");
         assertTrue(open.contains("NexaHostActivity.EXTRA_OPEN_ACTIVITY_CENTER"));
         assertTrue(open.contains("InternalLaunchHandoff.prepareActivity(target)"));
         assertTrue(open.contains("InternalLaunchHandoff.EXTRA_NONCE"));
@@ -48,7 +48,7 @@ public final class SocialActivityDeepLinkContractTest {
 
     @Test
     public void hostChecksSessionAndRoutesToActivityCenterWithTargetArgs() throws Exception {
-        String host = read("src/main/java/com/nexachat/core/ui/NexaHostActivity.java");
+        String host = read("src/main/java/com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue(host.contains("EXTRA_OPEN_ACTIVITY_CENTER"));
         assertTrue("activity center extras must require the one-shot in-app handoff nonce",
                 host.contains("InternalLaunchHandoff.takeActivity(nonce)"));
@@ -76,7 +76,7 @@ public final class SocialActivityDeepLinkContractTest {
     @Test
     public void activityCenterOpensMatchingRowOnceWithExistingAdmissionRoute() throws Exception {
         String fragment = read(
-                "src/main/java/com/nexachat/feature/activity/ActivityFragment.java");
+                "src/main/java/com/nexachat/feature/activity/ui/ActivityFragment.java");
         assertTrue(fragment.contains("ActivityNotificationTarget.match(pendingTarget, rows)"));
         assertTrue(fragment.contains("openTarget(match);"));
         assertTrue("a target beyond the first page starts bounded auto-paging",

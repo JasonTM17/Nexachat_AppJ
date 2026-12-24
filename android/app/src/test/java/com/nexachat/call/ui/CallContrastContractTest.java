@@ -8,7 +8,6 @@ import java.nio.file.*;
 import java.util.*;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 /** Contrast against the actual fixed dark call surface in both app themes. */
 public final class CallContrastContractTest {
     @Test public void materialCallControlStatesUseExplicitContrastingTints() throws Exception {

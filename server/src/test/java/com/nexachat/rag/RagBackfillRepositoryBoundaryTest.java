@@ -1,15 +1,13 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.llm.CircuitBreaker;
-import com.nexachat.summary.llm.Redactor;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.Redactor;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -21,7 +19,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.model.RagBackfillState;
+import com.nexachat.rag.service.RagEmbeddingService;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
+import com.nexachat.rag.support.RagEmbeddingProviders;
+import com.nexachat.rag.support.RagMessageIndex;
+import com.nexachat.rag.support.RagStats;
+import com.nexachat.rag.support.VectorCache;
 /** Repository-boundary regression: a completed checkpoint never triggers a full sweep. */
 class RagBackfillRepositoryBoundaryTest {
 

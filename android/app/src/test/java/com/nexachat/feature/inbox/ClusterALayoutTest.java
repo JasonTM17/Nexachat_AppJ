@@ -2,12 +2,10 @@ package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
-
 /** Resource contracts for the cluster A actions and scalable unread count. */
 public final class ClusterALayoutTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";

@@ -2,22 +2,20 @@ package com.nexachat.admin;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.test.util.ReflectionTestUtils;
-
 import java.sql.ResultSet;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -29,7 +27,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminUserService;
+import com.nexachat.admin.support.AdminUserNoticeText;
 /** Structured warning issuance and staff notice reads. */
 class AdminUserNoticeServiceTest {
 
@@ -37,9 +37,9 @@ class AdminUserNoticeServiceTest {
     private final UserRepository users = mock(UserRepository.class);
     private final AdminAuditService audit = mock(AdminAuditService.class);
     private final AdminUserService service = new AdminUserService(
-            jdbc, users, mock(com.nexachat.auth.TokenService.class),
-            mock(com.nexachat.auth.AccessTokenRevocationService.class),
-            mock(com.nexachat.ws.StompRevocationFence.class), audit,
+            jdbc, users, mock(com.nexachat.auth.service.TokenService.class),
+            mock(com.nexachat.auth.service.AccessTokenRevocationService.class),
+            mock(com.nexachat.ws.support.StompRevocationFence.class), audit,
             mock(ApplicationEventPublisher.class));
 
     private final UUID actorId = UUID.randomUUID();

@@ -1,5 +1,8 @@
 package com.nexachat.data;
 
+
+import com.nexachat.data.support.Contact;
+import com.nexachat.data.support.ContactDirectory;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;

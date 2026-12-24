@@ -1,7 +1,6 @@
 package com.nexachat.core.common;
 
 import androidx.annotation.Nullable;
-
 /**
  * A selectable per-app language. {@link #getTag()} is the BCP-47 value sent to
  * the platform; an empty tag means follow the system.

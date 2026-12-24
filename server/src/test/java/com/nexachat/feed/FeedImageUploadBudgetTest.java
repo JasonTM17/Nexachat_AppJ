@@ -1,9 +1,9 @@
 package com.nexachat.feed;
 
-import com.nexachat.attachment.LocalStorageService;
-import com.nexachat.attachment.MultipartTempDirectory;
-import com.nexachat.attachment.StorageService;
-import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.service.LocalStorageService;
+import com.nexachat.attachment.support.MultipartTempDirectory;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.UploadAdmission;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.testutil.FeedImageFixtures;
@@ -16,7 +16,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
 import org.springframework.transaction.support.DefaultTransactionStatus;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
@@ -27,25 +26,27 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
-class FeedImageUploadBudgetTest {
+import com.nexachat.feed.service.FeedImageService;
+import com.nexachat.feed.service.FeedService;
+import com.nexachat.feed.support.FeedRateLimits;
+import com.nexachat.feed.support.FeedStore;
+public class FeedImageUploadBudgetTest {
     private static final Instant NOW = Instant.parse("2026-12-06T08:00:00Z");
     private static final int MAX_BYTES = (int) StorageService.MAX_FILE_SIZE_BYTES;
     private static final byte[] PNG = FeedImageFixtures.png();
 
-    @TempDir Path tempDir;
+    @TempDir public Path tempDir;
     private final UUID owner = UUID.randomUUID();
     private final FeedStore store = mock(FeedStore.class);
     private final FeedRateLimits rateLimits = mock(FeedRateLimits.class);
     private final UploadAdmission admission = new UploadAdmission(1, 0);
 
     @Test
-    void multipartRejectsLocationMetadataBeforeStoringOrCharging() throws Exception {
+    public void multipartRejectsLocationMetadataBeforeStoringOrCharging() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var service = service(storage);
         byte[] tagged = FeedImageFixtures.addChunk(FeedImageFixtures.png(), "eXIf",
@@ -61,7 +62,7 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
-    void largeStillImageUsesBoundedStreamAndPreservesBytes() throws Exception {
+    public void largeStillImageUsesBoundedStreamAndPreservesBytes() throws Exception {
         var file = new GeneratedPart(MAX_BYTES, MAX_BYTES, true, -1);
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var service = service(storage);
@@ -93,7 +94,7 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
-    void understatedSizeCannotBypassActualLimitOrConsumeQuota() throws Exception {
+    public void understatedSizeCannotBypassActualLimitOrConsumeQuota() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var file = new GeneratedPart(MAX_BYTES + 1, 1, true, -1);
         var failure = catchThrowableOfType(ApiException.class,
@@ -109,7 +110,7 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
-    void disguisedNonImageAndReadFailureReleasePermitAndSpool() throws Exception {
+    public void disguisedNonImageAndReadFailureReleasePermitAndSpool() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var service = service(storage);
         var wrong = new GeneratedPart(1024, 1024, false, -1);
@@ -129,7 +130,7 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
-    void localSpoolIoFailureReturnsInternalErrorAndReleasesAdmission() throws Exception {
+    public void localSpoolIoFailureReturnsInternalErrorAndReleasesAdmission() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         @SuppressWarnings("unchecked")
         ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
@@ -152,7 +153,7 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
-    void quotaDenialAndBindFailureCleanTheSpoolAndStoredObject() throws Exception {
+    public void quotaDenialAndBindFailureCleanTheSpoolAndStoredObject() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var service = service(storage);
         var denied = new GeneratedPart(1024, 1024, true, -1);
@@ -232,13 +233,13 @@ class FeedImageUploadBudgetTest {
         private final long reported;
         private final boolean image;
         private final int failAt;
-        int getBytesCalls;
-        long materializedBytes;
-        long streamBytes;
-        int maxRequested;
-        int streamsClosed;
+        public int getBytesCalls;
+        public long materializedBytes;
+        public long streamBytes;
+        public int maxRequested;
+        public int streamsClosed;
 
-        GeneratedPart(int actual, long reported, boolean image, int failAt) {
+        public GeneratedPart(int actual, long reported, boolean image, int failAt) {
             this.actual = actual;
             this.reported = reported;
             this.image = image;

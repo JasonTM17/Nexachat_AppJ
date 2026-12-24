@@ -1,18 +1,16 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** The feed must re-evaluate visible video autoplay on entry, return, and list commit. */
 public final class FeedAutoplayLifecycleContractTest {
 
     @Test
     public void feedReevaluatesAutoplayOnResumeShowAndListCommit() throws Exception {
-        String source = read("com/nexachat/feature/feed/PublicFeedFragment.java");
+        String source = read("com/nexachat/feature/feed/ui/PublicFeedFragment.java");
         assertTrue("onResume must re-evaluate autoplay",
                 containsInMethod(source, "public void onResume()", "autoplayMostVisibleVideo"));
         assertTrue("returning from hidden must re-evaluate autoplay",

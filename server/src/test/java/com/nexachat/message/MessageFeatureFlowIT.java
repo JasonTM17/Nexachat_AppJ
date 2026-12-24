@@ -1,15 +1,14 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.notification.MockFcmGateway;
-import com.nexachat.rag.RagMessageIndex;
+import com.nexachat.notification.service.MockFcmGateway;
+import com.nexachat.rag.support.RagMessageIndex;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.summary.SummaryRequest;
-import com.nexachat.summary.SummaryScope;
-import com.nexachat.summary.SummaryWindowRepository;
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.model.SummaryScope;
+import com.nexachat.summary.repository.SummaryWindowRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -24,7 +23,6 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.text.Normalizer;
@@ -38,22 +36,21 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageFeatureFlowIT {
+public class MessageFeatureFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -80,7 +77,7 @@ class MessageFeatureFlowIT {
     private TestUser carol;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "ITM" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
@@ -89,13 +86,13 @@ class MessageFeatureFlowIT {
     }
 
     @BeforeEach
-    void clearPreviousTestConversations() {
+    public void clearPreviousTestConversations() {
         jdbcTemplate.update("DELETE FROM conversations WHERE created_by = ?", alice.id());
         mockFcmGateway.clear();
     }
 
     @Test
-    void editDeleteFlowEnforcesAuthorAndMemberAndPreservesTombstoneHistory() throws Exception {
+    public void editDeleteFlowEnforcesAuthorAndMemberAndPreservesTombstoneHistory() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID otherConversationId = openDirect(alice, carol);
         UUID messageId = send(conversationId, alice, "original text");
@@ -184,7 +181,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void authorRecallExpiresAfterTheConfiguredWindowWithStableErrorShape() throws Exception {
+    public void authorRecallExpiresAfterTheConfiguredWindowWithStableErrorShape() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID messageId = send(conversationId, alice, "too old to recall");
         jdbcTemplate.update("UPDATE messages SET created_at = created_at - INTERVAL '25 hours' WHERE id = ?",
@@ -212,7 +209,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void recalledMessageIsAbsentFromDeltaArchiveAndAiInputs() throws Exception {
+    public void recalledMessageIsAbsentFromDeltaArchiveAndAiInputs() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         String marker = "recall-ai-" + UUID.randomUUID().toString().replace("-", "");
         UUID messageId = send(conversationId, alice, marker + " https://recall.example/tombstone");
@@ -265,7 +262,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void searchUsesLiteralAccentInsensitiveSubstringAndStableCursorPages() throws Exception {
+    public void searchUsesLiteralAccentInsensitiveSubstringAndStableCursorPages() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         send(conversationId, alice, "Cà phê hôm nay");
         send(conversationId, bob, "CA PHE after work");
@@ -314,7 +311,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void editHonorsUnicodeAndLengthBoundariesRejectsNulAndKeepsEditedAtMonotonic() throws Exception {
+    public void editHonorsUnicodeAndLengthBoundariesRejectsNulAndKeepsEditedAtMonotonic() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID messageId = send(conversationId, alice, "seed");
 
@@ -352,7 +349,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void searchHandlesNfcNfdCaseUnicodeSpacesAndLikeMetacharacters() throws Exception {
+    public void searchHandlesNfcNfdCaseUnicodeSpacesAndLikeMetacharacters() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         String nfdCafe = Normalizer.normalize("café", Normalizer.Form.NFD);
         send(conversationId, alice, "Đường ưỡn " + nfdCafe + " A_B 100% x\\y");
@@ -372,7 +369,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void deletedMessageRejectsNewReactionsAndPinsButCanStillBeRepliedTo() throws Exception {
+    public void deletedMessageRejectsNewReactionsAndPinsButCanStillBeRepliedTo() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID messageId = send(conversationId, alice, "deleted source");
         mockMvc.perform(post("/api/v1/messages/{id}/reactions", messageId)
@@ -413,7 +410,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void groupAdminCanModerateOldMessagesAndRemovedMembersLoseMessageAccess() throws Exception {
+    public void groupAdminCanModerateOldMessagesAndRemovedMembersLoseMessageAccess() throws Exception {
         JsonNode group = objectMapper.readTree(mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", bearer(alice))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -463,7 +460,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void historyAndSearchCursorsStayExclusiveAcrossSoftDeleteAndConcurrentInsert() throws Exception {
+    public void historyAndSearchCursorsStayExclusiveAcrossSoftDeleteAndConcurrentInsert() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID oldest = send(conversationId, alice, "cursor match oldest");
         UUID second = send(conversationId, bob, "cursor match second");
@@ -523,7 +520,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void historyAndSearchPageLimitsHaveExactHasMoreAtTheirBoundaries() throws Exception {
+    public void historyAndSearchPageLimitsHaveExactHasMoreAtTheirBoundaries() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         for (int i = 0; i < 101; i++) {
             seedMessage(conversationId, alice, "bulk-match-" + i);
@@ -583,7 +580,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void concurrentEditAndDeleteHasNoServerErrorAndDeletionWins() throws Exception {
+    public void concurrentEditAndDeleteHasNoServerErrorAndDeletionWins() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID messageId = send(conversationId, alice, "concurrent original");
         ExecutorService executor = Executors.newFixedThreadPool(2);
@@ -629,7 +626,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void identicalRetryStoresOneMessageAndDispatchesOnePush() throws Exception {
+    public void identicalRetryStoresOneMessageAndDispatchesOnePush() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID clientMessageId = UUID.randomUUID();
         Map<String, Object> request = textRequest(clientMessageId, "retry-once");
@@ -653,7 +650,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void concurrentIdenticalRetryStoresOneMessageAndDispatchesOnePush() throws Exception {
+    public void concurrentIdenticalRetryStoresOneMessageAndDispatchesOnePush() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         UUID clientMessageId = UUID.randomUUID();
         Map<String, Object> request = textRequest(clientMessageId, "retry-race");
@@ -697,7 +694,7 @@ class MessageFeatureFlowIT {
     }
 
     @Test
-    void newClientMessageIdDispatchesNormally() throws Exception {
+    public void newClientMessageIdDispatchesNormally() throws Exception {
         UUID conversationId = openDirect(alice, bob);
 
         postMessage(conversationId, alice, textRequest(UUID.randomUUID(), "first"))

@@ -19,10 +19,10 @@ import androidx.navigation.NavDeepLinkBuilder;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
-import com.nexachat.call.core.CallEndReason;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallEndReason;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSession;
-import com.nexachat.call.core.CallState;
+import com.nexachat.call.model.CallState;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallActivity;
 import com.nexachat.call.ui.CallNotificationActionRouter;
@@ -30,7 +30,6 @@ import com.nexachat.call.ui.CallNotificationPrivacyPolicy;
 import com.nexachat.call.ui.IncomingCallIntentCodec;
 import com.nexachat.call.ui.IncomingCallActivity;
 import com.nexachat.core.common.AppLocaleManager;
-
 /** Builds incoming and ongoing call notifications on the user-visible calls channel. */
 public final class CallNotifications {
     public static final String CHANNEL_ID = "calls";

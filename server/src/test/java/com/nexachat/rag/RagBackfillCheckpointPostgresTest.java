@@ -7,15 +7,16 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.rag.model.RagBackfillState;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.repository.JdbcRagMessageIndex;
+import com.nexachat.rag.support.LocalLexicalEmbedding;
 /**
  * Real-PostgreSQL evidence for the V86 backfill checkpoint table, state
  * round-trip, and bounded created/edited queries on the real schema.

@@ -12,7 +12,6 @@ import com.bumptech.glide.load.engine.cache.LruResourceCache;
 import com.bumptech.glide.module.AppGlideModule;
 import dagger.hilt.android.EntryPointAccessors;
 import java.io.InputStream;
-
 /**
  * Configures the bounded internal Glide cache, heap-class memory budget, and authenticated
  * remote URL loader. Disk caching and manifest parsing behavior stay unchanged.

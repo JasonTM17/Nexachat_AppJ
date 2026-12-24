@@ -1,16 +1,15 @@
 package com.nexachat.auth;
 
 import com.nexachat.common.error.ApiErrorCode;
-import com.nexachat.user.User;
-import com.nexachat.user.UserAuthValidity;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.model.UserAuthValidity;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
@@ -21,20 +20,22 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class JwtAuthFilterCacheRaceTest {
+import com.nexachat.auth.config.JwtAuthFilter;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.support.AccessTokenValidityCache;
+public class JwtAuthFilterCacheRaceTest {
 
     private static final JwtProperties JWT_PROPERTIES =
             new JwtProperties("test-secret-at-least-32-bytes-long", 900, 14);
 
     @Test
-    void staleCacheMissFinishingAfterRevocationCannotKeepOldCutoff() throws Exception {
+    public void staleCacheMissFinishingAfterRevocationCannotKeepOldCutoff() throws Exception {
         UUID userId = UUID.randomUUID();
         Instant issuedAt = Instant.now().minusSeconds(120);
         JwtService jwtService = mock(JwtService.class);

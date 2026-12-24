@@ -1,7 +1,6 @@
 package com.nexachat.invite;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,7 +17,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -30,7 +28,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -38,15 +35,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class GroupInviteFlowIT {
+public class GroupInviteFlowIT {
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -68,9 +64,9 @@ class GroupInviteFlowIT {
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
-    private com.nexachat.user.UserRepository userRepository;
+    private com.nexachat.user.repository.UserRepository userRepository;
     @Autowired
-    private com.nexachat.auth.JwtService jwtService;
+    private com.nexachat.auth.service.JwtService jwtService;
 
     private record TestUser(UUID id, String phone, String displayName, String accessToken) {
     }
@@ -82,7 +78,7 @@ class GroupInviteFlowIT {
     private TestUser eve;
 
     @BeforeAll
-    void setupFixtures() throws Exception {
+    public void setupFixtures() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, GroupInviteFlowIT.class);
 
         String tag = "INV" + System.nanoTime();
@@ -99,7 +95,7 @@ class GroupInviteFlowIT {
 
     private TestUser createTestUser(String displayName) {
         String phone = randomPhone();
-        com.nexachat.user.User user = com.nexachat.user.User.create(phone, "hash", displayName);
+        com.nexachat.user.entity.User user = com.nexachat.user.entity.User.create(phone, "hash", displayName);
         user = userRepository.saveAndFlush(user);
         String token = jwtService.generateAccessToken(user);
         return new TestUser(user.getId(), phone, displayName, token);
@@ -171,7 +167,7 @@ class GroupInviteFlowIT {
     // =========================================================================
 
     @Test
-    void endToEndInviteLinkAndApprovalFlow() throws Exception {
+    public void endToEndInviteLinkAndApprovalFlow() throws Exception {
         // 1. Direct conversations return NOT_A_GROUP
         UUID directId = createDirect(alice, bob.id());
         postJson("/api/v1/conversations/" + directId + "/invite-link", alice.accessToken(), null)
@@ -331,7 +327,7 @@ class GroupInviteFlowIT {
     // =========================================================================
 
     @Test
-    void concurrentJoinsAtMemberCap_handledSafely() throws Exception {
+    public void concurrentJoinsAtMemberCap_handledSafely() throws Exception {
         // Create an existing two-person group via valid creation + departure; cap is 5.
         TestUser admin = createTestUser("AdminCap " + System.nanoTime());
         TestUser initial = createTestUser("Initial " + System.nanoTime());
@@ -397,7 +393,7 @@ class GroupInviteFlowIT {
     }
 
     @Test
-    void approvalCannotExceedInviteMaxUses() throws Exception {
+    public void approvalCannotExceedInviteMaxUses() throws Exception {
         UUID groupId = createGroup(alice, "Approval max uses", List.of(bob.id()));
         MvcResult linkResult = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", true, "maxUses", 1))
@@ -438,7 +434,7 @@ class GroupInviteFlowIT {
     }
 
     @Test
-    void adminJoinRequestListHonorsLimitAndOrdering() throws Exception {
+    public void adminJoinRequestListHonorsLimitAndOrdering() throws Exception {
         UUID groupId = createGroup(alice, "Join request cap", List.of(bob.id()));
         MvcResult linkResult = postJson("/api/v1/conversations/" + groupId + "/invite-link",
                 alice.accessToken(), Map.of("requiresApproval", true))

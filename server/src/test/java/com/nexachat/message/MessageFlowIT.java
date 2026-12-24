@@ -1,7 +1,6 @@
 package com.nexachat.message;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.MessageResponse;
@@ -33,7 +32,6 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -51,7 +49,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -61,7 +58,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.message.service.MessageService;
 /**
  * End-to-end coverage of the P5 direct-chat slice against a real PostgreSQL —
  * same env-JDBC pattern as {@code ContactConversationIT} — plus a REAL STOMP
@@ -82,14 +79,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class MessageFlowIT {
+public class MessageFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
     private static final long NEGATIVE_POLL_MS = 900;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -128,7 +125,7 @@ class MessageFlowIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, MessageFlowIT.class);
         String tag = "ITM" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -137,7 +134,7 @@ class MessageFlowIT {
     }
 
     @AfterAll
-    void closeStompClients() {
+    public void closeStompClients() {
         stompClients.forEach(WebSocketStompClient::stop);
         stompTaskScheduler.shutdownNow();
     }
@@ -219,7 +216,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void inboxPaginationUsesStableKeysetAndKeepsUnpagedResponse() throws Exception {
+    public void inboxPaginationUsesStableKeysetAndKeepsUnpagedResponse() throws Exception {
         TestUser paginationOwner = registerUser("Pagination Owner");
         UUID olderConversationId = openDirectConversation(paginationOwner, carol);
         UUID newerConversationId = openDirectConversation(paginationOwner, bob);
@@ -259,7 +256,7 @@ class MessageFlowIT {
     // ============================================================ REST flow
 
     @Test
-    void concurrentSendersReceiveUniqueMonotonicSequences() throws Exception {
+    public void concurrentSendersReceiveUniqueMonotonicSequences() throws Exception {
         UUID conversationId = openDirectConversation();
         int sendCount = 20;
         List<UUID> clientMessageIds = new ArrayList<>();
@@ -318,7 +315,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void fiftyThreadEditDeleteSendStormHasUniqueSequencesAndOneDeleteEvent() throws Exception {
+    public void fiftyThreadEditDeleteSendStormHasUniqueSequencesAndOneDeleteEvent() throws Exception {
         UUID conversationId = openDirectConversation();
         Integer messagesBeforeStorm = jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, conversationId);
@@ -451,7 +448,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void concurrentDuplicateClientMessageIdReturnsOneRowAndRebroadcastsBothCalls() throws Exception {
+    public void concurrentDuplicateClientMessageIdReturnsOneRowAndRebroadcastsBothCalls() throws Exception {
         UUID conversationId = openDirectConversation();
         UUID clientMessageId = UUID.randomUUID();
         StompSession bobSession = connect(bob);
@@ -531,7 +528,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void restSendHistoryInboxAndReadWatermark() throws Exception {
+    public void restSendHistoryInboxAndReadWatermark() throws Exception {
         // Dedicated alice↔carol conversation: exact-count assertions below must
         // not see messages the WS tests send into the shared alice↔bob room.
         UUID conversationId = openDirectConversation(alice, carol);
@@ -661,7 +658,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void nonMemberCannotReadWriteOrWatermark() throws Exception {
+    public void nonMemberCannotReadWriteOrWatermark() throws Exception {
         UUID conversationId = openDirectConversation();
         seedMessage(conversationId, alice, UUID.randomUUID(), "private");
 
@@ -755,7 +752,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void wsConnectSubscribeSendBroadcastTypingAndRead() throws Exception {
+    public void wsConnectSubscribeSendBroadcastTypingAndRead() throws Exception {
         UUID conversationId = openDirectConversation();
 
         StompSession aliceSession = connect(alice);
@@ -825,7 +822,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void wsRestSendAlsoBroadcastsToTopic() throws Exception {
+    public void wsRestSendAlsoBroadcastsToTopic() throws Exception {
         UUID conversationId = openDirectConversation();
         StompSession bobSession = connect(bob);
         BlockingQueue<String> bobTopic = subscribeToQueue(
@@ -842,7 +839,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void wsRestEditBroadcastsCommittedPayloadAndNoOpDoesNotBroadcast() throws Exception {
+    public void wsRestEditBroadcastsCommittedPayloadAndNoOpDoesNotBroadcast() throws Exception {
         UUID conversationId = openDirectConversation();
         UUID messageId = sendRest(conversationId, bob, "before edit");
         sendRest(conversationId, alice, "newer message");
@@ -881,7 +878,7 @@ class MessageFlowIT {
     }
 
     @Test
-    void wsRejectsBadConnectAndDropsNonMemberTraffic() throws Exception {
+    public void wsRejectsBadConnectAndDropsNonMemberTraffic() throws Exception {
         UUID conversationId = openDirectConversation();
 
         // --- bad token: CONNECT is dropped; no CONNECTED ever arrives ---

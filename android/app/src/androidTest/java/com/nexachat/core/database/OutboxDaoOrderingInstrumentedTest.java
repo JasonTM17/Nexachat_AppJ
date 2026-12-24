@@ -3,7 +3,6 @@ package com.nexachat.core.database;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.content.Context;
 import androidx.room.Room;
 import androidx.test.core.app.ApplicationProvider;
@@ -12,7 +11,9 @@ import java.util.List;
 import java.util.stream.Collectors;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.database.dao.OutboxDao;
+import com.nexachat.core.database.entity.OutboxEntity;
+import com.nexachat.core.database.support.OutboxState;
 /** Exercises pendingList ordering against Room's real SQLite query. */
 @RunWith(AndroidJUnit4.class)
 public final class OutboxDaoOrderingInstrumentedTest {

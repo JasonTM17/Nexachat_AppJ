@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 /**
  * Pure UI presentation rules for http(s) links inside message text.
  * Rejects javascript:, file:, content:, intent:, data:, and other schemes.

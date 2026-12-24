@@ -1,23 +1,21 @@
 package com.nexachat.recovery;
 
-import com.nexachat.auth.AuthService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.mail.MailSender;
-import com.nexachat.mail.OtpEmail;
-import com.nexachat.user.AccountDeletionService;
-import com.nexachat.user.EmailRecoveryService;
-import com.nexachat.user.PhoneService;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompRevocationFence;
+import com.nexachat.mail.service.MailSender;
+import com.nexachat.mail.model.OtpEmail;
+import com.nexachat.user.service.AccountDeletionService;
+import com.nexachat.user.service.EmailRecoveryService;
+import com.nexachat.user.service.PhoneService;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.support.StompRevocationFence;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.task.TaskExecutor;
-
 import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
@@ -25,11 +23,15 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
-class AccountRecoverySchedulingTest {
+import com.nexachat.recovery.model.OtpMail;
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.recovery.service.AccountRecoveryService;
+import com.nexachat.recovery.service.EmailOtpService;
+import com.nexachat.recovery.support.OtpMailDispatcher;
+public class AccountRecoverySchedulingTest {
 
     @Test
-    void publicRequestDefersAccountLookupAndDummyWorkToTheQueuedTask() {
+    public void publicRequestDefersAccountLookupAndDummyWorkToTheQueuedTask() {
         String phone = "+84912345678";
         PhoneService phoneService = mock(PhoneService.class);
         UserRepository userRepository = mock(UserRepository.class);
@@ -64,7 +66,7 @@ class AccountRecoverySchedulingTest {
     }
 
     @Test
-    void emailOwnershipCheckIsDeferredAndDoesNotSendOnConflict() {
+    public void emailOwnershipCheckIsDeferredAndDoesNotSendOnConflict() {
         UUID userId = UUID.randomUUID();
         String email = "claimed@example.com";
         String password = "secret123";
@@ -95,7 +97,7 @@ class AccountRecoverySchedulingTest {
     }
 
     @Test
-    void wrongPasswordIsRejectedBeforeCooldownBudgetOrDispatch() {
+    public void wrongPasswordIsRejectedBeforeCooldownBudgetOrDispatch() {
         UUID userId = UUID.randomUUID();
         EmailOtpService otpService = mock(EmailOtpService.class);
         MailSender mailSender = mock(MailSender.class);
@@ -120,7 +122,7 @@ class AccountRecoverySchedulingTest {
     }
 
     @Test
-    void emailAddressRequestLimitRemainsNeutralAndSuppressesSixthDelivery() {
+    public void emailAddressRequestLimitRemainsNeutralAndSuppressesSixthDelivery() {
         String email = "shared@example.com";
         String password = "secret123";
         EmailOtpService otpService = mock(EmailOtpService.class);
@@ -165,11 +167,11 @@ class AccountRecoverySchedulingTest {
             tasks.add(task);
         }
 
-        int size() {
+        public int size() {
             return tasks.size();
         }
 
-        void runNext() {
+        public void runNext() {
             tasks.remove().run();
         }
     }

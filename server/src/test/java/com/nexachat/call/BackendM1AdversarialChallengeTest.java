@@ -4,14 +4,37 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.message.*;
+import com.nexachat.message.config.*;
+import com.nexachat.message.controller.*;
 import com.nexachat.message.dto.*;
+import com.nexachat.message.entity.*;
+import com.nexachat.message.event.*;
+import com.nexachat.message.listener.*;
+import com.nexachat.message.repository.*;
+import com.nexachat.message.service.*;
+import com.nexachat.message.support.*;
 import com.nexachat.notification.*;
-import com.nexachat.presence.PresenceSessionState;
+import com.nexachat.notification.config.*;
+import com.nexachat.notification.controller.*;
+import com.nexachat.notification.entity.*;
+import com.nexachat.notification.exception.*;
+import com.nexachat.notification.listener.*;
+import com.nexachat.notification.model.*;
+import com.nexachat.notification.repository.*;
+import com.nexachat.notification.service.*;
+import com.nexachat.notification.support.*;
+import com.nexachat.presence.support.PresenceSessionState;
 import com.nexachat.ws.*;
+import com.nexachat.ws.config.*;
+import com.nexachat.ws.controller.*;
+import com.nexachat.ws.exception.*;
+import com.nexachat.ws.model.*;
+import com.nexachat.ws.service.*;
+import com.nexachat.ws.support.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,18 +51,21 @@ import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.messaging.SessionDisconnectEvent;
-
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicLong;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
-
+import com.nexachat.call.listener.CallDisconnectListener;
+import com.nexachat.call.model.CallSession;
+import com.nexachat.call.model.CallState;
+import com.nexachat.call.scheduler.CallTimeoutScheduler;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.CallService;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("Milestone M1 Adversarial Stress & Vulnerability Probes")
 public class BackendM1AdversarialChallengeTest {
@@ -51,7 +77,7 @@ public class BackendM1AdversarialChallengeTest {
     // =========================================================================
     @Nested
     @DisplayName("Probe 1: STOMP Delivery & Read Acks")
-    class StompDeliveryAndReadAckProbes {
+    public class StompDeliveryAndReadAckProbes {
 
         @Mock private ConversationRepository conversationRepository;
         @Mock private ConversationMemberRepository memberRepository;
@@ -67,7 +93,7 @@ public class BackendM1AdversarialChallengeTest {
         private final StompUserPrincipal principal = new StompUserPrincipal(userId);
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             messageService = new MessageService(
                     messageRepository,
                     mock(MessageAttachmentRepository.class),
@@ -76,7 +102,7 @@ public class BackendM1AdversarialChallengeTest {
                     conversationRepository,
                     memberRepository,
                     mock(PinnedMessageRepository.class),
-                    mock(com.nexachat.attachment.StorageService.class),
+                    mock(com.nexachat.attachment.service.StorageService.class),
                     eventPublisher,
                     new SyncProperties()
             );
@@ -85,7 +111,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.1 Out-of-order delivery acks do not regress monotonic watermark")
-        void testDeliveryAckOutOfOrderMonotonicity() {
+        public void testDeliveryAckOutOfOrderMonotonicity() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -117,7 +143,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.2 Duplicate delivery acks are idempotent and safe")
-        void testDuplicateDeliveryAcksAreIdempotent() {
+        public void testDuplicateDeliveryAcksAreIdempotent() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(100L);
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(42L);
@@ -132,7 +158,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.3 Delivery ack from non-member is rejected with NOT_MEMBER error")
-        void testDeliveryAckFromNonMemberIsRejected() {
+        public void testDeliveryAckFromNonMemberIsRejected() {
             when(conversationRepository.existsById(conversationId)).thenReturn(true);
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
 
@@ -147,7 +173,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.4 Delivery ack exceeding conversation maxSeq is rejected")
-        void testDeliveryAckExceedingMaxSeqRejected() {
+        public void testDeliveryAckExceedingMaxSeqRejected() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(30L);
 
@@ -166,7 +192,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.5 Empty conversation boundary: seq 0 permitted, seq 1 rejected")
-        void testEmptyConversationDeliveryAckBoundary() {
+        public void testEmptyConversationDeliveryAckBoundary() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(0L); // Empty conversation
             when(memberRepository.findDeliveredWatermark(conversationId, userId)).thenReturn(0L);
@@ -184,7 +210,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.6 Read ack out-of-order and exceeding maxSeq")
-        void testReadAckMonotonicityAndValidation() {
+        public void testReadAckMonotonicityAndValidation() {
             when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
             when(messageRepository.findMaxSeqByConversationId(eq(conversationId), any())).thenReturn(50L);
 
@@ -209,7 +235,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("1.7 Missing conversationId in ack payload throws VALIDATION_FAILED")
-        void testMissingConversationIdInPayload() {
+        public void testMissingConversationIdInPayload() {
             assertThatThrownBy(() -> wsController.chatDeliveryAck(new DeliveryRequest(null, 10L), principal))
                     .isInstanceOf(ApiException.class)
                     .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -225,7 +251,7 @@ public class BackendM1AdversarialChallengeTest {
     // =========================================================================
     @Nested
     @DisplayName("Probe 2: Delta Sync Endpoint")
-    class DeltaSyncEndpointProbes {
+    public class DeltaSyncEndpointProbes {
 
         @Mock private ConversationRepository conversationRepository;
         @Mock private ConversationMemberRepository memberRepository;
@@ -239,7 +265,7 @@ public class BackendM1AdversarialChallengeTest {
         private final JwtPrincipal principal = new JwtPrincipal(userId);
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             messageService = new MessageService(
                     messageRepository,
                     mock(MessageAttachmentRepository.class),
@@ -248,7 +274,7 @@ public class BackendM1AdversarialChallengeTest {
                     conversationRepository,
                     memberRepository,
                     mock(PinnedMessageRepository.class),
-                    mock(com.nexachat.attachment.StorageService.class),
+                    mock(com.nexachat.attachment.service.StorageService.class),
                     mock(ApplicationEventPublisher.class),
                     new SyncProperties()
             );
@@ -257,7 +283,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("2.1 Empty watermarks list or null request rejected with VALIDATION_FAILED")
-        void testEmptyWatermarksRejected() {
+        public void testEmptyWatermarksRejected() {
             assertThatThrownBy(() -> syncController.syncDelta(principal, null))
                     .isInstanceOf(ApiException.class)
                     .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -275,7 +301,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("2.2 Large watermark list (>100 conversations) clamped safely without error")
-        void testLargeWatermarkListHandledSafely() {
+        public void testLargeWatermarkListHandledSafely() {
             int count = 200;
             List<SyncRequest.ConversationWatermark> watermarks = new ArrayList<>(count);
             lenient().when(memberRepository.findMemberFlags(eq(userId), any())).thenAnswer(invocation -> {
@@ -302,7 +328,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("2.3 Watermark for non-member conversation is silently omitted without leaking")
-        void testNonMemberConversationOmitted() {
+        public void testNonMemberConversationOmitted() {
             UUID memberConv = UUID.randomUUID();
             UUID nonMemberConv = UUID.randomUUID();
 
@@ -328,7 +354,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("2.4 Deleted messages have content masked to null in newMessages")
-        void testDeletedMessageContentMasked() {
+        public void testDeletedMessageContentMasked() {
             UUID convId = UUID.randomUUID();
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(convId, false, null, false, false, null)));
@@ -363,7 +389,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("2.5 LimitPerConv clamping boundaries: 5000 -> 100, -10 -> 1")
-        void testLimitPerConvClamping() {
+        public void testLimitPerConvClamping() {
             UUID convId = UUID.randomUUID();
             when(memberRepository.findMemberFlags(eq(userId), any())).thenReturn(
                     List.of(new MemberFlagsRow(convId, false, null, false, false, null)));
@@ -396,7 +422,7 @@ public class BackendM1AdversarialChallengeTest {
     // =========================================================================
     @Nested
     @DisplayName("Probe 3: FCM Push Pointer & Gateway")
-    class FcmPushPointerProbes {
+    public class FcmPushPointerProbes {
 
         @Mock private UserDeviceTokenRepository tokenRepository;
 
@@ -407,15 +433,15 @@ public class BackendM1AdversarialChallengeTest {
         private final UUID conversationId = UUID.randomUUID();
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             mockGateway = new MockFcmGateway();
             pushService = new DefaultFcmPushService(tokenRepository, mockGateway);
         }
 
         @Test
         @DisplayName("3.1 Stress-test payload size with max Vietnamese Unicode strings (<500B)")
-        void testPayloadSizeConstraintUnderExtremeUnicode() throws Exception {
-            com.nexachat.user.User user = mock(com.nexachat.user.User.class);
+        public void testPayloadSizeConstraintUnderExtremeUnicode() throws Exception {
+            com.nexachat.user.entity.User user = mock(com.nexachat.user.entity.User.class);
             when(user.getId()).thenReturn(userId);
             UserDeviceToken token = UserDeviceToken.create(user, "test-fcm-token", UserDeviceToken.Platform.ANDROID, "Pixel");
             when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
@@ -455,8 +481,8 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("3.2 New-message payload is a pure pointer")
-        void testNewMessagePayloadIsPurePointer() {
-            com.nexachat.user.User user = mock(com.nexachat.user.User.class);
+        public void testNewMessagePayloadIsPurePointer() {
+            com.nexachat.user.entity.User user = mock(com.nexachat.user.entity.User.class);
             UserDeviceToken token = UserDeviceToken.create(user, "test-fcm-token", UserDeviceToken.Platform.ANDROID, "Pixel");
             when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
 
@@ -472,9 +498,9 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("3.3 Unregistered token results in token deletion from DB")
-        void testUnregisteredTokenDeletion() {
+        public void testUnregisteredTokenDeletion() {
             mockGateway.setSimulateUnregistered(true);
-            com.nexachat.user.User user = mock(com.nexachat.user.User.class);
+            com.nexachat.user.entity.User user = mock(com.nexachat.user.entity.User.class);
             UserDeviceToken token = UserDeviceToken.create(user, "dead-token", UserDeviceToken.Platform.ANDROID, "Old Phone");
             when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
 
@@ -487,7 +513,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("3.4 MockFcmGateway concurrent access safety")
-        void testMockGatewayConcurrency() throws Exception {
+        public void testMockGatewayConcurrency() throws Exception {
             int threadCount = 20;
             ExecutorService executor = Executors.newFixedThreadPool(threadCount);
             CountDownLatch latch = new CountDownLatch(threadCount);
@@ -515,7 +541,7 @@ public class BackendM1AdversarialChallengeTest {
     // =========================================================================
     @Nested
     @DisplayName("Probe 4: WebRTC 15s Grace Buffer")
-    class WebRtcGraceBufferProbes {
+    public class WebRtcGraceBufferProbes {
 
         @Mock private CallRegistry callRegistry;
         @Mock private CallService callService;
@@ -531,14 +557,14 @@ public class BackendM1AdversarialChallengeTest {
         private final UUID conversationId = UUID.randomUUID();
 
         @BeforeEach
-        void setUp() {
+        public void setUp() {
             scheduler = new CallTimeoutScheduler(callService, callRegistry, 45_000L, executor);
             disconnectListener = new CallDisconnectListener(presenceState, scheduler, callService);
         }
 
         @Test
         @DisplayName("4.1 ACTIVE call disconnect wait is scheduled for exactly 15,000ms")
-        void testActiveCallDisconnectSchedules15sDelay() {
+        public void testActiveCallDisconnectSchedules15sDelay() {
             Instant now = Instant.now();
             CallSession activeSession = new CallSession(
                     callId, conversationId, userId, peerId,
@@ -556,7 +582,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("4.2 Non-active call disconnect schedules 50ms quick cleanup")
-        void testNonActiveCallDisconnectUses50msDelay() {
+        public void testNonActiveCallDisconnectUses50msDelay() {
             when(callRegistry.activeCallForUser(userId)).thenReturn(Optional.empty());
 
             disconnectListener.onSessionDisconnected(createDisconnectEvent(userId));
@@ -567,7 +593,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("4.3 Reconnection within 15s grace cancels call termination")
-        void testReconnectWithinGraceCancelsDisconnect() {
+        public void testReconnectWithinGraceCancelsDisconnect() {
             Instant now = Instant.now();
             CallSession activeSession = new CallSession(
                     callId, conversationId, userId, peerId,
@@ -592,7 +618,7 @@ public class BackendM1AdversarialChallengeTest {
 
         @Test
         @DisplayName("4.4 Expired 15s grace without reconnect terminates call")
-        void testGraceExpiryWithoutReconnectTerminatesCall() {
+        public void testGraceExpiryWithoutReconnectTerminatesCall() {
             Instant now = Instant.now();
             CallSession activeSession = new CallSession(
                     callId, conversationId, userId, peerId,
@@ -623,8 +649,8 @@ public class BackendM1AdversarialChallengeTest {
         }
 
         private static class RecordingScheduledExecutor extends AbstractExecutorService implements ScheduledExecutorService {
-            final List<Runnable> tasks = new ArrayList<>();
-            final List<Long> delays = new ArrayList<>();
+            public final List<Runnable> tasks = new ArrayList<>();
+            public final List<Long> delays = new ArrayList<>();
 
             @Override
             public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {

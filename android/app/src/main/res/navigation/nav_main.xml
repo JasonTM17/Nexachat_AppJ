@@ -11,7 +11,7 @@
 
     <fragment
         android:id="@+id/loginFragment"
-        android:name="com.nexachat.feature.auth.LoginFragment"
+        android:name="com.nexachat.feature.auth.ui.LoginFragment"
         android:label="@string/action_sign_in">
         <argument
             android:name="returnClipId"
@@ -36,7 +36,7 @@
 
     <fragment
         android:id="@+id/registerFragment"
-        android:name="com.nexachat.feature.auth.RegisterFragment"
+        android:name="com.nexachat.feature.auth.ui.RegisterFragment"
         android:label="@string/action_create_account">
         <argument
             android:name="returnClipId"
@@ -57,7 +57,7 @@
 
     <fragment
         android:id="@+id/completeProfileFragment"
-        android:name="com.nexachat.feature.auth.CompleteProfileFragment"
+        android:name="com.nexachat.feature.auth.ui.CompleteProfileFragment"
         android:label="@string/complete_profile_title">
         <argument
             android:name="returnClipId"
@@ -78,7 +78,7 @@
 
     <fragment
         android:id="@+id/forgotPasswordFragment"
-        android:name="com.nexachat.feature.auth.ForgotPasswordFragment"
+        android:name="com.nexachat.feature.auth.ui.ForgotPasswordFragment"
         android:label="@string/forgot_password_title">
         <argument
             android:name="prefillPhone"
@@ -88,17 +88,17 @@
 
     <fragment
         android:id="@+id/inboxFragment"
-        android:name="com.nexachat.feature.inbox.InboxFragment"
+        android:name="com.nexachat.feature.inbox.ui.InboxFragment"
         android:label="@string/inbox_title" />
 
     <fragment
         android:id="@+id/contactsFragment"
-        android:name="com.nexachat.feature.contacts.ContactsFragment"
+        android:name="com.nexachat.feature.contacts.ui.ContactsFragment"
         android:label="@string/contacts_title" />
 
     <fragment
         android:id="@+id/peopleFragment"
-        android:name="com.nexachat.feature.people.PeopleFragment"
+        android:name="com.nexachat.feature.people.ui.PeopleFragment"
         android:label="@string/people_title">
         <argument
             android:name="startTab"
@@ -113,7 +113,7 @@
 
     <fragment
         android:id="@+id/searchFragment"
-        android:name="com.nexachat.feature.contacts.UserSearchFragment"
+        android:name="com.nexachat.feature.contacts.ui.UserSearchFragment"
         android:label="@string/search_title">
         <argument
             android:name="qrUserId"
@@ -126,22 +126,22 @@
 
     <fragment
         android:id="@+id/profileFragment"
-        android:name="com.nexachat.feature.profile.ProfileFragment"
+        android:name="com.nexachat.feature.profile.ui.ProfileFragment"
         android:label="@string/profile_title" />
 
     <fragment
         android:id="@+id/myBotsFragment"
-        android:name="com.nexachat.feature.bot.owner.MyBotsFragment"
+        android:name="com.nexachat.feature.bot.owner.ui.MyBotsFragment"
         android:label="@string/bot_owner_title" />
 
     <dialog
         android:id="@+id/botCreateBottomSheetFragment"
-        android:name="com.nexachat.feature.bot.owner.BotCreateBottomSheetFragment"
+        android:name="com.nexachat.feature.bot.owner.ui.BotCreateBottomSheetFragment"
         android:label="@string/bot_owner_create" />
 
     <fragment
         android:id="@+id/botManageFragment"
-        android:name="com.nexachat.feature.bot.owner.BotManageFragment"
+        android:name="com.nexachat.feature.bot.owner.ui.BotManageFragment"
         android:label="@string/bot_owner_title">
         <argument
             android:name="botId"
@@ -150,22 +150,22 @@
 
     <fragment
         android:id="@+id/languageSettingsFragment"
-        android:name="com.nexachat.feature.profile.LanguageSettingsFragment"
+        android:name="com.nexachat.feature.profile.ui.LanguageSettingsFragment"
         android:label="@string/settings_language" />
 
     <fragment
         android:id="@+id/recoveryEmailManageFragment"
-        android:name="com.nexachat.feature.profile.RecoveryEmailManageFragment"
+        android:name="com.nexachat.feature.profile.ui.RecoveryEmailManageFragment"
         android:label="@string/recovery_email_title" />
 
     <fragment
         android:id="@+id/recoveryEmailFormFragment"
-        android:name="com.nexachat.feature.profile.RecoveryEmailFormFragment"
+        android:name="com.nexachat.feature.profile.ui.RecoveryEmailFormFragment"
         android:label="@string/recovery_email_title" />
 
     <fragment
         android:id="@+id/recoveryEmailOtpFragment"
-        android:name="com.nexachat.feature.profile.RecoveryEmailOtpFragment"
+        android:name="com.nexachat.feature.profile.ui.RecoveryEmailOtpFragment"
         android:label="@string/recovery_email_title">
         <argument
             android:name="email"
@@ -174,7 +174,7 @@
 
     <fragment
         android:id="@+id/deleteAccountFragment"
-        android:name="com.nexachat.feature.profile.DeleteAccountFragment"
+        android:name="com.nexachat.feature.profile.ui.DeleteAccountFragment"
         android:label="@string/delete_account_title" />
 
     <action
@@ -195,7 +195,7 @@
 
     <fragment
         android:id="@+id/chatFragment"
-        android:name="com.nexachat.feature.chat.ChatFragment"
+        android:name="com.nexachat.feature.chat.ui.ChatFragment"
         android:label="@string/chat_title">
         <argument
             android:name="shareClipUrl"
@@ -214,7 +214,7 @@
 
     <fragment
         android:id="@+id/archiveFragment"
-        android:name="com.nexachat.feature.archive.ArchiveFragment"
+        android:name="com.nexachat.feature.archive.ui.ArchiveFragment"
         android:label="@string/archive_title">
         <argument
             android:name="conversationId"
@@ -223,27 +223,27 @@
 
     <fragment
         android:id="@+id/blockedUsersFragment"
-        android:name="com.nexachat.feature.safety.BlockedUsersFragment"
+        android:name="com.nexachat.feature.safety.ui.BlockedUsersFragment"
         android:label="@string/blocked_users_title" />
 
     <fragment
         android:id="@+id/noticesFragment"
-        android:name="com.nexachat.feature.notices.NoticesFragment"
+        android:name="com.nexachat.feature.notices.ui.NoticesFragment"
         android:label="@string/notices_title" />
 
     <fragment
         android:id="@+id/starredMessagesFragment"
-        android:name="com.nexachat.feature.safety.StarredMessagesFragment"
+        android:name="com.nexachat.feature.safety.ui.StarredMessagesFragment"
         android:label="@string/starred_messages_title" />
 
     <fragment
         android:id="@+id/publicFeedFragment"
-        android:name="com.nexachat.feature.feed.PublicFeedFragment"
+        android:name="com.nexachat.feature.feed.ui.PublicFeedFragment"
         android:label="@string/feed_title" />
 
     <fragment
         android:id="@+id/shortVideoFragment"
-        android:name="com.nexachat.feature.feed.ShortVideoFragment"
+        android:name="com.nexachat.feature.feed.ui.ShortVideoFragment"
         android:label="@string/short_video_title">
         <argument
             android:name="clipPostId"
@@ -255,7 +255,7 @@
 
     <fragment
         android:id="@+id/postComposeFragment"
-        android:name="com.nexachat.feature.feed.PostComposeFragment"
+        android:name="com.nexachat.feature.feed.ui.PostComposeFragment"
         android:label="@string/feed_compose_title">
         <argument
             android:name="editPostId"
@@ -271,7 +271,7 @@
 
     <fragment
         android:id="@+id/postDetailFragment"
-        android:name="com.nexachat.feature.feed.PostDetailFragment"
+        android:name="com.nexachat.feature.feed.ui.PostDetailFragment"
         android:label="@string/feed_post_detail_title">
         <argument
             android:name="postId"
@@ -293,7 +293,7 @@
 
     <fragment
         android:id="@+id/encryptionFragment"
-        android:name="com.nexachat.feature.encryption.EncryptionFragment"
+        android:name="com.nexachat.feature.encryption.ui.EncryptionFragment"
         android:label="@string/e2ee_screen_title">
         <argument
             android:name="conversationId"
@@ -307,12 +307,12 @@
 
     <fragment
         android:id="@+id/groupCreateFragment"
-        android:name="com.nexachat.feature.group.CreateGroupFragment"
+        android:name="com.nexachat.feature.group.ui.CreateGroupFragment"
         android:label="@string/group_create_title" />
 
     <fragment
         android:id="@+id/groupDetailFragment"
-        android:name="com.nexachat.feature.group.GroupDetailFragment"
+        android:name="com.nexachat.feature.group.ui.GroupDetailFragment"
         android:label="@string/group_detail_title">
         <argument
             android:name="conversationId"
@@ -321,7 +321,7 @@
 
     <fragment
         android:id="@+id/inviteManageFragment"
-        android:name="com.nexachat.feature.invite.InviteManageFragment"
+        android:name="com.nexachat.feature.invite.ui.InviteManageFragment"
         android:label="@string/invite_manage_title">
         <argument
             android:name="conversationId"
@@ -330,7 +330,7 @@
 
     <fragment
         android:id="@+id/inviteJoinFragment"
-        android:name="com.nexachat.feature.invite.InviteJoinFragment"
+        android:name="com.nexachat.feature.invite.ui.InviteJoinFragment"
         android:label="@string/invite_join_title">
         <argument
             android:name="token"
@@ -342,7 +342,7 @@
 
     <fragment
         android:id="@+id/mediaViewerFragment"
-        android:name="com.nexachat.feature.media.MediaViewerFragment"
+        android:name="com.nexachat.feature.media.ui.MediaViewerFragment"
         android:label="@string/media_attachment">
         <argument
             android:name="attachmentId"
@@ -361,7 +361,7 @@
 
     <fragment
         android:id="@+id/cameraCaptureFragment"
-        android:name="com.nexachat.feature.camera.CameraCaptureFragment"
+        android:name="com.nexachat.feature.camera.ui.CameraCaptureFragment"
         android:label="@string/camera_capture_title">
         <argument
             android:name="resultKey"
@@ -375,7 +375,7 @@
 
     <fragment
         android:id="@+id/activityFragment"
-        android:name="com.nexachat.feature.activity.ActivityFragment"
+        android:name="com.nexachat.feature.activity.ui.ActivityFragment"
         android:label="@string/activity_title" />
 
     <action

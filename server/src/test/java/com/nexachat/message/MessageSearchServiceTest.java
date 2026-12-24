@@ -1,10 +1,10 @@
 package com.nexachat.message;
 
-import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.service.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.conversation.repository.ConversationRepository;
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.MessageSearchProjection;
 import org.junit.jupiter.api.BeforeEach;
@@ -13,12 +13,10 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-
 import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -28,9 +26,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.message.config.SyncProperties;
+import com.nexachat.message.entity.Message;
+import com.nexachat.message.repository.MessageAttachmentRepository;
+import com.nexachat.message.repository.MessageReactionRepository;
+import com.nexachat.message.repository.MessageRepository;
+import com.nexachat.message.repository.PinnedMessageRepository;
+import com.nexachat.message.repository.ReactionEventRepository;
+import com.nexachat.message.service.MessageService;
 @ExtendWith(MockitoExtension.class)
-class MessageSearchServiceTest {
+public class MessageSearchServiceTest {
 
     @Mock private MessageRepository messageRepository;
     @Mock private MessageAttachmentRepository attachmentRepository;
@@ -46,7 +51,7 @@ class MessageSearchServiceTest {
     private MessageService service;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         service = new MessageService(messageRepository, attachmentRepository, reactionRepository,
                 mock(ReactionEventRepository.class), conversationRepository, memberRepository,
                 pinnedMessageRepository, storageService, eventPublisher, new SyncProperties());
@@ -59,7 +64,7 @@ class MessageSearchServiceTest {
     }
 
     @Test
-    void searchEscapesLikeMetacharactersAndPreservesQuoteAsLiteralInput() {
+    public void searchEscapesLikeMetacharactersAndPreservesQuoteAsLiteralInput() {
         when(messageRepository.searchTextRows(any(), any(), any(), any(), any())).thenReturn(List.of());
 
         service.search(userId, conversationId, " a%_\\' ", 20, null);
@@ -72,7 +77,7 @@ class MessageSearchServiceTest {
     }
 
     @Test
-    void searchAcceptsOneHundredCharactersButRejectsShortAndLongQueries() {
+    public void searchAcceptsOneHundredCharactersButRejectsShortAndLongQueries() {
         when(messageRepository.searchTextRows(any(), any(), any(), any(), any())).thenReturn(List.of());
         service.search(userId, conversationId, "x".repeat(100), null, null);
 
@@ -84,7 +89,7 @@ class MessageSearchServiceTest {
     }
 
     @Test
-    void searchRequiresMembershipAndRejectsInvalidPageSize() {
+    public void searchRequiresMembershipAndRejectsInvalidPageSize() {
         when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
         assertThat(searchError("ab").getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
 
@@ -94,7 +99,7 @@ class MessageSearchServiceTest {
     }
 
     @Test
-    void searchReturnsNewestFirstPageAndExclusiveNextCursor() {
+    public void searchReturnsNewestFirstPageAndExclusiveNextCursor() {
         List<MessageSearchProjection> rows = List.of(projection(row(8)), projection(row(6)), projection(row(4)));
         when(messageRepository.searchTextRows(org.mockito.ArgumentMatchers.eq(userId), org.mockito.ArgumentMatchers.eq(conversationId),
                 org.mockito.ArgumentMatchers.anyString(), org.mockito.ArgumentMatchers.isNull(),

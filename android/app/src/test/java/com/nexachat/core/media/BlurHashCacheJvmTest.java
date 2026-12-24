@@ -1,9 +1,7 @@
 package com.nexachat.core.media;
 
 import static org.junit.Assert.assertNull;
-
 import org.junit.Test;
-
 /**
  * JVM-safe slices of {@link BlurHashCache}: the synchronous peek admission
  * rules, evaluated before the framework LruCache is ever touched. The

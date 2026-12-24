@@ -2,13 +2,12 @@ package com.nexachat.feature.activity;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
-import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.client.ApiResult;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
 import org.junit.Test;
 import retrofit2.Retrofit;
-
+import com.nexachat.feature.activity.api.ActivityApi;
 public final class FriendActivityApiTest {
     @Test
     public void respondsToSenderAndHandlesMissingRequest() throws Exception {

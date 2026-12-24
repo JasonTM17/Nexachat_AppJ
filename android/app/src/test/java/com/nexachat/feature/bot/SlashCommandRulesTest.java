@@ -1,8 +1,12 @@
 package com.nexachat.feature.bot;
 
+
+import com.nexachat.feature.bot.dto.BotDto;
+import com.nexachat.feature.bot.dto.ConversationBotsDto;
+import com.nexachat.feature.bot.model.SlashCommandRules;
 import static org.junit.Assert.*;
 
-import com.nexachat.feature.chat.MentionDraft;
+import com.nexachat.feature.chat.model.MentionDraft;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;

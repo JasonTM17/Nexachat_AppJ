@@ -1,18 +1,16 @@
 package com.nexachat.notification;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Test;
-
 /** Source-level wiring guards for foreground friend-request alerts and FCM routing. */
 public final class SocialActivityAlertWiringContractTest {
 
     @Test
     public void notificationsUseFriendRequestChannelAndLedgerDedupe() throws Exception {
-        String source = read("com/nexachat/notification/SocialActivityNotifications.java");
+        String source = read("com/nexachat/notification/service/SocialActivityNotifications.java");
         assertTrue(source.contains("IMPORTANCE_HIGH"));
         assertTrue(source.contains("R.string.friend_request_notification_channel"));
         assertTrue(source.contains("SocialActivityAlertPolicy.shouldPostSystemNotification"));
@@ -24,7 +22,7 @@ public final class SocialActivityAlertWiringContractTest {
 
     @Test
     public void fcmKeepsFriendPushesWhenAppVisible() throws Exception {
-        String source = read("com/nexachat/notification/FcmMessageProcessor.java");
+        String source = read("com/nexachat/notification/service/FcmMessageProcessor.java");
         assertTrue(source.contains("SocialActivityAlertPolicy.isFriendRequestKind(kind)"));
         assertTrue(source.contains("if (!friendAlert && appVisibility.isVisible())"));
         assertTrue(source.contains("if (friendAlert || !appVisibility.isVisible())"));
@@ -32,7 +30,7 @@ public final class SocialActivityAlertWiringContractTest {
 
     @Test
     public void hostShowsAndClearsInAppFriendRequestAlertAcrossAllScreens() throws Exception {
-        String host = read("com/nexachat/core/ui/NexaHostActivity.java");
+        String host = read("com/nexachat/core/ui/activity/NexaHostActivity.java");
         assertTrue(host.contains("new SocialActivityAlertController("));
         assertTrue(host.contains("socialActivityEvents.events()"));
         assertTrue(host.contains("tokenRefresher::sessionEpoch"));

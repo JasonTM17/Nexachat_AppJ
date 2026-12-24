@@ -1,9 +1,8 @@
 package com.nexachat.core.database;
 
 import static org.junit.Assert.assertEquals;
-
 import org.junit.Test;
-
+import com.nexachat.core.database.entity.ConversationEntity;
 /** Regression coverage for caller-owned wallpaper fields across entity copies. */
 public final class ConversationEntityWallpaperUnitTest {
 

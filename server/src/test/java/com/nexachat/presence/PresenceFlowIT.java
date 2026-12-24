@@ -1,7 +1,6 @@
 package com.nexachat.presence;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.AfterAll;
@@ -29,7 +28,6 @@ import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -50,25 +48,24 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.presence.support.PresenceSessionState;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class PresenceFlowIT {
+public class PresenceFlowIT {
 
     private static final String WS_URL_PATTERN = "ws://localhost:%d/ws";
     private static final long WS_TIMEOUT_SECONDS = 10;
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -99,7 +96,7 @@ class PresenceFlowIT {
     private final ScheduledExecutorService stompTaskScheduler = Executors.newSingleThreadScheduledExecutor();
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         String tag = "ITP" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
@@ -114,7 +111,7 @@ class PresenceFlowIT {
     }
 
     @AfterAll
-    void closeSessions() {
+    public void closeSessions() {
         sessions.forEach(session -> {
             if (session.isConnected()) {
                 session.disconnect();
@@ -125,7 +122,7 @@ class PresenceFlowIT {
     }
 
     @Test
-    void realStompSessionsFanOutPresenceOnlyToDirectPeersAndHonorPrivacy() throws Exception {
+    public void realStompSessionsFanOutPresenceOnlyToDirectPeersAndHonorPrivacy() throws Exception {
         StompSession bobSession = connect(bob);
         StompSession carolSession = connect(carol);
         BlockingQueue<String> bobPresence = subscribe(bobSession, bob, "/user/queue/presence");
@@ -178,7 +175,7 @@ class PresenceFlowIT {
     }
 
     @Test
-    void onlineVisibilityChangesPublishCommittedPresenceWithoutLastSeen() throws Exception {
+    public void onlineVisibilityChangesPublishCommittedPresenceWithoutLastSeen() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/settings")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -241,7 +238,7 @@ class PresenceFlowIT {
     }
 
     @Test
-    void logoutAllClosesExistingStompSessionAndMarksUserOffline() throws Exception {
+    public void logoutAllClosesExistingStompSessionAndMarksUserOffline() throws Exception {
         TestUser victim = registerUser("Revocation " + UUID.randomUUID());
         StompSession session = connect(victim);
         await().atMost(Duration.ofSeconds(WS_TIMEOUT_SECONDS)).untilAsserted(() ->
@@ -258,7 +255,7 @@ class PresenceFlowIT {
     }
 
     @Test
-    void concurrentLastDisconnectAndQuickReconnectCoalesceThePresenceFlap() throws Exception {
+    public void concurrentLastDisconnectAndQuickReconnectCoalesceThePresenceFlap() throws Exception {
         mockMvc.perform(patch("/api/v1/users/me/settings")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)

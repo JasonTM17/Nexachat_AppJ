@@ -2,11 +2,11 @@ package com.nexachat.attachment;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.conversation.ConversationMemberRepository;
-import com.nexachat.message.MessageAttachmentRepository;
+import com.nexachat.conversation.repository.ConversationMemberRepository;
+import com.nexachat.message.repository.MessageAttachmentRepository;
 import com.nexachat.message.dto.AttachmentResponse;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,7 +17,6 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.multipart.MultipartFile;
-
 import java.io.IOException;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,7 +25,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,14 +32,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.UploadAdmission;
 /**
  * Semaphore accounting for the attachment upload path: the limit is enforced,
  * and every exit path (success, validation failure, storage failure, client
  * abort) returns the slot.
  */
 @ExtendWith(MockitoExtension.class)
-class AttachmentUploadAdmissionTest {
+public class AttachmentUploadAdmissionTest {
 
     private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
 
@@ -60,7 +60,7 @@ class AttachmentUploadAdmissionTest {
     private AttachmentService attachmentService;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         admission = new UploadAdmission(2, 200);
         attachmentService = new AttachmentService(
                 attachmentRepository, memberRepository, storageService, userRepository, admission,
@@ -106,7 +106,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void concurrentUploads_beyondLimit_rejectTheExtraCaller() throws Exception {
+    public void concurrentUploads_beyondLimit_rejectTheExtraCaller() throws Exception {
         CountDownLatch entered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         when(storageService.store(anyString(), anyString(), anyString(), any(byte[].class)))
@@ -144,7 +144,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void success_releasesTheSlot() {
+    public void success_releasesTheSlot() {
         when(storageService.store(anyString(), anyString(), anyString(), any(byte[].class)))
                 .thenReturn(storedFile());
 
@@ -154,7 +154,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void storageFailure_releasesTheSlot() {
+    public void storageFailure_releasesTheSlot() {
         when(storageService.store(anyString(), anyString(), anyString(), any(byte[].class)))
                 .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file"));
 
@@ -166,7 +166,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void blurHashValidationFailure_releasesTheSlot() {
+    public void blurHashValidationFailure_releasesTheSlot() {
         MockMultipartFile text = new MockMultipartFile(
                 "file", "note.txt", "text/plain", "not an image".getBytes());
 
@@ -179,7 +179,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void clientAbortWhileReadingBytes_releasesTheSlot() throws Exception {
+    public void clientAbortWhileReadingBytes_releasesTheSlot() throws Exception {
         MultipartFile aborted = mock(MultipartFile.class);
         when(aborted.isEmpty()).thenReturn(false);
         when(aborted.getSize()).thenReturn(1024L);
@@ -193,7 +193,7 @@ class AttachmentUploadAdmissionTest {
     }
 
     @Test
-    void thousandSequentialUploads_doNotLeakPermits() {
+    public void thousandSequentialUploads_doNotLeakPermits() {
         UploadAdmission singleSlot = new UploadAdmission(1, 0);
         AttachmentService service = new AttachmentService(
                 attachmentRepository, memberRepository, storageService, userRepository, singleSlot,

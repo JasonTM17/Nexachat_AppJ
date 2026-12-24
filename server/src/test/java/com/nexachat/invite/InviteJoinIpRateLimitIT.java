@@ -1,13 +1,12 @@
 package com.nexachat.invite;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.JwtService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.testutil.MutableTimeMeter;
-import com.nexachat.user.User;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.entity.User;
+import com.nexachat.user.repository.UserRepository;
 import io.github.bucket4j.TimeMeter;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,40 +33,37 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 @AutoConfigureTestRestTemplate
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestPropertySource(properties = "server.forward-headers-strategy=framework")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class InviteJoinIpRateLimitIT {
+public class InviteJoinIpRateLimitIT {
 
     /** Frozen bucket time: 60 requests must exhaust the minute budget exactly. */
     private static final MutableTimeMeter BUCKET_TIME = new MutableTimeMeter();
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class FrozenBucketTime {
+    public static class FrozenBucketTime {
         @Bean
         @Primary
-        TimeMeter frozenRateLimitTimeMeter() {
+        public TimeMeter frozenRateLimitTimeMeter() {
             return BUCKET_TIME;
         }
     }
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -100,12 +96,12 @@ class InviteJoinIpRateLimitIT {
     private TestUser fresh;
 
     @BeforeEach
-    void resetRateLimitBuckets() {
+    public void resetRateLimitBuckets() {
         rateLimitService.reset();
     }
 
     @BeforeAll
-    void setUp() {
+    public void setUp() {
         alice = createTestUser("RateLimit Alice");
         dave = createTestUser("RateLimit Dave");
         // Six preview callers keep every per-user bucket at 10 of 30, so the
@@ -117,7 +113,7 @@ class InviteJoinIpRateLimitIT {
     }
 
     @Test
-    void spoofedForwardedForCannotResetThePerIpBucket() throws Exception {
+    public void spoofedForwardedForCannotResetThePerIpBucket() throws Exception {
         UUID groupId = createGroup(List.of(dave.id()));
         MvcResult link = mockMvc.perform(post("/api/v1/conversations/{id}/invite-link", groupId)
                         .header("Authorization", "Bearer " + alice.accessToken())

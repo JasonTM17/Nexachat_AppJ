@@ -2,24 +2,22 @@ package com.nexachat.invite;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import java.util.HashSet;
 import java.util.Set;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
-class InviteTokenTest {
+import com.nexachat.invite.support.InviteTokenGenerator;
+public class InviteTokenTest {
 
     private InviteTokenGenerator generator;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         generator = new InviteTokenGenerator();
     }
 
     @Test
-    void generatesHighEntropyUrlSafeTokens() {
+    public void generatesHighEntropyUrlSafeTokens() {
         int count = 1000;
         Set<String> tokens = new HashSet<>(count);
         for (int i = 0; i < count; i++) {
@@ -33,7 +31,7 @@ class InviteTokenTest {
     }
 
     @Test
-    void hashesTokensDeterministicallyWithSha256() {
+    public void hashesTokensDeterministicallyWithSha256() {
         String token = generator.generateToken();
         String hash1 = generator.hashToken(token);
         String hash2 = generator.hashToken(token);
@@ -50,7 +48,7 @@ class InviteTokenTest {
     }
 
     @Test
-    void rejectsNullOrBlankTokenForHashing() {
+    public void rejectsNullOrBlankTokenForHashing() {
         assertThatThrownBy(() -> generator.hashToken(null))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> generator.hashToken("   "))
@@ -58,7 +56,7 @@ class InviteTokenTest {
     }
 
     @Test
-    void constantTimeEqualsVerifiesHashesCorrectly() {
+    public void constantTimeEqualsVerifiesHashesCorrectly() {
         String token = generator.generateToken();
         String hash = generator.hashToken(token);
         String sameHash = generator.hashToken(token);

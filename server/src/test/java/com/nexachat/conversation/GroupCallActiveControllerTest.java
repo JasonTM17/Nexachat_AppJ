@@ -1,10 +1,14 @@
 package com.nexachat.conversation;
 
+
+import com.nexachat.conversation.controller.GroupCallController;
+import com.nexachat.conversation.support.GroupCallRateLimiter;
+import com.nexachat.conversation.event.GroupCallStateEvent;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.RateLimitService;
-import com.nexachat.call.CallRegistry;
-import com.nexachat.call.TurnCredentialsProvider;
+import com.nexachat.auth.service.RateLimitService;
+import com.nexachat.call.service.CallRegistry;
+import com.nexachat.call.service.TurnCredentialsProvider;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.GlobalExceptionHandler;
 import org.junit.jupiter.api.AfterEach;
@@ -154,7 +158,7 @@ class GroupCallActiveControllerTest {
                 .thenReturn(true);
         member(true);
         when(calls.activeCallForUser(user)).thenReturn(Optional.empty());
-        when(turn.currentIceConfig()).thenReturn(new com.nexachat.call.CallIceConfig(List.of(), 3600));
+        when(turn.currentIceConfig()).thenReturn(new com.nexachat.call.config.CallIceConfig(List.of(), 3600));
         when(jdbc.query(contains("SELECT s.id, s.conversation_id"),
                 ArgumentMatchers.<ResultSetExtractor<Object>>any(), any()))
                 .thenReturn(null);
@@ -211,8 +215,8 @@ class GroupCallActiveControllerTest {
 
     @Test
     public void lastLeavePostsCallEndedSystemMessageOnlyWhenRoomBecomesEmpty() throws Exception {
-        com.nexachat.message.MessageService messages =
-                org.mockito.Mockito.mock(com.nexachat.message.MessageService.class);
+        com.nexachat.message.service.MessageService messages =
+                org.mockito.Mockito.mock(com.nexachat.message.service.MessageService.class);
         GroupCallRateLimiter limiter = new GroupCallRateLimiter(
                 new RateLimitService(), 10, 120, 120, 300, 90, 60);
         GroupCallController controller = new GroupCallController(

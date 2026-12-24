@@ -6,14 +6,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.util.StringUtils;
-
 /** Fails before bean creation if required production coordinates are absent. */
 @Configuration(proxyBeanMethods = false)
 @Profile({"prod", "render"})
 public class ProductionDataSourceConfiguration {
 
     @Bean
-    static BeanFactoryPostProcessor requireProductionDatasourceCredentials(Environment environment) {
+    public static BeanFactoryPostProcessor requireProductionDatasourceCredentials(Environment environment) {
         return beanFactory -> {
             requireResolved(environment, "spring.datasource.url");
             requireResolved(environment, "spring.datasource.username");

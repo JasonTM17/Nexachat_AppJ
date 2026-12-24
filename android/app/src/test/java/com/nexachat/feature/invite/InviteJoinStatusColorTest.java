@@ -1,9 +1,9 @@
 package com.nexachat.feature.invite;
 
 import static org.junit.Assert.assertEquals;
-
 import org.junit.Test;
-
+import com.nexachat.feature.invite.model.InviteFailure;
+import com.nexachat.feature.invite.ui.InviteJoinFragment;
 public final class InviteJoinStatusColorTest {
 
     @Test

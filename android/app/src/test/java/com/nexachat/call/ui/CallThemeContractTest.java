@@ -1,13 +1,10 @@
 package com.nexachat.call.ui;
 
 import org.junit.Test;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-
 import static org.junit.Assert.assertTrue;
-
 /** CallActivity uses Material buttons; the call theme must descend from Material Components. */
 public final class CallThemeContractTest {
 

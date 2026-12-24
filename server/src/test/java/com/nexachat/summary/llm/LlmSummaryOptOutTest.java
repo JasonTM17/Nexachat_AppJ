@@ -3,27 +3,26 @@ package com.nexachat.summary.llm;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
 import com.nexachat.common.dto.JwtPrincipal;
-import com.nexachat.summary.ConversationAiOptOuts;
-import com.nexachat.summary.ProviderResult;
-import com.nexachat.summary.SummaryComplexityAssessor;
-import com.nexachat.summary.SummaryConsentRepository;
-import com.nexachat.summary.SummaryContent;
-import com.nexachat.summary.SummaryFallbackReason;
-import com.nexachat.summary.SummaryItem;
-import com.nexachat.summary.SummaryLanguage;
-import com.nexachat.summary.SummaryMessage;
-import com.nexachat.summary.SummaryParticipant;
-import com.nexachat.summary.SummaryProvider;
-import com.nexachat.summary.SummaryProviderException;
-import com.nexachat.summary.SummaryProviderSelector;
-import com.nexachat.summary.SummaryWindow;
+import com.nexachat.summary.support.ConversationAiOptOuts;
+import com.nexachat.summary.model.ProviderResult;
+import com.nexachat.summary.support.SummaryComplexityAssessor;
+import com.nexachat.summary.repository.SummaryConsentRepository;
+import com.nexachat.summary.model.SummaryContent;
+import com.nexachat.summary.model.SummaryFallbackReason;
+import com.nexachat.summary.model.SummaryItem;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryMessage;
+import com.nexachat.summary.model.SummaryParticipant;
+import com.nexachat.summary.service.SummaryProvider;
+import com.nexachat.summary.exception.SummaryProviderException;
+import com.nexachat.summary.service.SummaryProviderSelector;
+import com.nexachat.summary.model.SummaryWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,19 +30,25 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
-class LlmSummaryOptOutTest {
+import com.nexachat.summary.llm.config.LlmFallbackProperties;
+import com.nexachat.summary.llm.config.LlmProperties;
+import com.nexachat.summary.llm.service.LlmClient;
+import com.nexachat.summary.llm.service.LlmSummaryProvider;
+import com.nexachat.summary.llm.support.CircuitBreaker;
+import com.nexachat.summary.llm.support.LlmOutputValidator;
+import com.nexachat.summary.llm.support.PromptBuilder;
+import com.nexachat.summary.llm.support.Redactor;
+public class LlmSummaryOptOutTest {
 
     private FakeOpenAiServer server;
     private LlmClient client;
 
     @AfterEach
-    void closeResources() {
+    public void closeResources() {
         SecurityContextHolder.clearContext();
         if (client != null) {
             client.close();
@@ -55,7 +60,7 @@ class LlmSummaryOptOutTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    void externalPromptOmitsMessagesFromAnOptedOutAuthor(boolean useRequestSnapshot) throws Exception {
+    public void externalPromptOmitsMessagesFromAnOptedOutAuthor(boolean useRequestSnapshot) throws Exception {
         startServer();
         UUID caller = UUID.randomUUID();
         UUID optedOutSender = UUID.randomUUID();
@@ -91,7 +96,7 @@ class LlmSummaryOptOutTest {
     }
 
     @Test
-    void allOptedOutMessagesFallBackToLocalWithoutAnExternalCall() throws Exception {
+    public void allOptedOutMessagesFallBackToLocalWithoutAnExternalCall() throws Exception {
         startServer();
         UUID caller = UUID.randomUUID();
         UUID optedOutSender = UUID.randomUUID();
@@ -118,7 +123,7 @@ class LlmSummaryOptOutTest {
     }
 
     @Test
-    void revokedConsentAtPromptBuildPreventsTheCall() throws Exception {
+    public void revokedConsentAtPromptBuildPreventsTheCall() throws Exception {
         startServer();
         UUID caller = UUID.randomUUID();
         UUID sender = UUID.randomUUID();
@@ -140,7 +145,7 @@ class LlmSummaryOptOutTest {
     }
 
     @Test
-    void revokedConsentBeforeTheNextModelSendsNoFurtherRequest() throws Exception {
+    public void revokedConsentBeforeTheNextModelSendsNoFurtherRequest() throws Exception {
         startServer();
         FakeOpenAiServer fallback = new FakeOpenAiServer();
         FakeOpenAiServer local = new FakeOpenAiServer();

@@ -1,10 +1,9 @@
 package com.nexachat.reminder;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.notification.MockFcmGateway;
+import com.nexachat.notification.service.MockFcmGateway;
 import com.nexachat.reminder.dto.CreateReminderRequest;
 import com.nexachat.reminder.dto.UpdateReminderRequest;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,7 +23,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -40,7 +38,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
-
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -49,7 +46,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.reminder.repository.ConversationReminderRepository;
+import com.nexachat.reminder.scheduler.ReminderScheduler;
+import com.nexachat.reminder.service.ReminderService;
 /**
  * Durable-scheduler coverage: fan-out, restart catch-up, lease recovery and
  * two schedulers racing over the same due rows.
@@ -58,12 +57,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ReminderSchedulerIT {
+public class ReminderSchedulerIT {
 
     private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ReminderSchedulerIT.class);
 
     @DynamicPropertySource
-    static void reminderProperties(DynamicPropertyRegistry registry) {
+    public static void reminderProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -103,7 +102,7 @@ class ReminderSchedulerIT {
     private TestUser carol;
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ReminderSchedulerIT.class);
         String tag = "RMS" + System.nanoTime();
         alice = registerUser(tag + " Alice");
@@ -112,7 +111,7 @@ class ReminderSchedulerIT {
     }
 
     @BeforeEach
-    void resetState() {
+    public void resetState() {
         jdbcTemplate.update(
                 "DELETE FROM conversation_reminders WHERE created_by IN"
                         + " (SELECT id FROM users WHERE phone LIKE ?)",
@@ -125,7 +124,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void oneOffReminderPushesEveryMemberOnceThenStops() throws Exception {
+    public void oneOffReminderPushesEveryMemberOnceThenStops() throws Exception {
         UUID conversationId = createGroup(alice, "Fan-out", bob, carol);
         registerDevice(alice, "token-alice");
         registerDevice(bob, "token-bob");
@@ -160,7 +159,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void dailyReminderAfterDowntimeSendsOneCatchUpAndAdvancesToTheFuture() throws Exception {
+    public void dailyReminderAfterDowntimeSendsOneCatchUpAndAdvancesToTheFuture() throws Exception {
         UUID conversationId = createGroup(alice, "Catch-up", bob, carol);
         registerDevice(alice, "catchup-alice");
         registerDevice(bob, "catchup-bob");
@@ -188,7 +187,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void twoSchedulersDoNotDoubleSend() throws Exception {
+    public void twoSchedulersDoNotDoubleSend() throws Exception {
         UUID conversationId = createGroup(alice, "Race", bob);
         registerDevice(alice, "race-alice");
         registerDevice(bob, "race-bob");
@@ -227,7 +226,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void aLeasedReminderIsRecoveredOnlyAfterTheLeaseExpires() throws Exception {
+    public void aLeasedReminderIsRecoveredOnlyAfterTheLeaseExpires() throws Exception {
         UUID conversationId = createGroup(alice, "Lease", bob);
         registerDevice(alice, "lease-alice");
         registerDevice(bob, "lease-bob");
@@ -257,7 +256,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void aSharedDeviceTokenReceivesTheReminderOnce() throws Exception {
+    public void aSharedDeviceTokenReceivesTheReminderOnce() throws Exception {
         UUID conversationId = createGroup(alice, "Shared device", bob);
         String sharedToken = "shared-device-token";
         registerDevice(alice, sharedToken);
@@ -275,7 +274,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void aMemberWithoutADeviceTokenDoesNotBlockTheOthers() throws Exception {
+    public void aMemberWithoutADeviceTokenDoesNotBlockTheOthers() throws Exception {
         UUID conversationId = createGroup(alice, "Mixed devices", bob, carol);
         registerDevice(alice, "mixed-alice");
         registerDevice(carol, "mixed-carol");
@@ -293,7 +292,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void nextWakeTimeUsesUnclaimedDueAtOrClaimLeaseExpiry() throws Exception {
+    public void nextWakeTimeUsesUnclaimedDueAtOrClaimLeaseExpiry() throws Exception {
         UUID conversationId = createGroup(alice, "Wake times", bob);
         UUID reminderId = createReminder(alice, conversationId, "Wake time", "NONE");
         Instant dbNow = databaseNow();
@@ -314,7 +313,7 @@ class ReminderSchedulerIT {
     }
 
     @Test
-    void committedEarlierCreateRearmsTimerButRolledBackCreateDoesNot() throws Exception {
+    public void committedEarlierCreateRearmsTimerButRolledBackCreateDoesNot() throws Exception {
         UUID conversationId = createGroup(alice, "Wake event", bob);
         clearInvocations(reminderRepository);
 

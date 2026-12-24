@@ -3,9 +3,8 @@ package com.nexachat.feature.chat.adapter;
 import androidx.annotation.Nullable;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.MessageDto;
-import com.nexachat.data.ChatMessage;
+import com.nexachat.data.support.ChatMessage;
 import java.util.List;
-
 /**
  * Maps a {@link ChatMessage} plus direction to a message row layout resource id.
  */

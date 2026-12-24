@@ -1,7 +1,6 @@
 package com.nexachat.feature.inbox;
 
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -10,7 +9,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the inbox row's merged accessibility description: the clickable row
  * announces title, time, preview, unread count, then the conditional badge and

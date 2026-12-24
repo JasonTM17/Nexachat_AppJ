@@ -1,11 +1,10 @@
 package com.nexachat.contact.dto;
 
 import jakarta.validation.constraints.Size;
-
 /**
  * POST /contacts body. Exactly one of {@code phone}, {@code email}, or
  * {@code userId} must be supplied — the XOR is enforced in
- * {@link com.nexachat.contact.ContactController}.
+ * {@link com.nexachat.contact.controller.ContactController}.
  * {@code phone} accepts local or international format (E.164 in
  * {@code PhoneService}); {@code email} is trimmed, lowercased, and validated
  * like recovery email ({@code EmailOtpService.normalizeEmail}); {@code userId}

@@ -3,10 +3,8 @@ package com.nexachat.core.network.dto;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-
 import com.squareup.moshi.Moshi;
 import org.junit.Test;
-
 public final class ContactDtosTest {
     @Test
     public void bareContactEnvelopeKeepsCreatedAtOutOfAvatarUrl() throws Exception {

@@ -1,21 +1,18 @@
 package com.nexachat.auth;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.user.UserRepository;
+import com.nexachat.user.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * BCrypt cost 10 + rehash-on-login contract against real PostgreSQL:
  * legacy cost-12 hashes keep verifying and are upgraded once on the next
@@ -23,7 +20,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * credentials are written at cost 10, and the conditional upgrade never
  * overwrites a concurrent password change, deletion, or suspension.
  */
-class LoginPasswordRehashIT extends SecurityITBase {
+public class LoginPasswordRehashIT extends SecurityITBase {
 
     private static final String PASSWORD = "secret123";
 
@@ -52,7 +49,7 @@ class LoginPasswordRehashIT extends SecurityITBase {
     }
 
     @Test
-    void login_withLegacyCost12Hash_rehashesToCost10OnceAndKeepsWorking() throws Exception {
+    public void login_withLegacyCost12Hash_rehashesToCost10OnceAndKeepsWorking() throws Exception {
         String phone = ItPhoneRanges.nextPhone(LoginPasswordRehashIT.class);
         Registered user = register(phone, PASSWORD);
         String legacyHash = legacyCost12Hash(PASSWORD);
@@ -77,7 +74,7 @@ class LoginPasswordRehashIT extends SecurityITBase {
     }
 
     @Test
-    void login_withLegacyCost12HashAndWrongPassword_failsWithoutRehashing() throws Exception {
+    public void login_withLegacyCost12HashAndWrongPassword_failsWithoutRehashing() throws Exception {
         String phone = ItPhoneRanges.nextPhone(LoginPasswordRehashIT.class);
         Registered user = register(phone, PASSWORD);
         String legacyHash = legacyCost12Hash(PASSWORD);
@@ -91,7 +88,7 @@ class LoginPasswordRehashIT extends SecurityITBase {
     }
 
     @Test
-    void login_withLegacyCost12HashOnSuspendedAccount_doesNotRehash() throws Exception {
+    public void login_withLegacyCost12HashOnSuspendedAccount_doesNotRehash() throws Exception {
         String phone = ItPhoneRanges.nextPhone(LoginPasswordRehashIT.class);
         Registered user = register(phone, PASSWORD);
         String legacyHash = legacyCost12Hash(PASSWORD);
@@ -107,7 +104,7 @@ class LoginPasswordRehashIT extends SecurityITBase {
     }
 
     @Test
-    void registerAndChangePassword_writeCost10Hashes() throws Exception {
+    public void registerAndChangePassword_writeCost10Hashes() throws Exception {
         String phone = ItPhoneRanges.nextPhone(LoginPasswordRehashIT.class);
         Registered user = register(phone, PASSWORD);
         String registeredHash = storedHash(user.userId());
@@ -129,7 +126,7 @@ class LoginPasswordRehashIT extends SecurityITBase {
     }
 
     @Test
-    void conditionalUpgrade_neverOverwritesConcurrentPasswordChangeOrInactiveAccount() throws Exception {
+    public void conditionalUpgrade_neverOverwritesConcurrentPasswordChangeOrInactiveAccount() throws Exception {
         String phone = ItPhoneRanges.nextPhone(LoginPasswordRehashIT.class);
         Registered user = register(phone, PASSWORD);
         String legacyHash = legacyCost12Hash(PASSWORD);

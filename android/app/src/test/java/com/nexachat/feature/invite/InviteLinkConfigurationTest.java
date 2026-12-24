@@ -18,12 +18,11 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
+import com.nexachat.feature.invite.model.InviteLinkParser;
 /** Static checks for the default invite-link configuration, manifest merge, and host boundaries. */
 public final class InviteLinkConfigurationTest {
     private static final String PREVIOUS_UNOWNED_HOST = "nexachat" + ".app";

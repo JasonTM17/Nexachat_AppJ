@@ -1,7 +1,6 @@
 package com.nexachat.core.database;
 
 import static org.junit.Assert.*;
-
 import android.database.Cursor;
 import androidx.room.testing.MigrationTestHelper;
 import androidx.test.core.app.ApplicationProvider;
@@ -12,7 +11,6 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
 /** Phase08: run on a device. No new library, no emulator is needed to compile this test. */
 @RunWith(AndroidJUnit4.class)
 public final class RoomV14MigrationInstrumentedTest {

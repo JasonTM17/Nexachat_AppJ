@@ -6,15 +6,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * Actor-boundary coverage for the {@code /api/v1/admin/**} console surface:
  * the filter chain admits only ADMIN/MODERATOR roles, the finer splits inside
@@ -24,7 +21,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Referenced by the {@code admin_staff} role scenario in
  * {@code authz-route-matrix.tsv}; the method names are part of that contract.
  */
-class AdminRouteAuthorizationIT extends SecurityITBase {
+public class AdminRouteAuthorizationIT extends SecurityITBase {
 
     private static final List<String> READ_ENDPOINTS = List.of(
             "/api/v1/admin/me",
@@ -38,7 +35,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
             "/api/v1/admin/mfa/passkeys");
 
     @Test
-    void adminReadEndpointsAllowStaffAndDenyUsers() throws Exception {
+    public void adminReadEndpointsAllowStaffAndDenyUsers() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered user = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000101"));
 
@@ -52,7 +49,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void adminMutationEndpointsAllowAdminAndDenyModerator() throws Exception {
+    public void adminMutationEndpointsAllowAdminAndDenyModerator() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered moderator = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000102"));
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000103"));
@@ -112,7 +109,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void anonymousAdminRequestsAreUnauthorized() throws Exception {
+    public void anonymousAdminRequestsAreUnauthorized() throws Exception {
         for (String path : READ_ENDPOINTS) {
             mockMvc.perform(MockMvcRequestBuilders.get(path))
                     .andExpect(status().isUnauthorized())
@@ -142,7 +139,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void configuredAdminPhoneRegistersAsAdmin() throws Exception {
+    public void configuredAdminPhoneRegistersAsAdmin() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         var result = getWithAuth("/api/v1/admin/me", admin.accessToken())
                 .andExpect(status().isOk())
@@ -153,7 +150,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void suspendedAccountIsLockedOutOfEveryAuthSurface() throws Exception {
+    public void suspendedAccountIsLockedOutOfEveryAuthSurface() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000104"));
 
@@ -178,7 +175,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void unsuspendedAccountSignsInImmediately() throws Exception {
+    public void unsuspendedAccountSignsInImmediately() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000110"));
 
@@ -215,7 +212,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void staffCannotActDestructivelyOnThemselves() throws Exception {
+    public void staffCannotActDestructivelyOnThemselves() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
 
         // Self-role-change and self-suspension are refused before the
@@ -231,7 +228,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void moderatorCannotActOnStaffAccounts() throws Exception {
+    public void moderatorCannotActOnStaffAccounts() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered moderator = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000105"));
         Registered secondAdmin = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000109"));
@@ -253,7 +250,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void warnUserCreatesANoticeTheTargetCanRead() throws Exception {
+    public void warnUserCreatesANoticeTheTargetCanRead() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000106"));
 
@@ -285,7 +282,7 @@ class AdminRouteAuthorizationIT extends SecurityITBase {
     }
 
     @Test
-    void suspensionWritesAnAuditRow() throws Exception {
+    public void suspensionWritesAnAuditRow() throws Exception {
         Registered admin = registerAdmin(ADMIN_PHONE);
         Registered target = register(ItPhoneRanges.phoneFor(AdminRouteAuthorizationIT.class, "+84907000108"));
 

@@ -1,12 +1,11 @@
 package com.nexachat.core.database;
 
 import static org.junit.Assert.assertEquals;
-
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.core.database.entity.ConversationEntity;
 /**
  * Mirrors the {@link ConversationDao#inboxFlow()} SQL ordering so pinned rows,
  * unread counts, and stable tie-breaking stay covered without Robolectric Room.

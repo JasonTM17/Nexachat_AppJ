@@ -13,10 +13,8 @@ import org.springframework.security.web.method.annotation.AuthenticationPrincipa
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import java.util.List;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -24,11 +22,14 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class AskControllerHistoryValidationTest {
+import com.nexachat.rag.controller.AskController;
+import com.nexachat.rag.service.AskHistoryService;
+import com.nexachat.rag.service.AskResponseWriter;
+import com.nexachat.rag.service.AskService;
+public class AskControllerHistoryValidationTest {
 
     @Test
-    void historyValidationReturnsValidAndReasonsInRequestOrder() throws Exception {
+    public void historyValidationReturnsValidAndReasonsInRequestOrder() throws Exception {
         AskService askService = mock(AskService.class);
         AskResponseWriter responseWriter = mock(AskResponseWriter.class);
         AskHistoryService history = mock(AskHistoryService.class);

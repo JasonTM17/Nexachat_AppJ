@@ -1,7 +1,6 @@
 package com.nexachat.rag;
 
-import com.nexachat.summary.engine.Tokenizer;
-
+import com.nexachat.summary.engine.support.Tokenizer;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -11,7 +10,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
+import com.nexachat.rag.model.AskSpeakerLookup;
+import com.nexachat.rag.model.RagBackfillState;
+import com.nexachat.rag.model.RagMessage;
+import com.nexachat.rag.support.RagHashes;
+import com.nexachat.rag.support.RagMessageIndex;
 /** Test double for the retrieval index. Never used by production code. */
 public class InMemoryRagMessageIndex implements RagMessageIndex {
 

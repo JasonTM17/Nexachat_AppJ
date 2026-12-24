@@ -6,12 +6,15 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
-
 import com.squareup.moshi.Moshi;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
-
+import com.nexachat.summary.dto.SummaryRequest;
+import com.nexachat.summary.dto.SummaryResponse;
+import com.nexachat.summary.model.SummaryItem;
+import com.nexachat.summary.model.SummaryLanguage;
+import com.nexachat.summary.model.SummaryScope;
 public final class SummaryModelsTest {
     @Test
     public void responseModelParsesAndNormalizesNullArrays() throws Exception {

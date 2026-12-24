@@ -6,10 +6,8 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import androidx.appcompat.app.AlertDialog;
 import org.junit.Test;
-
 public final class ViewDialogTrackerTest {
 
     @Test

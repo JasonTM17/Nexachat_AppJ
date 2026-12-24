@@ -1,7 +1,6 @@
 package com.nexachat.core.ui.components;
 
 import java.util.Objects;
-
 /** Localized labels passed into date-separator formatting. */
 public final class DateSeparatorLabels {
 

@@ -3,7 +3,6 @@ package com.nexachat.feature.chat;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import android.os.Bundle;
 import android.view.View;
 import androidx.navigation.NavController;
@@ -15,7 +14,7 @@ import com.nexachat.R;
 import java.lang.reflect.Method;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.feature.chat.ui.ChatFragment;
 @RunWith(AndroidJUnit4.class)
 public final class ChatGroupHeaderNavigationInstrumentedTest {
     @Test

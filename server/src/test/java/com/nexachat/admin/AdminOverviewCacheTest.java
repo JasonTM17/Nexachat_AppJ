@@ -3,15 +3,17 @@ package com.nexachat.admin;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
-
 import java.util.concurrent.atomic.AtomicLong;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.service.AdminOpsSettingsService;
+import com.nexachat.admin.service.AdminOverviewService;
+import com.nexachat.admin.support.AlertScanQueue;
+import com.nexachat.admin.support.ContentSafetyScanQueue;
 /**
  * The overview cache must keep one slot per allowed window so switching
  * between 7/30/90 days does not recompute the KPIs and series every time.

@@ -4,10 +4,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
-
-import com.nexachat.feature.feed.PersonalWallpaperEditor.PendingPick;
+import com.nexachat.feature.feed.model.PersonalWallpaperEditor.PendingPick;
 import org.junit.Test;
-
+import com.nexachat.feature.feed.viewmodel.PersonalWallpaperViewModel;
 public final class PhotoPickerContinuityTest {
 
     @Test

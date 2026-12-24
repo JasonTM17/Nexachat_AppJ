@@ -3,14 +3,12 @@ package com.nexachat.feature.contacts;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.Before;
 import org.junit.Test;
-
 /**
  * Guards the extraction: contacts and user search must use the one shared
  * detail binder instead of carrying their own copies of the binding code.
@@ -84,9 +82,9 @@ public final class ContactDetailBinderWiringTest {
 
     private static Path locateSourceDir() {
         Path[] candidates = new Path[] {
-                Path.of("src/main/java/com/nexachat/feature/contacts"),
-                Path.of("app/src/main/java/com/nexachat/feature/contacts"),
-                Path.of("android/app/src/main/java/com/nexachat/feature/contacts")
+                Path.of("src/main/java/com/nexachat/feature/contacts/ui"),
+                Path.of("app/src/main/java/com/nexachat/feature/contacts/ui"),
+                Path.of("android/app/src/main/java/com/nexachat/feature/contacts/ui")
         };
         for (Path candidate : candidates) {
             if (Files.isDirectory(candidate)

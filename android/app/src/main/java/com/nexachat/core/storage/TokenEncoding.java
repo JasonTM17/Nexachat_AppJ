@@ -1,7 +1,6 @@
 package com.nexachat.core.storage;
 
 import java.util.Base64;
-
 /** Base64 helpers for encrypted token blobs stored in DataStore. */
 public final class TokenEncoding {
 

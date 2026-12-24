@@ -1,13 +1,12 @@
 package com.nexachat.streak;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.nexachat.notification.MockFcmGateway;
+import com.nexachat.notification.service.MockFcmGateway;
 import com.nexachat.testutil.FeatureItSupport;
-import com.nexachat.streak.StreakRules.Side;
+import com.nexachat.streak.support.StreakRules.Side;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
-
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
@@ -20,14 +19,15 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.streak.config.StreakProperties;
+import com.nexachat.streak.scheduler.StreakReminderJob;
+import com.nexachat.streak.support.StreakStore;
 /**
  * End-to-end coverage of chat streaks against a real PostgreSQL: the send hook
  * (both sides, replays, peer-suppressed rows, groups, E2EE, concurrent sends),
@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * <p>Days are the server's streak day (UTC by default), so a test that needs a
  * chain older than today writes the row directly instead of waiting.
  */
-class StreakFlowIT extends FeatureItSupport {
+public class StreakFlowIT extends FeatureItSupport {
 
     @Autowired
     private StreakReminderJob reminderJob;
@@ -62,7 +62,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void bothSidesSendingOnOneDayStartsTheChain() throws Exception {
+    public void bothSidesSendingOnOneDayStartsTheChain() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -90,7 +90,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void extraMessagesOnTheSameDayNeverCountTwice() throws Exception {
+    public void extraMessagesOnTheSameDayNeverCountTwice() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -104,7 +104,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aReplayedSendDoesNotAdvanceTheChainAgain() throws Exception {
+    public void aReplayedSendDoesNotAdvanceTheChainAgain() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -120,7 +120,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aPeerSuppressedSendNeverCounts() throws Exception {
+    public void aPeerSuppressedSendNeverCounts() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -140,7 +140,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aGroupChatHasNoChain() throws Exception {
+    public void aGroupChatHasNoChain() throws Exception {
         Actor owner = newUser("Owner");
         Actor member = newUser("Member");
         UUID groupId = createGroup(owner, "Team", member);
@@ -159,7 +159,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void anEncryptedMessageCountsWithoutReadingItsContent() throws Exception {
+    public void anEncryptedMessageCountsWithoutReadingItsContent() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID aliceDevice = UUID.randomUUID();
@@ -183,7 +183,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void twoSimultaneousSendsCompleteTheDayExactlyOnce() throws Exception {
+    public void twoSimultaneousSendsCompleteTheDayExactlyOnce() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -214,7 +214,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aNonMemberCannotReadTheChain() throws Exception {
+    public void aNonMemberCannotReadTheChain() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         Actor stranger = newUser("Stranger");
@@ -226,7 +226,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void checkInIsIdempotentAndCompletesWithASentMessage() throws Exception {
+    public void checkInIsIdempotentAndCompletesWithASentMessage() throws Exception {
         Actor alice = newUser("Alice");
 
         JsonNode first = json(postAs(alice, "/api/v1/streaks/check-in", null)
@@ -253,7 +253,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theInboxCarriesTheCountAndTheRiskFlag() throws Exception {
+    public void theInboxCarriesTheCountAndTheRiskFlag() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -280,7 +280,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aLapsedChainReadsAsZeroButKeepsItsBest() throws Exception {
+    public void aLapsedChainReadsAsZeroButKeepsItsBest() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -295,7 +295,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aChainInsideTheGraceWindowStaysAliveAndReportsItsMilestone() throws Exception {
+    public void aChainInsideTheGraceWindowStaysAliveAndReportsItsMilestone() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -309,7 +309,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theReminderOptInRoundTripsThroughSettings() throws Exception {
+    public void theReminderOptInRoundTripsThroughSettings() throws Exception {
         Actor alice = newUser("Alice");
 
         patchAs(alice, "/api/v1/users/me/settings", Map.of("streakReminders", true))
@@ -327,7 +327,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theReminderJobPushesOncePerUserPerDayForTheBestAtRiskChain() throws Exception {
+    public void theReminderJobPushesOncePerUserPerDayForTheBestAtRiskChain() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -359,7 +359,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theReminderJobSkipsOptedOutMutedAndBlockedUsers() throws Exception {
+    public void theReminderJobSkipsOptedOutMutedAndBlockedUsers() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         Actor carol = newUser("Carol");
@@ -388,7 +388,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theReminderJobDoesNothingOutsideTheConfiguredHour() throws Exception {
+    public void theReminderJobDoesNothingOutsideTheConfiguredHour() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);
@@ -408,7 +408,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void aCrossMidnightRaceRecoversThroughTheStoreAndLegacyRowsWithoutFloorsBehaveAsBefore()
+    public void aCrossMidnightRaceRecoversThroughTheStoreAndLegacyRowsWithoutFloorsBehaveAsBefore()
             throws Exception {
         // The race end to end: each record goes through the real store with
         // its own streak day, in the order the conversation lock can produce
@@ -463,7 +463,7 @@ class StreakFlowIT extends FeatureItSupport {
     }
 
     @Test
-    void theReminderJobLeavesTheDayUnclaimedWhenNoOwnedTokenRemains() throws Exception {
+    public void theReminderJobLeavesTheDayUnclaimedWhenNoOwnedTokenRemains() throws Exception {
         Actor alice = newUser("Alice");
         Actor bob = newUser("Bob");
         UUID conversationId = openDirect(alice, bob);

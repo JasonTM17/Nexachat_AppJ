@@ -1,6 +1,6 @@
 package com.nexachat.attachment;
 
-import com.nexachat.ops.ScheduledLockIds;
+import com.nexachat.ops.support.ScheduledLockIds;
 import com.nexachat.testutil.TestWaits;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,7 +16,6 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
@@ -28,11 +27,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
-
+import com.nexachat.attachment.config.AvatarSweepProperties;
+import com.nexachat.attachment.scheduler.AvatarOrphanSweepTask;
+import com.nexachat.attachment.service.AvatarReferenceCoordinator;
 /**
  * Deterministic proof for the sweep / avatar-write connection-pool deadlock.
  *
@@ -51,10 +51,10 @@ import static org.mockito.Mockito.doAnswer;
         "spring.datasource.hikari.connection-timeout=1500",
         "nexachat.storage.root=${java.io.tmpdir}/nexachat-avatar-sweep-pool-lock-it"
 })
-class AvatarSweepPoolLockIT {
+public class AvatarSweepPoolLockIT {
 
     @DynamicPropertySource
-    static void datasource(DynamicPropertyRegistry registry) {
+    public static void datasource(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat_test"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -82,7 +82,7 @@ class AvatarSweepPoolLockIT {
     private CountDownLatch releaseReferences;
 
     @BeforeEach
-    void setUp() throws Exception {
+    public void setUp() throws Exception {
         referencesEntered = new CountDownLatch(1);
         releaseReferences = new CountDownLatch(1);
         properties.setEnabled(true);
@@ -96,14 +96,14 @@ class AvatarSweepPoolLockIT {
     }
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         releaseReferences.countDown();
         properties.setEnabled(false);
         executor.shutdownNow();
     }
 
     @Test
-    void sweepDoesNotNeedASecondConnectionWhileAnAvatarWriteWaitsForItsLock() throws Exception {
+    public void sweepDoesNotNeedASecondConnectionWhileAnAvatarWriteWaitsForItsLock() throws Exception {
         TestWaits.until("the avatar sweep advisory lock to be free",
                 java.time.Duration.ofSeconds(30), () -> grantedLockCount() == 0);
 

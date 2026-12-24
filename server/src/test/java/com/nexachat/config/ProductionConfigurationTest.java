@@ -1,7 +1,7 @@
 package com.nexachat.config;
 
-import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.JwtService;
+import com.nexachat.auth.config.JwtProperties;
+import com.nexachat.auth.service.JwtService;
 import com.zaxxer.hikari.HikariConfig;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.bind.Bindable;
@@ -19,18 +19,15 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
-
 import java.io.IOException;
 import java.util.Map;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class ProductionConfigurationTest {
+public class ProductionConfigurationTest {
 
     private static final String TEST_JWT_SECRET = "test-only-jwt-secret-with-at-least-32-bytes";
 
     @Test
-    void productionDatasourceCredentialsRequireEnvironmentValues() throws IOException {
+    public void productionDatasourceCredentialsRequireEnvironmentValues() throws IOException {
         PropertySource<?> production = new YamlPropertySourceLoader()
                 .load("production", new ClassPathResource("application-prod.yml"))
                 .get(0);
@@ -46,7 +43,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionDatasourceBindsComposeDatabaseEnvironment() throws IOException {
+    public void productionDatasourceBindsComposeDatabaseEnvironment() throws IOException {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "compose-user",
@@ -107,7 +104,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionConfigurationUsesGracefulShutdownBoundedPoolAndUploadLimits() throws IOException {
+    public void productionConfigurationUsesGracefulShutdownBoundedPoolAndUploadLimits() throws IOException {
         PropertySource<?> production = productionProperties();
 
         assertThat(production.getProperty("server.shutdown")).isEqualTo("graceful");
@@ -134,7 +131,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionConfigurationKeepsErrorsRedactedAndLoggingAtInfo() throws IOException {
+    public void productionConfigurationKeepsErrorsRedactedAndLoggingAtInfo() throws IOException {
         PropertySource<?> production = productionProperties();
 
         assertThat(production.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
@@ -147,7 +144,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void bootFourPreservesJsonContractsAndSuppressesJdbcDetails() throws IOException {
+    public void bootFourPreservesJsonContractsAndSuppressesJdbcDetails() throws IOException {
         PropertySource<?> defaults = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .get(0);
@@ -160,7 +157,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void readinessIncludesRefreshReplayConfigurationState() throws IOException {
+    public void readinessIncludesRefreshReplayConfigurationState() throws IOException {
         PropertySource<?> application = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .get(0);
@@ -170,7 +167,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionDatasourceFailsWhenRequiredCredentialsAreMissing() throws IOException {
+    public void productionDatasourceFailsWhenRequiredCredentialsAreMissing() throws IOException {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -182,7 +179,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionJwtSecretRejectsTheDevelopmentDefault() {
+    public void productionJwtSecretRejectsTheDevelopmentDefault() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -196,7 +193,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionJwtSecretFailsFastWhenEnvironmentValueIsMissing() {
+    public void productionJwtSecretFailsFastWhenEnvironmentValueIsMissing() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -209,7 +206,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionStorageRootFailsFastWhenEnvironmentValueIsMissing() throws IOException {
+    public void productionStorageRootFailsFastWhenEnvironmentValueIsMissing() throws IOException {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -221,7 +218,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionS3ProviderDoesNotRequireALocalStorageRoot() {
+    public void productionS3ProviderDoesNotRequireALocalStorageRoot() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -239,7 +236,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void productionAzureProviderDoesNotRequireALocalStorageRoot() {
+    public void productionAzureProviderDoesNotRequireALocalStorageRoot() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -255,7 +252,7 @@ class ProductionConfigurationTest {
     }
 
     @Test
-    void renderProfileEnforcesProductionJwtSecretAndDataSourceGuards() {
+    public void renderProfileEnforcesProductionJwtSecretAndDataSourceGuards() {
         productionContext(Map.of(
                 "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
                 "DATABASE_USER", "test-user",
@@ -295,15 +292,15 @@ class ProductionConfigurationTest {
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(DataSourceProperties.class)
-    static class DataSourceBindingConfiguration {
+    public static class DataSourceBindingConfiguration {
     }
 
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(JwtProperties.class)
-    static class ProductionJwtConfiguration {
+    public static class ProductionJwtConfiguration {
 
         @Bean
-        JwtService jwtService(JwtProperties properties) {
+        public JwtService jwtService(JwtProperties properties) {
             return new JwtService(properties);
         }
     }

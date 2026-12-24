@@ -12,16 +12,17 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
-
-class StorageRetryIT {
+import com.nexachat.attachment.service.StorageService;
+import com.nexachat.attachment.support.StorageContentPolicy;
+import com.nexachat.attachment.support.StorageTransactionCleanup;
+public class StorageRetryIT {
     @ParameterizedTest
     @ValueSource(strings = {"attachments", "feed"})
-    void retryCannotCommitBetweenReferenceCheckAndDeletion(String scope) throws Exception {
+    public void retryCannotCommitBetweenReferenceCheckAndDeletion(String scope) throws Exception {
         try (var db = PostgresTestDatabase.create("storage-retry")) {
             var source = db.dataSource();
             var tx = new TransactionTemplate(new DataSourceTransactionManager(source));

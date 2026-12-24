@@ -34,20 +34,20 @@ STRINGS_EN = "android/app/src/main/res/values/strings.xml"
 STRINGS_VI = "android/app/src/main/res/values-vi/strings.xml"
 
 JAVA = "android/app/src/main/java/com/nexachat/feature/"
-BOT_SHEET_JAVA = JAVA + "bot/BotsBottomSheetFragment.java"
-SLASH_ADAPTER_JAVA = JAVA + "bot/SlashCommandAdapter.java"
-CHAT_JAVA = JAVA + "chat/ChatFragment.java"
-CHAT_COMPOSER_JAVA = JAVA + "chat/ChatComposer.java"
-CHAT_MENU_POLICY_JAVA = JAVA + "chat/ChatMenuPolicy.java"
+BOT_SHEET_JAVA = JAVA + "bot/ui/BotsBottomSheetFragment.java"
+SLASH_ADAPTER_JAVA = JAVA + "bot/adapter/SlashCommandAdapter.java"
+CHAT_JAVA = JAVA + "chat/ui/ChatFragment.java"
+CHAT_COMPOSER_JAVA = JAVA + "chat/model/ChatComposer.java"
+CHAT_MENU_POLICY_JAVA = JAVA + "chat/model/ChatMenuPolicy.java"
 OWNER = JAVA + "bot/owner/"
-PROFILE_JAVA = JAVA + "profile/ProfileFragment.java"
-MY_BOTS_JAVA = OWNER + "MyBotsFragment.java"
-BOT_MANAGE_JAVA = OWNER + "BotManageFragment.java"
-BOT_CREATE_JAVA = OWNER + "BotCreateBottomSheetFragment.java"
-RECEIPT_JAVA = OWNER + "BotTokenReceipt.java"
-CLIPBOARD_JAVA = OWNER + "TokenClipboardGuard.java"
-WINDOW_JAVA = OWNER + "TokenWindowGuard.java"
-SECRET_GUARD_JAVA = OWNER + "WebhookSecretEditorGuard.java"
+PROFILE_JAVA = JAVA + "profile/ui/ProfileFragment.java"
+MY_BOTS_JAVA = OWNER + "ui/MyBotsFragment.java"
+BOT_MANAGE_JAVA = OWNER + "ui/BotManageFragment.java"
+BOT_CREATE_JAVA = OWNER + "ui/BotCreateBottomSheetFragment.java"
+RECEIPT_JAVA = OWNER + "support/BotTokenReceipt.java"
+CLIPBOARD_JAVA = OWNER + "support/TokenClipboardGuard.java"
+WINDOW_JAVA = OWNER + "support/TokenWindowGuard.java"
+SECRET_GUARD_JAVA = OWNER + "support/WebhookSecretEditorGuard.java"
 
 # Exact approved EN/VI copy (03-UI-SPEC.md Copywriting Contract).
 COPY: dict[str, tuple[str, str]] = {
@@ -675,8 +675,8 @@ def check_no_token_logs(c: Checker) -> None:
     phase_files = [
         BOT_SHEET_JAVA, SLASH_ADAPTER_JAVA, CHAT_JAVA, PROFILE_JAVA, MY_BOTS_JAVA,
         BOT_MANAGE_JAVA, BOT_CREATE_JAVA, RECEIPT_JAVA, CLIPBOARD_JAVA, WINDOW_JAVA,
-        SECRET_GUARD_JAVA, OWNER + "BotOwnerListAdapter.java", OWNER + "MyBotsViewModel.java",
-        OWNER + "TokenWindowGuard.java", OWNER + "FreshTokenEvent.java",
+        SECRET_GUARD_JAVA, OWNER + "adapter/BotOwnerListAdapter.java", OWNER + "viewmodel/MyBotsViewModel.java",
+        OWNER + "support/TokenWindowGuard.java", OWNER + "model/FreshTokenEvent.java",
     ]
     for rel in phase_files:
         source = read(rel)

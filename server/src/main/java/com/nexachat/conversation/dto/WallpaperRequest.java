@@ -3,7 +3,6 @@ package com.nexachat.conversation.dto;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Size;
-
 /**
  * PUT /conversations/{id}/wallpaper body. A {@code null}/blank {@code key}
  * resets the chat to the default theme (the scrim resets with it); a present

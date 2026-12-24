@@ -1,13 +1,11 @@
 package com.nexachat.res;
 
 import static org.junit.Assert.assertEquals;
-
 import java.io.File;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * The first auth field keeps its own top gap, so the mode tabs never touch it when the Google
  * button and the "or" divider are hidden. The divider adds no bottom gap, so with Google shown the

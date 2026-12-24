@@ -4,7 +4,7 @@ import com.nexachat.testutil.ItPhoneRanges;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.AuthService;
+import com.nexachat.auth.service.AuthService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import org.junit.jupiter.api.BeforeAll;

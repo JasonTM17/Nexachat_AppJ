@@ -10,17 +10,16 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
-import com.nexachat.core.network.AuthApi;
-import com.nexachat.core.network.SessionEvents;
-import com.nexachat.core.network.TokenRefresher;
-import com.nexachat.core.network.UserApi;
+import com.nexachat.core.network.api.AuthApi;
+import com.nexachat.core.network.client.SessionEvents;
+import com.nexachat.core.network.client.TokenRefresher;
+import com.nexachat.core.network.api.UserApi;
 import com.nexachat.core.network.dto.DeleteAccountRequest;
 import com.nexachat.core.storage.TokenStore;
-import com.nexachat.feature.auth.LoginNotice;
-import com.nexachat.notification.DeviceTokenRegistrationManager;
+import com.nexachat.feature.auth.model.LoginNotice;
+import com.nexachat.notification.service.DeviceTokenRegistrationManager;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import org.junit.Test;
@@ -28,7 +27,9 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
 import retrofit2.Call;
 import retrofit2.Response;
-
+import com.nexachat.data.repository.AuthRepository;
+import com.nexachat.data.support.AccountDataCleaner;
+import com.nexachat.data.support.SessionOperationTracker;
 public final class AuthRepositoryDeleteAccountTest {
 
     @Test

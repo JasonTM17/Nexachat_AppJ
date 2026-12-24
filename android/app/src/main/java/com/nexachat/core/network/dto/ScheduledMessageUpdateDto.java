@@ -2,7 +2,6 @@ package com.nexachat.core.network.dto;
 
 import androidx.annotation.Nullable;
 import java.util.Objects;
-
 /**
  * Reflective Moshi bean for the {@code SCHEDULED_MESSAGE_UPDATED} inbox payload.
  * Absent JSON keeps the no-arg defaults.

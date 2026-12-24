@@ -19,7 +19,6 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
-
 /** Android Bitmap/Exif implementation kept behind {@link ImageCompressor.Backend}. */
 @SuppressLint("ExifInterface")
 public final class AndroidImageBackend implements ImageCompressor.Backend {

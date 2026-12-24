@@ -2,7 +2,6 @@ package com.nexachat.core.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
-
 import android.graphics.Rect;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -21,15 +20,15 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
-import com.nexachat.data.ChatColor;
-import com.nexachat.feature.chat.map.MapTileConfiguration;
-import com.nexachat.feature.group.GroupDetailFragment;
+import com.nexachat.data.model.ChatColor;
+import com.nexachat.feature.chat.map.model.MapTileConfiguration;
+import com.nexachat.feature.group.ui.GroupDetailFragment;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.junit.Test;
 import org.junit.runner.RunWith;
-
+import com.nexachat.core.ui.theme.AppPalette;
 /**
  * Real Android 16 measure/layout checks for all layouts modified in the
  * mobile UI/UX deep remediation (UX-01..UX-19).

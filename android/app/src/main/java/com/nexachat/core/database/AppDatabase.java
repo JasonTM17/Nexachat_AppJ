@@ -4,7 +4,32 @@ import androidx.room.Database;
 import androidx.room.RoomDatabase;
 import androidx.room.migration.Migration;
 import androidx.sqlite.db.SupportSQLiteDatabase;
-
+import com.nexachat.core.database.dao.CallLogDao;
+import com.nexachat.core.database.dao.ComposerDraftDao;
+import com.nexachat.core.database.dao.ConversationDao;
+import com.nexachat.core.database.dao.KeysetTrustDao;
+import com.nexachat.core.database.dao.MessageDao;
+import com.nexachat.core.database.dao.MessageTranslationDao;
+import com.nexachat.core.database.dao.OfflineOutboxDao;
+import com.nexachat.core.database.dao.OutboxDao;
+import com.nexachat.core.database.dao.PinDao;
+import com.nexachat.core.database.dao.ReactionDao;
+import com.nexachat.core.database.dao.StarDao;
+import com.nexachat.core.database.dao.SyncCursorDao;
+import com.nexachat.core.database.dao.UserDao;
+import com.nexachat.core.database.entity.CallLogEntity;
+import com.nexachat.core.database.entity.ComposerDraftEntity;
+import com.nexachat.core.database.entity.ConversationEntity;
+import com.nexachat.core.database.entity.KeysetTrustEntity;
+import com.nexachat.core.database.entity.MessageEntity;
+import com.nexachat.core.database.entity.MessageReactionEntity;
+import com.nexachat.core.database.entity.MessageTranslationEntity;
+import com.nexachat.core.database.entity.OfflineOutboxEntity;
+import com.nexachat.core.database.entity.OutboxEntity;
+import com.nexachat.core.database.entity.PinnedMessageEntity;
+import com.nexachat.core.database.entity.StarredMessageEntity;
+import com.nexachat.core.database.entity.SyncCursorEntity;
+import com.nexachat.core.database.entity.UserEntity;
 /**
  * NexaChat local database for messages, inbox conversations, and the
  * optimistic-send outbox.
@@ -393,7 +418,7 @@ public abstract class AppDatabase extends RoomDatabase {
     };
 
     /** Cache deletion must invalidate even a numerically plausible cursor, including partial loss. */
-    static void installSyncCacheTriggers(SupportSQLiteDatabase db) {
+    public static void installSyncCacheTriggers(SupportSQLiteDatabase db) {
         db.execSQL("CREATE TRIGGER IF NOT EXISTS `sync_messages_cache_loss` AFTER DELETE ON `messages` "
                 + "BEGIN DELETE FROM `sync_cursors` WHERE `conversationId` = OLD.`conversationId`; END");
         db.execSQL("CREATE TRIGGER IF NOT EXISTS `sync_conversation_cache_loss` AFTER DELETE ON `conversations` "

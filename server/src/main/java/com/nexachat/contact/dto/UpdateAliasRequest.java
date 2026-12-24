@@ -1,7 +1,6 @@
 package com.nexachat.contact.dto;
 
 import jakarta.validation.constraints.Size;
-
 /**
  * PATCH /contacts/{userId} body. {@code aliasName} is nullable: JSON
  * {@code null} (or an absent field) clears the alias; a present value is

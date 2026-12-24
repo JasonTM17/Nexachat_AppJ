@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.zip.CRC32;
-
 /** Removes location-bearing EXIF and XMP payloads while preserving image orientation. */
 public final class ExifMetadataScrubber {
 

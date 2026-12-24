@@ -3,9 +3,8 @@ package com.nexachat.feature.chat.adapter;
 import androidx.annotation.NonNull;
 import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
+import com.nexachat.data.support.ChatMessage;
 import java.util.List;
-
 /** Presentation grouping for rows, with system events acting as run boundaries. */
 public final class MessageGroupingRules {
 

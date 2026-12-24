@@ -1,9 +1,7 @@
 package com.nexachat.reminder.dto;
 
 import jakarta.validation.constraints.Size;
-
 import java.time.Instant;
-
 /**
  * {@code PATCH /api/v1/conversations/{id}/reminders/{reminderId}} body.
  * Every field is optional, but at least one must be present. A {@code null}

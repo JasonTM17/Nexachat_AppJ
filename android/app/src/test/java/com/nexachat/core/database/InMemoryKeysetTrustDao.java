@@ -3,7 +3,8 @@ package com.nexachat.core.database;
 import androidx.annotation.Nullable;
 import java.util.HashMap;
 import java.util.Map;
-
+import com.nexachat.core.database.dao.KeysetTrustDao;
+import com.nexachat.core.database.entity.KeysetTrustEntity;
 /**
  * Map-backed {@link KeysetTrustDao} for pure-JVM tests. All methods are
  * synchronized so the inherited compare-and-flip keeps its atomicity contract;

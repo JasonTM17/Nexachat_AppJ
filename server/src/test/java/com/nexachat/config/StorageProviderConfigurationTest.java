@@ -1,19 +1,17 @@
 package com.nexachat.config;
 
-import com.nexachat.attachment.AzureBlobStorageProperties;
-import com.nexachat.attachment.AzureBlobStorageService;
-import com.nexachat.attachment.S3StorageConfiguration;
-import com.nexachat.attachment.S3StorageProperties;
+import com.nexachat.attachment.config.AzureBlobStorageProperties;
+import com.nexachat.attachment.service.AzureBlobStorageService;
+import com.nexachat.attachment.config.S3StorageConfiguration;
+import com.nexachat.attachment.config.S3StorageProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
-class StorageProviderConfigurationTest {
+public class StorageProviderConfigurationTest {
 
     @Test
-    void createsS3ClientWhenProviderSettingsArePresent() {
+    public void createsS3ClientWhenProviderSettingsArePresent() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withPropertyValues(
@@ -24,11 +22,11 @@ class StorageProviderConfigurationTest {
                         "nexachat.storage.s3.access-key-id=test-access-key",
                         "nexachat.storage.s3.secret-access-key=test-secret-key")
                 .withUserConfiguration(StorageProviderConfiguration.class, S3StorageConfiguration.class,
-                        com.nexachat.attachment.S3StorageService.class)
+                        com.nexachat.attachment.service.S3StorageService.class)
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasBean("s3CopyClient");
-                    assertThat(context).hasSingleBean(com.nexachat.attachment.S3StorageService.class);
+                    assertThat(context).hasSingleBean(com.nexachat.attachment.service.S3StorageService.class);
                     assertThat(context).hasBean("s3StorageClient");
                     assertThat(context.getBean(S3StorageProperties.class).toString())
                             .doesNotContain("test-secret-key");
@@ -36,7 +34,7 @@ class StorageProviderConfigurationTest {
     }
 
     @Test
-    void rejectsAnUnsupportedStorageProviderAtStartup() {
+    public void rejectsAnUnsupportedStorageProviderAtStartup() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withPropertyValues("nexachat.storage.provider=cloud")
@@ -49,7 +47,7 @@ class StorageProviderConfigurationTest {
     }
 
     @Test
-    void createsAzureBlobServiceWhenProviderSettingsArePresent() {
+    public void createsAzureBlobServiceWhenProviderSettingsArePresent() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withPropertyValues(
@@ -67,7 +65,7 @@ class StorageProviderConfigurationTest {
     }
 
     @Test
-    void failsFastWithSettingNamesWhenAzureConfigurationIsIncomplete() {
+    public void failsFastWithSettingNamesWhenAzureConfigurationIsIncomplete() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withPropertyValues(
@@ -86,7 +84,7 @@ class StorageProviderConfigurationTest {
     }
 
     @Test
-    void failsFastWithSettingNamesWhenS3ConfigurationIsIncomplete() {
+    public void failsFastWithSettingNamesWhenS3ConfigurationIsIncomplete() {
         new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())
                 .withPropertyValues(

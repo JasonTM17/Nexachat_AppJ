@@ -2,11 +2,10 @@ package com.nexachat.feature.chat;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-
-import com.nexachat.feature.chat.VoiceRecordPermissionHelper.ResultAction;
-import com.nexachat.feature.chat.VoiceRecordPermissionHelper.TapAction;
+import com.nexachat.feature.chat.model.VoiceRecordPermissionHelper.ResultAction;
+import com.nexachat.feature.chat.model.VoiceRecordPermissionHelper.TapAction;
 import org.junit.Test;
-
+import com.nexachat.feature.chat.model.VoiceRecordPermissionHelper;
 public final class VoicePermissionRecoveryTest {
 
     @Test

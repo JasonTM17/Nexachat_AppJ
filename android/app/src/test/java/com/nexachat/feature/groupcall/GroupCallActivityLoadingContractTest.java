@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,7 +13,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Layout, lifecycle and wiring contracts for the group-call ANR fix: a
  * lightweight loading screen draws first, the room WebView opens only after
@@ -57,7 +55,7 @@ public final class GroupCallActivityLoadingContractTest {
 
     @Test
     public void activityShowsLoadingFirstAndDefersWebViewUntilFocusSettles() throws Exception {
-        String source = readSource("com/nexachat/feature/groupcall/GroupCallActivity.java");
+        String source = readSource("com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
         int loading = source.indexOf("showLoading();");
         int receiver = source.indexOf("registerLeaveReceiver();");
         assertTrue("onCreate must show the loading screen before observers/permission flow",
@@ -102,7 +100,7 @@ public final class GroupCallActivityLoadingContractTest {
 
     @Test
     public void warmupHelperIsLockedDownBestEffortAndNeverNavigates() throws Exception {
-        String source = readSource("com/nexachat/feature/groupcall/GroupCallWebViewWarmup.java");
+        String source = readSource("com/nexachat/feature/groupcall/model/GroupCallWebViewWarmup.java");
         assertTrue(source.contains("IDLE_DELAY_MS = 2_500L"));
         assertTrue(source.contains("settings.setAllowFileAccess(false);"));
         assertTrue(source.contains("settings.setAllowContentAccess(false);"));
@@ -122,7 +120,7 @@ public final class GroupCallActivityLoadingContractTest {
                         && source.contains("handler.postDelayed(WARM_RUNNABLE, IDLE_DELAY_MS);")
                         && source.contains("handler.post(WARM_RUNNABLE);"));
 
-        String state = readSource("com/nexachat/feature/groupcall/GroupCallWarmupState.java");
+        String state = readSource("com/nexachat/feature/groupcall/model/GroupCallWarmupState.java");
         assertTrue(state.contains("enum Phase { IDLE, SCHEDULED, DONE }"));
         assertTrue(state.contains("boolean beginRun()"));
         assertTrue(state.contains("boolean cancelForRoom()"));
@@ -130,7 +128,7 @@ public final class GroupCallActivityLoadingContractTest {
 
     @Test
     public void hostSchedulesWarmupAfterFirstFrameAndDefersToBackground() throws Exception {
-        String host = readSource("com/nexachat/core/ui/NexaHostActivity.java");
+        String host = readSource("com/nexachat/core/ui/activity/NexaHostActivity.java");
         int content = host.indexOf("setContentView(R.layout.activity_nexa_host);");
         int schedule = host.indexOf("scheduleGroupCallWarmup();", content);
         assertTrue("warmup scheduling must be wired into host creation", content > 0 && schedule > content);

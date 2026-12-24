@@ -1,8 +1,7 @@
 package com.nexachat.call.ui;
 
 import com.nexachat.R;
-import com.nexachat.call.core.CallError;
-
+import com.nexachat.call.model.CallError;
 /** Localized title and reason resources for a call failure dialog. */
 public final class CallFailureDialogCopy {
     private final int titleResource;

@@ -12,7 +12,6 @@ import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallNotificationActionRouter;
 import com.nexachat.call.ui.CallNotificationFallbackPolicy;
 import java.util.function.BooleanSupplier;
-
 /** Bridges the process-wide call manager to a foreground screen or an incoming call notification. */
 public final class CallNotificationObserver implements CallManager.CallListener {
     private final Context appContext;
@@ -88,7 +87,7 @@ public final class CallNotificationObserver implements CallManager.CallListener 
     }
 
     @Override
-    public void onCallError(com.nexachat.call.core.CallError error) { }
+    public void onCallError(com.nexachat.call.model.CallError error) { }
 
     private static boolean isAppForeground() {
         return ProcessLifecycleOwner.get().getLifecycle().getCurrentState()

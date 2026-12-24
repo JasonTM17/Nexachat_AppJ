@@ -7,27 +7,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
-
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-class ActivityAndNotesMediaIT extends FeatureItSupport {
+public class ActivityAndNotesMediaIT extends FeatureItSupport {
 
     private static final byte[] PNG_BYTES = FeedImageFixtures.png();
 
     @BeforeEach
-    void enableSocial() {
+    public void enableSocial() {
         enableSocialFeatures();
     }
 
     @Test
-    void multiPhotoFeedPostAndActivityNotificationsFlow() throws Exception {
+    public void multiPhotoFeedPostAndActivityNotificationsFlow() throws Exception {
         Actor author = newUser("Author");
         Actor peer = newUser("Peer");
 
@@ -71,7 +68,7 @@ class ActivityAndNotesMediaIT extends FeatureItSupport {
     }
 
     @Test
-    void notePhotoStoryHonorsCloseFriendsAudienceAndRemoval() throws Exception {
+    public void notePhotoStoryHonorsCloseFriendsAudienceAndRemoval() throws Exception {
         Actor author = newUser("NoteAuthor");
         Actor closeFriend = newUser("CloseFriend");
         Actor outsiderFriend = newUser("RegularFriend");
@@ -105,7 +102,7 @@ class ActivityAndNotesMediaIT extends FeatureItSupport {
     }
 
     @Test
-    void socialNotificationsOptInPersistsInSettings() throws Exception {
+    public void socialNotificationsOptInPersistsInSettings() throws Exception {
         Actor user = newUser("SettingsUser");
         getAs(user, "/api/v1/users/me/settings")
                 .andExpect(status().isOk())
@@ -117,7 +114,7 @@ class ActivityAndNotesMediaIT extends FeatureItSupport {
     }
 
     @Test
-    void reactionToggleCoalescesAndRemovalClearsStaleActivity() throws Exception {
+    public void reactionToggleCoalescesAndRemovalClearsStaleActivity() throws Exception {
         Actor author = newUser("Activity Author");
         Actor peer = newUser("Activity Peer");
         JsonNode created = json(postAs(author, "/api/v1/feed/posts", Map.of(
@@ -160,7 +157,7 @@ class ActivityAndNotesMediaIT extends FeatureItSupport {
     }
 
     @Test
-    void hiddenPostActivityIsHiddenFromListAndUnreadCount() throws Exception {
+    public void hiddenPostActivityIsHiddenFromListAndUnreadCount() throws Exception {
         Actor author = newUser("Hidden Activity Author");
         Actor peer = newUser("Hidden Activity Peer");
         JsonNode created = json(postAs(author, "/api/v1/feed/posts", Map.of(

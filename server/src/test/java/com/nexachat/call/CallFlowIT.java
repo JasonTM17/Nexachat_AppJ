@@ -1,7 +1,6 @@
 package com.nexachat.call;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.TestWaits;
@@ -40,7 +39,6 @@ import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
-
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -55,22 +53,22 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.TimeUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.call.model.CallMediaType;
+import com.nexachat.call.model.CallSignal;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = {"nexachat.calls.ring-timeout-ms=5000", "nexachat.calls.disconnect-grace-ms=100"})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class CallFlowIT {
+public class CallFlowIT {
 
     private static final long TIMEOUT_SECONDS = 10;
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
@@ -107,7 +105,7 @@ class CallFlowIT {
     }
 
     @BeforeAll
-    void registerTestUsers() throws Exception {
+    public void registerTestUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, CallFlowIT.class);
 
         alice = registerUser("Call Alice");
@@ -116,7 +114,7 @@ class CallFlowIT {
     }
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         taskScheduler = Executors.newSingleThreadScheduledExecutor();
         client = new WebSocketStompClient(new StandardWebSocketClient());
         client.setMessageConverter(new CompositeMessageConverter(List.of(
@@ -126,7 +124,7 @@ class CallFlowIT {
     }
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         for (StompSession session : sessions) {
             if (session.isConnected()) {
                 session.disconnect();
@@ -142,7 +140,7 @@ class CallFlowIT {
     }
 
     @Test
-    void inviteAcceptRelaysMediaEndsAndPersistsHistoryAndSystemMessage() throws Exception {
+    public void inviteAcceptRelaysMediaEndsAndPersistsHistoryAndSystemMessage() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -188,7 +186,7 @@ class CallFlowIT {
     }
 
     @Test
-    void videoInviteFlowsThroughEventsHistoryAndSystemMessage() throws Exception {
+    public void videoInviteFlowsThroughEventsHistoryAndSystemMessage() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -221,7 +219,7 @@ class CallFlowIT {
     }
 
     @Test
-    void inviteWithoutMediaTypeStaysAnAudioCallEndToEnd() throws Exception {
+    public void inviteWithoutMediaTypeStaysAnAudioCallEndToEnd() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -245,7 +243,7 @@ class CallFlowIT {
     }
 
     @Test
-    void unknownAndMisplacedMediaTypeFailValidation() throws Exception {
+    public void unknownAndMisplacedMediaTypeFailValidation() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         Connection caller = connect(alice);
         Connection callee = connect(bob);
@@ -272,7 +270,7 @@ class CallFlowIT {
     }
 
     @Test
-    void busyInviteAndRejectedCallProduceTheExpectedTerminalFrames() throws Exception {
+    public void busyInviteAndRejectedCallProduceTheExpectedTerminalFrames() throws Exception {
         UUID aliceBob = openDirect(alice, bob);
         UUID carolBob = openDirect(carol, bob);
         Connection aliceSocket = connect(alice);
@@ -310,7 +308,7 @@ class CallFlowIT {
     }
 
     @Test
-    void callerCanCancelARingingCall() throws Exception {
+    public void callerCanCancelARingingCall() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -333,7 +331,7 @@ class CallFlowIT {
     }
 
     @Test
-    void ringingTimeoutWritesMissedCallHistory() throws Exception {
+    public void ringingTimeoutWritesMissedCallHistory() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -359,7 +357,7 @@ class CallFlowIT {
     }
 
     @Test
-    void lastParticipantDisconnectEndsTheCallForThePeer() throws Exception {
+    public void lastParticipantDisconnectEndsTheCallForThePeer() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         long beforeSeq = latestSeq(getMessages(conversationId, alice, null));
         Connection caller = connect(alice);
@@ -381,7 +379,7 @@ class CallFlowIT {
     }
 
     @Test
-    void inviteAfterAnActiveCallWithoutEndSupersedesTheStaleCall() throws Exception {
+    public void inviteAfterAnActiveCallWithoutEndSupersedesTheStaleCall() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         Connection caller = connect(alice);
         Connection callee = connect(bob);
@@ -421,7 +419,7 @@ class CallFlowIT {
     }
 
     @Test
-    void rejectsNonMembersGroupsAndOversizedSdp() throws Exception {
+    public void rejectsNonMembersGroupsAndOversizedSdp() throws Exception {
         UUID conversationId = openDirect(alice, bob);
         Connection caller = connect(alice);
         Connection callee = connect(bob);

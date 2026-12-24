@@ -1,16 +1,16 @@
 package com.nexachat.admin;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.QuotaStore;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.support.QuotaStore;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.GlobalExceptionHandler;
-import com.nexachat.config.ClientIpResolver;
-import com.nexachat.feed.ContentSafetyEvent;
+import com.nexachat.config.support.ClientIpResolver;
+import com.nexachat.feed.event.ContentSafetyEvent;
 import com.nexachat.testutil.PostgresTestDatabase;
-import com.nexachat.user.User;
+import com.nexachat.user.entity.User;
 import jakarta.servlet.http.HttpServletRequest;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.AfterAll;
@@ -25,7 +25,6 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-
 import javax.sql.DataSource;
 import java.sql.Timestamp;
 import java.time.Duration;
@@ -34,7 +33,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -49,7 +47,13 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
+import com.nexachat.admin.config.AdminProperties;
+import com.nexachat.admin.controller.ContentSafetyRescanController;
+import com.nexachat.admin.service.AdminAuditService;
+import com.nexachat.admin.service.AdminAuthorityService;
+import com.nexachat.admin.service.ContentSafetyRescanService;
+import com.nexachat.admin.support.AlertScanQueue;
+import com.nexachat.admin.support.ContentSafetyScanQueue;
 /**
  * Content-safety rescan endpoint: staff auth boundary, target/reason
  * validation, queue hand-off to the existing scan pipelines, and audit.

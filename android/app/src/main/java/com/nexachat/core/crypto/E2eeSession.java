@@ -6,8 +6,8 @@ import com.nexachat.BuildConfig;
 import com.nexachat.core.crypto.DeviceKeyStore.Identity;
 import com.nexachat.core.crypto.E2eeCrypto.DevicePublicKey;
 import com.nexachat.core.crypto.E2eeCrypto.Envelope;
-import com.nexachat.core.network.ApiResult;
-import com.nexachat.core.network.E2eeApi;
+import com.nexachat.core.network.client.ApiResult;
+import com.nexachat.core.network.api.E2eeApi;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.DeviceDto;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
@@ -17,7 +17,7 @@ import com.nexachat.core.network.dto.E2eeDeviceDtos.SetE2eeRequest;
 import com.nexachat.core.network.dto.E2eeEnvelopeDto;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
-import com.nexachat.data.TimeAndJwt;
+import com.nexachat.data.support.TimeAndJwt;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
@@ -38,7 +38,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-
 /**
  * Owns the device's E2EE identity for the signed-in user and the per-
  * conversation member-device list used by the encrypted send path.

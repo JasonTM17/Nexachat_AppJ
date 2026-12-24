@@ -3,9 +3,8 @@ package com.nexachat.call.ui;
 import android.content.Intent;
 import androidx.annotation.Nullable;
 import com.nexachat.call.CallLauncher;
-import com.nexachat.call.core.CallMediaType;
+import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.IncomingCallPushData;
-
 /** Encodes the immutable fields needed to restore an incoming-call notification action. */
 public final class IncomingCallIntentCodec {
     private IncomingCallIntentCodec() { }

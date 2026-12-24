@@ -1,10 +1,9 @@
 package com.nexachat.archive;
 
 import com.nexachat.testutil.ItPhoneRanges;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.auth.JwtProperties;
+import com.nexachat.auth.config.JwtProperties;
 import com.nexachat.testutil.TestAccessTokens;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -21,7 +20,6 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,14 +32,12 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
 /**
  * End-to-end coverage of the storage browser ("Kho lưu trữ") against a real
  * PostgreSQL.
@@ -61,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("it")
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class ArchiveFlowIT {
+public class ArchiveFlowIT {
 
     private static final AtomicInteger PHONE_SEQ = new AtomicInteger(20_000);
 
@@ -72,7 +68,7 @@ class ArchiveFlowIT {
     private static final Path STORAGE_ROOT = createTempStorageRoot();
 
     @DynamicPropertySource
-    static void datasourceProps(DynamicPropertyRegistry registry) {
+    public static void datasourceProps(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url",
                 () -> env("IT_DB_URL", "jdbc:postgresql://localhost:5433/nexachat"));
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
@@ -112,7 +108,7 @@ class ArchiveFlowIT {
     private TestUser dana;  // joins one conversation, then revokes her own token
 
     @BeforeAll
-    void registerUsers() throws Exception {
+    public void registerUsers() throws Exception {
         ItPhoneRanges.clean(jdbcTemplate, ArchiveFlowIT.class);
 
         String tag = "ITA" + System.nanoTime();
@@ -295,7 +291,7 @@ class ArchiveFlowIT {
     // ========================================================== authorization
 
     @Test
-    void memberBrowsesOwnConversationAndNonMembersAreRejected() throws Exception {
+    public void memberBrowsesOwnConversationAndNonMembersAreRejected() throws Exception {
         UUID conversationId = openGroup(bob);
 
         JsonNode uploaded = uploadPng(alice, "photo.png", "LEHV6nWB2yk8");
@@ -336,7 +332,7 @@ class ArchiveFlowIT {
     }
 
     @Test
-    void revokedAccessTokenIsRejected() throws Exception {
+    public void revokedAccessTokenIsRejected() throws Exception {
         UUID conversationId = openGroup(bob, dana);
 
         // Access tokens carry second-granularity iat; stamp this one before the
@@ -359,7 +355,7 @@ class ArchiveFlowIT {
     // ========================================================= classification
 
     @Test
-    void mediaFilesAndVoiceNotesAreClassifiedAndTombstonesExcluded() throws Exception {
+    public void mediaFilesAndVoiceNotesAreClassifiedAndTombstonesExcluded() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-06-01T10:00:00Z");
 
@@ -412,7 +408,7 @@ class ArchiveFlowIT {
     // ================================================================= links
 
     @Test
-    void linksComeFromLiveTextMessagesOnlyWithTheDocumentedCap() throws Exception {
+    public void linksComeFromLiveTextMessagesOnlyWithTheDocumentedCap() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-06-02T10:00:00Z");
 
@@ -458,7 +454,7 @@ class ArchiveFlowIT {
     // =============================================================== filters
 
     @Test
-    void senderAndDateFiltersAreInclusiveAndValidated() throws Exception {
+    public void senderAndDateFiltersAreInclusiveAndValidated() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant january = Instant.parse("2026-01-01T00:00:00Z");
         Instant june = Instant.parse("2026-06-01T00:00:00Z");
@@ -515,7 +511,7 @@ class ArchiveFlowIT {
     // ============================================================ pagination
 
     @Test
-    void mediaPaginationIsStableWhenAMessageArrivesBetweenPages() throws Exception {
+    public void mediaPaginationIsStableWhenAMessageArrivesBetweenPages() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-06-03T10:00:00Z");
         List<UUID> seeded = new ArrayList<>();
@@ -550,7 +546,7 @@ class ArchiveFlowIT {
     }
 
     @Test
-    void linkPaginationIsStableWhenAMessageArrivesBetweenPages() throws Exception {
+    public void linkPaginationIsStableWhenAMessageArrivesBetweenPages() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-06-04T10:00:00Z");
         for (int i = 0; i < 5; i++) {
@@ -582,7 +578,7 @@ class ArchiveFlowIT {
     }
 
     @Test
-    void attachmentPaginationSplitsAMultiAttachmentMessageWithoutLossOrRepeat() throws Exception {
+    public void attachmentPaginationSplitsAMultiAttachmentMessageWithoutLossOrRepeat() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-06-06T10:00:00Z");
 
@@ -617,7 +613,7 @@ class ArchiveFlowIT {
     }
 
     @Test
-    void cursorsAreBoundToTheConversationAndTabAndCannotBypassMembership() throws Exception {
+    public void cursorsAreBoundToTheConversationAndTabAndCannotBypassMembership() throws Exception {
         UUID conversationA = openGroup(bob);
         UUID conversationB = openGroup(bob);
         Instant base = Instant.parse("2026-06-05T10:00:00Z");
@@ -654,7 +650,7 @@ class ArchiveFlowIT {
     // ========================================================= populated DB
 
     @Test
-    void populatedConversationPagesEveryTabToCompletion() throws Exception {
+    public void populatedConversationPagesEveryTabToCompletion() throws Exception {
         UUID conversationId = openGroup(bob);
         Instant base = Instant.parse("2026-05-01T00:00:00Z");
 

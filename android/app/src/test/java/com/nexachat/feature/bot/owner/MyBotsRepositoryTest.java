@@ -1,5 +1,11 @@
 package com.nexachat.feature.bot.owner;
 
+
+import com.nexachat.feature.bot.owner.dto.FreshBotCredentialDto;
+import com.nexachat.feature.bot.owner.api.MyBotsApi;
+import com.nexachat.feature.bot.owner.repository.MyBotsRepository;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos;
+import com.nexachat.feature.bot.owner.repository.RetrofitMyBotsRepository;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -7,16 +13,16 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.annotation.Nullable;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandsDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CommandsRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.CreateBotRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.DeliveryDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.OwnerBotDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.OwnerBotPageDto;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.PatchBotRequest;
-import com.nexachat.feature.bot.owner.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandsDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CommandsRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.CreateBotRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.DeliveryDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
 import com.squareup.moshi.Moshi;
 import com.squareup.moshi.Types;
 import java.io.IOException;

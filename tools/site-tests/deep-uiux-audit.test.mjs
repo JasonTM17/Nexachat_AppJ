@@ -140,6 +140,6 @@ test('Android suspended-account errors are localized and end the session', () =>
   const vi = read('android/app/src/main/res/values-vi/strings.xml');
   assert.match(en, /name="error_account_suspended">This account is suspended\.</);
   assert.match(vi, /name="error_account_suspended">Tài khoản này đã bị tạm khóa\.</);
-  assert.match(read('android/app/src/main/java/com/nexachat/feature/auth/ApiErrorText.java'), /"ACCOUNT_SUSPENDED"\.equals\(code\)/);
-  assert.match(read('android/app/src/main/java/com/nexachat/core/network/TokenRefreshRules.java'), /"ACCOUNT_SUSPENDED"\.equals\(errorCode\)/);
+  assert.match(read('android/app/src/main/java/com/nexachat/feature/auth/model/ApiErrorText.java'), /"ACCOUNT_SUSPENDED"\.equals\(code\)/);
+  assert.match(read('android/app/src/main/java/com/nexachat/core/network/client/TokenRefreshRules.java'), /"ACCOUNT_SUSPENDED"\.equals\(errorCode\)/);
 });

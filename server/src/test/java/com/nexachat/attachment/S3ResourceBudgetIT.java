@@ -3,7 +3,7 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.message.MessageAttachment;
+import com.nexachat.message.entity.MessageAttachment;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +20,6 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.servlet.HandlerMapping;
 import software.amazon.awssdk.services.s3.S3Client;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -43,10 +42,16 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
-
+import com.nexachat.attachment.config.S3StorageConfiguration;
+import com.nexachat.attachment.config.S3StorageProperties;
+import com.nexachat.attachment.controller.FileController;
+import com.nexachat.attachment.exception.RangeNotSatisfiableException;
+import com.nexachat.attachment.service.AttachmentService;
+import com.nexachat.attachment.service.LocalStorageService;
+import com.nexachat.attachment.service.S3StorageService;
+import com.nexachat.attachment.service.StorageService;
 /**
  * Acceptance coverage for the remote-file serving budget.
  *
@@ -61,7 +66,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
  * to prove the configured SDK deadlines and error-path recovery. It is a
  * loopback fixture only; no real object-store provider is contacted.</p>
  */
-class S3ResourceBudgetIT {
+public class S3ResourceBudgetIT {
 
     private static final String BUCKET = "nexa-storage-budget";
     private static final int SNIFF_WINDOW = 64 * 1024;
@@ -72,7 +77,7 @@ class S3ResourceBudgetIT {
     };
 
     @TempDir
-    Path tempDir;
+    public Path tempDir;
 
     private FakeS3 fixture;
     private S3Client client;
@@ -81,7 +86,7 @@ class S3ResourceBudgetIT {
     private FileController controller;
 
     @BeforeEach
-    void setUp() throws IOException {
+    public void setUp() throws IOException {
         fixture = new FakeS3();
         S3StorageProperties properties = new S3StorageProperties(
                 fixture.endpoint().toString(), "us-east-1", BUCKET, "budget-key", "budget-secret",
@@ -105,7 +110,7 @@ class S3ResourceBudgetIT {
     }
 
     @AfterEach
-    void tearDown() {
+    public void tearDown() {
         if (client != null) {
             client.close();
         }
@@ -117,7 +122,7 @@ class S3ResourceBudgetIT {
     // ------------------------------------------------------ byte budgets
 
     @Test
-    void lastKilobyteOfALargeObjectUsesOneBoundedPrefixAndOneExactSlice() throws Exception {
+    public void lastKilobyteOfALargeObjectUsesOneBoundedPrefixAndOneExactSlice() throws Exception {
         byte[] large = png(25 * MIB);
         String key = "attachments/large.png";
         fixture.put(key, large);
@@ -143,7 +148,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void bmffTailSniffAddsOnlyOneBoundedTailWindow() throws Exception {
+    public void bmffTailSniffAddsOnlyOneBoundedTailWindow() throws Exception {
         byte[] voice = isoBmff(8 * MIB, "soun");
         String key = "attachments/voice.m4a";
         fixture.put(key, voice);
@@ -169,7 +174,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void fullDownloadStreamsTheBodyInOneUpstreamRead() throws Exception {
+    public void fullDownloadStreamsTheBodyInOneUpstreamRead() throws Exception {
         byte[] voice = isoBmff(8 * MIB, "soun");
         String key = "attachments/voice.m4a";
         fixture.put(key, voice);
@@ -186,7 +191,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void unsatisfiableAndMalformedRangesReadOnlyTheBoundedPrefix() throws Exception {
+    public void unsatisfiableAndMalformedRangesReadOnlyTheBoundedPrefix() throws Exception {
         byte[] large = png(25 * MIB);
         String key = "attachments/large.png";
         fixture.put(key, large);
@@ -212,7 +217,7 @@ class S3ResourceBudgetIT {
     // ------------------------------------------------------ authorization
 
     @Test
-    void deniedMemberReadsNoUpstreamBytesForFullOrRangeRequests() {
+    public void deniedMemberReadsNoUpstreamBytesForFullOrRangeRequests() {
         String key = "attachments/denied.png";
         fixture.put(key, png(4096));
         Mockito.doThrow(ApiException.of(ApiErrorCode.NOT_MEMBER))
@@ -235,7 +240,7 @@ class S3ResourceBudgetIT {
     // ------------------------------------------------- local/S3 parity
 
     @Test
-    void localAndRemoteBackendsReturnIdenticalBytesAndHeaders() throws Exception {
+    public void localAndRemoteBackendsReturnIdenticalBytesAndHeaders() throws Exception {
         byte[] content = png(4096);
         LocalStorageService local = new LocalStorageService(tempDir.toString());
         StorageService.StoredFile localFile =
@@ -267,7 +272,7 @@ class S3ResourceBudgetIT {
     // ---------------------------------------------- deadlines and recovery
 
     @Test
-    void stalledProviderFailsWithinTheConfiguredDeadlineAndRecovers() {
+    public void stalledProviderFailsWithinTheConfiguredDeadlineAndRecovers() {
         String key = "attachments/slow.png";
         fixture.put(key, png(4096));
         S3StorageProperties quick = new S3StorageProperties(
@@ -294,7 +299,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void failedTailReadLeavesTheHandlerReusable() throws Exception {
+    public void failedTailReadLeavesTheHandlerReusable() throws Exception {
         byte[] voice = isoBmff(8 * MIB, "soun");
         String key = "attachments/voice.m4a";
         fixture.put(key, voice);
@@ -314,7 +319,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void clientAbortReleasesTheUpstreamResponse() throws Exception {
+    public void clientAbortReleasesTheUpstreamResponse() throws Exception {
         byte[] large = png(25 * MIB);
         String key = "attachments/large.png";
         fixture.put(key, large);
@@ -332,7 +337,7 @@ class S3ResourceBudgetIT {
     // ------------------------------------------- bounded worker admission
 
     @Test
-    void concurrentReadsAreBoundByTheCallingThreadsAndAllRecover() throws Exception {
+    public void concurrentReadsAreBoundByTheCallingThreadsAndAllRecover() throws Exception {
         String key = "attachments/shared.png";
         fixture.put(key, png(200 * 1024));
         fixture.delayGetHeaders(Duration.ofMillis(150));
@@ -415,7 +420,7 @@ class S3ResourceBudgetIT {
 
     private record Captured(int status, MockHttpServletResponse response, byte[] body) {
 
-        String header(String name) {
+        public String header(String name) {
             return response.getHeader(name);
         }
     }
@@ -474,9 +479,9 @@ class S3ResourceBudgetIT {
      * a one-shot failure for range reads. It deliberately does not verify
      * signatures; no credential material is involved.
      */
-    static final class FakeS3 implements AutoCloseable {
+    public static final class FakeS3 implements AutoCloseable {
 
-        record Call(String method, String key, String range, int status, long bodyBytes) {
+        public record Call(String method, String key, String range, int status, long bodyBytes) {
         }
 
         private final HttpServer server;
@@ -490,7 +495,7 @@ class S3ResourceBudgetIT {
         private final AtomicInteger failRangeGets = new AtomicInteger();
         private volatile Duration getHeaderDelay = Duration.ZERO;
 
-        FakeS3() throws IOException {
+        public FakeS3() throws IOException {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", this::handle);
             server.setExecutor(Executors.newCachedThreadPool(runnable -> {
@@ -503,44 +508,44 @@ class S3ResourceBudgetIT {
                     + endpoint());
         }
 
-        URI endpoint() {
+        public URI endpoint() {
             return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
         }
 
-        void put(String key, byte[] bytes) {
+        public void put(String key, byte[] bytes) {
             objects.put(key, bytes);
         }
 
-        void reset() {
+        public void reset() {
             calls.clear();
             upstreamBytes.set(0);
         }
 
-        List<Call> calls() {
+        public List<Call> calls() {
             return List.copyOf(calls);
         }
 
-        long upstreamBytes() {
+        public long upstreamBytes() {
             return upstreamBytes.get();
         }
 
-        int activeGets() {
+        public int activeGets() {
             return activeGets.get();
         }
 
-        int peakActiveGets() {
+        public int peakActiveGets() {
             return peakActiveGets.get();
         }
 
-        int getAttempts() {
+        public int getAttempts() {
             return getAttempts.get();
         }
 
-        void delayGetHeaders(Duration delay) {
+        public void delayGetHeaders(Duration delay) {
             this.getHeaderDelay = delay;
         }
 
-        void failRangeGets(int count) {
+        public void failRangeGets(int count) {
             this.failRangeGets.set(count);
         }
 

@@ -6,13 +6,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-
 /** Synthetic image bytes for Notes variant tests (no production data). */
-final class NotesImageVariantFixtures {
+public final class NotesImageVariantFixtures {
 
     private NotesImageVariantFixtures() {}
 
-    static byte[] jpeg(int width, int height) throws IOException {
+    public static byte[] jpeg(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -26,7 +25,7 @@ final class NotesImageVariantFixtures {
     }
 
     /** Half transparent left, noisy red-dominant right, on a 4:3 canvas. */
-    static byte[] pngWithTransparency(int width, int height) throws IOException {
+    public static byte[] pngWithTransparency(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < height; y++) {
             for (int x = width / 2; x < width; x++) {
@@ -40,7 +39,7 @@ final class NotesImageVariantFixtures {
         return write(image, "png");
     }
 
-    static byte[] flatPng(int width, int height) throws IOException {
+    public static byte[] flatPng(int width, int height) throws IOException {
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -50,7 +49,7 @@ final class NotesImageVariantFixtures {
         return write(image, "png");
     }
 
-    static BufferedImage decode(byte[] bytes) throws IOException {
+    public static BufferedImage decode(byte[] bytes) throws IOException {
         BufferedImage image = ImageIO.read(new ByteArrayInputStream(bytes));
         if (image == null) {
             throw new IOException("Unreadable test image");
@@ -59,7 +58,7 @@ final class NotesImageVariantFixtures {
     }
 
     /** Valid SOF0 header claiming 16384x16384 pixels without pixel data. */
-    static byte[] oversizedJpegHeader() {
+    public static byte[] oversizedJpegHeader() {
         return new byte[] {
                 (byte) 0xff, (byte) 0xd8,
                 (byte) 0xff, (byte) 0xc0,
@@ -75,12 +74,12 @@ final class NotesImageVariantFixtures {
         };
     }
 
-    static byte[] webp() {
+    public static byte[] webp() {
         return bytes("RIFF\u0024\u0000\u0000\u0000WEBPVP8 fake");
     }
 
     /** PNG signature + IHDR claiming 100000x100000 pixels (no pixel data). */
-    static byte[] pixelBombPng() {
+    public static byte[] pixelBombPng() {
         return new byte[] {
                 (byte) 0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a,
                 0x00, 0x00, 0x00, 0x0d,
@@ -92,7 +91,7 @@ final class NotesImageVariantFixtures {
         };
     }
 
-    static byte[] bytes(String text) {
+    public static byte[] bytes(String text) {
         return text.getBytes(StandardCharsets.ISO_8859_1);
     }
 

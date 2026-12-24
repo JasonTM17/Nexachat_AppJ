@@ -4,7 +4,6 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,7 +12,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Pins the settings-screen fixes for issue #254's second sweep: the
  * label-free settings column (a NestedScrollView) stops being a focus target
@@ -25,7 +23,7 @@ public final class ProfileScreenAccessibilitySourceTest {
 
     @Test
     public void profileFragment_suppressesTheLabelFreeColumn() throws Exception {
-        String source = read("src/main/java/com/nexachat/feature/profile/ProfileFragment.java");
+        String source = read("src/main/java/com/nexachat/feature/profile/ui/ProfileFragment.java");
         int at = source.indexOf("binding.profileToolbar.setNavigationOnClickListener");
         assertTrue(at >= 0);
         String window = source.substring(at, at + 800);

@@ -3,10 +3,9 @@ package com.nexachat.summary;
 import androidx.arch.core.executor.ArchTaskExecutor;
 import androidx.arch.core.executor.TaskExecutor;
 import android.annotation.SuppressLint;
-
 @SuppressLint("RestrictedApi")
-final class LiveDataTestExecutor implements AutoCloseable {
-    LiveDataTestExecutor() {
+public final class LiveDataTestExecutor implements AutoCloseable {
+    public LiveDataTestExecutor() {
         ArchTaskExecutor.getInstance().setDelegate(new TaskExecutor() {
             @Override
             public void executeOnDiskIO(Runnable runnable) {

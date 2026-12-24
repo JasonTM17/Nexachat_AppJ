@@ -11,7 +11,6 @@ import org.junit.jupiter.api.TestInstance;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -23,10 +22,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-
+import com.nexachat.rag.config.RagProperties;
+import com.nexachat.rag.repository.RagRequestLimitRepository;
+import com.nexachat.rag.service.AskRateLimiter;
 /**
  * Real-PostgreSQL proof that the combined DAY+MINUTE ask rate-limit statement
  * keeps the previous counts, UTC windows, retryAfterSeconds, daily-before-minute
@@ -34,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * atomic admission under concurrency.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-class AskRateLimiterPostgresTest {
+public class AskRateLimiterPostgresTest {
 
     private PostgresTestDatabase database;
     private javax.sql.DataSource dataSource;
@@ -44,7 +44,7 @@ class AskRateLimiterPostgresTest {
     private final AtomicInteger phoneCounter = new AtomicInteger();
 
     @BeforeAll
-    void setUpDatabase() {
+    public void setUpDatabase() {
         database = PostgresTestDatabase.create("ask-rate-limit");
         dataSource = database.dataSource();
         Flyway.configure()
@@ -58,14 +58,14 @@ class AskRateLimiterPostgresTest {
     }
 
     @AfterAll
-    void tearDownDatabase() {
+    public void tearDownDatabase() {
         if (database != null) {
             database.close();
         }
     }
 
     @Test
-    void minuteWindowCountsRetryAfterAndRollbackMatchThePreviousContract() {
+    public void minuteWindowCountsRetryAfterAndRollbackMatchThePreviousContract() {
         UUID user = createUser();
         MutableClock clock = new MutableClock(Instant.parse("2026-11-11T10:30:15Z"));
         RagProperties properties = new RagProperties();
@@ -102,7 +102,7 @@ class AskRateLimiterPostgresTest {
     }
 
     @Test
-    void dailyWindowRejectsBeforeTheMinuteBucketAndReportsDayRetryAfter() {
+    public void dailyWindowRejectsBeforeTheMinuteBucketAndReportsDayRetryAfter() {
         UUID user = createUser();
         MutableClock clock = new MutableClock(Instant.parse("2026-11-11T10:30:15Z"));
         RagProperties properties = new RagProperties();
@@ -126,7 +126,7 @@ class AskRateLimiterPostgresTest {
     }
 
     @Test
-    void concurrentConsumersAdmitExactlyTheLimitAtomically() throws Exception {
+    public void concurrentConsumersAdmitExactlyTheLimitAtomically() throws Exception {
         UUID user = createUser();
         MutableClock clock = new MutableClock(Instant.parse("2026-11-11T10:30:15Z"));
         RagProperties properties = new RagProperties();

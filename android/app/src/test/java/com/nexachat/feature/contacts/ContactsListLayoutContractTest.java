@@ -4,7 +4,6 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
-
 import java.io.File;
 import java.nio.file.Files;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -12,7 +11,6 @@ import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
-
 /**
  * Stitch conformance contract for the contacts screen and user-search composition:
  * the search pill on both screens, tonal entry cards for the destinations that
@@ -124,7 +122,7 @@ public final class ContactsListLayoutContractTest {
         assertEquals("@dimen/min_touch_target", attr(icon, "layout_width"));
         assertEquals("@dimen/min_touch_target", attr(icon, "layout_height"));
         assertTrue("the leading icon must submit the same search as the IME action",
-                source("java/com/nexachat/feature/contacts/UserSearchFragment.java")
+                source("java/com/nexachat/feature/contacts/ui/UserSearchFragment.java")
                         .contains("searchSubmitButton.setOnClickListener(v -> viewModel.search())"));
     }
 

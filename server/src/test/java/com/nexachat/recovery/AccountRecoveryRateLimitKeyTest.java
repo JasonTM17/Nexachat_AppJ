@@ -1,25 +1,23 @@
 package com.nexachat.recovery;
 
-import com.nexachat.auth.AuthService;
-import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.service.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.mail.MailSender;
-import com.nexachat.user.AccountDeletionService;
-import com.nexachat.user.PhoneService;
-import com.nexachat.user.UserRepository;
-import com.nexachat.ws.StompRevocationFence;
+import com.nexachat.mail.service.MailSender;
+import com.nexachat.user.service.AccountDeletionService;
+import com.nexachat.user.service.PhoneService;
+import com.nexachat.user.repository.UserRepository;
+import com.nexachat.ws.support.StompRevocationFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
@@ -30,7 +28,10 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-
+import com.nexachat.recovery.model.OtpPurpose;
+import com.nexachat.recovery.service.AccountRecoveryService;
+import com.nexachat.recovery.service.EmailOtpService;
+import com.nexachat.recovery.support.OtpMailDispatcher;
 /**
  * Pins the public-OTP budget key layout in {@link AccountRecoveryService}:
  * every purpose gets its own per-phone bucket, while the tighter
@@ -41,7 +42,7 @@ import static org.mockito.Mockito.when;
  * and {@code #publicOtpConfirmationsShareAnAccountBudgetAcrossPurposes}.
  */
 @ExtendWith(MockitoExtension.class)
-class AccountRecoveryRateLimitKeyTest {
+public class AccountRecoveryRateLimitKeyTest {
 
     private static final String PHONE = "+84912345678";
 
@@ -67,7 +68,7 @@ class AccountRecoveryRateLimitKeyTest {
     private AccountRecoveryService service;
 
     @BeforeEach
-    void setUp() {
+    public void setUp() {
         service = new AccountRecoveryService(
                 userRepository, phoneService, otpService, mailDispatcher, mailSender,
                 rateLimitService, accountDeletionService, authService, revocationFence);
@@ -81,7 +82,7 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void confirmAccountDeletion_usesPurposeScopedPhoneKeyAndSharedAccountKey() {
+    public void confirmAccountDeletion_usesPurposeScopedPhoneKeyAndSharedAccountKey() {
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.confirmAccountDeletion(PHONE, "123456"));
 
@@ -94,7 +95,7 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void confirmPasswordReset_usesItsOwnPhoneKeyAndTheSameSharedAccountKey() {
+    public void confirmPasswordReset_usesItsOwnPhoneKeyAndTheSameSharedAccountKey() {
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.confirmPasswordReset(PHONE, null, "123456", "new-secret-1"));
 
@@ -109,7 +110,7 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void publicRequests_shareOneAccountKeyAcrossPurposes() {
+    public void publicRequests_shareOneAccountKeyAcrossPurposes() {
         service.requestAccountDeletion(PHONE);
         service.requestPasswordReset(PHONE);
 
@@ -126,7 +127,7 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void exhaustedSharedAccountBucket_stillRejectsWithTheGenericCode() {
+    public void exhaustedSharedAccountBucket_stillRejectsWithTheGenericCode() {
         when(rateLimitService.tryConsume(
                 eq("public-otp|confirm|account|phone|" + PHONE), eq(10L), any()))
                 .thenReturn(new RateLimitService.Consumption(false, 42));
@@ -142,8 +143,8 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void invalidResetCodeNeverStartsPasswordHashingForKnownOrUnknownAccounts() {
-        var user = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+    public void invalidResetCodeNeverStartsPasswordHashingForKnownOrUnknownAccounts() {
+        var user = org.mockito.Mockito.mock(com.nexachat.user.entity.User.class);
         when(user.getId()).thenReturn(java.util.UUID.randomUUID());
         when(userRepository.findByPhoneAndDeletedAtIsNull(PHONE))
                 .thenReturn(Optional.empty()).thenReturn(Optional.of(user));
@@ -158,9 +159,9 @@ class AccountRecoveryRateLimitKeyTest {
     }
 
     @Test
-    void confirmPasswordReset_enforcesUnifiedUserBucketsAcrossPhoneAndEmail() {
+    public void confirmPasswordReset_enforcesUnifiedUserBucketsAcrossPhoneAndEmail() {
         java.util.UUID userId = java.util.UUID.randomUUID();
-        com.nexachat.user.User resolved = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        com.nexachat.user.entity.User resolved = org.mockito.Mockito.mock(com.nexachat.user.entity.User.class);
         when(resolved.getId()).thenReturn(userId);
         when(userRepository.findByPhoneAndDeletedAtIsNull(PHONE)).thenReturn(Optional.of(resolved));
         when(rateLimitService.tryConsume(
@@ -177,10 +178,10 @@ class AccountRecoveryRateLimitKeyTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void confirmPasswordReset_encodesPasswordOutsideTransactionAndRevocationFence() {
+    public void confirmPasswordReset_encodesPasswordOutsideTransactionAndRevocationFence() {
         java.util.UUID userId = java.util.UUID.randomUUID();
-        com.nexachat.user.User initialUser = org.mockito.Mockito.mock(com.nexachat.user.User.class);
-        com.nexachat.user.User lockedUser = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        com.nexachat.user.entity.User initialUser = org.mockito.Mockito.mock(com.nexachat.user.entity.User.class);
+        com.nexachat.user.entity.User lockedUser = org.mockito.Mockito.mock(com.nexachat.user.entity.User.class);
         when(initialUser.getId()).thenReturn(userId);
         when(lockedUser.getId()).thenReturn(userId);
         when(lockedUser.getPhone()).thenReturn(PHONE);

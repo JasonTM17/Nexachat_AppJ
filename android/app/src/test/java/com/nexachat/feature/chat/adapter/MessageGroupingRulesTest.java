@@ -1,10 +1,9 @@
 package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertEquals;
-
 import com.nexachat.core.ui.components.MessageGroupPosition;
-import com.nexachat.data.ChatMessage;
-import com.nexachat.data.DeliveryStatus;
+import com.nexachat.data.support.ChatMessage;
+import com.nexachat.data.model.DeliveryStatus;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
@@ -13,7 +12,6 @@ import java.util.TimeZone;
 import org.junit.Test;
 import org.junit.After;
 import org.junit.Before;
-
 public final class MessageGroupingRulesTest {
 
     private TimeZone previousTimeZone;

@@ -14,19 +14,21 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
-
+import com.nexachat.auth.config.RefreshReplayConfiguration;
+import com.nexachat.auth.config.RefreshReplayProperties;
+import com.nexachat.auth.service.AccessTokenRevocationService;
+import com.nexachat.auth.service.AuthService;
+import com.nexachat.auth.service.TokenService;
 /** Characterizes serialized refresh replay against each session authority change in both orders. */
 @Import(RefreshRotationReplayIT.ReplayTestConfiguration.class)
-class RefreshAuthorityInterleavingIT extends ConcurrentDatabaseITSupport {
+public class RefreshAuthorityInterleavingIT extends ConcurrentDatabaseITSupport {
     @Autowired private AuthService auth;
     @Autowired private TokenService tokens;
     @Autowired private AccessTokenRevocationService revocation;
@@ -36,25 +38,25 @@ class RefreshAuthorityInterleavingIT extends ConcurrentDatabaseITSupport {
     @Autowired private PasswordEncoder passwords;
     @Autowired private PlatformTransactionManager transactions;
 
-    enum Authority { LOGOUT_ALL, CUTOFF, PASSWORD }
+    public enum Authority { LOGOUT_ALL, CUTOFF, PASSWORD }
     private record RefreshOutcome(AuthResponse response, String error) { }
 
     @BeforeEach
-    void configureReplay() {
+    public void configureReplay() {
         probe.clear();
         replayProperties.setKey(Base64.getEncoder().encodeToString(new byte[32]));
         clock.set(Instant.now());
     }
 
     @AfterEach
-    void clearReplay() {
+    public void clearReplay() {
         probe.clear();
         replayProperties.setKey("");
     }
 
     @ParameterizedTest
     @CsvSource({"LOGOUT_ALL,true", "LOGOUT_ALL,false", "CUTOFF,true", "CUTOFF,false", "PASSWORD,true", "PASSWORD,false"})
-    void replayAndAuthorityChangeCannotForkOrResurrectARefreshLineage(Authority authority, boolean replayFirst)
+    public void replayAndAuthorityChangeCannotForkOrResurrectARefreshLineage(Authority authority, boolean replayFirst)
             throws Exception {
         var owner = user("Session owner");
         jdbc.update("UPDATE users SET password_hash=? WHERE id=?", passwords.encode("original-password"), owner.getId());

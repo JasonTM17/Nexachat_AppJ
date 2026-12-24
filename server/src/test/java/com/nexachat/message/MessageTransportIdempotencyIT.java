@@ -3,10 +3,10 @@ package com.nexachat.message;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.conversation.ConcurrentDatabaseITSupport;
 import com.nexachat.message.dto.SendMessageRequest;
-import com.nexachat.ws.EventEnvelope;
-import com.nexachat.ws.StompUserPrincipal;
-import com.nexachat.ws.WsEventType;
-import com.nexachat.ws.WsMessageController;
+import com.nexachat.ws.model.EventEnvelope;
+import com.nexachat.ws.model.StompUserPrincipal;
+import com.nexachat.ws.model.WsEventType;
+import com.nexachat.ws.controller.WsMessageController;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,23 +20,21 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.support.TransactionTemplate;
-
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-
+import com.nexachat.message.event.MessageCreatedEvent;
 /** Real REST dispatcher and STOMP handler, real DB; this is not a WebSocket wire test. */
 @Import(MessageTransportIdempotencyIT.EventConfiguration.class)
-class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
+public class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
     @Autowired private MockMvc mvc;
     @Autowired private ObjectMapper json;
     @Autowired private WsMessageController stomp;
@@ -46,7 +44,7 @@ class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void concurrentRestAndStompDuplicatesCreateOneRowAndOneCreationWithAReplayAcknowledgment(boolean restStartsFirst)
+    public void concurrentRestAndStompDuplicatesCreateOneRowAndOneCreationWithAReplayAcknowledgment(boolean restStartsFirst)
             throws Exception {
         var sender = user("Sender");
         UUID conversation = group(sender, user("Peer"));
@@ -77,7 +75,7 @@ class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void failureAfterInsertBeforeCommitRollsBackAndTheOtherEntryPointCanRetry(boolean restFirst) throws Exception {
+    public void failureAfterInsertBeforeCommitRollsBackAndTheOtherEntryPointCanRetry(boolean restFirst) throws Exception {
         var sender = user("Sender");
         UUID conversation = group(sender, user("Peer"));
         String access = access(sender);
@@ -106,7 +104,7 @@ class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
-    void brokerFailureAfterCommitLeavesOneMessageAndTheRetryAcknowledgesThatIdentity() throws Exception {
+    public void brokerFailureAfterCommitLeavesOneMessageAndTheRetryAcknowledgesThatIdentity() throws Exception {
         var sender = user("Sender");
         UUID conversation = group(sender, user("Peer"));
         var request = request();
@@ -151,14 +149,14 @@ class MessageTransportIdempotencyIT extends ConcurrentDatabaseITSupport {
     private static final class AfterCommitFailure extends RuntimeException { }
 
     @TestConfiguration(proxyBeanMethods = false)
-    static class EventConfiguration {
-        @Bean CommittedCreations committedCreations() { return new CommittedCreations(); }
+    public static class EventConfiguration {
+        @Bean public CommittedCreations committedCreations() { return new CommittedCreations(); }
     }
 
-    static class CommittedCreations {
+    public static class CommittedCreations {
         private final List<MessageCreatedEvent> committed = new CopyOnWriteArrayList<>();
         @TransactionalEventListener public void created(MessageCreatedEvent event) { committed.add(event); }
-        List<MessageCreatedEvent> forClient(UUID client) {
+        public List<MessageCreatedEvent> forClient(UUID client) {
             return committed.stream().filter(event -> client.equals(event.message().clientMessageId())).toList();
         }
     }
