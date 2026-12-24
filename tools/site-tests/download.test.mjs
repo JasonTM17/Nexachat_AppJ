@@ -161,7 +161,12 @@ test('Android and undetected devices retain the primary Android release link', a
 
 test('the desktop shortcut requires a matching x64 platform, version and checksum asset', async () => {
   const tag = 'v1.2.70';
-  for (const [ua, suffix] of [['Windows NT 10.0; Win64; x64', 'win-x64.exe'], ['Linux x86_64', 'linux-x86_64.AppImage']]) {
+  for (const [ua, suffix] of [
+    ['Windows NT 10.0; Win64; x64', 'win-x64.exe'],
+    ['Linux x86_64', 'linux-x86_64.AppImage'],
+    // desktop/package.json publishes electron-builder's linux-${arch} token (x64).
+    ['Linux x86_64', 'linux-x64.AppImage'],
+  ]) {
     const file = 'NexaChat-1.2.70-' + suffix;
     const pair = [file, file + '.sha256'];
     const { locales } = await runDownloadPage(() => response(stableRelease(tag, pair)), setTimeout, { userAgent: ua });
@@ -177,6 +182,32 @@ test('the desktop shortcut requires a matching x64 platform, version and checksu
       assert.equal(result.locales[0].desktopOptionsLink.href, '#desktop-electron-vi');
     }
   }
+});
+
+test('Linux x64 shortcut prefers the published linux-x64 AppImage and falls back to x86_64', async () => {
+  const tag = 'v2.3.0';
+  const linux = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64' };
+  const published = 'NexaChat-2.3.0-linux-x64.AppImage';
+  const legacy = 'NexaChat-2.3.0-linux-x86_64.AppImage';
+  const both = await runDownloadPage(
+    () => response(stableRelease(tag, [published, published + '.sha256', legacy, legacy + '.sha256'])),
+    setTimeout, linux,
+  );
+  for (const { desktopOptionsLink } of both.locales) {
+    assert.equal(desktopOptionsLink.href, `${RELEASES}/download/${tag}/${published}`);
+  }
+  const onlyLegacy = await runDownloadPage(
+    () => response(stableRelease(tag, [legacy, legacy + '.sha256'])),
+    setTimeout, linux,
+  );
+  assert.equal(onlyLegacy.locales[0].desktopOptionsLink.href, `${RELEASES}/download/${tag}/${legacy}`);
+  const noChecksum = await runDownloadPage(
+    () => response(stableRelease(tag, [published, legacy + '.sha256'])),
+    setTimeout, linux,
+  );
+  assert.equal(noChecksum.locales[0].desktopOptionsLink.href, '#desktop-electron-vi');
+  assert.equal(noChecksum.desktopLinks.linux.href, `${RELEASES}/download/${tag}/${published}`,
+    'the desktop card still offers the installer without a checksum');
 });
 
 test('desktop opens the localized installer options even when release metadata is unavailable', async () => {

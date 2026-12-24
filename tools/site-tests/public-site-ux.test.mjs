@@ -88,6 +88,17 @@ test('app-color palettes keep AA contrast on banner titles, CTA hover and route 
     css,
     /:root\[data-app-color\] \.product-route:not\(:first-child\):hover,\s*:root\[data-app-color\] \.product-route:not\(:first-child\):active \{[^}]*color:\s*color-mix\(in srgb, var\(--primary\) 78%, var\(--ink\)\);/,
   );
+  // The landing CTA keeps its fixed palette gradient in both schemes; translucent
+  // white tints and the soft lead colour dropped below 4.5:1 on lighter fills.
+  assert.match(css, /:root\[data-app-color\] \.cta__lead \{[^}]*color:\s*#fff;/);
+  assert.match(
+    css,
+    /:root\[data-app-color\] \.cta__actions \.cta__web \{[^}]*background:\s*var\(--pressed\);/,
+  );
+  assert.match(
+    css,
+    /:root\[data-app-color\] \.cta__actions \.cta__web:hover \{[^}]*background:\s*var\(--deep\);/,
+  );
 
   const presets = appColorPresets(css);
   assert.ok(Object.keys(presets).length >= 7);
@@ -113,6 +124,35 @@ test('app-color palettes keep AA contrast on banner titles, CTA hover and route 
     assert.ok(contrast(mix(tokens.fill, lightInk, 0.78), '#e5eaef') >= 4.5, name + ' light route press');
     assert.ok(contrast(mix(tokens.bright, darkInk, 0.78), '#21252a') >= 4.5, name + ' dark route hover');
     assert.ok(contrast(mix(tokens.bright, darkInk, 0.78), '#2b3036') >= 4.5, name + ' dark route press');
+    // White CTA copy and the solid web button on the pressed -> fill -> pressed gradient.
+    for (const surface of ['fill', 'pressed', 'deep']) {
+      assert.match(tokens[surface] ?? '', /^#[0-9a-f]{6}$/, name + ' missing --' + surface);
+      assert.ok(contrast('#ffffff', tokens[surface]) >= 4.5, `${name} CTA white on --${surface}`);
+    }
+  }
+});
+
+test('privacy policy discloses every localStorage key the public site scripts write', () => {
+  const written = new Set();
+  for (const source of [read('lang.js'), read('assets/app-color.js')]) {
+    const constants = Object.fromEntries(
+      [...source.matchAll(/const\s+(\w+)\s*=\s*'([^']+)'/g)].map((match) => [match[1], match[2]]),
+    );
+    for (const match of source.matchAll(/localStorage\.setItem\(\s*(?:'([^']+)'|(\w+))/g)) {
+      const key = match[1] || constants[match[2]];
+      assert.ok(key, `unresolved localStorage.setItem argument in ${match[0]}`);
+      written.add(key);
+    }
+  }
+  assert.deepEqual([...written].sort(), ['nexa.appColor', 'nexachat-lang', 'social.language', 'social.theme.v2']);
+  const html = read('privacy.html');
+  const viStart = html.indexOf('<section id="lang-vi"');
+  const enStart = html.indexOf('<section id="lang-en"');
+  assert.ok(viStart > 0 && enStart > viStart, 'privacy.html needs both language sections');
+  for (const [lang, section] of [['vi', html.slice(viStart, enStart)], ['en', html.slice(enStart)]]) {
+    for (const key of written) {
+      assert.ok(section.includes(`<code>${key}</code>`), `privacy.html (${lang}) must disclose ${key}`);
+    }
   }
 });
 

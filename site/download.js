@@ -176,9 +176,13 @@
   if ((detected === 'windows' || detected === 'linux')
       && /\b(?:x64|x86_64|amd64)\b/i.test(client.userAgent)) {
     const windows = detected === 'windows';
-    const suffix = windows ? 'win-x64.exe' : 'linux-x86_64.AppImage';
-    const installer = `NexaChat-${tag.slice(1)}-${suffix}`;
-    if (hasAsset(installer) && hasAsset(installer + '.sha256')) {
+    // electron-builder publishes linux-${arch} (linux-x64); accept the older
+    // x86_64 spelling too, like the desktop card links below.
+    const suffixes = windows ? ['win-x64.exe'] : ['linux-x64.AppImage', 'linux-x86_64.AppImage'];
+    const installer = suffixes
+      .map((suffix) => `NexaChat-${tag.slice(1)}-${suffix}`)
+      .find((name) => hasAsset(name) && hasAsset(name + '.sha256'));
+    if (installer) {
       const label = windows ? 'Windows x64 (.exe)' : 'Linux x64 (.AppImage)';
       for (const link of document.querySelectorAll('[data-desktop-options]')) {
         link.href = assetBase + installer;

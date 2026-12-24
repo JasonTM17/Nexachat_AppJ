@@ -165,6 +165,70 @@ test('OTP code input keeps digits only and the delete button needs code plus che
   assert.equal(page.els.deleteButton.disabled, true);
 });
 
+test('pasting a formatted OTP keeps all six digits instead of truncating at maxlength', async () => {
+  const page = createHarness({ apiBase: BASE });
+  await requestCode(page);
+  const paste = (pasted, selection = null) => {
+    // The shim has no live selection, so place the caret at the end unless a
+    // test asks for a specific range (real inputs move it when value changes).
+    const caret = selection ?? [page.els.code.value.length, page.els.code.value.length];
+    page.els.code.selectionStart = caret[0];
+    page.els.code.selectionEnd = caret[1];
+    return page.els.code.dispatchEvent({
+      type: 'paste',
+      clipboardData: { getData: (kind) => (kind === 'text' ? pasted : '') },
+    });
+  };
+
+  // Emails and password managers often show codes as "123 456", "123-456" or
+  // with surrounding whitespace; every format must fill the field with 6 digits.
+  for (const pasted of ['123 456', '123-456', ' 123456 ', '123.456', '123\u00a0456']) {
+    type(page.els.code, '');
+    checkConfirm(page);
+    const dispatched = paste(pasted);
+    assert.equal(dispatched, false, `paste of ${JSON.stringify(pasted)} is handled`);
+    assert.equal(page.els.code.value, CODE, `paste of ${JSON.stringify(pasted)} keeps all digits`);
+    assert.equal(page.els.deleteButton.disabled, false, 'pasted code unlocks deletion with confirmation');
+  }
+
+  // A partial paste inserts at the caret and replaces any selected digits.
+  type(page.els.code, '12');
+  paste(' 34-56 ', [2, 2]);
+  assert.equal(page.els.code.value, CODE);
+  type(page.els.code, '129999');
+  paste('3456', [1, 5]);
+  assert.equal(page.els.code.value, '134569');
+
+  // Text without digits leaves the field unchanged; unsupported clipboard data
+  // falls through to the browser default instead of clearing the input.
+  type(page.els.code, '123');
+  paste('no digits here');
+  assert.equal(page.els.code.value, '123');
+  assert.equal(page.els.code.dispatchEvent({ type: 'paste' }), true,
+    'paste without clipboard data falls through to the browser default');
+
+  // Sanitized paste clears a stale code error and keeps both language panes in sync.
+  const bilingual = createHarness({ apiBase: BASE, bilingual: true });
+  await requestCode(bilingual);
+  type(bilingual.els.code, '123');
+  bilingual.els.code.dispatchEvent(keydown('Enter'));
+  await flush();
+  assert.equal(bilingual.els.codeError.hidden, false);
+  bilingual.els.code.value = '';
+  bilingual.vi.code.value = '';
+  bilingual.els.code.dispatchEvent({
+    type: 'paste',
+    clipboardData: { getData: () => '123 456' },
+  });
+  assert.equal(bilingual.els.code.value, CODE);
+  assert.equal(bilingual.vi.code.value, CODE);
+  assert.equal(bilingual.els.codeError.hidden, true);
+  assert.equal(bilingual.vi.codeError.hidden, true);
+  checkConfirm(bilingual);
+  assert.equal(bilingual.els.deleteButton.disabled, false);
+  assert.equal(bilingual.vi.deleteButton.disabled, false);
+});
+
 test('confirm step sends phone and code in the JSON body and shows the success state', async () => {
   const page = createHarness({
     apiBase: BASE,

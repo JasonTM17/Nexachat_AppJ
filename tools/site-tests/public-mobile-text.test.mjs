@@ -35,3 +35,14 @@ test('platform-card buttons cap horizontal padding inside narrow viewports', () 
   const rule = CSS.match(/\.platform-card \.btn\s*\{([^}]*)\}/)?.[1] ?? '';
   assert.match(rule, /padding-inline:\s*min\(1\.25rem,\s*6vw\);/);
 });
+
+test('landing section headings wrap long words at 200% text instead of clipping', () => {
+  // At 320px, 200% text and WCAG text spacing (letter-spacing 0.12em), the
+  // English "Everything a daily chat app needs" heading overflowed the viewport
+  // and body overflow-x:hidden cut it off because a single word could not wrap.
+  const rule = CSS.match(/\.section__title\s*\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(rule, /text-wrap:\s*balance;/);
+  assert.match(rule, /overflow-wrap:\s*anywhere;/);
+  const html = readFileSync(new URL('../../site/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<h2 id="features-title-en" class="section__title">Everything a daily chat app needs<\/h2>/);
+});
