@@ -1907,6 +1907,8 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/chat/calls/:path*", "destination": "https://api.nexachat.io.vn/api/v1/calls/:path*"},
         {"source": "/api/social/v1/bots/me", "destination": "https://api.nexachat.io.vn/api/v1/bots/me"},
         {"source": "/api/social/v1/bots/me/:path*", "destination": "https://api.nexachat.io.vn/api/v1/bots/me/:path*"},
+        {"source": "/api/social/v1/bots", "destination": "https://api.nexachat.io.vn/api/v1/bots"},
+        {"source": "/api/social/v1/bots/discover", "destination": "https://api.nexachat.io.vn/api/v1/bots/discover"},
         {"source": "/api/social/v1/presence/active-conversation", "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"},
         {"source": "/api/social/v1/activity", "destination": "https://api.nexachat.io.vn/api/social/v1/activity"},
         {"source": "/api/social/v1/activity/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/activity/:path*"},
