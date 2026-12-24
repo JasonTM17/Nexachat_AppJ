@@ -1489,23 +1489,40 @@ public final class ConversationRepositoryTest {
     @Test
     public void unexpectedRefreshErrorDoesNotKillTheRefreshPump() throws Exception {
         TestScheduler clock = virtualClock();
-        List<Throwable> escapedErrors = new ArrayList<>();
+        // RxJavaPlugins is JVM-global, and a previous test using a real io pool
+        // can deliver an unrelated late undeliverable error while this handler
+        // is installed. Track the injected refresh failure specifically.
+        List<Throwable> escapedErrors = new java.util.concurrent.CopyOnWriteArrayList<>();
         RxJavaPlugins.setErrorHandler(escapedErrors::add);
-        buildRepository();
-        doThrow(new RuntimeException("room blew up"))
-                .when(messageApi).getConversations(any(), any());
+        try {
+            buildRepository();
+            doThrow(new RuntimeException("room blew up"))
+                    .when(messageApi).getConversations(any(), any());
 
-        resyncRequests.onNext(new Object());
-        clock.advanceTimeBy(1, TimeUnit.SECONDS);
-        verify(messageApi, times(1)).getConversations(eq(30), isNull());
+            resyncRequests.onNext(new Object());
+            clock.advanceTimeBy(1, TimeUnit.SECONDS);
+            verify(messageApi, times(1)).getConversations(eq(30), isNull());
 
-        doReturn(asCall(inboxResponse("[]", null)))
-                .when(messageApi).getConversations(any(), any());
-        resyncRequests.onNext(new Object());
-        clock.advanceTimeBy(1, TimeUnit.SECONDS);
+            doReturn(asCall(inboxResponse("[]", null)))
+                    .when(messageApi).getConversations(any(), any());
+            resyncRequests.onNext(new Object());
+            clock.advanceTimeBy(1, TimeUnit.SECONDS);
 
-        verify(messageApi, times(2)).getConversations(eq(30), isNull());
-        assertTrue(escapedErrors.isEmpty());
+            verify(messageApi, times(2)).getConversations(eq(30), isNull());
+            assertTrue(
+                    "refresh failure escaped to RxJavaPlugins: " + escapedErrors,
+                    escapedErrors.stream().noneMatch(ConversationRepositoryTest::mentionsRoomBlewUp));
+        } finally {
+            RxJavaPlugins.setErrorHandler(null);
+        }
+    }
+
+    private static boolean mentionsRoomBlewUp(Throwable error) {
+        for (Throwable current = error; current != null; current = current.getCause()) {
+            if ("room blew up".equals(current.getMessage())) return true;
+            if (current.getCause() == current) break;
+        }
+        return false;
     }
 
     @Test
