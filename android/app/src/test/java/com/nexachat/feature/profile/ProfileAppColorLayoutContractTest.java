@@ -82,10 +82,13 @@ public final class ProfileAppColorLayoutContractTest {
     }
 
     @Test
-    public void logoMarkAndEmptyChatFollowThemeAccent() throws Exception {
-        String logo = Files.readString(Path.of("src/main/res/drawable/ic_logo_mark.xml"));
-        assertTrue("ic_logo_mark must follow ?attr/colorPrimary",
-                logo.contains("?attr/colorPrimary"));
+    public void logoPlateAndEmptyChatFollowThemeAccent() throws Exception {
+        String plate = Files.readString(Path.of("src/main/res/drawable/bg_brand_logo.xml"));
+        assertTrue("bg_brand_logo must follow ?attr/nexaAccentFill",
+                plate.contains("?attr/nexaAccentFill"));
+        String splash = Files.readString(Path.of("src/main/res/layout/fragment_splash.xml"));
+        assertTrue("fragment_splash must tint ic_logo_mark white over the dynamic brand plate",
+                splash.contains("app:tint=\"@color/nexa_logo_on_brand\""));
         String emptyChat = Files.readString(Path.of("src/main/res/drawable/ic_empty_chat.xml"));
         assertTrue("ic_empty_chat must follow ?attr/colorPrimary",
                 emptyChat.contains("?attr/colorPrimary"));
