@@ -8,10 +8,13 @@ function legacyDescriptor(msgSeq, convReadSeq, convDeliveredSeq) {
   return { key: 'sentTag', vars: {} };
 }
 
-function memberDisplayName(member, memberFallback) {
+function memberDisplayName(member, memberFallback, nameFor) {
   const displayName = typeof member?.displayName === 'string' ? member.displayName.trim() : '';
-  if (displayName) return displayName;
-  const fallback = typeof memberFallback === 'string' ? memberFallback.trim() : '';
+  const fallback = displayName || (typeof memberFallback === 'string' ? memberFallback.trim() : '');
+  const labeled = typeof nameFor === 'function'
+    ? nameFor(member?.userId, fallback)
+    : '';
+  if (typeof labeled === 'string' && labeled.trim()) return labeled.trim();
   if (fallback) return fallback;
   return typeof member?.userId === 'string' ? member.userId : '';
 }
@@ -23,6 +26,7 @@ export function buildReceiptDescriptor({
   convReadSeq = 0,
   convDeliveredSeq = 0,
   memberFallback = '',
+  nameFor,
 } = {}) {
   if (!Number.isFinite(msgSeq)) return null;
   const readSeq = Number.isFinite(convReadSeq) ? convReadSeq : 0;
@@ -37,7 +41,7 @@ export function buildReceiptDescriptor({
       const seen = [];
       const unseen = [];
       for (const member of visible) {
-        const name = memberDisplayName(member, memberFallback);
+        const name = memberDisplayName(member, memberFallback, nameFor);
         if (member.lastReadSeq >= msgSeq) seen.push(name);
         else unseen.push(name);
       }
@@ -53,7 +57,9 @@ export function buildReceiptDescriptor({
   } else if (conv?.type === 'DIRECT') {
     const peer = members[0];
     if (peer && Number.isFinite(peer.lastReadSeq) && peer.lastReadSeq >= msgSeq) {
-      const name = typeof peer.displayName === 'string' ? peer.displayName.trim() : '';
+      const base = typeof peer.displayName === 'string' ? peer.displayName.trim() : '';
+      const labeled = typeof nameFor === 'function' ? nameFor(peer.userId, base) : '';
+      const name = typeof labeled === 'string' && labeled.trim() ? labeled.trim() : base;
       if (name) return { key: 'receiptSeenBy', vars: { name } };
       return { key: 'readTag', vars: {} };
     }

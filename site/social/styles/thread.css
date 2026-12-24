@@ -380,6 +380,82 @@
   overflow-wrap: anywhere;
 }
 
+.chat-msg-call {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 16px;
+  text-align: start;
+  color: var(--ink);
+  max-width: min(92%, 26rem);
+}
+
+.chat-call-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+  color: var(--primary);
+}
+
+.chat-call-card-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.chat-msg-call.is-missed .chat-call-card-icon,
+.chat-msg-call.is-declined .chat-call-card-icon {
+  background: color-mix(in srgb, var(--danger, #c1334e) 16%, transparent);
+  color: var(--danger, #c1334e);
+}
+
+.chat-msg-call.is-missed .chat-call-card-title {
+  color: var(--danger, #c1334e);
+}
+
+.chat-call-card-body {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.chat-call-card-title {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.chat-call-card-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.chat-call-card-action {
+  margin-inline-start: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--hairline);
+  background: var(--surface-container);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.chat-call-card-action:hover,
+.chat-call-card-action:focus-visible {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+
 .chat-msg-bubble.is-optimistic {
   opacity: 0.72;
 }

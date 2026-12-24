@@ -8,6 +8,11 @@ import { createConnection } from '../../site/social/chat/sync/connection.js';
 import { createDeltaSync } from '../../site/social/chat/sync/deltas.js';
 import { createPresenter } from '../../site/social/chat/ui/presenter.js';
 import { translate } from '../../site/social/chat/ui/labels.js';
+import {
+  contactAliasOf, contactLabel, indexContacts, normalizeAlias,
+} from '../../site/social/chat/domain/contacts.js';
+import { createChatContacts } from '../../site/social/chat/data/contacts.js';
+import { buildReceiptDescriptor } from '../../site/social/chat/domain/receipts.js';
 
 const row = (seq) => ({ id: String(seq), seq, content: 'hello', senderId: 'peer' });
 
@@ -139,4 +144,128 @@ test('presenter reads the current account and language without recreating the ch
   id = 'b';
   assert.equal(presenter.conversationTitle(conv), 'An');
   assert.notEqual(presenter.formatCallSystemText('CALL|MISSED|0|b|VIDEO'), call);
+});
+
+test('contact directory indexes aliases and resolves owner-facing labels with fallbacks', () => {
+  const directory = indexContacts([
+    { contactUserId: 'u-1', displayName: 'Ngọc An', aliasName: '  Bé Na  ' },
+    { userId: 'u-2', displayName: 'Minh', aliasName: '   ' },
+    { userId: 'u-me', displayName: 'Me' },
+    null,
+  ]);
+  assert.equal(normalizeAlias('  x '), 'x');
+  assert.equal(contactAliasOf(directory, 'u-1'), 'Bé Na');
+  assert.equal(contactAliasOf(directory, 'u-2'), '');
+  assert.equal(contactLabel(directory, 'u-1', 'Runtime Name'), 'Bé Na');
+  assert.equal(contactLabel(directory, 'u-2', 'Runtime Name'), 'Runtime Name');
+  assert.equal(contactLabel(directory, 'u-2', ''), 'Minh');
+  assert.equal(contactLabel(directory, 'missing', 'Fallback'), 'Fallback');
+  assert.equal(contactLabel(directory, 'missing', ''), '');
+  assert.equal(directory.has('u-me'), true);
+  assert.equal(directory.has('missing'), false);
+});
+
+test('chat contacts controller loads once, saves aliases, and notifies without a full refresh', async () => {
+  const state = { enabled: true, account: { id: 'u-me' }, sessionEpoch: 1, contactsById: new Map() };
+  const changes = [];
+  const calls = [];
+  const client = {
+    listChatContacts: async () => {
+      calls.push('list');
+      return [{ contactUserId: 'u-1', displayName: 'Ngọc An', aliasName: 'Na' }];
+    },
+    updateChatContactAlias: async (id, aliasName) => {
+      calls.push(['patch', id, aliasName]);
+      if (aliasName === 'boom') throw new Error('offline');
+      return { contactUserId: id, displayName: 'Ngọc An', aliasName };
+    },
+  };
+  const contacts = createChatContacts({
+    client, state, onChange: options => changes.push(options), onError: () => {},
+  });
+  await contacts.ensure();
+  await contacts.ensure();
+  assert.deepEqual(calls, ['list']);
+  assert.equal(contacts.aliasFor('u-1', 'Ngọc An'), 'Na');
+  assert.equal(contacts.isLoaded(), true);
+
+  const saved = await contacts.saveAlias('u-1', '  Bé Na  ', { skipFriends: true });
+  assert.deepEqual(calls.at(-1), ['patch', 'u-1', 'Bé Na']);
+  assert.equal(saved.aliasName, 'Bé Na');
+  assert.equal(contacts.aliasOf('u-1'), 'Bé Na');
+  assert.equal(contacts.aliasFor('u-1', 'Ngọc An'), 'Bé Na');
+  assert.deepEqual(changes.at(-1), { skipFriends: true });
+
+  const cleared = await contacts.saveAlias('u-1', '   ');
+  assert.deepEqual(calls.at(-1), ['patch', 'u-1', null]);
+  assert.equal(cleared.aliasName, '');
+  assert.equal(contacts.aliasFor('u-1', 'Ngọc An'), 'Ngọc An');
+  assert.deepEqual(changes.at(-1), { skipFriends: false });
+
+  await assert.rejects(() => contacts.saveAlias('u-1', 'boom'), /offline/);
+  assert.equal(contacts.aliasFor('u-1', 'Ngọc An'), 'Ngọc An');
+
+  contacts.clear();
+  assert.equal(contacts.isLoaded(), false);
+  assert.equal(state.contactsById.size, 0);
+});
+
+test('presenter applies saved alias to direct titles, avatars and receipt names', () => {
+  const directory = indexContacts([
+    { contactUserId: 'u-1', displayName: 'Ngọc An', aliasName: 'Bé Na' },
+  ]);
+  const presenter = createPresenter({
+    getAccount: () => ({ id: 'u-me' }),
+    tr: (key, vars) => translate('vi', key, vars),
+    aliasFor: (userId, fallback) => contactLabel(directory, userId, fallback),
+  });
+  const direct = {
+    type: 'DIRECT',
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-1', displayName: 'Ngọc An' },
+    ],
+  };
+  assert.equal(presenter.conversationTitle(direct), 'Bé Na');
+  assert.equal(presenter.conversationAvatarTarget(direct).displayName, 'Bé Na');
+  assert.equal(presenter.displayNameFor('u-1', 'Ngọc An'), 'Bé Na');
+  assert.equal(presenter.displayNameFor('u-1', ''), 'Bé Na');
+  assert.equal(presenter.displayNameFor('missing', 'Real'), 'Real');
+
+  const descriptor = buildReceiptDescriptor({
+    conv: {
+      type: 'GROUP',
+      members: [
+        { userId: 'u-me', displayName: 'Me', lastReadSeq: 9 },
+        { userId: 'u-1', displayName: 'Ngọc An', lastReadSeq: 9 },
+      ],
+    },
+    accountId: 'u-me', msgSeq: 1, memberFallback: 'Thành viên',
+    nameFor: presenter.displayNameFor,
+  });
+  assert.deepEqual(descriptor, { key: 'receiptSeenNames', vars: { names: 'Bé Na' } });
+});
+
+test('presenter describes direct and group call cards with direction, outcome, and duration', () => {
+  const presenter = createPresenter({
+    getAccount: () => ({ id: 'me' }),
+    tr: (key, vars) => translate('vi', key, vars),
+  });
+  const outgoing = presenter.describeCallSystemMessage('CALL|COMPLETED|125|me', { isOwn: true, isGroup: false });
+  assert.equal(outgoing.outcome, 'completed');
+  assert.equal(outgoing.direction, 'outgoing');
+  assert.equal(outgoing.durationLabel, '2:05');
+  assert.equal(outgoing.label, 'Cuộc gọi thoại đi');
+
+  const groupVideo = presenter.describeCallSystemMessage('CALL|COMPLETED|0|me|VIDEO', { isOwn: true, isGroup: true });
+  assert.equal(groupVideo.outcome, 'completed');
+  assert.equal(groupVideo.direction, 'group');
+  assert.equal(groupVideo.isVideo, true);
+  assert.equal(groupVideo.durationLabel, '');
+  assert.equal(groupVideo.label, 'Cuộc gọi video nhóm');
+
+  const missed = presenter.describeCallSystemMessage('CALL|MISSED|0|peer|VIDEO', { isOwn: false, isGroup: false });
+  assert.equal(missed.outcome, 'missed');
+  assert.equal(missed.isVideo, true);
+  assert.equal(missed.label, 'Cuộc gọi video nhỡ');
 });

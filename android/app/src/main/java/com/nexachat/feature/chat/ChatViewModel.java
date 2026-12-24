@@ -872,6 +872,10 @@ public final class ChatViewModel extends ViewModel {
         return typing.typingNames();
     }
 
+    public List<String> typingNames(@NonNull com.nexachat.data.ContactDirectory directory) {
+        return typing.typingNames(directory);
+    }
+
     // ---- user actions ----
 
     public void onInputChange(String value) {

@@ -145,6 +145,13 @@ public final class ContactsRepository {
         return contacts.hide();
     }
 
+    /** Last published contact snapshot without starting a network read. */
+    @NonNull
+    public Optional<List<Contact>> currentContacts() {
+        Optional<List<Contact>> value = contacts.getValue();
+        return value == null ? Optional.empty() : value;
+    }
+
     @NonNull
     /** Returns the current account profile. */
     public Single<Result<UserDto>> getMe() {

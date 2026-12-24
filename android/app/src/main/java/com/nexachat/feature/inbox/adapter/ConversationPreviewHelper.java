@@ -6,6 +6,7 @@ import androidx.annotation.Nullable;
 import com.nexachat.R;
 import com.nexachat.call.ui.CallLogResourceResolver;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.feature.chat.SharedContentUi;
 import com.nexachat.feature.chat.system.SystemEventFormatter;
 import com.nexachat.feature.inbox.CallPreviewDirection;
@@ -35,6 +36,18 @@ public final class ConversationPreviewHelper {
             @Nullable String currentUserId,
             @Nullable String composerDraft
     ) {
+        return previewText(context, conversation, currentUserId, composerDraft,
+                ContactDirectory.empty());
+    }
+
+    @NonNull
+    public static String previewText(
+            @NonNull Context context,
+            @NonNull ConversationSummary conversation,
+            @Nullable String currentUserId,
+            @Nullable String composerDraft,
+            @NonNull ContactDirectory directory
+    ) {
         if (composerDraft != null && !composerDraft.isBlank()) {
             return context.getString(
                     R.string.inbox_preview_draft, clipDraft(composerDraft));
@@ -54,7 +67,8 @@ public final class ConversationPreviewHelper {
             // the timestamp because the row's preview line is GONE.
             String typedPreview = previewLabel(context, typeKind);
             return typedPreview.isEmpty()
-                    ? "" : withSenderPrefix(context, conversation, typedPreview, currentUserId);
+                    ? "" : withSenderPrefix(context, conversation, typedPreview, currentUserId,
+                            directory);
         }
         InboxPreviewKind kind = InboxPreviewKind.fromContent(raw);
         if (kind == InboxPreviewKind.CALL) {
@@ -66,7 +80,8 @@ public final class ConversationPreviewHelper {
                     context,
                     conversation,
                     context.getString(callLog.getResourceId(), callLog.getArguments()),
-                    currentUserId);
+                    currentUserId,
+                    directory);
         }
         if ("SYSTEM".equals(conversation.getLastMessageType())) {
             // Server event lines arrive in English; localize them instead of
@@ -82,7 +97,7 @@ public final class ConversationPreviewHelper {
             // their localized summary, never the wire format.
             preview = SharedContentUi.previewText(context, raw);
         }
-        return withSenderPrefix(context, conversation, preview, currentUserId);
+        return withSenderPrefix(context, conversation, preview, currentUserId, directory);
     }
 
     @NonNull
@@ -160,12 +175,14 @@ public final class ConversationPreviewHelper {
     @NonNull
     private static String withGroupSender(
             @NonNull ConversationSummary conversation,
-            @NonNull String preview) {
+            @NonNull String preview,
+            @NonNull ContactDirectory directory) {
         String sender = conversation.getLastMessageSenderName();
         if (!conversation.isGroup() || sender == null || sender.isBlank() || preview.isBlank()) {
             return preview;
         }
-        return sender + ": " + preview;
+        String label = directory.labelFor(conversation.getLastMessageSenderId(), sender);
+        return (label.isBlank() ? sender : label) + ": " + preview;
     }
 
     /**
@@ -178,14 +195,15 @@ public final class ConversationPreviewHelper {
             @NonNull Context context,
             @NonNull ConversationSummary conversation,
             @NonNull String preview,
-            @Nullable String currentUserId) {
+            @Nullable String currentUserId,
+            @NonNull ContactDirectory directory) {
         if (preview.isBlank()) {
             return preview;
         }
         if (isOwnLastMessage(conversation, currentUserId)) {
             return context.getString(R.string.inbox_preview_you, preview);
         }
-        return withGroupSender(conversation, preview);
+        return withGroupSender(conversation, preview, directory);
     }
 
     private static boolean isOwnLastMessage(
@@ -200,7 +218,17 @@ public final class ConversationPreviewHelper {
 
     @NonNull
     public static String displayTitle(@NonNull Context context, @NonNull ConversationSummary conversation) {
-        String name = conversation.getDisplayName();
+        return displayTitle(context, conversation, ContactDirectory.empty());
+    }
+
+    @NonNull
+    public static String displayTitle(
+            @NonNull Context context,
+            @NonNull ConversationSummary conversation,
+            @NonNull ContactDirectory directory) {
+        String name = conversation.isGroup()
+                ? conversation.getDisplayName()
+                : directory.labelFor(conversation.getOtherUserId(), conversation.getDisplayName());
         if (name == null || name.isBlank()) {
             return context.getString(R.string.chat_title);
         }

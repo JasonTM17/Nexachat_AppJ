@@ -34,10 +34,34 @@ public final class FriendsRepository {
     public record Person(
             @NonNull String userId,
             @NonNull String displayName,
-            @Nullable String avatarUrl) {
+            @Nullable String avatarUrl,
+            @Nullable String aliasName) {
         public Person {
             Objects.requireNonNull(userId, "userId");
             Objects.requireNonNull(displayName, "displayName");
+        }
+
+        public Person(
+                @NonNull String userId, @NonNull String displayName, @Nullable String avatarUrl) {
+            this(userId, displayName, avatarUrl, null);
+        }
+
+        /** Label shown in rows: the owner alias beats the profile name when non-blank. */
+        @NonNull
+        public String label() {
+            return aliasName != null && !aliasName.isBlank() ? aliasName.trim() : displayName;
+        }
+
+        /** Copy carrying the alias resolved from the owner's contact directory. */
+        @NonNull
+        public Person withAlias(@Nullable String rawAlias) {
+            String normalized = rawAlias == null ? null : rawAlias.trim();
+            if (normalized != null && normalized.isEmpty()) {
+                normalized = null;
+            }
+            return Objects.equals(aliasName, normalized)
+                    ? this
+                    : new Person(userId, displayName, avatarUrl, normalized);
         }
     }
 

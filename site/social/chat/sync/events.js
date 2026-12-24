@@ -32,8 +32,10 @@ export function createChatEvents({
     if (payload.typing !== false) {
       const conv = state.conversations.find((c) => c.id === convId);
       const member = conv?.members?.find((m) => m.userId === id);
-      const name = member?.displayName || payload.displayName
+      const baseName = member?.displayName || payload.displayName
         || (conv?.type === 'DIRECT' ? conversationTitle(conv) : presenter.memberFallback());
+      const name = (typeof presenter.displayNameFor === 'function'
+        ? presenter.displayNameFor(id, baseName) : '') || baseName;
       const members = typingByConv.get(convId)?.members || new Map();
       const timerId = setTimer(() => {
         if (typingByConv.get(convId)?.members.get(id)?.timerId !== timerId) return;

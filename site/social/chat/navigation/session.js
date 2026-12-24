@@ -2,7 +2,7 @@ export function createChatSession({
   groupInfo,
   groupCallBanner,
   groupCallAlert,
-  pins, archive, settings,
+  pins, archive, settings, contacts,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
   failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -31,6 +31,7 @@ export function createChatSession({
     state.inboxLoaded = false;
     state.inboxLoadFailed = false;
     direct.invalidateContacts();
+    contacts?.ensure?.();
     if (state.enabled) {
       void refreshInbox();
       ensureStompConnected();
@@ -63,6 +64,9 @@ export function createChatSession({
       els.workspaceSection.hidden = !(state.account && state.activeView === 'chat');
     }
     groupCallBanner?.sync();
+    if (state.account) {
+      contacts?.ensure?.();
+    }
     if (state.account && !state.inboxLoaded) {
       void refreshInbox();
     }
@@ -123,6 +127,7 @@ export function createChatSession({
     editor.clear();
     submitting.clear();
     direct.invalidateContacts();
+    contacts?.clear?.();
     sync.reset();
     history.clear();
     readReceiptByConv.clear();

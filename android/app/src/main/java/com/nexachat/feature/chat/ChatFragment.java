@@ -51,9 +51,11 @@ import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.feature.contacts.ContactDirectoryViewModel;
 import com.nexachat.feature.ask.AskBottomSheetFragment;
 import com.nexachat.feature.chat.adapter.MessageListAdapter;
 import com.nexachat.feature.chat.live.LiveLocationSender;
@@ -132,6 +134,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private FragmentChatBinding binding;
     private ChatViewModel viewModel;
     private InboxViewModel inboxViewModel;
+    private ContactDirectoryViewModel contactDirectoryViewModel;
+    @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
     private SummaryViewModel summaryViewModel;
     private StreakViewModel streakViewModel;
     private GroupPhotoViewModel groupPhotos;
@@ -319,6 +323,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         // Fragment scope, not the activity store: a retained instance would keep the
         // previous account's user id and inbox rows across an account switch.
         inboxViewModel = new ViewModelProvider(this).get(InboxViewModel.class);
+        contactDirectoryViewModel =
+                new ViewModelProvider(this).get(ContactDirectoryViewModel.class);
+        contactDirectoryViewModel.getDirectory().observe(getViewLifecycleOwner(), directory -> {
+            contactDirectory = directory == null ? ContactDirectory.empty() : directory;
+            if (adapter != null) {
+                adapter.setContactDirectory(contactDirectory);
+            }
+            if (lastRenderedState != null && binding != null) {
+                render();
+            }
+        });
         summaryViewModel = new ViewModelProvider(this).get(SummaryViewModel.class);
         // Activity scope: shares the Profile screen's settings instance so a new
         // swatch propagates here the moment the user returns.
@@ -442,6 +457,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         DateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
         adapter = new MessageListAdapter(
                 timeFormat, this::resolveOriginal, this, getViewLifecycleOwner(), this);
+        adapter.setContactDirectory(contactDirectory);
         adapter.setLinkPreviewRepository(linkPreviewRepository);
         adapter.setWallpaperActive(ChatWallpaperBinder.isWallpaperRendered(
                 viewModel.getWallpaperState().getValue()));
@@ -1040,6 +1056,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.getRoot().postDelayed(streakRefresh, STREAK_REFRESH_DELAY_MS);
     }
 
+    /** Owner-facing peer label: the saved alias wins over the profile name in direct chats. */
+    @NonNull
+    private String displayedPeerName() {
+        if (state == null) return "";
+        String realName = state.getPeerName() == null ? "" : state.getPeerName();
+        if (state.isGroup()) return realName;
+        return contactDirectory.labelFor(state.getOtherUserId(), realName);
+    }
+
     private void render() {
         if (binding == null) return;
         if (state.isGroup() && !groupMembersRequested) {
@@ -1055,7 +1080,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         renderPeerBlockBanner();
         renderGroupCallState();
-        String peerTitle = state.getPeerName() == null ? getString(R.string.chat_title) : state.getPeerName();
+        String preferredPeer = displayedPeerName();
+        String peerTitle = preferredPeer.isEmpty() ? getString(R.string.chat_title) : preferredPeer;
         if (!TextUtils.equals(binding.chatToolbar.getTitle(), peerTitle)) binding.chatToolbar.setTitle(peerTitle);
         applyChatTitleWrapping();
         if (adapter != null) {
@@ -1296,7 +1322,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         com.nexachat.feature.feed.AuthorProfileSheetFragment.forDirectChatPeer(
                         peerId,
-                        state.getPeerName(),
+                        state.getPeerName() == null ? displayedPeerName() : state.getPeerName(),
                         state.getPeerAvatar())
                 .show(getParentFragmentManager(),
                         com.nexachat.feature.feed.AuthorProfileSheetFragment.TAG);
@@ -1324,7 +1350,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 serverStarting);
         String subtitle = "";
         if (subtitleRes == R.string.chat_typing && state.isGroup()) {
-            List<String> names = viewModel.typingNames();
+            List<String> names = viewModel.typingNames(contactDirectory);
             subtitle = switch (names.size()) {
                 case 0 -> getString(R.string.chat_typing);
                 case 1 -> getString(R.string.chat_typing_single, names.get(0));
@@ -1636,7 +1662,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
-        args.putString("peerName", state != null ? state.getPeerName() : null);
+        args.putString("peerName", displayedPeerName());
         if (!com.nexachat.core.common.SafeNavigation.navigateIfAt(
                 this, R.id.chatFragment, R.id.encryptionFragment, args)
                 && safeNavController() == null && binding != null) {
@@ -1826,7 +1852,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (state == null || state.getOtherUserId() == null) {
             return;
         }
-        String name = state.getPeerName() == null ? "" : state.getPeerName();
+        String name = displayedPeerName();
         dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(getString(R.string.block_user_dialog_title, name))
                 .setMessage(R.string.block_user_dialog_body)
@@ -1919,9 +1945,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 || getChildFragmentManager().findFragmentByTag("ask_sheet") != null) {
             return;
         }
+        String rawPeerName = state != null ? state.getPeerName() : null;
+        String askName = state != null && !state.isGroup() ? displayedPeerName() : rawPeerName;
         AskBottomSheetFragment sheet = AskBottomSheetFragment.newInstance(
-                conversationId, state != null && state.isGroup(),
-                state != null ? state.getPeerName() : null);
+                conversationId, state != null && state.isGroup(), askName);
         sheet.requireArguments().putInt(ARG_ASK_OPENER_ID, openerId);
         attachAskListener(sheet);
         sheet.show(getChildFragmentManager(), "ask_sheet");

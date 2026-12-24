@@ -117,7 +117,14 @@ export function createInboxView({
       if (q) {
         const matches = [conversationTitle(conv), snippetForConversation(conv)]
           .some(text => fold(text).includes(q));
-        if (!matches && !conv.members?.some(member => fold(member.displayName || '').includes(q))) return false;
+        const memberMatches = (member) => {
+          const real = member?.displayName || '';
+          const label = typeof presenter.displayNameFor === 'function'
+            ? presenter.displayNameFor(member?.userId, real)
+            : real;
+          return fold(label || '').includes(q) || fold(real).includes(q);
+        };
+        if (!matches && !conv.members?.some(memberMatches)) return false;
       }
       return true;
     });

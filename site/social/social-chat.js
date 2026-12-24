@@ -12,6 +12,7 @@ import { createConversationController } from './chat/navigation/conversations.js
 import { createPins } from './chat/sync/pins.js';
 import { createPageController } from './chat/sync/pages.js';
 import { createChatRepository } from './chat/data/repository.js';
+import { createChatContacts } from './chat/data/contacts.js';
 import { createChatEvents } from './chat/sync/events.js';
 import { createMessageUpdates } from './chat/sync/messages.js';
 import { createReceipts } from './chat/sync/receipts.js';
@@ -38,7 +39,7 @@ import { createDirectPicker } from './chat/people/direct.js';
 import { createMediaView } from './chat/ui/media.js';
 import { createThreadView } from './chat/ui/thread.js';
 import { createInboxView } from './chat/ui/inbox.js';
-import { createPresenter, parseCallSystemMessage } from './chat/ui/presenter.js';
+import { createPresenter, formatCallDurationLabel, parseCallSystemMessage } from './chat/ui/presenter.js';
 import { translate } from './chat/ui/labels.js';
 
 export { parseCallSystemMessage };
@@ -81,6 +82,7 @@ export function initSocialChat({
     pageForeground: true,
     sessionEpoch: 0,
     conversations: [],
+    contactsById: new Map(),
     aiOptOutRevision: 0,
     activeConversationId: null,
     threadSelection: 0,
@@ -136,7 +138,15 @@ export function initSocialChat({
   const getActiveId = () => state.activeConversationId;
   const getConversations = () => state.conversations;
   const canRead = () => state.pageForeground && doc?.hidden !== true && state.activeView === 'chat' && state.mobileView === 'thread';
-  const presenter = createPresenter({ tr, getAccount });
+  const contacts = createChatContacts({
+    client, state,
+    onChange: (options) => handleContactsChange(options),
+    onError: (error) => { handleChatError(error); },
+  });
+  const presenter = createPresenter({
+    tr, getAccount,
+    aliasFor: (userId, fallback) => contacts.aliasFor(userId, fallback),
+  });
   const { conversationAvatarTarget } = presenter;
   const { reportActivePresence, clearActivePresence } = createPresence({
     client, getEpoch, setTimer, clearTimer,
@@ -195,6 +205,14 @@ export function initSocialChat({
   const thread = createThreadView({
     starMessage: msg => groupInfo.star(msg),
     pins, avatarNodeFor,
+    onCallBack: (conv, isVideo) => {
+      if (!conv || !state.enabled || !state.account) return;
+      if (String(conv.type || '').toUpperCase() === 'GROUP') {
+        groupInfo?.startCall?.(Boolean(isVideo), conv.id);
+      } else {
+        void callController.startCall(conv.id, isVideo ? 'VIDEO' : 'AUDIO');
+      }
+    },
     doc, els, tr, el, presenter, history, media, threadLoads, failedHistory,
     readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
     getState: () => ({
@@ -260,9 +278,14 @@ export function initSocialChat({
       direct.invalidateContacts();
       toggleNewDmPanel(false);
       onFriendsChanged();
+      void contacts.refresh();
     },
     openChat: openDirectWithUser,
     openProfile,
+    aliasFor: (userId, fallback) => presenter.displayNameFor(userId, fallback),
+    aliasOf: (userId) => contacts.aliasOf(userId),
+    saveAlias: (userId, aliasName) => contacts.saveAlias(userId, aliasName, { skipFriends: true }),
+    ensureContacts: () => { void contacts.ensure(); },
   });
 
   const groupPicker = initGroupPicker({
@@ -280,6 +303,60 @@ export function initSocialChat({
     },
   });
 
+  let callEndRefreshTimer = null;
+  let callToastTimer = null;
+  function clearCallEndTimers() {
+    if (callEndRefreshTimer !== null) {
+      clearTimer(callEndRefreshTimer);
+      callEndRefreshTimer = null;
+    }
+    if (callToastTimer !== null) {
+      clearTimer(callToastTimer);
+      callToastTimer = null;
+    }
+    const toast = doc?.getElementById?.('chat-call-toast');
+    if (toast) {
+      toast.textContent = '';
+      toast.hidden = true;
+    }
+  }
+  function showGroupCallToast(message) {
+    const toast = doc?.getElementById?.('chat-call-toast');
+    if (!toast || !message) return;
+    if (callToastTimer !== null) {
+      clearTimer(callToastTimer);
+      callToastTimer = null;
+    }
+    toast.textContent = message;
+    toast.hidden = false;
+    callToastTimer = setTimer(() => {
+      callToastTimer = null;
+      toast.textContent = '';
+      toast.hidden = true;
+    }, 3500);
+  }
+  function refreshAfterCallEnd(convId) {
+    const epoch = state.sessionEpoch;
+    const syncOnce = () => {
+      if (!state.enabled || !state.account || state.sessionEpoch !== epoch) return;
+      if (convId && convId === state.activeConversationId && !threadLoads.has(convId)) {
+        void loadThreadMessages(convId);
+      } else {
+        void runDeltaSync();
+      }
+      void refreshInbox();
+    };
+    syncOnce();
+    if (callEndRefreshTimer !== null) {
+      clearTimer(callEndRefreshTimer);
+      callEndRefreshTimer = null;
+    }
+    callEndRefreshTimer = setTimer(() => {
+      callEndRefreshTimer = null;
+      syncOnce();
+    }, 900);
+  }
+
   const callController = initSocialCall({
     doc,
     win,
@@ -290,14 +367,7 @@ export function initSocialChat({
     makeAvatar: avatarNodeFor,
     sendSignal: connection.sendCall,
     isStompConnected: connection.connected,
-    onCallEnded: (convId) => {
-      if (convId && convId === state.activeConversationId && !threadLoads.has(convId)) {
-        void loadThreadMessages(convId);
-      } else {
-        void runDeltaSync();
-      }
-      void refreshInbox();
-    },
+    onCallEnded: (convId) => refreshAfterCallEnd(convId),
     getLang: () => state.lang,
     PeerConnectionImpl,
     mediaDevices,
@@ -339,6 +409,13 @@ export function initSocialChat({
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
     onCallChange: () => groupCallBanner?.refresh(),
+    onCallEnded: (convId, durationSec) => {
+      const msg = durationSec > 0
+        ? tr('groupCallEndedWithDuration', { duration: formatCallDurationLabel(durationSec) })
+        : tr('groupCallEndedToast');
+      showGroupCallToast(msg);
+      refreshAfterCallEnd(convId);
+    },
     isRealtimeConnected: connection.connected,
     onCallBusy: showGroupCallBusy,
   });
@@ -413,6 +490,15 @@ export function initSocialChat({
   }
 
   function tr(key, vars) { return translate(state.lang, key, vars); }
+
+  function handleContactsChange(options = {}) {
+    direct.invalidateContacts();
+    groupPicker.invalidateContacts?.();
+    if (!options.skipFriends) friends.contactsChanged?.();
+    renderInbox();
+    renderThreadHeader();
+    if (state.activeConversationId) renderMessages({ preserveScroll: true });
+  }
 
   function handleChatError(error) {
     if (error instanceof SocialSessionError) {
@@ -493,7 +579,7 @@ export function initSocialChat({
     groupInfo,
     groupCallBanner,
     groupCallAlert,
-    archive, settings,
+    archive, settings, contacts,
     pins,
     state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
     thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
@@ -526,9 +612,15 @@ export function initSocialChat({
     openFriends: friends.open,
     refreshTimes: renderInbox,
     refreshInbox,
-    invalidateContacts: () => direct.invalidateContacts(),
+    invalidateContacts: () => {
+      direct.invalidateContacts();
+      void contacts.refresh();
+    },
     runDeltaSync,
     requestNotificationPermission,
-    clear,
+    clear() {
+      clearCallEndTimers();
+      clear();
+    },
   };
 }

@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.ListUpdateCallback;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.data.ChatColor;
 import com.nexachat.data.ChatMessage;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
 import com.nexachat.feature.chat.SharedContent;
@@ -76,6 +77,7 @@ public final class MessageListAdapter
     private boolean wallpaperActive;
     private boolean e2eeEnabled;
     @NonNull private List<GroupMember> groupMembers = List.of();
+    @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
 
     public MessageListAdapter(
             @NonNull DateFormat timeFormat,
@@ -254,6 +256,21 @@ public final class MessageListAdapter
             if (message != null
                     && SharedContent.parse(message.getContent()) instanceof SharedContent.Location) {
                 updateCallback.onChanged(i, 1, MessageRowPayload.LOCATION_PRIVACY);
+            }
+        }
+    }
+
+    /** Rebinds sender names and quote authors with the owner's private contact aliases. */
+    public void setContactDirectory(@NonNull ContactDirectory directory) {
+        ContactDirectory next = directory == null ? ContactDirectory.empty() : directory;
+        if (contactDirectory.equals(next)) {
+            return;
+        }
+        contactDirectory = next;
+        binder.setContactDirectory(next);
+        for (int i = 0; i < currentList.size(); i++) {
+            if (messageAt(i) != null) {
+                updateCallback.onChanged(i, 1, null);
             }
         }
     }

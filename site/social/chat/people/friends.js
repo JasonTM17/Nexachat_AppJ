@@ -6,6 +6,10 @@ const labels = {
     suggestions: 'Gợi ý', incoming: 'Lời mời', outgoing: 'Đã gửi', friends: 'Bạn bè',
     request: 'Kết bạn', accept: 'Đồng ý', decline: 'Từ chối', cancel: 'Thu hồi', hide: 'Ẩn', chat: 'Nhắn tin',
     viewProfile: 'Xem hồ sơ {name}',
+    alias: 'Biệt danh', aliasFor: 'Đặt biệt danh cho {name}',
+    aliasHint: 'Chỉ bạn thấy · Để trống để xóa biệt danh',
+    aliasSave: 'Lưu', aliasSaving: 'Đang lưu…', aliasCancel: 'Hủy',
+    aliasSaved: 'Đã lưu biệt danh.', aliasFailed: 'Chưa lưu được biệt danh. Vui lòng thử lại.',
     hints: {
       suggestions: 'Những người đã tham gia NexaChat. Khi kết bạn, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
       incoming: 'Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
@@ -24,6 +28,10 @@ const labels = {
     suggestions: 'Suggestions', incoming: 'Requests', outgoing: 'Sent', friends: 'Friends',
     request: 'Add friend', accept: 'Accept', decline: 'Decline', cancel: 'Cancel request', hide: 'Hide', chat: 'Message',
     viewProfile: 'View {name}\'s profile',
+    alias: 'Alias', aliasFor: 'Set alias for {name}',
+    aliasHint: 'Only you see this · Leave blank to clear',
+    aliasSave: 'Save', aliasSaving: 'Saving…', aliasCancel: 'Cancel',
+    aliasSaved: 'Alias saved.', aliasFailed: 'Could not save the alias. Please try again.',
     hints: {
       suggestions: 'People on NexaChat. Once you become friends, you will be in each other’s contacts and may see each other’s phone numbers.',
       incoming: 'Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.',
@@ -44,7 +52,10 @@ const actions = {
   outgoing: ['cancel'], friends: ['chat'],
 };
 
-export function initFriends({ $, el, avatar, client, getUser, onError, onChanged, openChat, openProfile }) {
+export function initFriends({
+  $, el, avatar, client, getUser, onError, onChanged, openChat, openProfile,
+  aliasFor, aliasOf, saveAlias, ensureContacts,
+}) {
   const get = id => $('chat-friends-' + id);
   const dialog = get('dialog');
   const list = get('list');
@@ -57,7 +68,8 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
     const query = fold(search.value || '');
     let count = 0;
     for (const row of list.querySelectorAll('.friend-row')) {
-      row.hidden = !fold(row.querySelector('.friend-name').textContent).includes(query);
+      const searchable = row.dataset.search || fold(row.querySelector('.friend-name').textContent);
+      row.hidden = !searchable.includes(query);
       if (!row.hidden) count++;
     }
     results.hidden = !query;
@@ -147,8 +159,10 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
     const first = people.find(person => person.userId === highlightId);
     for (const person of first ? [first, ...people.filter(p => p !== first)] : people) {
       const row = el('div', 'friend-row');
-      const name = person.displayName || 'NexaChat';
+      const realName = person.displayName || 'NexaChat';
+      const name = (typeof aliasFor === 'function' ? aliasFor(person.userId, realName) : '') || realName;
       row.dataset.userId = person.userId;
+      row.dataset.search = fold(`${realName} ${name}`);
       const openPersonProfile = trigger => {
         if (typeof openProfile === 'function') openProfile(person.userId, name, trigger);
       };
@@ -175,10 +189,90 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
         btn.setAttribute('aria-label', copy[action] + ' · ' + name);
         buttons.append(btn);
       }
+      if (tab === 'friends' && typeof saveAlias === 'function') {
+        const aliasBtn = button(copy.alias, 'button button-secondary', () => {
+          if (busy || !active) return;
+          openAliasForm(row, person, name, aliasBtn);
+        });
+        aliasBtn.dataset.action = 'alias';
+        aliasBtn.setAttribute('aria-label', copy.aliasFor.replace('{name}', () => name));
+        buttons.append(aliasBtn);
+      }
       row.append(buttons);
       list.append(row);
     }
     filterRows();
+  }
+
+  function openAliasForm(row, person, displayLabel, trigger) {
+    if (row.querySelector('.friend-alias-form')) {
+      return;
+    }
+    for (const existing of list.querySelectorAll('.friend-alias-form')) existing.remove();
+    const form = el('div', 'friend-alias-form');
+    const input = el('input', 'text-input friend-alias-input');
+    input.type = 'text';
+    input.maxLength = 60;
+    input.autocomplete = 'off';
+    input.value = typeof aliasOf === 'function' ? aliasOf(person.userId) : '';
+    input.placeholder = copy.alias;
+    input.setAttribute('aria-label', copy.aliasFor.replace('{name}', () => displayLabel));
+    const saveBtn = button(copy.aliasSave, 'button button-primary', () => void submitAlias());
+    saveBtn.type = 'button';
+    const cancelBtn = button(copy.aliasCancel, 'button button-secondary', () => {
+      form.remove();
+      trigger?.focus?.();
+    });
+    cancelBtn.type = 'button';
+    const hint = el('p', 'friend-alias-help', copy.aliasHint);
+    const formStatus = el('p', 'friend-alias-status', '');
+    formStatus.setAttribute('role', 'status');
+    formStatus.hidden = true;
+    form.append(input, saveBtn, cancelBtn, hint, formStatus);
+    row.append(form);
+    input.focus?.();
+
+    let saving = false;
+    async function submitAlias() {
+      if (saving || !active) return;
+      saving = true;
+      saveBtn.disabled = true;
+      cancelBtn.disabled = true;
+      input.disabled = true;
+      saveBtn.textContent = copy.aliasSaving;
+      formStatus.setAttribute('role', 'status');
+      formStatus.hidden = true;
+      try {
+        const raw = String(input.value || '').trim();
+        const saved = await saveAlias(person.userId, raw || null);
+        if (!active) return;
+        person.aliasName = typeof saved?.aliasName === 'string' ? saved.aliasName.trim() : raw;
+        if (typeof saved?.displayName === 'string' && saved.displayName.trim()) {
+          person.displayName = saved.displayName.trim();
+        }
+        render();
+        status(copy.aliasSaved);
+        for (const candidate of list.querySelectorAll('.friend-row')) {
+          if (candidate.dataset.userId === person.userId) {
+            candidate.querySelector('[data-action="alias"]')?.focus?.();
+            break;
+          }
+        }
+      } catch (error) {
+        if (!active) return;
+        saving = false;
+        saveBtn.disabled = false;
+        cancelBtn.disabled = false;
+        input.disabled = false;
+        saveBtn.textContent = copy.aliasSave;
+        if (!onError(error)) {
+          formStatus.setAttribute('role', 'alert');
+          formStatus.textContent = copy.aliasFailed;
+          formStatus.hidden = false;
+          input.focus?.();
+        }
+      }
+    }
   }
 
   function retry(message) {
@@ -245,16 +339,21 @@ export function initFriends({ $, el, avatar, client, getUser, onError, onChanged
     active = true;
     landing = true;
     tab = section;
+    if (typeof ensureContacts === 'function') ensureContacts();
     if (dialog.showModal) dialog.showModal();
     else dialog.setAttribute('open', '');
     void load(highlightId);
+  }
+
+  function contactsChanged() {
+    if (active && !busy && !list.querySelector('.friend-alias-form')) render();
   }
 
   get('btn')?.addEventListener('click', () => open());
   get('close')?.addEventListener('click', close);
   dialog?.addEventListener('cancel', event => { event.preventDefault(); close(); });
   return {
-    open, close,
+    open, close, contactsChanged,
     setLanguage(lang) {
       copy = labels[lang];
       if (active && !busy) render();

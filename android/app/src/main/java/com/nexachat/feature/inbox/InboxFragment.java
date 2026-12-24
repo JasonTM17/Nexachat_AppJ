@@ -61,7 +61,9 @@ import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.SettingsRepository;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.databinding.FragmentInboxBinding;
+import com.nexachat.feature.contacts.ContactDirectoryViewModel;
 import com.nexachat.feature.chat.ChatErrorIds;
 import com.nexachat.feature.inbox.adapter.ConversationListAdapter;
 import com.nexachat.feature.label.ConversationLabel;
@@ -92,6 +94,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
 
     private FragmentInboxBinding binding;
     private InboxViewModel viewModel;
+    private ContactDirectoryViewModel contactDirectoryViewModel;
+    @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
     private LabelViewModel labelViewModel;
     private ProfileViewModel profileViewModel;
     private StreakViewModel streakViewModel;
@@ -296,6 +300,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(InboxViewModel.class);
+        contactDirectoryViewModel =
+                new ViewModelProvider(this).get(ContactDirectoryViewModel.class);
         labelViewModel = new ViewModelProvider(requireActivity()).get(LabelViewModel.class);
         profileViewModel = new ViewModelProvider(requireActivity()).get(ProfileViewModel.class);
         labelViewModel.load();
@@ -441,6 +447,15 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
         binding.emptyState.setMessage(getString(R.string.inbox_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_empty_chat);
         binding.inboxUserAvatar.setAvatarInsetDp(7);
+        contactDirectoryViewModel.getDirectory().observe(getViewLifecycleOwner(), directory -> {
+            contactDirectory = directory == null ? ContactDirectory.empty() : directory;
+            if (adapter != null) {
+                adapter.setContactDirectory(contactDirectory);
+            }
+            if (binding != null && lastState != null) {
+                renderActiveNowStrip(lastState.getConversations());
+            }
+        });
         viewModel.getUiState()
                 .observe(getViewLifecycleOwner(), this::render);
         viewModel.getComposerDrafts()
@@ -668,6 +683,7 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 currentUserId,
                 getString(R.string.time_just_now),
                 getString(R.string.time_yesterday));
+        adapter.setContactDirectory(contactDirectory);
         adapter.setComposerDrafts(lastComposerDrafts);
         adapter.setActiveGroupCalls(groupCallEvents.snapshot());
         groupCallSubscription.set(groupCallEvents.observeAll()
@@ -699,7 +715,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
 
     private void confirmBlock(ConversationSummary row, String peer, boolean blocked, long session) {
         if (binding == null || !isResumed() || !operations.isCurrent(session)) return;
-        String name = ConversationPreviewHelper.displayTitle(requireContext(), row);
+        String name = ConversationPreviewHelper.displayTitle(
+                requireContext(), row, contactDirectory);
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(getString(blocked ? R.string.inbox_unblock_dialog : R.string.block_user_dialog_title, name))
                 .setNegativeButton(R.string.action_cancel, null);
@@ -747,7 +764,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                     public void onRemoveLocal() {
                         String account = signedInUserId();
                         if (account == null || !operations.isCurrent(session)) return;
-                        String title = ConversationPreviewHelper.displayTitle(requireContext(), conversation);
+                        String title = ConversationPreviewHelper.displayTitle(
+                                requireContext(), conversation, contactDirectory);
                         dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                                 .setTitle(R.string.chat_remove_local)
                                 .setMessage(getString(R.string.chat_remove_local_detail, title))
@@ -1423,7 +1441,8 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 rows,
                 () -> openProfileTab(),
                 row -> openConversation(row.getId()),
-                fontScale);
+                fontScale,
+                contactDirectory);
     }
 
     private void syncOverlayViewport() {

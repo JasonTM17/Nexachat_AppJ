@@ -7,6 +7,7 @@ import androidx.lifecycle.MutableLiveData;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.ReadEvent;
@@ -124,6 +125,12 @@ final class ChatTypingController {
 
     /** Resolve display names from the roster, falling back to named STOMP events. */
     List<String> typingNames() {
+        return typingNames(ContactDirectory.empty());
+    }
+
+    /** Resolve roster names with the owner's private contact aliases applied. */
+    List<String> typingNames(@NonNull ContactDirectory directory) {
+        ContactDirectory contacts = directory == null ? ContactDirectory.empty() : directory;
         List<String> names = new ArrayList<>();
         List<GroupMember> members = mutableGroupMembers.getValue();
         activeTypingUsers.forEach((id, fallback) -> {
@@ -136,7 +143,8 @@ final class ChatTypingController {
                     }
                 }
             }
-            if (name != null && !name.isBlank()) names.add(name.trim());
+            String label = contacts.labelFor(id, name == null ? null : name.trim());
+            if (label != null && !label.isBlank()) names.add(label.trim());
         });
         return names;
     }

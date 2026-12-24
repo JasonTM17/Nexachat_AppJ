@@ -134,6 +134,8 @@
     <string name="search_no_results">No users found</string>
     <string name="contact_added">Added to contacts</string>
     <string name="contact_alias_label">Alias</string>
+    <string name="contact_alias_set">Set alias</string>
+    <string name="contact_alias_edit">Edit alias</string>
     <string name="contact_alias_helper">Only you see this · Leave blank to clear</string>
     <string name="contact_alias_saved">Alias saved</string>
     <string name="contact_alias_saving">Saving…</string>

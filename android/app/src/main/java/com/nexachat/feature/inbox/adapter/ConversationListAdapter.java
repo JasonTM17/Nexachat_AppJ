@@ -20,6 +20,7 @@ import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.feature.inbox.CallPreviewIcon;
 import com.nexachat.feature.inbox.InboxBadgeRules;
 import com.nexachat.feature.inbox.InboxRowPreviewRules;
@@ -54,6 +55,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     private Map<String, String> composerDrafts = Map.of();
     @NonNull
     private Map<String, com.nexachat.feature.groupcall.GroupCallActiveDto> activeGroupCalls = Map.of();
+    @NonNull
+    private ContactDirectory contactDirectory = ContactDirectory.empty();
     @Nullable
     private final String currentUserId;
     @NonNull
@@ -106,7 +109,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         ConversationSummary conversation = getItem(position);
         holder.bind(conversation, currentUserId, justNowLabel, yesterdayLabel, listener,
                 labelDefinitions, composerDrafts.get(conversation.getId()),
-                activeGroupCalls.get(conversation.getId()));
+                activeGroupCalls.get(conversation.getId()), contactDirectory);
     }
 
     @Override
@@ -158,6 +161,16 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         }
     }
 
+    /** Applies the owner's private contact aliases and rebinds visible labels. */
+    public void setContactDirectory(@NonNull ContactDirectory directory) {
+        ContactDirectory next = directory == null ? ContactDirectory.empty() : directory;
+        if (contactDirectory.equals(next)) {
+            return;
+        }
+        contactDirectory = next;
+        notifyItemRangeChanged(0, getItemCount());
+    }
+
     public void setComposerDrafts(@NonNull Map<String, String> drafts) {
         Map<String, String> next = Map.copyOf(drafts);
         if (composerDrafts.equals(next)) {
@@ -188,6 +201,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         private final ChipGroup labelChips;
         @Nullable private ConversationSummary boundConversation;
         @Nullable private Runnable muteExpiryRefresh;
+        @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
 
         Holder(@NonNull View itemView) {
             super(itemView);
@@ -212,11 +226,14 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 @NonNull Listener listener,
                 @NonNull List<ConversationLabel> labelDefinitions,
                 @Nullable String composerDraft,
-                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall
+                @Nullable com.nexachat.feature.groupcall.GroupCallActiveDto activeGroupCall,
+                @NonNull ContactDirectory contactDirectory
         ) {
             clearMuteExpiry();
             boundConversation = conversation;
-            String displayTitle = ConversationPreviewHelper.displayTitle(itemView.getContext(), conversation);
+            this.contactDirectory = contactDirectory;
+            String displayTitle = ConversationPreviewHelper.displayTitle(
+                    itemView.getContext(), conversation, contactDirectory);
             title.setText(displayTitle);
             float fontScale = itemView.getResources().getConfiguration().fontScale;
             title.setMaxLines(fontScale >= 1.3f ? 2 : 1);
@@ -375,7 +392,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                     itemView.getContext(),
                     conversation,
                     currentUserId,
-                    hasDraft ? composerDraft : null
+                    hasDraft ? composerDraft : null,
+                    contactDirectory
             );
             boolean hasPreviewLine = InboxRowPreviewRules.hasPreviewLine(previewText);
             if (hasPreviewLine) {

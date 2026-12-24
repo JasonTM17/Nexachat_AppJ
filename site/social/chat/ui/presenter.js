@@ -14,7 +14,22 @@ export function parseCallSystemMessage(raw) {
   };
 }
 
-export function createPresenter({ tr, getAccount }) {
+export function formatCallDurationLabel(durationSec) {
+  const safe = Number.isFinite(durationSec) && durationSec > 0 ? Math.floor(durationSec) : 0;
+  const h = Math.floor(safe / 3600);
+  const m = Math.floor((safe % 3600) / 60);
+  const s = safe % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function createPresenter({ tr, getAccount, aliasFor }) {
+  function displayNameFor(userId, fallback = '') {
+    const base = typeof fallback === 'string' ? fallback : '';
+    const label = typeof aliasFor === 'function' ? aliasFor(userId, base) : base;
+    return typeof label === 'string' && label.trim() ? label : base;
+  }
+
   function formatRelativeTime(iso) {
     const ms = safeTimestampMs(iso);
     if (!ms) return '';
@@ -40,15 +55,50 @@ export function createPresenter({ tr, getAccount }) {
     if (!conv) return 'NexaChat';
     if (conv.title && conv.title.trim()) return conv.title.trim();
     const peer = peerMemberFor(conv);
-    return (peer && peer.displayName) || 'NexaChat';
+    return displayNameFor(peer?.userId, peer?.displayName) || 'NexaChat';
   }
 
   function conversationAvatarTarget(conv, fallbackName = 'NexaChat') {
     const peer = peerMemberFor(conv);
-    const name = (conv?.title && conv.title.trim()) || (peer && peer.displayName) || '';
+    const name = (conv?.title && conv.title.trim())
+      || displayNameFor(peer?.userId, peer?.displayName)
+      || '';
     return {
       displayName: name || fallbackName,
       avatarUrl: conv?.avatarUrl || peer?.avatarUrl || null,
+    };
+  }
+
+  function describeCallSystemMessage(raw, { isOwn = false, isGroup = false } = {}) {
+    const parsed = parseCallSystemMessage(raw);
+    if (!parsed) return null;
+    const suffix = parsed.isVideo ? 'Video' : 'Audio';
+    const media = parsed.isVideo ? 'video' : 'audio';
+    const durationLabel = parsed.durationSec > 0 ? formatCallDurationLabel(parsed.durationSec) : '';
+    if (parsed.endReason === 'MISSED' || parsed.endReason === 'NO_ANSWER') {
+      const label = tr(`callMissed${suffix}`);
+      return { media, isVideo: parsed.isVideo, outcome: 'missed', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
+    }
+    if (parsed.endReason === 'DECLINED' || parsed.endReason === 'REJECTED' || parsed.endReason === 'BUSY') {
+      const label = tr(`callDeclined${suffix}`);
+      return { media, isVideo: parsed.isVideo, outcome: 'declined', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
+    }
+    if (parsed.endReason === 'CANCELLED' || parsed.endReason === 'CANCELED') {
+      const label = tr(`callCancelled${suffix}`);
+      return { media, isVideo: parsed.isVideo, outcome: 'cancelled', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
+    }
+    const direction = isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming');
+    const label = isGroup
+      ? tr(`callGroup${suffix}`)
+      : tr(isOwn ? `callOutgoing${suffix}` : `callIncoming${suffix}`);
+    return {
+      media,
+      isVideo: parsed.isVideo,
+      outcome: 'completed',
+      direction,
+      label,
+      durationLabel,
+      text: durationLabel ? `${label} · ${durationLabel}` : label,
     };
   }
 
@@ -67,9 +117,7 @@ export function createPresenter({ tr, getAccount }) {
     }
     const kind = tr(parsed.isVideo ? 'callVideo' : 'callAudio');
     if (parsed.durationSec > 0) {
-      const m = Math.floor(parsed.durationSec / 60);
-      const s = Math.floor(parsed.durationSec % 60);
-      return `${kind} · ${m}:${String(s).padStart(2, '0')}`;
+      return `${kind} · ${formatCallDurationLabel(parsed.durationSec)}`;
     }
     return kind;
   }
@@ -106,7 +154,8 @@ export function createPresenter({ tr, getAccount }) {
 
   return {
     memberFallback: () => tr('memberFallback'),
+    displayNameFor,
     peerMemberFor, conversationTitle, conversationAvatarTarget, formatRelativeTime,
-    formatCallSystemText, snippetForConversation, humanizeSharedText,
+    formatCallSystemText, describeCallSystemMessage, snippetForConversation, humanizeSharedText,
   };
 }

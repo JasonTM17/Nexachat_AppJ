@@ -61,6 +61,7 @@ import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.core.ui.ReactionPicker;
 import com.nexachat.data.ChatColor;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.DeliveryStatus;
@@ -107,6 +108,11 @@ public final class MessageBubbleBinder {
     @Nullable private String peerSeenName;
     @Nullable private String peerSeenAvatarUrl;
     private final java.util.Map<String, GroupMember> groupMembers = new java.util.HashMap<>();
+    @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
+
+    void setContactDirectory(@NonNull ContactDirectory directory) {
+        contactDirectory = directory == null ? ContactDirectory.empty() : directory;
+    }
 
     void setGroupMembers(@NonNull List<GroupMember> members) {
         groupMembers.clear();
@@ -741,13 +747,20 @@ public final class MessageBubbleBinder {
         }
     }
 
+    @Nullable
+    private String senderLabel(@Nullable String userId, @Nullable String fallback) {
+        String label = contactDirectory.labelFor(userId, fallback);
+        return TextUtils.isEmpty(label) ? fallback : label;
+    }
+
     private void bindSenderIdentity(
             @NonNull MessageRowViews views,
             @NonNull MessageListItem item,
             @NonNull ChatMessage message) {
         GroupMember sender = groupMembers.get(message.getSenderId());
-        String displayName = sender == null || sender.getDisplayName().isBlank()
+        String baseName = sender == null || sender.getDisplayName().isBlank()
                 ? message.getSenderDisplayName() : sender.getDisplayName();
+        String displayName = senderLabel(message.getSenderId(), baseName);
         AvatarView avatar = views.senderAvatar;
         if (avatar != null) {
             // Messenger-style grouping: the avatar rides at the bottom of the
@@ -770,8 +783,9 @@ public final class MessageBubbleBinder {
         TextView senderName = views.senderName;
         if (senderName == null) return;
         GroupMember sender = groupMembers.get(message.getSenderId());
-        String displayName = sender == null || sender.getDisplayName().isBlank()
+        String baseName = sender == null || sender.getDisplayName().isBlank()
                 ? message.getSenderDisplayName() : sender.getDisplayName();
+        String displayName = senderLabel(message.getSenderId(), baseName);
         if (item.shouldShowSenderName()
                 && !TextUtils.isEmpty(displayName)) {
             senderName.setVisibility(View.VISIBLE);
@@ -1289,6 +1303,12 @@ public final class MessageBubbleBinder {
         String sender = message.getReplyToSenderName();
         if (sender == null && original != null) {
             sender = original.getSenderDisplayName();
+        }
+        if (original != null) {
+            String labeled = contactDirectory.labelFor(original.getSenderId(), sender);
+            if (!TextUtils.isEmpty(labeled)) {
+                sender = labeled;
+            }
         }
         boolean resolved = original != null || snippet != null || sender != null;
         if (!resolved) {

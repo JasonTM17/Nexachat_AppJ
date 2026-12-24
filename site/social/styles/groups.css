@@ -528,6 +528,39 @@
   margin-inline-start: auto;
 }
 
+.friend-alias-form {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: start;
+  padding: 6px 0 2px;
+}
+
+.friend-alias-form .text-input {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+}
+
+.friend-alias-form .button {
+  margin: 0;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+.friend-alias-help,
+.friend-alias-status {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.friend-alias-status { color: var(--danger); }
+
 .friend-empty {
   display: grid;
   justify-items: start;
@@ -594,6 +627,11 @@
     width: 100%;
     min-width: 0;
   }
+
+  .friend-alias-form {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* Tiny containers (fold phones or 200% text) drop actions under the name
@@ -624,6 +662,10 @@
     width: 100%;
     min-width: 0;
     min-height: 44px;
+  }
+
+  .friend-alias-form {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

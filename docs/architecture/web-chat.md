@@ -21,6 +21,7 @@
 - Khi dữ liệu không đổi, giữ tham chiếu danh sách. Chỉ nối thêm dòng nếu toàn bộ phần đầu còn nguyên và các tin đến từ đối phương. Tin sửa, tin thu hồi, thay đổi thứ tự và biên nhận của người gửi cần được đối chiếu lại.
 - Lúc đổi tài khoản, [kết thúc phiên](../../site/social/chat/navigation/session.js) để xóa bản nháp, bộ nhớ đệm, trạng thái lần vẽ trước và URL tạm. Kiểm tra phiên trước khi áp dụng kết quả bất đồng bộ. Khi ẩn tab, [Ghi chú](../../site/social/social-notes.js) cần xóa nội dung riêng tư và giữ chiều cao khối trong lúc tải lại.
 - Nếu thêm mô-đun tải ngay, khai báo `modulepreload` ở [index.html](../../site/social/index.html). Test đồ thị import kiểm tra cả đường dẫn tương đối trong thư mục con.
+- Biệt danh liên hệ (chỉ chủ tài khoản thấy) được chuẩn hóa ở [domain/contacts.js](../../site/social/chat/domain/contacts.js) và quản lý theo phiên ở [data/contacts.js](../../site/social/chat/data/contacts.js), lưu qua `PATCH /chat/contacts/{userId}`. Mọi nhãn người dùng trong chat đi qua `presenter.displayNameFor` để Inbox, tiêu đề chat, tin nhắn nhóm, trích dẫn trả lời, biên nhận, đang nhập và hộp thoại Bạn bè đồng bộ cùng một biệt danh.
 
 ## Bảng tin và màu ứng dụng
 

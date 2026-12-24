@@ -10,6 +10,7 @@ import android.widget.LinearLayout;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.FragmentManager;
 import androidx.navigation.NavController;
@@ -22,7 +23,9 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.Contact;
 import com.nexachat.databinding.SheetAuthorProfileBinding;
+import com.nexachat.feature.contacts.ContactAliasDialog;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -58,6 +61,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     private SheetAuthorProfileBinding binding;
     private String authorId = "";
     @Nullable private String resolvedName;
+    @Nullable private String aliasName;
+    @Nullable private AlertDialog aliasDialog;
     @Nullable private String currentCoverUrl;
     @Nullable private String currentAvatarUrl;
     private boolean actionInFlight;
@@ -158,6 +163,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileFilter.setVisibility(
                 isMine || !showFilter ? View.GONE : View.VISIBLE);
         binding.authorProfileAddContact.setVisibility(View.GONE);
+        binding.authorProfileAlias.setVisibility(View.GONE);
         applyCallRowLayout();
         if (!isMine) {
             bindAddFriend();
@@ -174,6 +180,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileVoiceCall.setOnClickListener(ignored -> startCall(CallMediaType.AUDIO));
         binding.authorProfileVideoCall.setOnClickListener(ignored -> startCall(CallMediaType.VIDEO));
         binding.authorProfileAddContact.setOnClickListener(ignored -> addContact());
+        binding.authorProfileAlias.setOnClickListener(ignored -> openAliasDialog());
 
         loadProfile();
     }
@@ -276,31 +283,98 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             renderFriendship(friendship);
         }
         binding.authorProfileAddFriend.setOnClickListener(button -> onAddFriendClicked());
+        // The shared cache may still be cold when a profile opens from Feed,
+        // Chat or Activity; refreshing it also brings this peer's saved alias.
+        disposables.add(contactsRepository.contacts()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(ignored -> { }, ignored -> {
+                    if (binding != null && !contactStateKnown) {
+                        applyContact(null, true);
+                    }
+                }));
         disposables.add(contactsRepository.getContactsFlow()
-                .firstElement()
-                .subscribe(contacts -> {
-                    if (binding == null) {
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(optional -> {
+                    if (binding == null || optional == null || optional.isEmpty()) {
                         return;
                     }
-                    boolean inContacts = contacts != null && contacts.orElse(List.of()).stream()
-                            .anyMatch(contact -> authorId.equals(contact.getUserId()));
-                    isContact = inContacts;
-                    contactStateKnown = true;
-                    renderAddContact();
-                    if (friendship == FeedRepository.Friendship.UNKNOWN) {
-                        applyFriendship(inContacts ? FeedRepository.Friendship.FRIENDS
-                                : FeedRepository.Friendship.NONE);
+                    Contact match = null;
+                    for (Contact contact : optional.get()) {
+                        if (contact != null && authorId.equals(contact.getUserId())) {
+                            match = contact;
+                            break;
+                        }
                     }
+                    applyContact(match, true);
                 }, ignored -> {
                     if (binding == null) {
                         return;
                     }
-                    contactStateKnown = true;
-                    renderAddContact();
-                    if (friendship == FeedRepository.Friendship.UNKNOWN) {
-                        applyFriendship(FeedRepository.Friendship.NONE);
-                    }
+                    applyContact(null, true);
                 }));
+    }
+
+    /** Folds the contact row (membership + owner alias) into header and actions. */
+    private void applyContact(@Nullable Contact contact, boolean known) {
+        if (binding == null) {
+            return;
+        }
+        isContact = contact != null;
+        contactStateKnown = known;
+        aliasName = contact == null ? null : cleanAlias(contact.getAliasName());
+        renderAddContact();
+        renderAliasAction();
+        renderHeader(resolvedName, currentAvatarUrl);
+        if (friendship == FeedRepository.Friendship.UNKNOWN) {
+            applyFriendship(isContact ? FeedRepository.Friendship.FRIENDS
+                    : FeedRepository.Friendship.NONE);
+        }
+    }
+
+    private void renderAliasAction() {
+        if (binding == null) {
+            return;
+        }
+        boolean visible = !selfProfile && isContact;
+        binding.authorProfileAlias.setVisibility(visible ? View.VISIBLE : View.GONE);
+        binding.authorProfileAlias.setEnabled(visible);
+        if (visible) {
+            binding.authorProfileAlias.setText(aliasName != null
+                    ? R.string.contact_alias_edit : R.string.contact_alias_set);
+        }
+    }
+
+    private void openAliasDialog() {
+        if (binding == null || authorId.isBlank() || !isContact
+                || (aliasDialog != null && aliasDialog.isShowing())) {
+            return;
+        }
+        AlertDialog shown = ContactAliasDialog.show(
+                this, contactsRepository, authorId, aliasName, updated -> {
+                    if (binding == null) {
+                        return;
+                    }
+                    isContact = true;
+                    contactStateKnown = true;
+                    aliasName = cleanAlias(updated.getAliasName());
+                    renderAliasAction();
+                    renderHeader(resolvedName, currentAvatarUrl);
+                    Toast.makeText(requireContext(), R.string.contact_alias_saved,
+                            Toast.LENGTH_SHORT).show();
+                });
+        if (shown != null) {
+            aliasDialog = shown;
+        }
+    }
+
+    @Nullable
+    private static String cleanAlias(@Nullable String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     /** Explicitly saves this person to the owner's contacts without sending a friend request. */
@@ -428,6 +502,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         if (next == FeedRepository.Friendship.FRIENDS) {
             isContact = true;
             renderAddContact();
+            renderAliasAction();
         }
         renderFriendship(next);
     }
@@ -469,12 +544,25 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
 
     private void renderHeader(@Nullable String name, @Nullable String avatarUrl) {
         String safeName = name == null ? "" : name;
-        binding.authorProfileName.setText(safeName);
-        binding.authorProfileAvatar.setName(safeName);
+        String preferred = preferredName();
+        binding.authorProfileName.setText(preferred);
+        boolean showRealName = aliasName != null && !aliasName.isBlank()
+                && !safeName.isBlank() && !aliasName.equals(safeName);
+        binding.authorProfileRealName.setText(safeName);
+        binding.authorProfileRealName.setVisibility(showRealName ? View.VISIBLE : View.GONE);
+        binding.authorProfileAvatar.setName(preferred);
         binding.authorProfileAvatar.setAvatarUrl(avatarUrl);
         binding.authorProfileAvatar.setOnlineStatus(null);
         currentAvatarUrl = avatarUrl;
         bindPhotoViewerTaps();
+    }
+
+    @NonNull
+    private String preferredName() {
+        if (aliasName != null && !aliasName.isBlank()) {
+            return aliasName;
+        }
+        return resolvedName == null ? "" : resolvedName;
     }
 
     /**
@@ -518,13 +606,12 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             binding.authorProfileAvatar.setFocusable(false);
             binding.authorProfileAvatar.setImportantForAccessibility(
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-            binding.authorProfileAvatar.setContentDescription(
-                    resolvedName == null ? "" : resolvedName);
+            binding.authorProfileAvatar.setContentDescription(preferredName());
         }
     }
 
     private String photoActionDescription(ProfilePhotoViewerRules.PhotoKind kind) {
-        String name = resolvedName == null ? "" : resolvedName.trim();
+        String name = preferredName().trim();
         boolean cover = kind == ProfilePhotoViewerRules.PhotoKind.COVER;
         if (name.isEmpty()) {
             return getString(cover
@@ -599,7 +686,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     context,
                     conversationId,
                     authorId,
-                    resolvedName == null ? "" : resolvedName,
+                    preferredName(),
                     null,
                     mediaType);
         });
@@ -654,10 +741,17 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        if (aliasDialog != null) {
+            aliasDialog.dismiss();
+            aliasDialog = null;
+        }
         disposables.clear();
         actionInFlight = false;
         friendRequestInFlight = false;
         addContactInFlight = false;
+        aliasName = null;
+        isContact = false;
+        contactStateKnown = false;
         binding = null;
         super.onDestroyView();
     }

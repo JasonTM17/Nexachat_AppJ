@@ -16,6 +16,7 @@ import com.nexachat.R;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.feature.inbox.adapter.ConversationPreviewHelper;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -32,6 +33,7 @@ public final class ActiveNowStripBinder {
     private final Context context;
     private List<String> boundPeerKeys = List.of();
     private boolean entrancePlayed;
+    @NonNull private ContactDirectory contactDirectory = ContactDirectory.empty();
 
     public interface PeerClickListener {
         void onPeerClick(@NonNull ConversationSummary row);
@@ -56,6 +58,17 @@ public final class ActiveNowStripBinder {
             @NonNull YourStatusClickListener yourStatusClick,
             @NonNull PeerClickListener peerClick,
             float fontScale) {
+        bind(inboxUser, allRows, yourStatusClick, peerClick, fontScale, ContactDirectory.empty());
+    }
+
+    public void bind(
+            @Nullable UserDto inboxUser,
+            @NonNull List<ConversationSummary> allRows,
+            @NonNull YourStatusClickListener yourStatusClick,
+            @NonNull PeerClickListener peerClick,
+            float fontScale,
+            @NonNull ContactDirectory directory) {
+        contactDirectory = directory == null ? ContactDirectory.empty() : directory;
         List<ConversationSummary> visibleRows = InboxFilterRules.apply(allRows, InboxFilter.ALL);
         List<ConversationSummary> peers = ActiveNowPeerRules.selectOnlineDirectPeers(visibleRows);
         List<String> peerKeys = new ArrayList<>(peers.size());
@@ -178,7 +191,7 @@ public final class ActiveNowStripBinder {
             @NonNull ConversationSummary row,
             @NonNull PeerClickListener peerClick,
             float fontScale) {
-        String displayTitle = ConversationPreviewHelper.displayTitle(context, row);
+        String displayTitle = ConversationPreviewHelper.displayTitle(context, row, contactDirectory);
         String peerKey = ActiveNowPeerRules.peerIdentityKey(row);
         peerView.setTag(R.id.activePeerAvatar, peerKey);
 

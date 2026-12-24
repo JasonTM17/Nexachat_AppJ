@@ -112,7 +112,7 @@ public final class PeopleAdapter extends ListAdapter<PeopleAdapter.Row, PeopleAd
 
         void bind(@NonNull Row row, @NonNull Listener listener) {
             Person person = row.person();
-            String name = person.displayName();
+            String name = person.label();
             float fontScale = binding.getRoot().getResources().getConfiguration().fontScale;
             boolean largeType = fontScale >= 1.3f;
             binding.personName.setText(name);

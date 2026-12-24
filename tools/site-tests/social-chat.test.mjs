@@ -2540,10 +2540,19 @@ test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRea
   // D7-T3: markConversationRead threw Error('network hiccup') -> no bogus downloadFailed status shown
   assert.equal(doc.getElementById('chat-composer-status').textContent, '');
 
-  // D7-T1: EN call system texts
-  const sysTexts = [...doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-system')]
-    .map((n) => n.textContent);
-  assert.deepEqual(sysTexts, ['Missed video call', 'Voice call · 2:05']);
+  // D7-T1: EN call system cards (icon, direction/outcome title, duration meta, call-back button)
+  const callRows = [...doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-system')];
+  assert.deepEqual(
+    callRows.map((n) => n.querySelector('.chat-call-card-title')?.textContent),
+    ['Missed video call', 'Outgoing voice call'],
+  );
+  assert.equal(callRows[0].classList.contains('is-missed'), true);
+  assert.equal(callRows[0].querySelector('.chat-call-card-meta'), null);
+  assert.equal(callRows[1].querySelector('.chat-call-card-meta')?.textContent, 'Duration 2:05');
+  assert.deepEqual(
+    callRows.map((n) => n.querySelector('[data-chat-action="call-back"]')?.textContent),
+    ['Call back', 'Call back'],
+  );
 
   // D7-T2: sticker/location never expose Edit button
   const stickerRow = [...doc.getElementById('chat-messages-list').children].find((r) => r.dataset.messageId === 'm-sticker');
@@ -5299,7 +5308,8 @@ test('New-group dialog validates title and member count, searches contacts, surf
   assert.equal(searchInput.placeholder, 'Find someone by name or phone…');
   assert.equal(countEl.textContent, 'Choose at least 2 people.');
   assert.deepEqual(results.querySelectorAll('.chat-group-member-option').map((btn) => btn.dataset.userId), ['u-alice', 'u-carol']);
-  assert.equal(contactLoads, 1);
+  // One directory prefetch on sign-in plus the picker's own contact load.
+  assert.equal(contactLoads, 2);
 
   // Empty title is rejected locally without a request.
   submit();
@@ -5347,7 +5357,7 @@ test('New-group dialog validates title and member count, searches contacts, surf
   searchInput.dispatchEvent({ type: 'input' });
   await waitSearch();
   await flush();
-  assert.equal(contactLoads, 1, 'suggested contacts are cached across searches');
+  assert.equal(contactLoads, 2, 'suggested contacts are cached across searches');
   assert.ok(option('u-alice'));
   option('u-alice').click();
   assert.equal(countEl.textContent, '2 selected');
@@ -8187,4 +8197,164 @@ test('attachment-only send renders a visible upload placeholder until the upload
   await flush();
   assert.equal(list.querySelector('.chat-msg-uploading'), null, 'placeholder disappears once the real message arrives');
   assert.equal(doc.activeElement?.id, 'chat-message-input', 'composer focus is preserved');
+});
+
+test('saved contact alias appears in inbox, direct header, group senders, quotes, receipts and typing', async (t) => {
+  const directConv = {
+    id: 'c-direct',
+    type: 'DIRECT',
+    title: '',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-alice', displayName: 'Alice Real' },
+    ],
+    lastMessage: {
+      seq: 1, type: 'TEXT', contentSnippet: 'Hi', senderId: 'u-alice', createdAt: '2026-12-01T10:00:00Z',
+    },
+  };
+  const groupConv = {
+    id: 'c-group',
+    type: 'GROUP',
+    title: 'Team',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-alice', displayName: 'Alice Real', lastReadSeq: 3 },
+      { userId: 'u-bob', displayName: 'Bob', lastReadSeq: 3 },
+    ],
+    lastMessage: { seq: 3, type: 'TEXT', contentSnippet: 'Mine', senderId: 'u-me', createdAt: '2026-12-01T10:03:00Z' },
+  };
+  const messagesByConv = {
+    'c-direct': [{
+      id: 'd-1', conversationId: 'c-direct', seq: 1, senderId: 'u-alice', senderDisplayName: 'Alice Real',
+      type: 'TEXT', content: 'Hi', createdAt: '2026-12-01T10:00:00Z',
+    }],
+    'c-group': [
+      {
+        id: 'g-1', conversationId: 'c-group', seq: 1, senderId: 'u-alice', senderDisplayName: 'Alice Real',
+        type: 'TEXT', content: 'Hello', reactions: [], createdAt: '2026-12-01T10:01:00Z',
+      },
+      {
+        id: 'g-2', conversationId: 'c-group', seq: 2, senderId: 'u-bob', senderDisplayName: 'Bob',
+        type: 'TEXT', content: 'Reply', reactions: [], createdAt: '2026-12-01T10:02:00Z',
+        replyTo: { id: 'g-1', senderId: 'u-alice', senderDisplayName: 'Alice Real', type: 'TEXT', content: 'Hello' },
+      },
+      {
+        id: 'g-3', conversationId: 'c-group', seq: 3, senderId: 'u-me', senderDisplayName: 'Me',
+        type: 'TEXT', content: 'Mine', reactions: [], createdAt: '2026-12-01T10:03:00Z',
+      },
+    ],
+  };
+  const env = makeMockChatEnv({
+    conversations: [directConv, groupConv],
+    messagesByConv,
+    overrides: {
+      client: {
+        listChatContacts: async () => [
+          { contactUserId: 'u-alice', displayName: 'Alice Real', aliasName: 'Bé Na' },
+        ],
+      },
+    },
+  });
+  t.after(() => env.chat.clear());
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  const directRow = env.doc.getElementById('chat-inbox-list')
+    .querySelector('[data-conversation-id="c-direct"]');
+  assert.equal(directRow.querySelector('.chat-row-title').textContent, 'Bé Na');
+
+  await env.chat.openConversation('c-direct');
+  await flush();
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Bé Na');
+
+  await env.chat.openConversation('c-group');
+  await flush();
+  const messages = env.doc.getElementById('chat-messages-list');
+  assert.ok(messages.querySelectorAll('.chat-msg-sender').some(node => node.textContent === 'Bé Na'));
+  assert.ok(messages.querySelectorAll('.chat-quote-author').some(node => node.textContent === 'Bé Na'));
+  const receipt = messages.querySelector('.chat-msg-receipt');
+  assert.ok(receipt, 'own last message renders a receipt');
+  assert.match(receipt.textContent, /Bé Na/);
+
+  env.getStompHooks().onTopicEvent({
+    eventType: 'USER_TYPING',
+    conversationId: 'c-group',
+    payload: { userId: 'u-alice', displayName: 'Alice Real', typing: true },
+  });
+  await flush();
+  assert.match(env.doc.getElementById('chat-thread-status').textContent, /Bé Na/);
+});
+
+test('Friends dialog edits a private alias and updates the friend row, inbox and thread immediately', async (t) => {
+  const patches = [];
+  const contacts = [{ contactUserId: 'u-alice', displayName: 'alice', aliasName: 'Bé Na' }];
+  const env = await openMessengerFixture({
+    listChatContacts: async () => contacts.map(contact => ({ ...contact })),
+    updateChatContactAlias: async (id, aliasName) => {
+      patches.push([id, aliasName]);
+      const row = contacts.find(contact => contact.contactUserId === id);
+      row.aliasName = aliasName || '';
+      return { ...row };
+    },
+    getFriendOverview: async () => ({
+      friends: [{ userId: 'u-alice', displayName: 'alice' }],
+      suggestions: [], incoming: [], outgoing: [],
+    }),
+  });
+  t.after(() => env.chat.clear());
+  const inbox = env.get('chat-inbox-list');
+  assert.equal(inbox.querySelector('[data-conversation-id="alice"] .chat-row-title').textContent, 'Bé Na');
+
+  env.chat.openFriends('friends');
+  await flush();
+  await flush();
+  const list = env.get('chat-friends-list');
+  assert.equal(list.querySelector('.friend-name').textContent, 'Bé Na');
+  const aliasBtn = list.querySelector('[data-action="alias"]');
+  assert.ok(aliasBtn, 'friends rows expose the alias action');
+  aliasBtn.click();
+  let form = list.querySelector('.friend-alias-form');
+  assert.ok(form);
+  let input = form.querySelector('.friend-alias-input');
+  assert.equal(input.value, 'Bé Na');
+  input.value = 'Bạn thân';
+  form.querySelector('.button-primary').click();
+  await flush();
+  await flush();
+
+  assert.deepEqual(patches.at(-1), ['u-alice', 'Bạn thân']);
+  assert.equal(list.querySelector('.friend-name').textContent, 'Bạn thân');
+  assert.equal(env.get('chat-friends-status').textContent, 'Alias saved.');
+  assert.equal(
+    env.get('chat-inbox-list').querySelector('[data-conversation-id="alice"] .chat-row-title').textContent,
+    'Bạn thân',
+  );
+  env.get('chat-friends-close').click();
+  await env.chat.openConversation('alice');
+  await flush();
+  assert.equal(env.get('chat-thread-title').textContent, 'Bạn thân');
+
+  env.chat.openFriends('friends');
+  await flush();
+  await flush();
+  list.querySelector('[data-action="alias"]').click();
+  form = list.querySelector('.friend-alias-form');
+  input = form.querySelector('.friend-alias-input');
+  assert.equal(input.value, 'Bạn thân');
+  input.value = '   ';
+  form.querySelector('.button-primary').click();
+  await flush();
+  await flush();
+
+  assert.deepEqual(patches.at(-1), ['u-alice', null]);
+  assert.equal(list.querySelector('.friend-name').textContent, 'alice');
+  assert.equal(
+    env.get('chat-inbox-list').querySelector('[data-conversation-id="alice"] .chat-row-title').textContent,
+    'alice',
+  );
 });

@@ -5,15 +5,21 @@ import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from 
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
 import { buildReceiptDescriptor } from '../domain/receipts.js';
 import { bindReactionTray, dismissReactions } from '../../reaction-tray.js';
+import { symbol } from '../people/group-info-copy.js';
 
 export function createThreadView({
-  pins, starMessage, avatarNodeFor,
+  pins, starMessage, avatarNodeFor, onCallBack,
   doc, els, tr, el, getState, presenter, history, media, threadLoads, failedHistory,
   readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
   startReply, startEdit, toggleReaction, recallMessage,
 }) {
   const { canPinInConversation, isMessagePinned, pinningMessageIds, togglePinMessage } = pins;
-  const { humanizeSharedText, formatCallSystemText } = presenter;
+  const { humanizeSharedText, formatCallSystemText, describeCallSystemMessage } = presenter;
+  const displayNameFor = (userId, fallback) => (
+    typeof presenter.displayNameFor === 'function'
+      ? presenter.displayNameFor(userId, fallback)
+      : fallback
+  );
   const { messagesByConv, hasOlderByConv } = history;
   const { buildAttachmentView, buildLocationView } = media;
   const disclosure = createMessageTimeDisclosure({ doc, el });
@@ -109,6 +115,55 @@ export function createThreadView({
     }
   });
 
+  function buildCallIcon(isVideo) {
+    if (typeof doc?.createElementNS !== 'function') {
+      const fallback = el('span', 'chat-call-card-glyph', isVideo ? '▶' : '☎');
+      fallback.setAttribute('aria-hidden', 'true');
+      return fallback;
+    }
+    return symbol(doc, isVideo ? 'video' : 'audio');
+  }
+
+  function buildCallSystemRow(msg, conv, account) {
+    const isGroup = String(conv?.type || '').toUpperCase() === 'GROUP';
+    const isOwn = Boolean(account && msg.senderId === account.id);
+    const info = typeof describeCallSystemMessage === 'function'
+      ? describeCallSystemMessage(msg.content || '', { isOwn, isGroup })
+      : null;
+    if (!info) {
+      const sysRow = el('div', 'chat-msg-system', formatCallSystemText(msg.content || ''));
+      sysRow.dataset.messageId = msg.id;
+      return sysRow;
+    }
+    const card = el('div', `chat-msg-system chat-msg-call is-${info.outcome} is-${info.media}`);
+    card.dataset.messageId = msg.id;
+    card.dataset.callOutcome = info.outcome;
+    card.dataset.callMedia = info.media;
+
+    const badge = el('span', 'chat-call-card-icon');
+    badge.setAttribute('aria-hidden', 'true');
+    badge.append(buildCallIcon(info.isVideo));
+
+    const body = el('div', 'chat-call-card-body');
+    body.append(el('span', 'chat-call-card-title', info.label));
+    if (info.durationLabel) {
+      body.append(el('span', 'chat-call-card-meta', tr('callDurationMeta', { duration: info.durationLabel })));
+    }
+    card.append(badge, body);
+
+    if (typeof onCallBack === 'function' && conv && (isGroup || !isEncryptedConversation(conv))) {
+      const btn = el('button', 'chat-call-card-action', tr('callBack'));
+      btn.type = 'button';
+      btn.dataset.chatAction = 'call-back';
+      btn.setAttribute('aria-label', `${tr('callBack')} · ${info.label}`);
+      btn.addEventListener('click', () => {
+        onCallBack(conv, info.isVideo);
+      });
+      card.append(btn);
+    }
+    return card;
+  }
+
   function emptyThreadState() {
     const empty = el('div', 'chat-empty-state');
     empty.setAttribute('role', 'status');
@@ -131,6 +186,7 @@ export function createThreadView({
       convReadSeq,
       convDeliveredSeq,
       memberFallback: tr('memberFallback'),
+      nameFor: displayNameFor,
     });
     return descriptor ? tr(descriptor.key, descriptor.vars) : '';
   }
@@ -282,9 +338,7 @@ export function createThreadView({
       const stamp = timestampFor(msg);
       if (stamp.marker) nodes.push(stamp.marker);
       if (msg.type === 'SYSTEM') {
-        const sysRow = el('div', 'chat-msg-system', formatCallSystemText(msg.content || ''));
-        sysRow.dataset.messageId = msg.id;
-        nodes.push(sysRow);
+        nodes.push(buildCallSystemRow(msg, conv, account));
         continue;
       }
 
@@ -304,7 +358,8 @@ export function createThreadView({
         const existing = previousRow?.querySelector?.('.chat-msg-avatar');
         const target = presenter.conversationAvatarTarget(conv);
         row.append(existing || avatarNodeFor({
-          displayName: target.displayName || msg.senderDisplayName,
+          displayName: target.displayName
+            || displayNameFor(msg.senderId, msg.senderDisplayName),
           avatarUrl: target.avatarUrl || msg.senderAvatarUrl,
         }, 'chat-msg-avatar'));
       }
@@ -313,7 +368,8 @@ export function createThreadView({
         row.classList.add('is-group');
         if (!follows) {
           const member = members.get(msg.senderId);
-          const displayName = member?.displayName || msg.senderDisplayName || tr('memberFallback');
+          const baseName = member?.displayName || msg.senderDisplayName || tr('memberFallback');
+          const displayName = displayNameFor(msg.senderId, baseName) || baseName;
           const avatarUrl = member?.avatarUrl || msg.senderAvatarUrl;
           row.append(avatarNodeFor({ displayName, avatarUrl }, 'chat-msg-avatar'));
           row.append(el('span', 'chat-msg-sender', displayName));
@@ -326,7 +382,10 @@ export function createThreadView({
 
       if (!msg.deletedAt && !isEncryptedMessage(msg) && msg.replyTo) {
         const quote = el('div', 'chat-msg-quote');
-        quote.append(el('span', 'chat-quote-author', msg.replyTo.senderDisplayName || 'NexaChat'));
+        const replyAuthor = msg.replyTo.senderId
+          ? displayNameFor(msg.replyTo.senderId, msg.replyTo.senderDisplayName || '')
+          : (msg.replyTo.senderDisplayName || '');
+        quote.append(el('span', 'chat-quote-author', replyAuthor || 'NexaChat'));
         quote.append(quotePreview(msg.replyTo));
         row.append(quote);
       }

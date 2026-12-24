@@ -13,18 +13,22 @@ import com.nexachat.core.common.Result;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.Contact;
+import com.nexachat.data.ContactDirectory;
 import com.nexachat.data.TimeAndJwt;
 import com.nexachat.feature.people.FriendsRepository.Action;
 import com.nexachat.feature.people.FriendsRepository.Overview;
 import com.nexachat.feature.people.FriendsRepository.Person;
 import com.squareup.moshi.Moshi;
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 import javax.inject.Inject;
 
@@ -58,6 +62,12 @@ public final class PeopleViewModel extends ViewModel {
     private UiState currentState;
     private long loadGeneration;
     private boolean started;
+    private ContactDirectory directory = ContactDirectory.empty();
+    private List<Person> rawSuggestions = List.of();
+    private List<Person> rawIncoming = List.of();
+    private List<Person> rawOutgoing = List.of();
+    private List<Person> rawFriends = List.of();
+    private boolean contactsLoadInFlight;
 
     @Inject
     public PeopleViewModel(
@@ -104,6 +114,71 @@ public final class PeopleViewModel extends ViewModel {
                 .withQuery(restoredQuery == null ? "" : clampQuery(restoredQuery));
         currentState = initial;
         mutableUiState = new MutableLiveData<>(initial);
+        Flowable<Optional<List<Contact>>> flow = contactsRepository.getContactsFlow();
+        if (flow != null) {
+            disposables.add(flow.subscribe(this::onContacts, ignored -> { }));
+        }
+    }
+
+    /** Overlays the private owner alias over the raw friendship rows. */
+    private void onContacts(@Nullable Optional<List<Contact>> optional) {
+        if (optional == null || optional.isEmpty()) {
+            loadContactsIfNeeded();
+            return;
+        }
+        ContactDirectory next = ContactDirectory.from(optional.get());
+        boolean changed;
+        synchronized (this) {
+            changed = !next.equals(directory);
+            directory = next;
+        }
+        if (changed) {
+            reapplyAliases();
+        }
+    }
+
+    private void loadContactsIfNeeded() {
+        synchronized (this) {
+            if (contactsLoadInFlight) {
+                return;
+            }
+            contactsLoadInFlight = true;
+        }
+        disposables.add(contactsRepository.contacts()
+                .subscribeOn(Schedulers.io())
+                .doFinally(() -> {
+                    synchronized (PeopleViewModel.this) {
+                        contactsLoadInFlight = false;
+                    }
+                })
+                .subscribe(ignored -> { }, ignored -> { }));
+    }
+
+    private void reapplyAliases() {
+        synchronized (this) {
+            UiState current = currentState;
+            if (!current.isLoaded() && rawSuggestions.isEmpty() && rawIncoming.isEmpty()
+                    && rawOutgoing.isEmpty() && rawFriends.isEmpty()) {
+                return;
+            }
+            currentState = current
+                    .withSuggestions(withAliases(rawSuggestions))
+                    .withIncoming(withAliases(rawIncoming))
+                    .withOutgoing(withAliases(rawOutgoing))
+                    .withFriends(withAliases(rawFriends));
+            publish();
+        }
+    }
+
+    private List<Person> withAliases(@NonNull List<Person> people) {
+        if (directory.isEmpty()) {
+            return people;
+        }
+        List<Person> next = new ArrayList<>(people.size());
+        for (Person person : people) {
+            next.add(person.withAlias(directory.aliasOf(person.userId())));
+        }
+        return List.copyOf(next);
     }
 
     public LiveData<UiState> getUiState() {
@@ -361,11 +436,15 @@ public final class PeopleViewModel extends ViewModel {
                 savedStateHandle.set(KEY_TAB, tab.key());
                 savedStateHandle.set(KEY_QUERY, "");
             }
+            rawSuggestions = filtered.suggestions();
+            rawIncoming = filtered.incoming();
+            rawOutgoing = filtered.outgoing();
+            rawFriends = filtered.friends();
             currentState = current
-                    .withSuggestions(filtered.suggestions())
-                    .withIncoming(filtered.incoming())
-                    .withOutgoing(filtered.outgoing())
-                    .withFriends(filtered.friends())
+                    .withSuggestions(withAliases(rawSuggestions))
+                    .withIncoming(withAliases(rawIncoming))
+                    .withOutgoing(withAliases(rawOutgoing))
+                    .withFriends(withAliases(rawFriends))
                     .withTab(tab)
                     .withQuery(query)
                     .withLoaded(true)
@@ -572,7 +651,8 @@ public final class PeopleViewModel extends ViewModel {
             List<Person> source = peopleForCurrentTab();
             List<Person> filtered = new ArrayList<>(source.size());
             for (Person person : source) {
-                if (PeopleSearch.matches(person.displayName(), query)) {
+                if (PeopleSearch.matches(person.label(), query)
+                        || PeopleSearch.matches(person.displayName(), query)) {
                     filtered.add(person);
                 }
             }

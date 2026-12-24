@@ -17,7 +17,7 @@ const segment = value => {
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
   renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
-  onCallChange, isRealtimeConnected, onCallBusy,
+  onCallChange, onCallEnded, isRealtimeConnected, onCallBusy,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
@@ -192,6 +192,7 @@ export function createGroupInfo({
     }
     endCall?.();
     const callToken = ++callSequence;
+    const callStartedAtMs = Date.now();
     let callOver = false;
     let endNotified = false;
     let callClose;
@@ -211,6 +212,10 @@ export function createGroupInfo({
         // A superseded call settling late must not refresh the banner while
         // its replacement is still active.
         if (activeCallId === null) notifyCallChange();
+        if (!clearing && state.enabled && state.account) {
+          const durationSec = Math.max(0, Math.floor((Date.now() - callStartedAtMs) / 1000));
+          onCallEnded?.(conversationId, durationSec);
+        }
       }
     };
     callClose = startGroupCall({
@@ -582,7 +587,10 @@ export function createGroupInfo({
     }
     for (const member of members) {
       const item = el('div', 'gi-person');
-      item.append(avatarNodeFor(member, 'avatar-sm'), el('span', 'gi-label', member.displayName));
+      const memberName = (typeof presenter.displayNameFor === 'function'
+        ? presenter.displayNameFor(member.userId, member.displayName) : '') || member.displayName;
+      item.append(avatarNodeFor({ ...member, displayName: memberName }, 'avatar-sm'),
+        el('span', 'gi-label', memberName));
       if (member.role === 'ADMIN') item.append(el('small', '', t('admin')));
       if (admin() && member.userId !== state.account.id) {
         item.append(button(t('remove'), () => {
