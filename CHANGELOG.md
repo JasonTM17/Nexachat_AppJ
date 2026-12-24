@@ -6,6 +6,20 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.111] - 2026-12-24
+
+- **Android app-wide color picker (web parity)**: upgraded **Profile → App color**
+  into an inline 4×2 visual swatch grid (`bg_app_color_tile`, circular 32dp
+  swatches with checkmarks, localized labels, active tonal highlight and border,
+  and full accessibility descriptions) matching the web picker.
+- **Complete app-wide accent theming**: `ic_logo_mark.xml` and
+  `ic_empty_chat.xml` now follow `?attr/colorPrimary` /
+  `?attr/colorPrimaryContainer` instead of hardcoded plum (launcher artwork
+  remains brand plum); `ThemeOverlay.NexaChat.Accent` now sets
+  `colorControlActivated`; `CallActivity`, `IncomingCallActivity`, and
+  `GroupCallActivity` now apply `AppPalette` on launch. Added
+  `ProfileAppColorLayoutContractTest`.
+
 ## [1.2.110] - 2026-12-24
 
 - **Contact aliases (Android and web chat)**: added a shared contact directory
