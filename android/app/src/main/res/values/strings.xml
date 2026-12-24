@@ -329,6 +329,7 @@
     <string name="picker_address_unavailable">No address for this spot</string>
     <string name="picker_center_hint">Move the map to place the pin</string>
     <string name="picker_search_empty">No places found</string>
+    <string name="picker_search_failed">Couldn\'t search places. Check your connection and try again.</string>
     <string name="picker_location_unavailable">Couldn\'t find your location. Move the map instead.</string>
     <string name="cd_picker_pin">Pin marking the spot you are sending</string>
     <string name="cd_map_zoom_in">Zoom in</string>

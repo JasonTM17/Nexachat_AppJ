@@ -67,6 +67,7 @@ public final class ArchiveFragment extends Fragment {
     @Nullable private ArchiveViewModel viewModel;
     @Nullable private ArchiveUiState state;
     @Nullable private ArchiveRepository.Failure lastPagingError;
+    @Nullable private ArchiveType lastPagingErrorType;
     private ArchiveMediaAdapter mediaAdapter;
     private ArchiveListAdapter fileAdapter;
     private ArchiveListAdapter linkAdapter;
@@ -307,7 +308,11 @@ public final class ArchiveFragment extends Fragment {
                     : () -> {
                         if (viewModel != null) viewModel.retry();
                     });
-        } else if (page.getError() != null && page.getError() != lastPagingError) {
+        } else if (page.getError() != null
+                && (page.getError() != lastPagingError
+                        || nextState.getSelectedType() != lastPagingErrorType)) {
+            // Each tab reports its own paging failure once; switching tabs must not
+            // silence an error that happens to share the same failure kind.
             Snackbar.make(ui.getRoot(), errorMessage(page.getError()), Snackbar.LENGTH_LONG)
                     .setAction(R.string.action_retry, ignored -> {
                         if (viewModel != null) viewModel.retry();
@@ -315,6 +320,7 @@ public final class ArchiveFragment extends Fragment {
                     .show();
         }
         lastPagingError = page.getError();
+        lastPagingErrorType = page.getError() == null ? null : nextState.getSelectedType();
     }
 
     private void renderFilters(FragmentArchiveBinding ui, ArchiveUiState current) {
@@ -613,6 +619,8 @@ public final class ArchiveFragment extends Fragment {
         fileAdapter = null;
         linkAdapter = null;
         state = null;
+        lastPagingError = null;
+        lastPagingErrorType = null;
         adapterType = null;
         binding = null;
         super.onDestroyView();

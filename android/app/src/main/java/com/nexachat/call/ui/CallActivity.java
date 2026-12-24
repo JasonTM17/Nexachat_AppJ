@@ -392,6 +392,9 @@ public class CallActivity extends ComponentActivity {
             firebaseStatusEvents = null;
         }
         firebaseCallStatusDisplaySession.stop();
+        // Stop ticking the on-screen duration while backgrounded; onStart() calls
+        // render(), which re-arms the tick and recomputes from answeredAtMs.
+        mainHandler.removeCallbacks(timerTick);
         mainHandler.removeCallbacks(remoteFlowWatcher);
         detachVideoSinks();
         callManager.setCallVideoListener(null);
