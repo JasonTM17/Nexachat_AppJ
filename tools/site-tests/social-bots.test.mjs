@@ -178,3 +178,15 @@ test('Social HTML keeps every id unique and defines exactly one bots dialog', ()
   assert.match(html, /id="home-bots"[^>]*aria-controls="bots-dialog"/);
   assert.match(html, /id="account-bots-open"[^>]*aria-controls="bots-dialog"/);
 });
+
+test('mobile bots create/manage header keeps Close on the top row', () => {
+  const css = read('site/social/styles/dialogs.css');
+  assert.match(
+    css,
+    /\.bots-dialog-head:has\(\.bots-head-actions > \.bots-icon-btn:only-child\)\s*\{\s*flex-wrap:\s*nowrap;/,
+  );
+  assert.match(
+    css,
+    /\.bots-dialog-head:has\(\.bots-head-actions > \.bots-icon-btn:only-child\) \.bots-head-actions\s*\{[^}]*width:\s*auto;[^}]*flex:\s*0 0 auto;/,
+  );
+});

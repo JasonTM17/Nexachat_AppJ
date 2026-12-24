@@ -2610,6 +2610,16 @@ html.profile-photo-viewer-locked {
     width: 100%;
     justify-content: flex-end;
   }
+  /* List view puts Create + Close on their own action row. Create/manage views
+     only have Close, so keep it at the top-right instead of a lonely second row. */
+  .bots-dialog-head:has(.bots-head-actions > .bots-icon-btn:only-child) {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+  .bots-dialog-head:has(.bots-head-actions > .bots-icon-btn:only-child) .bots-head-actions {
+    width: auto;
+    flex: 0 0 auto;
+  }
   .bots-token-row {
     grid-template-columns: minmax(0, 1fr);
   }
