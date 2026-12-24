@@ -77,5 +77,6 @@
         <item name="colorSurfaceContainerHighest">@color/accent_highest</item>
         <item name="colorSurfaceDim">@color/accent_highest</item>
         <item name="colorAccent">?attr/colorPrimary</item>
+        <item name="colorControlActivated">?attr/colorPrimary</item>
     </style>
 </resources>

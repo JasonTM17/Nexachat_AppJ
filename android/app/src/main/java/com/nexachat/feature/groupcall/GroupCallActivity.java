@@ -48,6 +48,9 @@ import com.nexachat.call.core.CallManager;
 import com.nexachat.call.core.CallSession;
 import com.nexachat.call.core.CallState;
 import com.nexachat.core.common.AppLocaleManager;
+import com.nexachat.core.network.SettingsRepositoryEntryPoint;
+import com.nexachat.core.ui.AppPalette;
+import dagger.hilt.android.EntryPointAccessors;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
@@ -143,6 +146,9 @@ public final class GroupCallActivity extends AppCompatActivity {
     }
 
     @Override protected void onCreate(@Nullable Bundle savedInstanceState) {
+        AppPalette.apply(this, EntryPointAccessors.fromApplication(
+                getApplicationContext(), SettingsRepositoryEntryPoint.class)
+                .settingsRepository().currentAppColor());
         super.onCreate(savedInstanceState);
         // Never rejoin or start capture automatically after process death.
         // Normal configuration changes are handled in place via configChanges.

@@ -48,6 +48,9 @@ import com.nexachat.call.core.CallCameraPolicy;
 import com.nexachat.call.core.CallEndReason;
 import com.nexachat.call.core.CallError;
 import com.nexachat.call.core.CallManager;
+import com.nexachat.core.network.SettingsRepositoryEntryPoint;
+import com.nexachat.core.ui.AppPalette;
+import dagger.hilt.android.EntryPointAccessors;
 import com.nexachat.call.core.CallMediaEngine;
 import com.nexachat.call.core.CallSession;
 import com.nexachat.call.core.CallState;
@@ -188,6 +191,9 @@ public class CallActivity extends ComponentActivity {
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
+        AppPalette.apply(this, EntryPointAccessors.fromApplication(
+                getApplicationContext(), SettingsRepositoryEntryPoint.class)
+                .settingsRepository().currentAppColor());
         super.onCreate(savedInstanceState);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {

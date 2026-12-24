@@ -121,7 +121,7 @@
     <color name="nexa_call_surface">#FF1D1920</color>
     <color name="nexa_call_surface_end">#FF302333</color>
     <!-- Preserve the launcher artwork independently of the interface accent. -->
-    <color name="nexa_logo_mark">#FF733F68</color>
+    <color name="nexa_logo_mark" tools:ignore="UnusedResources">#FF733F68</color>
     <color name="nexa_logo_on_brand">#FFFFFCFF</color>
     <!-- Streak flame: amber tonal pair that sits beside the plum brand. -->
     <color name="streak_flame">#FFB25E00</color>

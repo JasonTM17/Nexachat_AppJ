@@ -44,8 +44,11 @@ import com.nexachat.call.media.CallRingtonePlayer;
 import com.nexachat.call.service.CallForegroundService;
 import com.nexachat.call.service.CallNotifications;
 import com.nexachat.core.common.AppLocaleManager;
+import com.nexachat.core.network.SettingsRepositoryEntryPoint;
+import com.nexachat.core.ui.AppPalette;
 import com.nexachat.core.ui.MessageUiRules;
 import dagger.hilt.android.AndroidEntryPoint;
+import dagger.hilt.android.EntryPointAccessors;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -98,6 +101,9 @@ public class IncomingCallActivity extends ComponentActivity {
     }
 
     @Override protected void onCreate(@Nullable Bundle savedInstanceState) {
+        AppPalette.apply(this, EntryPointAccessors.fromApplication(
+                getApplicationContext(), SettingsRepositoryEntryPoint.class)
+                .settingsRepository().currentAppColor());
         super.onCreate(savedInstanceState);
         pendingAccept = savedInstanceState != null
                 && IncomingCallPermissionState.pendingAcceptAfterRecreation(

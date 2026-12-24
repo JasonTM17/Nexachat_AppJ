@@ -61,6 +61,10 @@ public final class ProfileFragment extends Fragment {
     private static final String STATE_GOOGLE_PASSWORD_DIALOG = "googlePasswordDialogShowing";
     private static final String STATE_COVER_PICKING_FOR = "profile_cover_picking_for";
     /** Swatch cell ids in {@link ChatColor} declaration order. */
+    private static final int[] APP_COLOR_CELLS = {
+            R.id.appColorSwatchPlum, R.id.appColorSwatchIndigo, R.id.appColorSwatchBlue,
+            R.id.appColorSwatchTeal, R.id.appColorSwatchGreen, R.id.appColorSwatchAmber,
+            R.id.appColorSwatchRose, R.id.appColorSwatchSlate };
     private static final int[] CHAT_COLOR_CELLS = {
             R.id.chatColorSwatchPlum, R.id.chatColorSwatchIndigo, R.id.chatColorSwatchBlue,
             R.id.chatColorSwatchTeal, R.id.chatColorSwatchGreen, R.id.chatColorSwatchAmber,
@@ -263,9 +267,13 @@ public final class ProfileFragment extends Fragment {
         });
         binding.appColorRow.setTitle(getString(R.string.settings_app_color));
         binding.appColorRow.setLeadingIcon(R.drawable.ic_palette);
-        binding.appColorRow.setOnClickListener(v -> showAppColorDialog());
+        binding.appColorRow.setShowChevron(false);
+        bindAppColorSwatches(view);
         settingsViewModel.getAppColor().observe(getViewLifecycleOwner(), color -> {
-            if (color != null) binding.appColorRow.setTrailingValue(getString(AppPalette.label(color)));
+            if (color != null) {
+                binding.appColorRow.setTrailingValue(getString(AppPalette.label(color)));
+            }
+            renderAppColorSelection(color);
         });
         binding.chatColorRow.setTitle(getString(R.string.settings_chat_color));
         binding.chatColorRow.setLeadingIcon(R.drawable.ic_palette);
@@ -887,6 +895,61 @@ public final class ProfileFragment extends Fragment {
         dialog.show();
     }
 
+    private void bindAppColorSwatches(@NonNull View view) {
+        ChatColor[] colors = ChatColor.values();
+        for (int i = 0; i < APP_COLOR_CELLS.length; i++) {
+            View cell = view.findViewById(APP_COLOR_CELLS[i]);
+            if (cell == null) {
+                continue;
+            }
+            ChatColor color = colors[i];
+            View circleBox = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(0) : null;
+            View swatch = circleBox instanceof ViewGroup ? ((ViewGroup) circleBox).getChildAt(0) : null;
+            if (swatch != null) {
+                swatch.setBackgroundTintList(ColorStateList.valueOf(color.getDayArgb()));
+            }
+            cell.setOnClickListener(v -> {
+                ChatColor current = settingsViewModel.getAppColor().getValue();
+                if (current != color) {
+                    settingsViewModel.setAppColor(color);
+                }
+            });
+        }
+    }
+
+    private void renderAppColorSelection(@Nullable ChatColor selected) {
+        View root = getView();
+        if (root == null) {
+            return;
+        }
+        ChatColor active = selected != null ? selected : ChatColor.DEFAULT;
+        int selectedText = MaterialColors.getColor(
+                root, com.google.android.material.R.attr.colorOnPrimaryContainer);
+        int normalText = MaterialColors.getColor(
+                root, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        ChatColor[] colors = ChatColor.values();
+        for (int i = 0; i < APP_COLOR_CELLS.length; i++) {
+            View cell = root.findViewById(APP_COLOR_CELLS[i]);
+            if (cell == null) {
+                continue;
+            }
+            boolean checked = colors[i] == active;
+            View circleBox = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(0) : null;
+            View mark = circleBox instanceof ViewGroup ? ((ViewGroup) circleBox).getChildAt(1) : null;
+            if (mark != null) {
+                mark.setVisibility(checked ? View.VISIBLE : View.GONE);
+            }
+            View label = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(1) : null;
+            if (label instanceof TextView text) {
+                text.setTextColor(checked ? selectedText : normalText);
+                text.setTypeface(Typeface.defaultFromStyle(checked ? Typeface.BOLD : Typeface.NORMAL));
+            }
+            cell.setSelected(checked);
+            ViewCompat.setStateDescription(
+                    cell, checked ? getString(R.string.forward_selected) : null);
+        }
+    }
+
     private void bindChatColorSwatches(@NonNull View view) {
         boolean night = (getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -923,24 +986,6 @@ public final class ProfileFragment extends Fragment {
             ViewCompat.setStateDescription(
                     cell, checked ? getString(R.string.forward_selected) : null);
         }
-    }
-
-    private void showAppColorDialog() {
-        ChatColor[] colors = ChatColor.values();
-        ChatColor current = settingsViewModel.getAppColor().getValue();
-        CharSequence[] labels = new CharSequence[colors.length];
-        boolean night = (getResources().getConfiguration().uiMode
-                & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
-        for (ChatColor color : colors) {
-            labels[color.ordinal()] = AppPalette.preview(color, getString(AppPalette.label(color)), night);
-        }
-        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.settings_app_color)
-                .setSingleChoiceItems(labels, current == null ? 0 : current.ordinal(), (dialog, which) -> {
-                    dialog.dismiss();
-                    if (current != colors[which]) settingsViewModel.setAppColor(colors[which]);
-                })
-                .setNegativeButton(R.string.action_cancel, null).show());
     }
 
     private void showThemeDialog() {
