@@ -884,12 +884,16 @@ class WebhookBotContractTests(unittest.TestCase):
         self.assertEqual(json.loads(payload), {"ok": True, "event": "ping"})
         self.assertIsNone(self.store.get_update(self.fake.bot_id, 0))
 
-        # Tampered HMAC, stale timestamp, and partial signature headers fail closed.
+        # Tampered HMAC, stale timestamp, Latin-1 non-ASCII digit/signature, and partial headers fail closed.
+        superscript_ts = now_ts[:-1] + "\u00b2"
         bad_cases = [
             ("tampered", now_ts, compute_webhook_signature("other-secret", now_ts, ping_body)),
             ("stale", str(int(time.time()) - 600),
              compute_webhook_signature(SECRET, str(int(time.time()) - 600), ping_body)),
             ("malformed", now_ts, "md5=deadbeef"),
+            ("non-ascii-sig", now_ts, good_sig + "é"),
+            ("unicode-digit-ts", superscript_ts,
+             compute_webhook_signature(SECRET, superscript_ts, ping_body)),
         ]
         for label, ts_val, sig_val in bad_cases:
             with self.subTest(label=label):

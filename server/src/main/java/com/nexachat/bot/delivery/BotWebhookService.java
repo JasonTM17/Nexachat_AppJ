@@ -11,6 +11,7 @@ import com.nexachat.bot.dto.BotOwnerDtos.DeliveryDto;
 import com.nexachat.bot.dto.BotOwnerDtos.WebhookTestResultDto;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Shared current-mode webhook control for owner-JWT and Bot API routes.
@@ -110,7 +112,7 @@ public class BotWebhookService {
                              BotUpdateRepository updates, BotRegistryRepository registry,
                              BotTokenService tokens, PinnedWebhookTransport transport,
                              RateLimitService rateLimitService,
-                             PlatformTransactionManager transactionManager) {
+                             ObjectProvider<PlatformTransactionManager> transactionManagers) {
         this.jdbc = jdbc;
         this.destinationPolicy = destinationPolicy;
         this.cipher = cipher;
@@ -120,7 +122,9 @@ public class BotWebhookService {
         this.tokens = tokens;
         this.transport = transport;
         this.rateLimitService = rateLimitService;
-        this.transactions = new TransactionTemplate(transactionManager);
+        PlatformTransactionManager transactionManager = transactionManagers.getIfAvailable();
+        this.transactions = transactionManager == null
+                ? null : new TransactionTemplate(transactionManager);
     }
 
     // ------------------------------------------------------------ owner API
@@ -173,7 +177,7 @@ public class BotWebhookService {
      */
     public WebhookTestResultDto testOwnerWebhook(UUID ownerId, UUID botId) {
         requireEncryptionKey();
-        TestTarget target = transactions.execute(status -> {
+        Supplier<TestTarget> readTarget = () -> {
             lockUsers(List.of(ownerId), false);
             requireActiveHumanOwner(ownerId);
             BotRegistryRepository.BotProfile profile = registry.findOwned(ownerId, botId)
@@ -184,14 +188,6 @@ public class BotWebhookService {
             }
             if (!profile.enabled()) {
                 throw ApiException.of(ApiErrorCode.BOT_UNAVAILABLE, "Bot is disabled");
-            }
-            RateLimitService.Consumption consumption = rateLimitService.tryConsume(
-                    "bot-owner:webhook-test:" + ownerId + ":" + botId,
-                    WEBHOOK_TEST_RATE_CAPACITY, Duration.ofMinutes(1));
-            if (!consumption.allowed()) {
-                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
-                        "Too many webhook test requests",
-                        Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
             }
             List<Map<String, Object>> rows = jdbc.queryForList("""
                     SELECT mode, webhook_url, webhook_secret_ciphertext,
@@ -206,13 +202,25 @@ public class BotWebhookService {
             Map<String, Object> row = rows.getFirst();
             byte[] ciphertext = (byte[]) row.get("webhook_secret_ciphertext");
             byte[] nonce = (byte[]) row.get("webhook_secret_nonce");
-            Integer keyVersion = (Integer) row.get("webhook_key_version");
+            Integer keyVersion = row.get("webhook_key_version") instanceof Number n
+                    ? n.intValue() : null;
             if (ciphertext == null || nonce == null || keyVersion == null) {
                 throw validation("Webhook secret must be configured before testing",
                         SECRET_FIELD_OWNER);
             }
+            RateLimitService.Consumption consumption = rateLimitService.tryConsume(
+                    "bot-owner:webhook-test:" + ownerId + ":" + botId,
+                    WEBHOOK_TEST_RATE_CAPACITY, Duration.ofMinutes(1));
+            if (!consumption.allowed()) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many webhook test requests",
+                        Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
+            }
             return new TestTarget((String) row.get("webhook_url"), ciphertext, nonce, keyVersion);
-        });
+        };
+        TestTarget target = transactions == null
+                ? readTarget.get()
+                : transactions.execute(status -> readTarget.get());
         if (target == null) {
             throw validation("Webhook is not configured", "webhook");
         }

@@ -39,6 +39,17 @@ import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotPageDto;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.PatchBotRequest;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookRequest;
+import com.nexachat.feature.bot.owner.api.MyBotsApi;
+import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.WebhookTestResultDto;
+import com.nexachat.feature.bot.owner.repository.RetrofitMyBotsRepository;
+import com.squareup.moshi.Moshi;
+import java.lang.reflect.Proxy;
+import okhttp3.MediaType;
+import okhttp3.Request;
+import okhttp3.ResponseBody;
+import okio.Timeout;
+import retrofit2.Call;
+import retrofit2.Response;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -1073,6 +1084,205 @@ public final class BotOwnerUiActionsTest {
         }
     }
 
+    @Test public void blankDisplayNameAndCommandDescriptionAreRejectedLocally() {
+        assertFalse(OwnerBotDtos.isValidDisplayName("   "));
+        assertFalse(OwnerBotDtos.isValidDisplayName("\t\n"));
+        assertFalse(OwnerBotDtos.isValidCommandsRequest(new CommandsRequest(
+                List.of(new CommandRequest("ping", "   ", null)))));
+        BotCommandsEditorRules.Result result = BotCommandsEditorRules.validate(
+                List.of(new Row("ping", "  \t ", null)));
+        assertFalse(result.isValid());
+        assertTrue(result.getErrors().stream().anyMatch(e ->
+                "commands[0].description".equals(e.field()) && "required".equals(e.code())));
+    }
+
+    @Test public void webhookTestAndAdminDisabledDtoVerificationAndBounds() {
+        WebhookTestResultDto ok = new WebhookTestResultDto(
+                true, 200, null, 42L, "2026-01-01T00:00:00Z").verifiedCopy();
+        assertNotNull(ok);
+        assertTrue(ok.isReachable());
+        assertEquals(200, ok.getStatusCode());
+        assertEquals(42L, ok.getDurationMs());
+        assertNull(ok.getErrorCode());
+
+        WebhookTestResultDto fail = new WebhookTestResultDto(
+                false, 502, "HTTP_502", 12L, "2026-01-01T00:00:00Z").verifiedCopy();
+        assertNotNull(fail);
+        assertFalse(fail.isReachable());
+        assertEquals("HTTP_502", fail.getErrorCode());
+
+        assertNull(new WebhookTestResultDto(null, 200, null, 1L, null).verifiedCopy());
+        assertNull(new WebhookTestResultDto(true, null, null, 1L, null).verifiedCopy());
+        assertNull(new WebhookTestResultDto(true, 200, null, null, null).verifiedCopy());
+        assertNull(new WebhookTestResultDto(true, 200, null, -1L, null).verifiedCopy());
+
+        OwnerBotDto defaulted = new OwnerBotDto(BOT_A, "mybot", "My Bot", "Desc", true,
+                List.of(new CommandDto("help", "Help", "/help@mybot")),
+                1L, true, 1L, "2026-01-01T00:00:00Z", polling(), null, null).verifiedCopy();
+        assertNotNull(defaulted);
+        assertFalse(defaulted.isAdminDisabled());
+        assertNull(defaulted.getAdminDisabledReason());
+
+        OwnerBotDto disabled = new OwnerBotDto(BOT_A, "mybot", "My Bot", "Desc", false,
+                List.of(), 2L, true, 1L, "2026-01-01T00:00:00Z", polling(),
+                Boolean.TRUE, "policy").verifiedCopy();
+        assertNotNull(disabled);
+        assertTrue(disabled.isAdminDisabled());
+        assertEquals("policy", disabled.getAdminDisabledReason());
+    }
+
+    @Test public void retrofitTestWebhookMaps200And429And503AndMalformedWithoutUncertain() {
+        Moshi moshi = new Moshi.Builder().build();
+        @SuppressWarnings("unchecked")
+        Call<WebhookTestResultDto>[] nextCall = new Call[1];
+        MyBotsApi api = (MyBotsApi) Proxy.newProxyInstance(
+                MyBotsApi.class.getClassLoader(),
+                new Class<?>[]{MyBotsApi.class},
+                (proxy, method, args) -> {
+                    if ("testWebhook".equals(method.getName())) return nextCall[0];
+                    throw new AssertionError("Unexpected API call: " + method.getName());
+                });
+        RetrofitMyBotsRepository repository = new RetrofitMyBotsRepository(api, moshi);
+
+        List<WebhookTestResultDto> successes = new ArrayList<>();
+        List<MyBotsRepository.Failure> failures = new ArrayList<>();
+        MyBotsRepository.Callback<WebhookTestResultDto> cb = new MyBotsRepository.Callback<>() {
+            @Override public void onSuccess(WebhookTestResultDto value) { successes.add(value); }
+            @Override public void onFailure(MyBotsRepository.Failure failure) {
+                failures.add(failure);
+            }
+        };
+
+        // 200 valid
+        nextCall[0] = StubCall.response(Response.success(
+                new WebhookTestResultDto(true, 200, null, 18L, "2026-01-01T00:00:00Z")));
+        repository.testWebhook(BOT_A, cb);
+        assertEquals(1, successes.size());
+        assertTrue(successes.get(0).isReachable());
+        assertEquals(18L, successes.get(0).getDurationMs());
+
+        // 429 rate limited
+        nextCall[0] = StubCall.response(Response.error(429, ResponseBody.create(
+                "{\"error\":{\"code\":\"RATE_LIMITED\",\"message\":\"slow\"}}",
+                MediaType.get("application/json"))));
+        repository.testWebhook(BOT_A, cb);
+        assertEquals(1, failures.size());
+        assertEquals(MyBotsRepository.Failure.Kind.RATE_LIMITED, failures.get(0).getKind());
+        assertFalse(failures.get(0).isUncertain());
+
+        // 503 unavailable
+        nextCall[0] = StubCall.response(Response.error(503, ResponseBody.create(
+                "{\"error\":{\"code\":\"BOT_WEBHOOK_KEY_MISSING\",\"message\":\"missing\"}}",
+                MediaType.get("application/json"))));
+        repository.testWebhook(BOT_A, cb);
+        assertEquals(2, failures.size());
+        assertEquals(MyBotsRepository.Failure.Kind.SERVICE_UNAVAILABLE, failures.get(1).getKind());
+        assertFalse(failures.get(1).isUncertain());
+
+        // 200 malformed / missing fields -> non-uncertain failure
+        nextCall[0] = StubCall.response(Response.success(
+                new WebhookTestResultDto(null, 200, null, 10L, null)));
+        repository.testWebhook(BOT_A, cb);
+        assertEquals(3, failures.size());
+        assertFalse(failures.get(2).isUncertain());
+    }
+
+    @Test public void viewModelTestWebhookDropsStaleSessionAndBotCallbacksWithoutMutatingState() {
+        Fixture f = loadedDetail(botConfigured());
+        List<WebhookTestResultDto> results = new ArrayList<>();
+        List<MyBotsRepository.Failure> errors = new ArrayList<>();
+        MyBotsRepository.Callback<WebhookTestResultDto> cb = new MyBotsRepository.Callback<>() {
+            @Override public void onSuccess(WebhookTestResultDto value) { results.add(value); }
+            @Override public void onFailure(MyBotsRepository.Failure failure) {
+                errors.add(failure);
+            }
+        };
+
+        OwnerBotDto before = f.state().getConfirmed();
+        f.vm.testWebhook(cb);
+        assertEquals(1, f.repo.testWebhooks.size());
+        f.repo.testWebhooks.get(0).success(new WebhookTestResultDto(
+                true, 200, null, 33L, "2026-01-01T00:00:00Z"));
+        assertEquals(1, results.size());
+        assertEquals(before, f.state().getConfirmed());
+        assertNull(f.state().getPendingMutation());
+        assertFalse(f.state().isMutationUncertain());
+
+        // Switching selected bot drops in-flight test callback.
+        f.vm.testWebhook(cb);
+        assertEquals(2, f.repo.testWebhooks.size());
+        assertTrue(f.vm.selectBot(OTHER_ID));
+        f.repo.testWebhooks.get(1).success(new WebhookTestResultDto(
+                false, 500, "HTTP_500", 5L, "2026-01-01T00:00:00Z"));
+        assertEquals("bot switch must drop stale ping result", 1, results.size());
+
+        // Session change drops in-flight test callback.
+        OwnerBotDto other = new OwnerBotDto(OTHER_ID, "other_bot", "Other", "Desc", true,
+                List.of(), 1L, true, 1L, "2026-01-01T00:00:00Z", webhook(true, 1L));
+        f.repo.gets.get(1).success(other);
+        f.sync();
+        f.vm.testWebhook(cb);
+        assertEquals(3, f.repo.testWebhooks.size());
+        f.session.change(2L, true);
+        f.repo.testWebhooks.get(2).fail(MyBotsRepository.Failure.offline(false));
+        assertTrue("session change must drop stale ping failure", errors.isEmpty());
+    }
+
+    @Test public void deliveryActionButtonsStackVerticallyForNarrowViewports() throws Exception {
+        Document deliveryLayout = parse("src/main/res/layout/view_bot_owner_delivery.xml");
+        for (String id : new String[]{"botDeliveryTestButton", "botDeliveryRefreshButton",
+                "botDeliveryRetryButton"}) {
+            Element btn = byAndroidId(deliveryLayout, id);
+            assertNotNull(id + " missing", btn);
+            assertEquals(id + " should be match_parent width",
+                    "match_parent", btn.getAttributeNS(ANDROID, "layout_width"));
+        }
+    }
+
+    private static final class StubCall<T> implements Call<T> {
+        private final Response<T> response;
+        private boolean executed;
+        private boolean canceled;
+
+        static <T> StubCall<T> response(Response<T> response) {
+            return new StubCall<>(response);
+        }
+
+        private StubCall(Response<T> response) {
+            this.response = response;
+        }
+
+        @Override public Response<T> execute() {
+            executed = true;
+            return response;
+        }
+
+        @Override public void enqueue(retrofit2.Callback<T> callback) {
+            executed = true;
+            if (!canceled) callback.onResponse(this, response);
+        }
+
+        @Override public boolean isExecuted() { return executed; }
+        @Override public void cancel() { canceled = true; }
+        @Override public boolean isCanceled() { return canceled; }
+        @Override public Call<T> clone() { return new StubCall<>(response); }
+        @Override public Request request() {
+            return new Request.Builder().url("https://api.example.com/test").build();
+        }
+        @Override public Timeout timeout() { return Timeout.NONE; }
+    }
+
+    private static final class TestWebhookCall extends FakeCall {
+        final String botId;
+        final MyBotsRepository.Callback<WebhookTestResultDto> callback;
+        TestWebhookCall(String botId, MyBotsRepository.Callback<WebhookTestResultDto> callback) {
+            this.botId = botId;
+            this.callback = callback;
+        }
+        void success(WebhookTestResultDto result) { callback.onSuccess(result); }
+        void fail(MyBotsRepository.Failure failure) { callback.onFailure(failure); }
+    }
+
     private static final class FakeRepository implements MyBotsRepository {
         final List<ListCall> lists = new ArrayList<>();
         final List<GetCall> gets = new ArrayList<>();
@@ -1084,6 +1294,7 @@ public final class BotOwnerUiActionsTest {
         final List<PutWebhookCall> putWebhooks = new ArrayList<>();
         final List<DeleteWebhookCall> deleteWebhooks = new ArrayList<>();
         final List<DeliveryCall> deliveries = new ArrayList<>();
+        final List<TestWebhookCall> testWebhooks = new ArrayList<>();
 
         int total() {
             return lists.size() + gets.size() + updates.size() + commandCalls.size()
@@ -1161,6 +1372,13 @@ public final class BotOwnerUiActionsTest {
                                                  Callback<DeliveryDto> callback) {
             DeliveryCall call = new DeliveryCall(botId, callback);
             deliveries.add(call);
+            return call;
+        }
+
+        @Override public Cancellable testWebhook(String botId,
+                                                 Callback<WebhookTestResultDto> callback) {
+            TestWebhookCall call = new TestWebhookCall(botId, callback);
+            testWebhooks.add(call);
             return call;
         }
     }

@@ -93,7 +93,7 @@ public final class BotCommandsEditorRules {
             }
             String description = row.description();
             int descriptionLength = codePointCount(description);
-            if (descriptionLength < 1) {
+            if (description == null || description.isBlank() || descriptionLength < 1) {
                 errors.add(new FieldError("commands[" + i + "].description", "required", i));
             } else if (descriptionLength > MAX_DESCRIPTION_CODE_POINTS
                     || containsNul(description)) {

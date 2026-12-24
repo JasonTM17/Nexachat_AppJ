@@ -504,12 +504,14 @@ class BotWebhookDeliveryIT extends BotTestSupport {
         UUID source = sendPingCommand(chat, alice, bot.username(), "keep-pending");
         long updateId = updateIdFor(bot.id(), source);
 
-        // Polling mode cannot be tested.
-        mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
-                .andExpect(status().isBadRequest())
-                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
-                        .jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        // Polling mode cannot be tested and does not consume the 10/min test quota.
+        for (int i = 0; i < 11; i++) {
+            mockMvc.perform(post("/api/v1/bots/me/" + bot.id() + "/webhook/test")
+                            .header(HttpHeaders.AUTHORIZATION, bearer(owner)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                            .jsonPath("$.error.code").value("VALIDATION_FAILED"));
+        }
 
         // Configure webhook with secret and script 200 OK ping.
         setOwnerWebhook(owner, bot, SyntheticWebhook.url("/ping"), SECRET);
