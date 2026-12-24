@@ -213,6 +213,18 @@ public class DefaultFcmPushService implements FcmPushService {
             String kind,
             UUID targetId,
             String actorName) {
+        sendSocialActivityNotification(recipientId, tokens, notificationId, kind, targetId, null, actorName);
+    }
+
+    @Override
+    public void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            UUID actorId,
+            String actorName) {
         if (recipientId == null || tokens == null || tokens.isEmpty()) {
             return;
         }
@@ -222,6 +234,9 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("notificationId", notificationId.toString());
         data.put("kind", kind != null ? kind : "");
         data.put("targetId", targetId != null ? targetId.toString() : "");
+        if (actorId != null) {
+            data.put("actorId", actorId.toString());
+        }
         data.put("actorName", truncateUtf8(actorName, MAX_CALLER_NAME_UTF8_BYTES));
         // Friend-request lifecycle pushes must surface promptly even when the
         // recipient never opted into other social notifications; ordinary

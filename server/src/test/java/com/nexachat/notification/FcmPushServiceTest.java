@@ -903,9 +903,10 @@ class FcmPushServiceTest {
                 user, "friend-request-token", UserDeviceToken.Platform.ANDROID, "Phone");
         UUID notificationId = UUID.randomUUID();
         UUID targetId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
 
         pushService.sendSocialActivityNotification(
-                userId, List.of(token), notificationId, "FRIEND_REQUEST", targetId, "Nguyễn Văn A");
+                userId, List.of(token), notificationId, "FRIEND_REQUEST", targetId, actorId, "Nguyễn Văn A");
 
         assertThat(mockGateway.getSentPushes()).singleElement().satisfies(push -> {
             assertThat(push.token()).isEqualTo("friend-request-token");
@@ -917,6 +918,7 @@ class FcmPushServiceTest {
                     .containsEntry("notificationId", notificationId.toString())
                     .containsEntry("kind", "FRIEND_REQUEST")
                     .containsEntry("targetId", targetId.toString())
+                    .containsEntry("actorId", actorId.toString())
                     .containsEntry("actorName", "Nguyễn Văn A");
         });
     }
@@ -977,6 +979,7 @@ class FcmPushServiceTest {
                     .containsEntry("notificationId", notificationId.toString())
                     .containsEntry("kind", "FRIEND_REQUEST")
                     .containsEntry("targetId", senderId.toString())
+                    .containsEntry("actorId", senderId.toString())
                     .containsEntry("actorName", "An");
         });
     }

@@ -209,6 +209,55 @@ class GroupCallActiveControllerTest {
         assertThat(emitted.get(2).started()).isFalse();
     }
 
+    @Test
+    public void lastLeavePostsCallEndedSystemMessageOnlyWhenRoomBecomesEmpty() throws Exception {
+        com.nexachat.message.MessageService messages =
+                org.mockito.Mockito.mock(com.nexachat.message.MessageService.class);
+        GroupCallRateLimiter limiter = new GroupCallRateLimiter(
+                new RateLimitService(), 10, 120, 120, 300, 90, 60);
+        GroupCallController controller = new GroupCallController(
+                jdbc, turn, calls, limiter, event -> {}, messages);
+        MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new GlobalExceptionHandler())
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+                .setMessageConverters(new JacksonJsonHttpMessageConverter())
+                .build();
+
+        when(jdbc.query(contains("FOR NO KEY UPDATE OF c"),
+                ArgumentMatchers.<ResultSetExtractor<Boolean>>any(), any(), any()))
+                .thenReturn(true);
+        member(true);
+        when(jdbc.query(contains("SELECT title FROM conversations"),
+                ArgumentMatchers.<ResultSetExtractor<String>>any(), any()))
+                .thenReturn("Nhóm thuyết trình");
+        when(jdbc.query(contains("SELECT display_name FROM users"),
+                ArgumentMatchers.<ResultSetExtractor<String>>any(), any()))
+                .thenReturn("Admin");
+        when(jdbc.update(contains("DELETE FROM group_call_sessions WHERE id=?"), any(), any(), any()))
+                .thenReturn(1);
+        when(jdbc.query(contains("COALESCE(bool_or(s.video), false)"),
+                ArgumentMatchers.<ResultSetExtractor<GroupCallController.Active>>any(), any()))
+                .thenReturn(
+                        new GroupCallController.Active(true, 2, true),
+                        new GroupCallController.Active(true, 1, true),
+                        new GroupCallController.Active(true, 1, true),
+                        new GroupCallController.Active(false, 0, false));
+
+        String leavePath = "/api/v1/conversations/" + conversation + "/group-call/leave";
+        // First leave keeps 1 participant: no system message yet.
+        mvc.perform(post(leavePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verifyNoInteractions(messages);
+
+        // Last leave empties the room: post video CALL|COMPLETED system message.
+        mvc.perform(post(leavePath).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sessionId\":\"" + UUID.randomUUID() + "\"}"))
+                .andExpect(status().isNoContent());
+        org.mockito.Mockito.verify(messages).postSystemMessage(
+                user, conversation, "CALL|COMPLETED|0|" + user + "|VIDEO");
+    }
+
     private MockMvc mvc(long activePerMinute) {
         GroupCallRateLimiter limiter = new GroupCallRateLimiter(
                 new RateLimitService(), 10, 120, activePerMinute, 300, 90, 60);

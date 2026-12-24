@@ -65,6 +65,22 @@ public interface FcmPushService {
     }
 
     /**
+     * Same as {@link #sendSocialActivityNotification(UUID, List, UUID, String, UUID, String)}
+     * with optional {@code actorId} so clients can match the target row even when
+     * the notification id is unavailable or rotated.
+     */
+    default void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            UUID actorId,
+            String actorName) {
+        sendSocialActivityNotification(recipientId, tokens, notificationId, kind, targetId, actorName);
+    }
+
+    /**
      * High-priority pointer push when a group call starts (0 -&gt; 1 live seat).
      * Carries bounded metadata only so the client payload stays under 512 bytes.
      */

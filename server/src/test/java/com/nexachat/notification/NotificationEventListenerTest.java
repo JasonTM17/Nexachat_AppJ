@@ -389,7 +389,7 @@ class NotificationEventListenerTest {
                 notificationId, recipientId, senderId, ActivityKind.FRIEND_REQUEST, senderId));
 
         verify(fcmPushService).sendSocialActivityNotification(
-                recipientId, List.of(token), notificationId, "FRIEND_REQUEST", senderId, "Sender Name");
+                recipientId, List.of(token), notificationId, "FRIEND_REQUEST", senderId, senderId, "Sender Name");
     }
 
     @Test
@@ -412,7 +412,7 @@ class NotificationEventListenerTest {
                 notificationId, recipientId, accepterId, ActivityKind.FRIEND_ACCEPTED, accepterId));
 
         verify(fcmPushService).sendSocialActivityNotification(
-                recipientId, List.of(token), notificationId, "FRIEND_ACCEPTED", accepterId, "Accepter");
+                recipientId, List.of(token), notificationId, "FRIEND_ACCEPTED", accepterId, accepterId, "Accepter");
     }
 
     @Test
@@ -448,7 +448,7 @@ class NotificationEventListenerTest {
                 notificationId, recipientId, senderId, ActivityKind.POST_REACTION, postId));
 
         verify(fcmPushService).sendSocialActivityNotification(
-                recipientId, List.of(token), notificationId, "POST_REACTION", postId, "Reactor");
+                recipientId, List.of(token), notificationId, "POST_REACTION", postId, senderId, "Reactor");
     }
 
     @Test

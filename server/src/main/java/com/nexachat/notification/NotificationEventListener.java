@@ -317,6 +317,7 @@ public class NotificationEventListener {
                 event.notificationId(),
                 event.kind().name(),
                 event.targetId(),
+                event.actorId(),
                 actorName);
     }
 

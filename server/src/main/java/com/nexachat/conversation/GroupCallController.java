@@ -9,6 +9,7 @@ import com.nexachat.call.TurnCredentialsProvider;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.MessageService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -61,20 +62,28 @@ public class GroupCallController {
     private final CallRegistry calls;
     private final GroupCallRateLimiter rateLimiter;
     private final ApplicationEventPublisher events;
+    private final MessageService messageService;
 
     public GroupCallController(JdbcTemplate db, TurnCredentialsProvider turn, CallRegistry calls,
                                GroupCallRateLimiter rateLimiter) {
-        this(db, turn, calls, rateLimiter, event -> {});
+        this(db, turn, calls, rateLimiter, event -> {}, null);
+    }
+
+    public GroupCallController(JdbcTemplate db, TurnCredentialsProvider turn, CallRegistry calls,
+                               GroupCallRateLimiter rateLimiter, ApplicationEventPublisher events) {
+        this(db, turn, calls, rateLimiter, events, null);
     }
 
     @Autowired
     public GroupCallController(JdbcTemplate db, TurnCredentialsProvider turn, CallRegistry calls,
-                               GroupCallRateLimiter rateLimiter, ApplicationEventPublisher events) {
+                               GroupCallRateLimiter rateLimiter, ApplicationEventPublisher events,
+                               MessageService messageService) {
         this.db = db;
         this.turn = turn;
         this.calls = calls;
         this.rateLimiter = rateLimiter;
         this.events = events != null ? events : event -> {};
+        this.messageService = messageService;
     }
 
     public record Join(boolean video) {}
@@ -370,11 +379,19 @@ public class GroupCallController {
         // ended / first-seat started transitions stay linearizable.
         lockGroupMembership(conversationId, user);
         requireMember(conversationId, user);
+        Active before = messageService != null ? liveCallState(conversationId) : null;
         int deleted = db.update("DELETE FROM group_call_sessions WHERE id=? AND user_id=? AND conversation_id=?",
                 body.sessionId(), user, conversationId);
         if (deleted > 0) {
             Active remaining = liveCallState(conversationId);
             boolean ended = remaining.participants() == 0;
+            if (ended && messageService != null) {
+                boolean hadVideo = before != null && before.video();
+                messageService.postSystemMessage(
+                        user,
+                        conversationId,
+                        "CALL|COMPLETED|0|" + user + (hadVideo ? "|VIDEO" : ""));
+            }
             events.publishEvent(new GroupCallStateEvent(
                     conversationId,
                     groupTitle(conversationId),
