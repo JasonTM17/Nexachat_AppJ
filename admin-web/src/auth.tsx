@@ -479,7 +479,7 @@ export function SessionProvider({
   return (
     <SessionContext.Provider value={value}>
       {children}
-      <StepUpPromptHost />
+      <StepUpPromptHost sessionActive={me !== null} />
       {idleWarningOpen && me && (
         <IdleWarningDialog
           secondsLeft={idleSecondsLeft}

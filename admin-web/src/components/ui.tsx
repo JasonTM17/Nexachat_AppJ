@@ -195,7 +195,11 @@ function syncModalBackground() {
       if (sibling === node || !(sibling instanceof HTMLElement)) continue;
       const tag = sibling.tagName;
       if (['SCRIPT', 'STYLE', 'LINK', 'META', 'TEMPLATE', 'NOSCRIPT'].includes(tag)) continue;
-      if (sibling.classList.contains('drawer-backdrop') || sibling.classList.contains('toast')) continue;
+      if (
+        sibling.classList.contains('drawer-backdrop')
+        || sibling.classList.contains('toast-region')
+        || sibling.classList.contains('toast')
+      ) continue;
       keepInert.add(sibling);
     }
     node = parent;
@@ -382,6 +386,11 @@ export function ConfirmDialog({
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [reasonError, setReasonError] = useState(false);
+  // A dialog can switch its requirement while open (e.g. bulk resolve status):
+  // once a reason is optional again, drop the stale validation message.
+  useEffect(() => {
+    if (!requireReason) setReasonError(false);
+  }, [requireReason]);
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const submit = () => {

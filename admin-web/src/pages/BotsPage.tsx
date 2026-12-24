@@ -244,6 +244,7 @@ export default function BotsPage() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const dataRef = useRef<AdminBotPage | null>(null);
   dataRef.current = data;
+  const dataKeyRef = useRef('');
 
   const [detail, setDetail] = useState<AdminBotDetail | null>(null);
   const [detailError, setDetailError] = useState<unknown>(null);
@@ -282,6 +283,7 @@ export default function BotsPage() {
         setRefreshing(false);
         if (res) {
           setData(res);
+          dataKeyRef.current = query;
           setLoadError(null);
           setStale(false);
           setUpdatedAt(new Date());
@@ -291,8 +293,14 @@ export default function BotsPage() {
           }
         } else {
           setLoadError(err ?? true);
-          if (dataRef.current) setStale(true);
-          else setFailed(true);
+          // Same rule as the sibling queues: only a failed refresh of the
+          // query whose rows are on screen may mark those rows stale.
+          if (dataKeyRef.current === query) {
+            setStale(true);
+          } else {
+            setStale(false);
+            setFailed(true);
+          }
         }
       },
     );

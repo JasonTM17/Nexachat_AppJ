@@ -15,7 +15,14 @@ import {
 } from '../api';
 import { useSession } from '../auth';
 import { canOperate } from '../lib/roles';
-import { ALERT_CATEGORY_KEYS, FEED_REASON_KEYS, useI18n, type StringKey } from '../i18n';
+import {
+  ALERT_CATEGORY_KEYS,
+  FEED_REASON_KEYS,
+  SEVERITY_KEYS,
+  labelFromMap,
+  useI18n,
+  type StringKey,
+} from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { parseDateTimeLocal } from '../lib/datetime';
 import { expectPage, expectRecords } from '../lib/shape';
@@ -159,6 +166,7 @@ export default function ModerationPage() {
   const latestAssignees = useLatestRequest();
   const dataRef = useRef<Page<ModerationQueueItem> | null>(null);
   dataRef.current = data;
+  const dataKeyRef = useRef('');
 
   useEffect(() => {
     latestAssignees(
@@ -198,6 +206,7 @@ export default function ModerationPage() {
         setRefreshing(false);
         if (res) {
           setData(res);
+          dataKeyRef.current = query;
           setLoadError(null);
           setStale(false);
           setUpdatedAt(new Date());
@@ -207,8 +216,15 @@ export default function ModerationPage() {
           }
         } else {
           setLoadError(err);
-          if (dataRef.current) setStale(true);
-          else setFailed(true);
+          // Keep rows only when the failed request matches the query those
+          // rows belong to; a failed filter/page change must not present the
+          // previous result set as current.
+          if (dataKeyRef.current === query) {
+            setStale(true);
+          } else {
+            setStale(false);
+            setFailed(true);
+          }
         }
       },
     );
@@ -378,16 +394,14 @@ export default function ModerationPage() {
         )}
       </div>
 
-      {failed && (!data || !stale) ? (
+      {dateRangeInvalid ? (
+        <DateRangeBlocked
+          onClear={() => updateUrl({ from: '', to: '', page: '0' }, { replace: true })}
+        />
+      ) : failed && (!data || !stale) ? (
         <ErrorBlock onRetry={load} error={loadError} retrying={refreshing} />
       ) : !data ? (
-        dateRangeInvalid ? (
-          <DateRangeBlocked
-            onClear={() => updateUrl({ from: '', to: '', page: '0' }, { replace: true })}
-          />
-        ) : (
-          <Loading />
-        )
+        <Loading />
       ) : data.items.length === 0 ? (
         <Empty
           hint={filtered ? t('common.empty.filtered') : t('moderation.empty.hint')}
@@ -459,7 +473,11 @@ export default function ModerationPage() {
                       </td>
                       <td data-label={t('moderation.col.summary')}>
                         <div className="feed-report-text">{item.summary}</div>
-                        {item.severity && <Chip>{item.severity}</Chip>}
+                        {item.severity && (
+                          <Chip tone={item.severity.toLowerCase()}>
+                            {labelFromMap(SEVERITY_KEYS, item.severity, t)}
+                          </Chip>
+                        )}
                       </td>
                       <td data-label={t('moderation.col.status')} className="col-lo">
                         <Chip tone={STATUS_TONE[item.status] ?? 'low'}>{statusLabel}</Chip>

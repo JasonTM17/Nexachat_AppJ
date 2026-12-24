@@ -129,6 +129,29 @@ describe('SafetySignalsPanel', () => {
     expect(screen.getByText('No results match the current filters.')).toBeInTheDocument();
   });
 
+  it('replaces rows with a loading state while paging instead of labelling old rows as the new page', async () => {
+    const user = userEvent.setup();
+    let resolvePage1!: (value: Page<AdminSafetySignal>) => void;
+    apiMock.mockImplementation((path: string) => {
+      if (path.includes('page=1')) {
+        return new Promise<Page<AdminSafetySignal>>((resolve) => {
+          resolvePage1 = resolve;
+        });
+      }
+      return Promise.resolve(page([signal({ reference: 'page-0-ref' })], { total: 30, hasMore: true }));
+    });
+    renderPanel();
+    await user.click(screen.getByText('Browse safety signals'));
+    expect(await screen.findByText('page-0-ref')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.queryByText('page-0-ref')).toBeNull();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    resolvePage1(page([signal({ reference: 'page-1-ref' })], { page: 1, total: 30 }));
+    expect(await screen.findByText('page-1-ref')).toBeInTheDocument();
+  });
+
   it('shows loading, maps 400 and 403 errors, and recovers on retry', async () => {
     const user = userEvent.setup();
     let settle!: (value: unknown) => void;

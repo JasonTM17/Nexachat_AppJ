@@ -529,6 +529,11 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   const [chainError, setChainError] = useState<string | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainVerifyResult | null>(null);
 
+  // Any change to the verification scope makes the previous verdict stale.
+  useEffect(() => {
+    setChainResult(null);
+  }, [chainFrom, chainTo, chainPurpose]);
+
   const applyPolicy = (next: AuditGovernancePolicy) => {
     setPolicy(next);
     setRetentionDays(String(next.retentionDays));
@@ -648,13 +653,18 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   const runPreview = async () => {
     if (archiveBusy) return;
     setArchiveError(null);
-    const body = archiveBody();
-    if (!body) return;
+    // The preview endpoint only takes a reason; Max rows applies to the run
+    // request, so an invalid run value must not block previewing.
+    const reason = archiveReason.trim();
+    if (!reason) {
+      setArchiveError(t('common.reason.required'));
+      return;
+    }
     setArchiveBusy(true);
     try {
       const res = await api<AuditArchivePreview>('/api/v1/admin/audit/archive/preview', {
         method: 'POST',
-        body: { reason: body.reason },
+        body: { reason },
       });
       if (!isRecord(res)) throw malformedResponse('archive preview');
       setPreview(res);
@@ -700,6 +710,7 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
     e.preventDefault();
     if (chainBusy) return;
     setChainError(null);
+    setChainResult(null);
     const purpose = chainPurpose.trim();
     if (!purpose) {
       setChainError(t('audit.chain.purposeRequired'));

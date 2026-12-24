@@ -52,6 +52,7 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
   const [chosen, setChosen] = useState<string>();
   const [updated, setUpdated] = useState('');
   const current = useRef<AbortController>();
+  const focusAnchor = useRef<HTMLDivElement>(null);
 
   const load = useCallback(() => {
     if (current.current || document.visibilityState !== 'visible') return;
@@ -98,12 +99,21 @@ function Timeline({ userId, purpose }: { userId: string; purpose: string }) {
   useVisiblePolling(() => { if (!before && !error) load(); }, 10000);
 
   function navigate(cursor?: string) {
+    // Paging replaces the list (and the pressed button) with a loading state;
+    // park keyboard focus on a stable anchor instead of document.body.
+    focusAnchor.current?.focus({ preventScroll: true });
     setChosen(undefined);
     setPage(undefined);
     setBefore(cursor);
   }
 
   return <>
+    <div
+      ref={focusAnchor}
+      className="sr-only"
+      tabIndex={-1}
+      aria-label={t('monitor.title')}
+    />
     <div className="monitor-toolbar">
       <Chip tone={before || error ? 'neutral' : 'success'}>
         {t(before || error ? 'monitor.paused' : 'monitor.live')}
@@ -146,9 +156,15 @@ function Reveal({ url, purpose, close }: { url: string; purpose: string; close: 
   const latest = useLatestRequest();
   const timer = useRef<number>();
   const resultRef = useRef<HTMLDivElement>(null);
+  const reasonRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
   useEffect(() => {
     if (content !== undefined) resultRef.current?.focus();
+  }, [content]);
+  useEffect(() => {
+    // Activating "Review message" unmounts the row button; land focus in the
+    // reason field so keyboard users continue inside the opened panel.
+    if (content === undefined) reasonRef.current?.focus();
   }, [content]);
   function reveal() {
     if (pending || !reason.trim()) return;
@@ -167,7 +183,7 @@ function Reveal({ url, purpose, close }: { url: string; purpose: string; close: 
   return <div className="monitor-reveal">
     {content === undefined ? <>
       <label className="field">{t('monitor.reason')}
-        <textarea className="textarea" maxLength={500} rows={3} autoComplete="off"
+        <textarea ref={reasonRef} className="textarea" maxLength={500} rows={3} autoComplete="off"
           value={reason} disabled={pending} onChange={(e) => setReason(e.target.value)} />
       </label>
       {error != null && <ErrorBlock error={error} />}

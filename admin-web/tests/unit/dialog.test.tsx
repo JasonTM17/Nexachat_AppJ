@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { ConfirmDialog, Drawer } from '../../src/components/ui';
+import { ConfirmDialog, Drawer, Toast } from '../../src/components/ui';
 import { I18nProvider } from '../../src/i18n';
 
 describe('ConfirmDialog focus', () => {
@@ -29,6 +29,32 @@ describe('ConfirmDialog focus', () => {
       </I18nProvider>,
     );
     expect(screen.getByRole('alertdialog', { name: 'Delete rule' })).toHaveFocus();
+  });
+
+  it('clears a stale reason-required error when the reason becomes optional', async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <I18nProvider>
+        <ConfirmDialog title="Resolve report" requireReason onConfirm={vi.fn()} onCancel={vi.fn()} />
+      </I18nProvider>,
+    );
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.getByText('A reason is required')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Reason/)).toHaveAttribute('aria-invalid', 'true');
+
+    rerender(
+      <I18nProvider>
+        <ConfirmDialog
+          title="Resolve report"
+          requireReason={false}
+          allowReason
+          onConfirm={vi.fn()}
+          onCancel={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+    expect(screen.queryByText('A reason is required')).toBeNull();
+    expect(screen.getByLabelText(/Reason/)).not.toHaveAttribute('aria-invalid');
   });
 
   it('restores focus one layer at a time when a confirmation sits over a drawer', async () => {
@@ -149,6 +175,33 @@ describe('ConfirmDialog focus', () => {
     expect(main.closest('[inert]')).toBeNull();
     expect(background).not.toHaveAttribute('aria-hidden');
     expect(document.body.style.overflow).toBe('');
+  });
+
+  it('keeps the toast live region outside the inert background while a drawer is open', async () => {
+    const user = userEvent.setup();
+    function Example() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <main>
+            <button onClick={() => setOpen(true)}>Open user</button>
+          </main>
+          <Toast message="Saved" />
+          {open && (
+            <Drawer title="User details" onClose={() => setOpen(false)}>
+              <p>Drawer content</p>
+            </Drawer>
+          )}
+        </>
+      );
+    }
+    render(<I18nProvider><Example /></I18nProvider>);
+    const region = screen.getByRole('status');
+    expect(region).toHaveTextContent('Saved');
+    await user.click(screen.getByRole('button', { name: 'Open user' }));
+    expect(screen.getByRole('dialog', { name: 'User details' })).toBeInTheDocument();
+    expect(region.inert).toBeFalsy();
+    expect(region).not.toHaveAttribute('aria-hidden');
   });
 
   it('restores background inert and overflow cleanly when stacked Drawer and ConfirmDialog unmount together', async () => {

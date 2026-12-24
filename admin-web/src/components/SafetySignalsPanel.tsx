@@ -236,7 +236,14 @@ export default function SafetySignalsPanel() {
                   <Pager
                     page={page}
                     totalPages={totalPages}
-                    onPage={(next) => setPage(Math.max(0, next))}
+                    onPage={(next) => {
+                      const target = Math.max(0, next);
+                      if (target === page) return;
+                      // Clear the current page before requesting the next so
+                      // the pager never labels page N rows as the new page.
+                      clearResult();
+                      setPage(target);
+                    }}
                   />
                 </>
               )}

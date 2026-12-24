@@ -303,12 +303,13 @@ export default function AlertsPage() {
     if (status) q.set('status', status);
     if (severity) q.set('severity', severity);
     if (category) q.set('category', category);
+    if (assigneeFilter) q.set('assignee', assigneeFilter);
     if (fromIso) q.set('from', fromIso);
     if (toIso) q.set('to', toIso);
     q.set('page', String(page));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [status, severity, category, fromIso, toIso, page]);
+  }, [status, severity, category, assigneeFilter, fromIso, toIso, page]);
 
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
@@ -379,6 +380,14 @@ export default function AlertsPage() {
     setActionError(null);
     load();
   }, [load]);
+
+  // Any view change that updates the URL without going through the filter
+  // controls (Back/Forward, palette jumps, cleared params) must drop a bulk
+  // selection made for the previous list.
+  const selectionKey = `${status}\0${severity}\0${category}\0${assigneeFilter}\0${fromValue}\0${toValue}\0${page}`;
+  useEffect(() => {
+    setChecked(new Set());
+  }, [selectionKey]);
   useVisiblePolling(load, POLL_MS);
 
   // Revealed plaintext must not survive a hidden tab, navigation away, or a
@@ -413,7 +422,9 @@ export default function AlertsPage() {
     options: { syncUrl?: boolean; bannerOnFailure?: boolean } = {},
   ) => {
     const { syncUrl = false, bannerOnFailure = false } = options;
-    const sameAlert = openIdRef.current === id;
+    // Only a refresh of the already-open drawer for this alert reports into
+    // the drawer banner; a table row retry keeps its error inline on the row.
+    const sameAlert = detail?.alert.id === id && openIdRef.current === id;
     openIdRef.current = id;
     if (detail?.alert.id !== id) {
       setNoteText('');
@@ -447,6 +458,8 @@ export default function AlertsPage() {
       latestDetail.cancel();
       setDetailBusy(null);
       setDetailFailed(null);
+      // A confirmation opened from this drawer has no target once it closes.
+      setPending(null);
       setNoteText('');
       clearRevealed();
       setDetail(null);
@@ -488,6 +501,13 @@ export default function AlertsPage() {
 
   const confirm = async (reason: string) => {
     if (!pending) return;
+    if (
+      (pending.kind === 'status' || pending.kind === 'action' || pending.kind === 'reveal')
+      && !detail
+    ) {
+      setPending(null);
+      return;
+    }
     setBusy(true);
     setActionError(null);
     let revealedMessages: RevealedMessage[] | null = null;
@@ -613,17 +633,13 @@ export default function AlertsPage() {
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
   const drawerBusy = Boolean(detail && detailBusy === detail.alert.id);
-  const shownItems = data
-    ? data.items.filter((a) => {
-        if (!assigneeFilter) return true;
-        if (assigneeFilter === 'ME') return Boolean(me && a.assigneeId === me.userId);
-        if (assigneeFilter === 'UNASSIGNED') return !a.assigneeId;
-        return a.assigneeId === assigneeFilter;
-      })
-    : [];
-  const actionableItems = shownItems.filter(
+  // The server owns the assignee filter so pager totals and later pages match
+  // the selected staff member; rows returned for the query render as-is.
+  const actionableItems = (data?.items ?? []).filter(
     (a) => a.status !== 'RESOLVED' && a.status !== 'DISMISSED',
   );
+  const emptyFiltered = status !== 'OPEN' || severity !== '' || category !== '' || assigneeFilter !== ''
+    || fromValue !== '' || toValue !== '';
   const allSelected =
     actionableItems.length > 0 && actionableItems.every((a) => checked.has(a.id));
   const toggleAll = () => {
@@ -878,40 +894,40 @@ export default function AlertsPage() {
         </div>
       )}
 
-      {failed ? (
+      {dateRangeInvalid ? (
+        <DateRangeBlocked
+          onClear={() => {
+            setChecked(new Set());
+            updateUrl({ from: '', to: '', page: '0' }, { replace: true });
+          }}
+        />
+      ) : failed ? (
         <ErrorBlock onRetry={load} error={loadError} />
       ) : !data ? (
-        dateRangeInvalid ? (
-          <DateRangeBlocked
-            onClear={() => updateUrl({ from: '', to: '', page: '0' }, { replace: true })}
-          />
-        ) : (
-          <Loading />
-        )
+        <Loading />
       ) : data.items.length === 0 ? (
         <Empty
-          title={status === 'OPEN' && !severity && !category ? t('alerts.empty.open.title') : undefined}
-          hint={
-            status !== 'OPEN' || severity || category
-              ? t('common.empty.filtered')
-              : t('alerts.empty.open.hint')
-          }
+          title={!emptyFiltered ? t('alerts.empty.open.title') : undefined}
+          hint={emptyFiltered ? t('common.empty.filtered') : t('alerts.empty.open.hint')}
           onClearFilters={
-            status !== 'OPEN' || severity || category
+            emptyFiltered
               ? () => {
-                  updateUrl({ status: 'OPEN', severity: '', category: '', page: '0' }, { replace: true });
+                  updateUrl(
+                    {
+                      status: 'OPEN',
+                      severity: '',
+                      category: '',
+                      assignee: '',
+                      from: '',
+                      to: '',
+                      page: '0',
+                    },
+                    { replace: true },
+                  );
                   setChecked(new Set());
                 }
               : undefined
           }
-        />
-      ) : shownItems.length === 0 ? (
-        <Empty
-          hint={t('common.empty.filtered')}
-          onClearFilters={() => {
-            updateUrl({ assignee: '', page: '0' }, { replace: true });
-            setChecked(new Set());
-          }}
         />
       ) : (
         <>
@@ -943,7 +959,7 @@ export default function AlertsPage() {
                 </tr>
               </thead>
               <tbody>
-                {shownItems.map((a) => (
+                {data.items.map((a) => (
                   <tr
                     key={a.id}
                     tabIndex={0}
