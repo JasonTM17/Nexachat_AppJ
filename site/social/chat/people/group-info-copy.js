@@ -80,3 +80,8 @@ export function symbol(doc, name) {
   svg.append(path);
   return svg;
 }
+
+export function svgNamespace() {
+  const ns = 'http://www.w3.org/2000/svg';
+  return ns;
+}

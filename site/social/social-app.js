@@ -608,6 +608,7 @@ let notesPanel = null;
 let shortVideos = null;
 let socialAuth = null;
 let socialAccount = null;
+let socialBots = null;
 let appearance = null;
 let preferences = null;
 let socialChat = null;
@@ -1417,6 +1418,7 @@ function applyLanguage() {
   shortVideos?.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
+  socialBots?.applyLanguage(lang);
   appearance?.translate(lang);
   preferences?.translate(lang);
   updateChatUnreadChrome(chatUnreadCount);
@@ -1606,6 +1608,7 @@ function setSignedIn(user, options = {}) {
   appearance?.setViewer(user?.id ?? user?.userId);
   preferences?.setSignedIn(true);
   socialAccount?.setSignedIn(user, options);
+  socialBots?.setSignedIn(user);
   socialChat?.setSignedIn(user);
   els.refreshButton.hidden = false;
   updateUserIdentityChrome();
@@ -1647,6 +1650,7 @@ function clearSocialState() {
   preferences?.setSignedIn(false);
   appearance?.setViewer(null);
   socialAccount?.clear();
+  socialBots?.clear();
   socialChat?.clear();
   socialAuth?.resetFormStates();
   posts = [];
@@ -3375,6 +3379,7 @@ function ensureAccount() {
       getGoogleWebClientId: currentGoogleWebClientId,
       createAvatarNode: media.createAvatarNode,
       onSessionExpired: expireSession,
+      onOpenBots: (trigger) => openBotsDialog(trigger),
       onProfileUpdated: (profileData) => {
         if (account && profileData?.displayName) {
           account = { ...account, displayName: profileData.displayName,
@@ -3400,6 +3405,35 @@ function openAccountDialog(trigger) {
   void ensureAccount().then((controller) => {
     if (!controller || epoch !== lazyEpoch) return;
     controller.openDialog(trigger);
+  }).catch(() => {});
+}
+
+function ensureBots() {
+  return ensureLazy('bots', async (epoch) => {
+    const { initSocialBots } = await import('./social-bots.js');
+    if (epoch !== lazyEpoch) return null;
+    socialBots = initSocialBots({
+      document: env.document,
+      window: env.window,
+      client,
+      onSessionExpired: expireSession,
+    });
+    socialBots?.applyLanguage(lang);
+    if (account) socialBots?.setSignedIn(account);
+    else socialBots?.clear();
+    return socialBots;
+  });
+}
+
+function openBotsDialog(trigger, opts) {
+  if (socialBots) {
+    socialBots.openDialog(trigger, opts);
+    return;
+  }
+  const epoch = lazyEpoch;
+  void ensureBots().then((controller) => {
+    if (!controller || epoch !== lazyEpoch) return;
+    controller.openDialog(trigger, opts);
   }).catch(() => {});
 }
 
@@ -3728,7 +3762,8 @@ export function initSocialApp(overrides = {}) {
   };
   home = initHome({
     $, el, doc: env.document, client, avatar: media.createAvatarNode,
-    chat: homeChat, profile: trigger => openAccountDialog(trigger), expireSession,
+    chat: homeChat, profile: trigger => openAccountDialog(trigger),
+    bots: trigger => openBotsDialog(trigger), expireSession,
   });
   if (els.feedMediaFilters) {
     const filterButtons = Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'));

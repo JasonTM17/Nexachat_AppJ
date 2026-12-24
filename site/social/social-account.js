@@ -22,6 +22,10 @@ const ACCOUNT_TEXT = {
     companionTitle: 'NexaChat Android',
     companionManageBtn: 'Quản lý liên kết',
     companionDownloadBtn: 'Tải APK',
+    botsSection: 'Bot & tự động hóa',
+    botsCardTitle: 'Bot của tôi',
+    botsCardBody: 'Tạo bot, quản lý token, danh sách lệnh và webhook.',
+    botsOpenBtn: 'Mở Bot của tôi',
     deleteAccountLink: 'Xóa tài khoản',
     qrCaption: 'Quét mã để mở trang tải chính thức',
     qrAria: 'Mã QR tải ứng dụng NexaChat Android tại nexachat.io.vn',
@@ -111,6 +115,10 @@ const ACCOUNT_TEXT = {
     companionTitle: 'NexaChat for Android',
     companionManageBtn: 'Manage sign-in methods',
     companionDownloadBtn: 'Get APK',
+    botsSection: 'Bots & automation',
+    botsCardTitle: 'My bots',
+    botsCardBody: 'Create bots, manage tokens, slash commands, and webhooks.',
+    botsOpenBtn: 'Open My bots',
     deleteAccountLink: 'Delete account',
     qrCaption: 'Scan to open the official download page',
     qrAria: 'QR code to download NexaChat Android at nexachat.io.vn',
@@ -202,6 +210,7 @@ export function initSocialAccount({
   createAvatarNode,
   onSessionExpired,
   onProfileUpdated,
+  onOpenBots,
 }) {
   const $ = (id) => doc.getElementById(id);
 
@@ -242,6 +251,7 @@ export function initSocialAccount({
     companionDownloadBtn: $('companion-download-btn'),
     deleteAccountLink: $('settings-delete-account'),
     companionQrSlot: $('companion-qr-slot'),
+    botsOpenBtn: $('account-bots-open'),
 
     dialog: $('account-dialog'),
     dialogClose: $('account-dialog-close'),
@@ -1166,6 +1176,11 @@ export function initSocialAccount({
   els.profileForm?.addEventListener('submit', (e) => void handleSaveProfile(e));
 
   els.googleForm?.addEventListener('submit', (e) => void handleGoogleSubmit(e));
+  els.botsOpenBtn?.addEventListener('click', (e) => {
+    const trigger = e.currentTarget;
+    closeDialog();
+    onOpenBots?.(trigger);
+  });
 
   return {
     setSignedIn,

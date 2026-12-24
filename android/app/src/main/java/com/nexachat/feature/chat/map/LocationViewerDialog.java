@@ -1,6 +1,10 @@
 package com.nexachat.feature.chat.map;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.widget.Toast;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -9,6 +13,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.DrawableCompat;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.nexachat.R;
 import com.nexachat.databinding.DialogLocationViewerBinding;
 import com.nexachat.feature.chat.SharedContent;
@@ -29,6 +34,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
+import org.osmdroid.events.MapListener;
+import org.osmdroid.events.ScrollEvent;
+import org.osmdroid.events.ZoomEvent;
 import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.overlay.Marker;
@@ -53,6 +61,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
     private static final String ARG_LIVE_MODE = "live_mode";
     private static final String ARG_E2EE = "e2ee";
     private static final int STREET_ZOOM = 16;
+    private static final long RECENTER_ANIM_MS = 280L;
     private static final int STATIC_PIN_COLOR = 0xFFD93025;
     private static final int LIVE_PIN_COLOR = 0xFF1A73E8;
 
@@ -116,6 +125,13 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         return dialog;
     }
 
+    @Override
+    protected void configureSheet(@NonNull BottomSheetDialog dialog) {
+        super.configureSheet(dialog);
+        // Prevent vertical map pans or pinch-to-zoom from dragging the sheet closed.
+        dialog.getBehavior().setDraggable(false);
+    }
+
     @Nullable
     @Override
     public View onCreateView(
@@ -143,13 +159,46 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         mapEnabled = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
         if (mapEnabled) {
             binding.viewerMap.setTileSource(TileSourceFactory.MAPNIK);
-            binding.viewerMap.setMultiTouchControls(true);
-            binding.viewerMap.setClickable(true);
+            MapViewUxHelper.configureInteractive(binding.viewerMap);
             binding.viewerMap.getController().setZoom((double) STREET_ZOOM);
+            binding.viewerMap.setMapListener(new MapListener() {
+                @Override
+                public boolean onScroll(ScrollEvent event) {
+                    return false;
+                }
+
+                @Override
+                public boolean onZoom(ZoomEvent event) {
+                    if (binding != null) {
+                        MapViewUxHelper.syncZoomButtons(
+                                binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
+                    }
+                    return false;
+                }
+            });
+            binding.viewerMapControls.setVisibility(View.VISIBLE);
+            binding.viewerZoomIn.setOnClickListener(ignored -> {
+                if (binding != null) {
+                    binding.viewerMap.getController().zoomIn();
+                    MapViewUxHelper.syncZoomButtons(
+                            binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
+                }
+            });
+            binding.viewerZoomOut.setOnClickListener(ignored -> {
+                if (binding != null) {
+                    binding.viewerMap.getController().zoomOut();
+                    MapViewUxHelper.syncZoomButtons(
+                            binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
+                }
+            });
+            binding.viewerRecenter.setOnClickListener(ignored -> recenterOnTarget());
+            MapViewUxHelper.syncZoomButtons(
+                    binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
         } else {
             binding.viewerMap.setUseDataConnection(false);
             binding.viewerMap.setMultiTouchControls(false);
             binding.viewerMap.setClickable(false);
+            binding.viewerMapControls.setVisibility(View.GONE);
             View mapContainer = binding.viewerMap.getParent() instanceof View parent
                     ? parent
                     : binding.viewerMap;
@@ -167,7 +216,16 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
             binding.viewerDetails.setText(SharedContent.coordinates(location));
             if (mapEnabled) {
                 placeStaticMarker(location, title);
-                binding.viewerMap.getController().setCenter(new GeoPoint(staticLat, staticLon));
+                GeoPoint target = new GeoPoint(staticLat, staticLon);
+                binding.viewerMap.getController().setCenter(target);
+                binding.viewerMap.post(() -> {
+                    if (binding != null && mapEnabled) {
+                        binding.viewerMap.getController().setCenter(target);
+                        MapViewUxHelper.syncZoomButtons(
+                                binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
+                        binding.viewerMap.invalidate();
+                    }
+                });
             }
         } else {
             binding.viewerTitle.setText(R.string.live_location_channel);
@@ -179,7 +237,10 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
                 SharedContentUi.openMap(requireContext(), externalTarget);
             }
         });
+        binding.viewerCopyCoords.setOnClickListener(ignored -> copyCoordinates());
+        binding.viewerHeaderClose.setOnClickListener(ignored -> dismiss());
         binding.viewerClose.setOnClickListener(ignored -> dismiss());
+        binding.viewerCopyCoords.setEnabled(externalTarget != null);
 
         if (conversationId != null && !conversationId.isBlank()) {
             observeLiveSessions();
@@ -291,9 +352,38 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         }
 
         binding.viewerOpenExternal.setEnabled(externalTarget != null);
+        binding.viewerCopyCoords.setEnabled(externalTarget != null);
+        binding.viewerRecenter.setEnabled(externalTarget != null);
         if (mapEnabled && mapDirty) {
             binding.viewerMap.invalidate();
         }
+    }
+
+    private void copyCoordinates() {
+        if (!isAdded() || externalTarget == null) {
+            return;
+        }
+        String coords = SharedContent.coordinates(externalTarget);
+        ClipboardManager clipboard = (ClipboardManager) requireContext()
+                .getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard != null) {
+            clipboard.setPrimaryClip(ClipData.newPlainText(
+                    getString(R.string.shared_location_title), coords));
+            Toast.makeText(requireContext(), R.string.viewer_coordinates_copied,
+                    Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void recenterOnTarget() {
+        if (binding == null || !mapEnabled || externalTarget == null) {
+            return;
+        }
+        GeoPoint target = new GeoPoint(
+                externalTarget.getLatitude(), externalTarget.getLongitude());
+        double zoom = Math.max(binding.viewerMap.getZoomLevelDouble(), (double) STREET_ZOOM);
+        binding.viewerMap.getController().animateTo(target, zoom, RECENTER_ANIM_MS);
+        MapViewUxHelper.syncZoomButtons(
+                binding.viewerMap, binding.viewerZoomIn, binding.viewerZoomOut);
     }
 
     @NonNull

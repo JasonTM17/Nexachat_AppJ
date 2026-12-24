@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  MAX_BOTS_PER_OWNER,
+  MAX_COMMANDS,
+  codePointCount,
+  isValidBotUsername,
+  isValidBotDisplayName,
+  isValidBotDescription,
+  isValidWebhookUrl,
+  isValidWebhookSecret,
+  validateBotCommandRows,
+} from '../../site/social/social-bots.js';
+import { createSocialClient } from '../../site/social/social-client.js';
+import { createPresenter } from '../../site/social/chat/ui/presenter.js';
+import { translate } from '../../site/social/chat/ui/labels.js';
+
+const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
+
+test('bot validation rules match server BotOwnerService constraints', () => {
+  assert.equal(MAX_BOTS_PER_OWNER, 20);
+  assert.equal(MAX_COMMANDS, 100);
+  assert.equal(isValidBotUsername('helper_bot'), true);
+  assert.equal(isValidBotUsername('a1bot'), true);
+  assert.equal(isValidBotUsername('HelperBot'), false);
+  assert.equal(isValidBotUsername('1helper_bot'), false);
+  assert.equal(isValidBotUsername('helper'), false);
+  assert.equal(isValidBotUsername('abbot'), true);
+  assert.equal(isValidBotUsername('abot'), false);
+  assert.equal(isValidBotUsername('a'.repeat(30) + 'bot'), false);
+
+  assert.equal(isValidBotDisplayName('Trợ lý nhóm'), true);
+  assert.equal(isValidBotDisplayName(''), false);
+  assert.equal(isValidBotDisplayName('a'.repeat(61)), false);
+  assert.equal(isValidBotDisplayName('bad\0name'), false);
+  assert.equal(codePointCount('🤖'), 1);
+
+  assert.equal(isValidBotDescription(''), true);
+  assert.equal(isValidBotDescription('x'.repeat(512)), true);
+  assert.equal(isValidBotDescription('x'.repeat(513)), false);
+  assert.equal(isValidBotDescription('bad\0desc'), false);
+
+  assert.equal(isValidWebhookUrl('https://example.com/hook'), true);
+  assert.equal(isValidWebhookUrl('http://example.com/hook'), false);
+  assert.equal(isValidWebhookUrl('https://user:pass@example.com/hook'), false);
+  assert.equal(isValidWebhookUrl('not a url'), false);
+
+  assert.equal(isValidWebhookSecret('abc_DEF-123'), true);
+  assert.equal(isValidWebhookSecret(''), false);
+  assert.equal(isValidWebhookSecret('bad secret!'), false);
+
+  const ok = validateBotCommandRows([
+    { command: 'help', description: 'Show help', usageSuffix: '[topic]' },
+    { command: 'ping_1', description: 'Check status', usageSuffix: '' },
+  ]);
+  assert.equal(ok.valid, true);
+  assert.equal(ok.payload.length, 2);
+
+  const dup = validateBotCommandRows([
+    { command: 'help', description: 'First', usageSuffix: '' },
+    { command: 'help', description: 'Second', usageSuffix: '' },
+  ]);
+  assert.equal(dup.valid, false);
+  assert.equal(dup.errors[1].command, 'errCommandDuplicate');
+
+  const badCmd = validateBotCommandRows([
+    { command: '/help', description: '', usageSuffix: 'x'.repeat(129) },
+  ]);
+  assert.equal(badCmd.valid, false);
+  assert.equal(badCmd.errors[0].command, 'errCommandName');
+  assert.equal(badCmd.errors[0].description, 'errCommandDesc');
+  assert.equal(badCmd.errors[0].usageSuffix, 'errCommandSuffix');
+});
+
+test('social-client exposes owner bot CRUD with Idempotency-Key forwarding', async () => {
+  const seen = [];
+  const fetchMock = async (url, init = {}) => {
+    seen.push({ url, method: init.method, headers: init.headers || {}, body: init.body });
+    if (url.endsWith('/session/login')) {
+      return new Response(JSON.stringify({
+        accessToken: 'tok-1',
+        refreshToken: 'ref-1',
+        accessTokenExpiresIn: 3600,
+        user: { id: 'u1', displayName: 'Son' },
+      }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/bots/me') && init.method === 'POST') {
+      return new Response(JSON.stringify({
+        bot: { id: 'bot-1', username: 'my_bot', displayName: 'My Bot', enabled: true, credentialActive: true },
+        token: 'nxb_secret',
+        credentialGeneration: 1,
+      }), { status: 201, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ items: [], nextCursor: null }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const client = createSocialClient(fetchMock);
+  await client.login('+84900000001', 'password123');
+  await client.listMyBots({ limit: 20 });
+  const key = '11111111-2222-4333-8444-555555555555';
+  const created = await client.createMyBot({
+    username: 'my_bot',
+    displayName: 'My Bot',
+    description: 'Demo',
+    idempotencyKey: key,
+  });
+  assert.equal(created.token, 'nxb_secret');
+  const postCall = seen.find((req) => req.url.endsWith('/bots/me') && req.method === 'POST');
+  assert.ok(postCall);
+  assert.equal(postCall.headers['Idempotency-Key'], key);
+  assert.equal(postCall.headers.Authorization, 'Bearer tok-1');
+});
+
+test('web bot entry points, dialog shell, and Vercel rewrites are wired cleanly', () => {
+  const html = read('site/social/index.html');
+  assert.match(html, /id="home-bots"/);
+  assert.match(html, /id="account-bots-open"/);
+  assert.match(html, /id="bots-dialog"/);
+
+  const vercel = JSON.parse(read('site/vercel.json'));
+  const pairs = new Set((vercel.rewrites || []).map((r) => `${r.source} -> ${r.destination}`));
+  assert.ok(pairs.has('/api/social/v1/bots/me -> https://api.nexachat.io.vn/api/v1/bots/me'));
+  assert.ok(pairs.has('/api/social/v1/bots/me/:path* -> https://api.nexachat.io.vn/api/v1/bots/me/:path*'));
+});
+
+test('no stray bare scrollbar-width: thin rules disable custom WebKit pill scrollbars', () => {
+  for (const rel of [
+    'site/social/home.css',
+    'site/social/styles/feed.css',
+    'site/social/styles/navigation.css',
+    'site/style.css',
+  ]) {
+    const css = read(rel);
+    const outsideFallback = rel === 'site/style.css'
+      ? css.slice(0, css.indexOf('@supports not selector(::-webkit-scrollbar)')) + css.slice(css.indexOf('*,', css.indexOf('@supports not selector(::-webkit-scrollbar)')))
+      : css;
+    assert.doesNotMatch(outsideFallback, /scrollbar-width:\s*thin\s*;/, `${rel} must not override ::-webkit-scrollbar with bare scrollbar-width: thin`);
+  }
+});
+
+test('call presenter reports ended, busy, failed, missed, declined, and cancelled states clearly', () => {
+  const vi = createPresenter({ getAccount: () => ({ id: 'me' }), tr: (k, v) => translate('vi', k, v) });
+  const en = createPresenter({ getAccount: () => ({ id: 'me' }), tr: (k, v) => translate('en', k, v) });
+
+  const groupEnded = vi.describeCallSystemMessage('CALL|COMPLETED|0|me|VIDEO', { isOwn: true, isGroup: true });
+  assert.equal(groupEnded.outcome, 'completed');
+  assert.equal(groupEnded.statusLabel, 'Cuộc gọi nhóm đã kết thúc');
+
+  const directEnded = vi.describeCallSystemMessage('CALL|COMPLETED|95|peer|VIDEO', { isOwn: false, isGroup: false });
+  assert.equal(directEnded.statusLabel, 'Đã kết thúc · 1:35');
+
+  const busy = vi.describeCallSystemMessage('CALL|BUSY|0|me|VIDEO', { isOwn: true, isGroup: false });
+  assert.equal(busy.outcome, 'busy');
+  assert.equal(busy.label, 'Cuộc gọi video bận');
+  assert.equal(busy.statusLabel, 'Người nhận đang bận');
+
+  const failed = en.describeCallSystemMessage('CALL|FAILED|0|me|VIDEO', { isOwn: true, isGroup: false });
+  assert.equal(failed.outcome, 'failed');
+  assert.equal(failed.label, 'Failed video call');
+  assert.equal(failed.statusLabel, 'Connection error');
+
+  assert.equal(vi.formatCallSystemText('CALL|COMPLETED|0|me|VIDEO'), 'Cuộc gọi video · Đã kết thúc');
+  assert.equal(vi.formatCallSystemText('CALL|BUSY|0|me|VIDEO'), 'Cuộc gọi video bận');
+  assert.equal(vi.formatCallSystemText('CALL|FAILED|0|me|VIDEO'), 'Cuộc gọi video thất bại');
+});

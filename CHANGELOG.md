@@ -6,6 +6,16 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.113] - 2026-12-24
+
+- **App-wide color vector contract fix (Android)**: kept `ic_logo_mark.xml`
+  on `@color/nexa_logo_mark` per `LauncherVectorContractTest` (all 6 layouts
+  already tint it white via `@color/nexa_logo_on_brand` over the dynamic
+  `bg_brand_logo` `?attr/nexaAccentFill` plate).
+- Includes all **v1.2.111–v1.2.112** changes (visual 4×2 app-color picker,
+  dynamic empty-chat/control/call-activity theming, and Create Bot double-IME
+  padding fix).
+
 ## [1.2.112] - 2026-12-24
 
 - **Create Bot sheet keyboard fix (Android)**: replaced `applySheetInsets`

@@ -82,8 +82,9 @@
   --logo-plate: var(--fill);
   --logo-mark: var(--primary);
   --logo-ink: var(--ink);
-  --scrollbar-thumb: color-mix(in srgb, var(--primary) 24%, transparent);
-  --scrollbar-thumb-hover: color-mix(in srgb, var(--primary) 44%, transparent);
+  --scrollbar-thumb: color-mix(in srgb, var(--primary) 22%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--primary) 42%, transparent);
+  --scrollbar-thumb-active: color-mix(in srgb, var(--primary) 58%, transparent);
   --hero-glow-b: color-mix(in srgb, var(--primary) 4%, transparent);
   --cta-bg: var(--fill);
   --cta-hover: var(--pressed);

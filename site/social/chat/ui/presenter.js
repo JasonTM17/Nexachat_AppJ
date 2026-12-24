@@ -74,31 +74,50 @@ export function createPresenter({ tr, getAccount, aliasFor }) {
     if (!parsed) return null;
     const suffix = parsed.isVideo ? 'Video' : 'Audio';
     const media = parsed.isVideo ? 'video' : 'audio';
-    const durationLabel = parsed.durationSec > 0 ? formatCallDurationLabel(parsed.durationSec) : '';
-    if (parsed.endReason === 'MISSED' || parsed.endReason === 'NO_ANSWER') {
-      const label = tr(`callMissed${suffix}`);
-      return { media, isVideo: parsed.isVideo, outcome: 'missed', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
-    }
-    if (parsed.endReason === 'DECLINED' || parsed.endReason === 'REJECTED' || parsed.endReason === 'BUSY') {
-      const label = tr(`callDeclined${suffix}`);
-      return { media, isVideo: parsed.isVideo, outcome: 'declined', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
-    }
-    if (parsed.endReason === 'CANCELLED' || parsed.endReason === 'CANCELED') {
-      const label = tr(`callCancelled${suffix}`);
-      return { media, isVideo: parsed.isVideo, outcome: 'cancelled', direction: isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming'), label, durationLabel: '', text: label };
-    }
     const direction = isGroup ? 'group' : (isOwn ? 'outgoing' : 'incoming');
+    const durationLabel = parsed.durationSec > 0 ? formatCallDurationLabel(parsed.durationSec) : '';
+    const reason = parsed.endReason;
+    if (reason === 'MISSED' || reason === 'NO_ANSWER') {
+      const label = tr(`callMissed${suffix}`);
+      const statusLabel = tr('callMetaMissed');
+      return { media, isVideo: parsed.isVideo, outcome: 'missed', endReason: reason, direction, label, durationLabel: '', statusLabel, text: `${label} · ${statusLabel}` };
+    }
+    if (reason === 'BUSY') {
+      const label = tr(`callBusy${suffix}`);
+      const statusLabel = tr('callMetaBusy');
+      return { media, isVideo: parsed.isVideo, outcome: 'busy', endReason: reason, direction, label, durationLabel: '', statusLabel, text: `${label} · ${statusLabel}` };
+    }
+    if (reason === 'DECLINED' || reason === 'REJECTED') {
+      const label = tr(`callDeclined${suffix}`);
+      const statusLabel = tr('callMetaDeclined');
+      return { media, isVideo: parsed.isVideo, outcome: 'declined', endReason: reason, direction, label, durationLabel: '', statusLabel, text: `${label} · ${statusLabel}` };
+    }
+    if (reason === 'CANCELLED' || reason === 'CANCELED') {
+      const label = tr(`callCancelled${suffix}`);
+      const statusLabel = tr('callMetaCancelled');
+      return { media, isVideo: parsed.isVideo, outcome: 'cancelled', endReason: reason, direction, label, durationLabel: '', statusLabel, text: `${label} · ${statusLabel}` };
+    }
+    if (reason === 'FAILED') {
+      const label = tr(`callFailed${suffix}`);
+      const statusLabel = tr('callMetaFailed');
+      return { media, isVideo: parsed.isVideo, outcome: 'failed', endReason: reason, direction, label, durationLabel: '', statusLabel, text: `${label} · ${statusLabel}` };
+    }
     const label = isGroup
       ? tr(`callGroup${suffix}`)
       : tr(isOwn ? `callOutgoing${suffix}` : `callIncoming${suffix}`);
+    const statusLabel = durationLabel
+      ? tr('callMetaEndedDuration', { duration: durationLabel })
+      : tr(isGroup ? 'callMetaGroupEnded' : 'callMetaEnded');
     return {
       media,
       isVideo: parsed.isVideo,
       outcome: 'completed',
+      endReason: reason || 'COMPLETED',
       direction,
       label,
       durationLabel,
-      text: durationLabel ? `${label} · ${durationLabel}` : label,
+      statusLabel,
+      text: `${label} · ${statusLabel}`,
     };
   }
 
@@ -106,20 +125,27 @@ export function createPresenter({ tr, getAccount, aliasFor }) {
     const parsed = parseCallSystemMessage(raw);
     if (!parsed) return raw;
     const suffix = parsed.isVideo ? 'Video' : 'Audio';
-    if (parsed.endReason === 'MISSED' || parsed.endReason === 'NO_ANSWER') {
+    const reason = parsed.endReason;
+    if (reason === 'MISSED' || reason === 'NO_ANSWER') {
       return tr(`callMissed${suffix}`);
     }
-    if (parsed.endReason === 'DECLINED' || parsed.endReason === 'REJECTED' || parsed.endReason === 'BUSY') {
+    if (reason === 'BUSY') {
+      return tr(`callBusy${suffix}`);
+    }
+    if (reason === 'DECLINED' || reason === 'REJECTED') {
       return tr(`callDeclined${suffix}`);
     }
-    if (parsed.endReason === 'CANCELLED' || parsed.endReason === 'CANCELED') {
+    if (reason === 'CANCELLED' || reason === 'CANCELED') {
       return tr(`callCancelled${suffix}`);
+    }
+    if (reason === 'FAILED') {
+      return tr(`callFailed${suffix}`);
     }
     const kind = tr(parsed.isVideo ? 'callVideo' : 'callAudio');
     if (parsed.durationSec > 0) {
       return `${kind} · ${formatCallDurationLabel(parsed.durationSec)}`;
     }
-    return kind;
+    return `${kind} · ${tr('callMetaEnded')}`;
   }
 
   function snippetForConversation(conv) {

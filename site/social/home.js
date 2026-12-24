@@ -5,7 +5,7 @@ const snapshotLifetime = 30_000;
 const labels = {
   vi: {
     nav: 'Lối tắt', aside: 'Ghi chú và bạn bè', profile: 'Chỉnh sửa tài khoản', more: 'Xem thêm', mine: 'Bài viết của tôi',
-    friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới',
+    friends: 'Bạn bè', messages: 'Tin nhắn', requests: 'Lời mời kết bạn', discover: 'Tìm bạn mới', bots: 'Bot của tôi',
     active: 'Bạn bè đang hoạt động', offline: 'Bạn bè ngoại tuyến', search: 'Tìm bạn bè', all: 'Xem tất cả bạn bè',
     noOffline: 'Không có bạn nào ngoại tuyến.', unavailable: 'Chưa có dữ liệu ngoại tuyến.',
     pending: 'Đang tìm bạn…', retry: 'Thử lại', failed: 'Chưa tải được danh sách bạn bè.',
@@ -13,7 +13,7 @@ const labels = {
   },
   en: {
     nav: 'Shortcuts', aside: 'Notes and friends', profile: 'Edit account', more: 'Show more', mine: 'My posts',
-    friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends',
+    friends: 'Friends', messages: 'Messages', requests: 'Friend requests', discover: 'Find friends', bots: 'My bots',
     active: 'Active friends', offline: 'Offline friends', search: 'Find friends', all: 'View all friends',
     noOffline: 'No friends are offline.', unavailable: 'Offline list unavailable.',
     pending: 'Finding friends…', retry: 'Try again', failed: 'Could not load friends.',
@@ -23,7 +23,7 @@ const labels = {
 
 export const fold = value => value.trim().toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/g, 'd');
 
-export function initHome({ $, doc, el, client, avatar, chat, profile, expireSession }) {
+export function initHome({ $, doc, el, client, avatar, chat, profile, bots = null, expireSession }) {
   const get = name => $('home-' + name);
   const rail = get('online');
   const search = get('search');
@@ -299,6 +299,7 @@ export function initHome({ $, doc, el, client, avatar, chat, profile, expireSess
   for (const [id, tab] of Object.entries({ friends: 'friends', all: 'friends', requests: 'incoming', discover: 'suggestions' })) {
     get(id).addEventListener('click', () => chat.openFriends(tab));
   }
+  get('bots')?.addEventListener('click', (event) => bots?.(event.currentTarget));
   get('retry').addEventListener('click', () => void refresh(true));
   return {
     translate, refresh, membershipChanged, pause, resume, setViewer, profile: showProfile, people: () => groups.flatMap(section => section.people || []),

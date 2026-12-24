@@ -5,6 +5,6 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
     <path
-        android:fillColor="?attr/colorPrimary"
+        android:fillColor="@color/nexa_logo_mark"
         android:pathData="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z" />
 </vector>

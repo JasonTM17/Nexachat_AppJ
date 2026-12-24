@@ -513,6 +513,10 @@
           <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 8l-2.5 5.5L8 16l2.5-5.5Z"/></svg>
           <span data-home="discover">Tìm bạn mới</span>
         </button>
+        <button type="button" id="home-bots" aria-haspopup="dialog" aria-controls="bots-dialog">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v3M8 9h8a4 4 0 0 1 4 4v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a4 4 0 0 1 4-4ZM9 14h.01M15 14h.01M2 14h2M20 14h2"/></svg>
+          <span data-home="bots">Bot của tôi</span>
+        </button>
       </nav>
 
       <header class="feed-controls" id="feed-controls">
@@ -1242,6 +1246,20 @@
 
       </div>
 
+        <section class="account-bots" aria-labelledby="account-bots-title">
+          <h3 class="account-section-title" id="account-bots-title" data-account-i18n="botsSection">Bot &amp; tự động hóa</h3>
+          <div class="account-bots-card">
+            <span class="account-bots-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="M12 3v3M8 9h8a4 4 0 0 1 4 4v4a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-4a4 4 0 0 1 4-4ZM9 14h.01M15 14h.01M2 14h2M20 14h2"/></svg>
+            </span>
+            <div class="account-bots-copy">
+              <strong data-account-i18n="botsCardTitle">Bot của tôi</strong>
+              <p class="muted" data-account-i18n="botsCardBody">Tạo bot, quản lý token, danh sách lệnh và webhook.</p>
+            </div>
+            <button class="button button-primary account-bots-btn" id="account-bots-open" type="button" aria-haspopup="dialog" aria-controls="bots-dialog" data-account-i18n="botsOpenBtn">Mở Bot của tôi</button>
+          </div>
+        </section>
+
         <section class="account-signout" aria-labelledby="account-signout-title">
           <h3 class="account-section-title" id="account-signout-title" data-i18n="sessionTitle">Phiên đăng nhập</h3>
           <button class="button button-secondary account-signout-btn" id="account-logout-button" type="button">
@@ -1252,6 +1270,10 @@
           </button>
         </section>
     </section>
+  </dialog>
+
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
   </dialog>
 
   <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title" data-comments-open="false">
@@ -1381,6 +1403,10 @@
     </section>
   </dialog>
 
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
+  </dialog>
+
   <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
     <form class="card report-card notes-dialog-card" id="note-form" method="dialog">
       <h2 id="note-dialog-title"></h2>
@@ -1433,6 +1459,10 @@
     </section>
   </dialog>
 
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
+  </dialog>
+
   <dialog class="report-dialog" id="reaction-people" aria-labelledby="reaction-people-title">
     <section class="card report-card">
       <h2 id="reaction-people-title"></h2>
@@ -1443,6 +1473,10 @@
         <button class="button button-primary" id="reaction-people-more" type="button" hidden></button>
       </div>
     </section>
+  </dialog>
+
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
   </dialog>
 
   <dialog class="report-dialog author-dialog" id="author-dialog" aria-labelledby="author-dialog-title">
@@ -1519,6 +1553,10 @@
       </div>
     </section>
   </dialog>
+
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
+  </dialog>
   <dialog class="profile-photo-viewer" id="profile-photo-viewer" aria-labelledby="profile-photo-viewer-caption">
     <div class="profile-photo-viewer-shell">
       <header class="profile-photo-viewer-bar">
@@ -1551,6 +1589,10 @@
         <button class="button button-primary" id="confirm-dialog-ok" type="button">Xóa</button>
       </div>
     </section>
+  </dialog>
+
+  <dialog class="bots-dialog" id="bots-dialog" aria-labelledby="bots-dialog-title">
+    <section class="bots-dialog-shell" id="bots-dialog-content"></section>
   </dialog>
   <dialog class="media-lightbox" id="media-lightbox" aria-label="Xem ảnh đầy đủ">
     <div class="media-lightbox-shell">
