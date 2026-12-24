@@ -3,6 +3,8 @@ package com.nexachat.feature.chat.map;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -10,6 +12,7 @@ import android.view.inputmethod.EditorInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.nexachat.R;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.databinding.DialogLocationPickerBinding;
@@ -54,7 +57,7 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     private static final String STATE_MAP_LAT = "picker.mapLat";
     private static final String STATE_MAP_LON = "picker.mapLon";
     private static final String STATE_MAP_ZOOM = "picker.mapZoom";
-    private static final int WORLD_ZOOM = 2;
+    private static final int WORLD_ZOOM = 3;
     private static final int STREET_ZOOM = 16;
     private static final int SEARCH_LIMIT = 5;
 
@@ -86,6 +89,13 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         return dialog;
     }
 
+    @Override
+    protected void configureSheet(@NonNull BottomSheetDialog dialog) {
+        super.configureSheet(dialog);
+        // Prevent vertical map pans or pinch-to-zoom from dragging the sheet closed.
+        dialog.getBehavior().setDraggable(false);
+    }
+
     @Nullable
     @Override
     public View onCreateView(
@@ -109,9 +119,23 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         boolean mapTilesAllowed = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
         if (mapTilesAllowed) {
             binding.pickerMap.setTileSource(TileSourceFactory.MAPNIK);
-            binding.pickerMap.setMultiTouchControls(true);
-            binding.pickerMap.setClickable(true);
-            binding.pickerMap.getController().setZoom(WORLD_ZOOM);
+            MapViewUxHelper.configureInteractive(binding.pickerMap);
+            binding.pickerMap.getController().setZoom((double) WORLD_ZOOM);
+            binding.pickerZoomControls.setVisibility(View.VISIBLE);
+            binding.pickerZoomIn.setOnClickListener(ignored -> {
+                if (binding != null) {
+                    binding.pickerMap.getController().zoomIn();
+                    MapViewUxHelper.syncZoomButtons(
+                            binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
+                }
+            });
+            binding.pickerZoomOut.setOnClickListener(ignored -> {
+                if (binding != null) {
+                    binding.pickerMap.getController().zoomOut();
+                    MapViewUxHelper.syncZoomButtons(
+                            binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
+                }
+            });
             binding.pickerMap.setMapListener(new MapListener() {
                 @Override
                 public boolean onScroll(ScrollEvent event) {
@@ -121,15 +145,22 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
 
                 @Override
                 public boolean onZoom(ZoomEvent event) {
+                    if (binding != null) {
+                        MapViewUxHelper.syncZoomButtons(
+                                binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
+                    }
                     onMapMoved();
                     return true;
                 }
             });
+            MapViewUxHelper.syncZoomButtons(
+                    binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
         } else {
             // Defense in depth: no OSM tile fetches even if an E2EE picker is opened.
             binding.pickerMap.setUseDataConnection(false);
             binding.pickerMap.setMultiTouchControls(false);
             binding.pickerMap.setClickable(false);
+            binding.pickerZoomControls.setVisibility(View.GONE);
         }
         boolean restored = savedInstanceState != null;
         if (restored) {
@@ -168,6 +199,16 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
                 return true;
             }
             return false;
+        });
+        binding.pickerSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) {
+                if (binding != null && (s == null || s.toString().trim().isEmpty())) {
+                    binding.pickerResults.setVisibility(View.GONE);
+                    binding.pickerResults.removeAllViews();
+                }
+            }
         });
         binding.pickerCurrentButton.setOnClickListener(ignored -> centerOnUser(true));
         binding.pickerCancel.setOnClickListener(ignored -> dismiss());
@@ -416,8 +457,10 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         if (binding == null) {
             return;
         }
-        binding.pickerMap.getController().setZoom(zoom);
+        binding.pickerMap.getController().setZoom((double) zoom);
         binding.pickerMap.getController().setCenter(new GeoPoint(latitude, longitude));
+        MapViewUxHelper.syncZoomButtons(
+                binding.pickerMap, binding.pickerZoomIn, binding.pickerZoomOut);
         centeredOnUser = true;
         queueAddress();
     }

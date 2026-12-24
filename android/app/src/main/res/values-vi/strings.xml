@@ -320,6 +320,11 @@
     <string name="picker_search_empty">Không tìm thấy địa điểm nào</string>
     <string name="picker_location_unavailable">Không xác định được vị trí của bạn. Hãy di chuyển bản đồ.</string>
     <string name="cd_picker_pin">Ghim đánh dấu vị trí bạn sẽ gửi</string>
+    <string name="cd_map_zoom_in">Phóng to</string>
+    <string name="cd_map_zoom_out">Thu nhỏ</string>
+    <string name="cd_map_recenter">Về vị trí đã ghim</string>
+    <string name="cd_copy_coordinates">Sao chép tọa độ</string>
+    <string name="viewer_coordinates_copied">Đã sao chép tọa độ</string>
     <string name="viewer_open_external">Mở ứng dụng bản đồ</string>
     <string name="viewer_live_active">Trực tiếp · còn %1$s</string>
     <string name="viewer_live_ended">Đã kết thúc chia sẻ vị trí trực tiếp</string>
