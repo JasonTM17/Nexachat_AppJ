@@ -405,6 +405,7 @@ DELETE	/api/v1/bots/me/{id}	AUTHENTICATED	authenticated_bots	rest-403
 PUT	/api/v1/bots/me/{id}/webhook	AUTHENTICATED	authenticated_bots	rest-404
 DELETE	/api/v1/bots/me/{id}/webhook	AUTHENTICATED	authenticated_bots	rest-405
 GET	/api/v1/bots/me/{id}/delivery	AUTHENTICATED	authenticated_bots	rest-406
+POST	/api/v1/bots/me/{id}/webhook/test	AUTHENTICATED	authenticated_bots	rest-487
 GET	/api/v1/conversations/{conversationId}/bots	AUTHENTICATED	authenticated_bots	rest-407
 PUT	/api/v1/conversations/{conversationId}/bots/{username}	AUTHENTICATED	authenticated_bots	rest-408
 DELETE	/api/v1/conversations/{conversationId}/bots/{username}	AUTHENTICATED	authenticated_bots	rest-409
