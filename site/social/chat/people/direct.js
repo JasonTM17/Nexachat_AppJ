@@ -95,6 +95,11 @@ export function createDirectPicker({
     newDmOpen = typeof forceOpen === 'boolean' ? forceOpen : !newDmOpen;
     syncNewDmChrome();
     if (newDmOpen) {
+      // The empty-state CTA can sit below the fold at 200% text on small phones.
+      // Returning to the top keeps the compact heading visible above the sticky header.
+      if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo(0, 0);
+      }
       if (els.newSearchInput) {
         els.newSearchInput.value = '';
         els.newSearchInput.focus?.();

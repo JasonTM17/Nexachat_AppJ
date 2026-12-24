@@ -444,3 +444,18 @@ test('new chat picker keeps search loading, empty and error states and opens the
   picker.translate();
   assert.equal(els.newBtn.textContent, 'Hủy');
 });
+
+test('opening New chat returns the page to the top so the heading clears the sticky header', () => {
+  const previousWindow = globalThis.window;
+  const scrolls = [];
+  globalThis.window = { scrollTo: (...args) => scrolls.push(args) };
+  try {
+    const { els } = makePicker();
+    els.inboxEmptyCta.click();
+    assert.equal(els.newPanel.hidden, false);
+    assert.deepEqual(scrolls, [[0, 0]]);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
