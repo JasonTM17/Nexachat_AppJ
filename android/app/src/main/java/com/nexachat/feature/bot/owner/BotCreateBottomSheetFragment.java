@@ -19,6 +19,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetBotCreateBinding;
 import com.nexachat.feature.bot.owner.MyBotsViewModel.Mutation;
+import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -74,7 +75,7 @@ public final class BotCreateBottomSheetFragment extends NexaBottomSheetFragment 
         };
         requireActivity().getOnBackPressedDispatcher()
                 .addCallback(getViewLifecycleOwner(), backCallback);
-        applySheetInsets(view);
+        ImeInsets.applySystemBarBottomPadding(view);
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::onStateChanged);
         onStateChanged(viewModel.getCurrentState());
     }

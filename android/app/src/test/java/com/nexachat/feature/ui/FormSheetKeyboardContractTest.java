@@ -70,7 +70,8 @@ public final class FormSheetKeyboardContractTest {
                 "com/nexachat/feature/safety/ReportSheetFragment.java",
                 "com/nexachat/feature/scheduled/ScheduleSendSheet.java",
                 "com/nexachat/feature/chat/SharedContentSheet.java",
-                "com/nexachat/feature/chat/map/LocationPickerDialog.java"
+                "com/nexachat/feature/chat/map/LocationPickerDialog.java",
+                "com/nexachat/feature/bot/owner/BotCreateBottomSheetFragment.java"
         };
         for (String relative : sheets) {
             String sheet = read(relative);
