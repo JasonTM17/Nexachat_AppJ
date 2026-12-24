@@ -6,6 +6,27 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.114] - 2026-12-24
+
+- **Android UI/UX & map polish**: refined map zoom controls, pan lock, viewer
+  header, and picker dropdown with corner tokens and bounded ripples; allowed
+  bot rows and token actions to wrap cleanly at large font sizes.
+- **Web Chat, My Bots & large-text accessibility**: added Web **My Bots** UI,
+  removed duplicate bots dialog markup and aligned the close control on the
+  header row, wrapped Account bot buttons, inbox shortcuts, and Shorts tabs at
+  200% text scale, revealed the New chat heading after opening from a scrolled
+  inbox, kept comment actions clear of the mobile dock on focus scroll, refined
+  call-ended cards and scrollbars, and kept mobile panels spacious and feed
+  actions readable.
+- **Admin Web & public site**: added rounded pill scrollbars in `admin-web`
+  (rebuilt `site/admin/`), stabilized mobile screenshot cards and large-text
+  controls on the landing site, and covered bots proxy rewrites in
+  `site/check.py` self-tests.
+- **Dependencies & CI reliability**: bumped `hono` to `4.13.28` in
+  `tools/firebase-rules`, routed owner bot proxy paths in the E2E harness, and
+  drained the group-call close `leave` request before reusing the mock server
+  in Android tests.
+
 ## [1.2.113] - 2026-12-24
 
 - **App-wide color vector contract fix (Android)**: kept `ic_logo_mark.xml`
