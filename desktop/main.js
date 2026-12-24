@@ -1,7 +1,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, screen, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, clipboard, ipcMain, nativeImage, nativeTheme, screen, shell, dialog } = require('electron');
 const {
   handleWillRedirect,
   isAppShellUrl,
@@ -19,6 +19,7 @@ const {
   MIN_HEIGHT,
   MIN_WIDTH,
   clampWindowStateToDisplays,
+  defaultWindowBounds,
   loadWindowState,
   sanitizeWindowBounds,
   saveWindowState,
@@ -69,6 +70,7 @@ function isOfflinePageUrl(candidate) {
 let unresponsivePromptOpen = false;
 let unresponsivePromptWindow = null;
 let retryingFromOffline = false;
+let retryAttempt = 0;
 let offlineLoadPending = false;
 
 function currentDisplays() {
@@ -185,6 +187,51 @@ function loadOfflinePage(query) {
   });
 }
 
+function retryMainWindow(win) {
+  if (!win || (typeof win.isDestroyed === 'function' && win.isDestroyed())) return false;
+  const attempt = ++retryAttempt;
+  retryingFromOffline = true;
+  let loading;
+  try {
+    loading = win.loadURL(resolveStartUrl(process.env, securityOptions()));
+  } catch (err) {
+    loading = Promise.reject(err);
+  }
+  void Promise.resolve(loading).catch(() => {
+    // A newer retry (or a replacement window) supersedes this attempt; only the
+    // latest attempt may report retryFailed or replace the current page.
+    if (attempt !== retryAttempt) return;
+    const hadRetry = retryingFromOffline;
+    retryingFromOffline = false;
+    if (isQuitting || mainWindow !== win || win.isDestroyed() || offlineLoadPending) return;
+    const stillOnOfflinePage = isOfflinePageUrl(win.webContents?.getURL?.());
+    // A failed retry that never committed leaves the offline page as the
+    // current URL; reload it with retryFailed even when hadRetry is true.
+    if (!hadRetry && stillOnOfflinePage) return;
+    loadOfflinePage({ reason: 'offline', ...(hadRetry ? { retryFailed: '1' } : {}) });
+  });
+  return true;
+}
+
+function reloadMainWindow(win, { ignoreCache = false } = {}) {
+  const target = win && !win.isDestroyed?.() ? win : mainWindow;
+  if (!target || target.isDestroyed?.()) return false;
+  // Reloading the offline/crash recovery page would only reload the error
+  // screen, so drive the same retry path as the page's Retry button instead.
+  if (isOfflinePageUrl(target.webContents?.getURL?.())) {
+    return retryMainWindow(target);
+  }
+  if (ignoreCache && typeof target.webContents?.reloadIgnoringCache === 'function') {
+    target.webContents.reloadIgnoringCache();
+    return true;
+  }
+  if (typeof target.webContents?.reload === 'function') {
+    target.webContents.reload();
+    return true;
+  }
+  return false;
+}
+
 let lastUnreadBadgeCount = null;
 let lastUnreadBadgeWindow = null;
 
@@ -226,34 +273,63 @@ function applyUnreadBadge(count) {
   }
 }
 
-function buildContextMenuTemplate(params, labels, webContents) {
-  const template = [];
+function buildContextMenuTemplate(params, labels, webContents, actions = {}) {
+  // Build each action group first so separators only sit between non-empty groups.
+  const groups = [];
+  const linkUrl = sanitizeExternalUrl(params?.linkURL);
+  if (linkUrl) {
+    groups.push([
+      {
+        label: labels.openLink,
+        click: () => {
+          if (typeof actions.openExternal === 'function') actions.openExternal(linkUrl);
+        },
+      },
+      {
+        label: labels.copyLink,
+        click: () => {
+          if (typeof actions.copyText === 'function') actions.copyText(linkUrl);
+        },
+      },
+    ]);
+  }
+
+  const spelling = [];
   const suggestions = Array.isArray(params?.dictionarySuggestions) ? params.dictionarySuggestions : [];
   if (params?.misspelledWord && suggestions.length > 0) {
     for (const suggestion of suggestions.slice(0, 5)) {
-      template.push({
+      spelling.push({
         label: suggestion,
         click: () => webContents?.replaceMisspelling?.(suggestion),
       });
     }
   }
   if (params?.misspelledWord && typeof webContents?.session?.addWordToSpellCheckerDictionary === 'function') {
-    template.push({
+    spelling.push({
       label: labels.addToDictionary,
       click: () => webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord),
     });
   }
-  if (template.length > 0) template.push({ type: 'separator' });
+  if (spelling.length > 0) groups.push(spelling);
+
   const flags = params?.editFlags || {};
+  const editing = [];
   if (params?.isEditable) {
-    template.push(
+    editing.push(
       { label: labels.cut, role: 'cut', enabled: flags.canCut !== false },
       { label: labels.copy, role: 'copy', enabled: flags.canCopy !== false },
       { label: labels.paste, role: 'paste', enabled: flags.canPaste !== false },
       { label: labels.selectAll, role: 'selectAll', enabled: flags.canSelectAll !== false },
     );
   } else if (params?.selectionText) {
-    template.push({ label: labels.copy, role: 'copy', enabled: flags.canCopy !== false });
+    editing.push({ label: labels.copy, role: 'copy', enabled: flags.canCopy !== false });
+  }
+  if (editing.length > 0) groups.push(editing);
+
+  const template = [];
+  for (const group of groups) {
+    if (template.length > 0) template.push({ type: 'separator' });
+    template.push(...group);
   }
   return template;
 }
@@ -266,47 +342,58 @@ function createApplicationMenu() {
       ? [{
           label: app.name,
           submenu: [
-            { role: 'about' },
+            { role: 'about', label: labels.about },
             { type: 'separator' },
-            { role: 'hide' },
-            { role: 'hideOthers' },
-            { role: 'unhide' },
+            { role: 'hide', label: labels.hide },
+            { role: 'hideOthers', label: labels.hideOthers },
+            { role: 'unhide', label: labels.unhide },
             { type: 'separator' },
-            { role: 'quit' },
+            { role: 'quit', label: labels.quit },
           ],
         }]
       : []),
     {
       label: labels.edit,
       submenu: [
-        { role: 'undo', ...(isMac ? {} : { label: labels.undo }) },
-        { role: 'redo', ...(isMac ? {} : { label: labels.redo }) },
+        { role: 'undo', label: labels.undo },
+        { role: 'redo', label: labels.redo },
         { type: 'separator' },
-        { role: 'cut', ...(isMac ? {} : { label: labels.cut }) },
-        { role: 'copy', ...(isMac ? {} : { label: labels.copy }) },
-        { role: 'paste', ...(isMac ? {} : { label: labels.paste }) },
-        { role: 'selectAll', ...(isMac ? {} : { label: labels.selectAll }) },
+        { role: 'cut', label: labels.cut },
+        { role: 'copy', label: labels.copy },
+        { role: 'paste', label: labels.paste },
+        { role: 'selectAll', label: labels.selectAll },
       ],
     },
     {
       label: labels.view,
       submenu: [
-        { role: 'reload', ...(isMac ? {} : { label: labels.reload }) },
-        { role: 'forceReload', ...(isMac ? {} : { label: labels.forceReload }) },
+        // Explicit click handlers instead of the reload roles so the offline
+        // and crash recovery pages retry the app rather than reloading the
+        // error screen.
+        {
+          label: labels.reload,
+          accelerator: 'CmdOrCtrl+R',
+          click: (_item, win) => reloadMainWindow(win),
+        },
+        {
+          label: labels.forceReload,
+          accelerator: 'CmdOrCtrl+Shift+R',
+          click: (_item, win) => reloadMainWindow(win, { ignoreCache: true }),
+        },
         { type: 'separator' },
-        { role: 'resetZoom', ...(isMac ? {} : { label: labels.resetZoom }) },
-        { role: 'zoomIn', ...(isMac ? {} : { label: labels.zoomIn }) },
-        { role: 'zoomOut', ...(isMac ? {} : { label: labels.zoomOut }) },
+        { role: 'resetZoom', label: labels.resetZoom },
+        { role: 'zoomIn', label: labels.zoomIn },
+        { role: 'zoomOut', label: labels.zoomOut },
         { type: 'separator' },
-        { role: 'togglefullscreen', ...(isMac ? {} : { label: labels.togglefullscreen }) },
+        { role: 'togglefullscreen', label: labels.togglefullscreen },
       ],
     },
     {
       label: labels.window,
       submenu: [
-        { role: 'minimize', ...(isMac ? {} : { label: labels.minimize }) },
+        { role: 'minimize', label: labels.minimize },
         ...(isMac
-          ? [{ role: 'zoom' }]
+          ? [{ role: 'zoom', label: labels.zoom }]
           : [{
               label: labels.zoom,
               click: (_item, win) => {
@@ -316,7 +403,7 @@ function createApplicationMenu() {
                 }
               },
             }]),
-        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [{ role: 'close', label: labels.close }]),
+        ...(isMac ? [{ type: 'separator' }, { role: 'front', label: labels.front }] : [{ role: 'close', label: labels.close }]),
       ],
     },
   ];
@@ -414,13 +501,20 @@ function attachNavigationGuards(contents) {
 
 function createMainWindow() {
   const startUrl = resolveStartUrl(process.env, securityOptions());
+  retryingFromOffline = false;
+  retryAttempt += 1;
+  const displays = currentDisplays();
+  const primaryDisplay = currentPrimaryDisplay();
   const restored = clampWindowStateToDisplays(
     loadWindowState({ app, fs }),
-    currentDisplays(),
-    currentPrimaryDisplay(),
+    displays,
+    primaryDisplay,
   );
+  // Default-size launches (first run or corrupt state) still have to fit small
+  // or heavily scaled displays, so center the default inside the work area.
+  const initialBounds = restored.bounds || defaultWindowBounds(displays, primaryDisplay);
   mainWindow = new BrowserWindow({
-    ...(restored.bounds || { width: 1220, height: 820 }),
+    ...initialBounds,
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
     title: 'NexaChat',
@@ -466,14 +560,16 @@ function createMainWindow() {
     // -3 is aborted navigation (normal redirect/cancel).
     if (!isMainFrame || errorCode === -3 || isQuitting) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
-      const query = retryingFromOffline
-        ? { reason: 'offline', retryFailed: '1' }
-        : { reason: 'offline' };
-      retryingFromOffline = false;
-      if (!offlineLoadPending) {
-        loadOfflinePage(query);
-      }
+    // A failure event without a URL used to leave a blank window; fall back to
+    // the committed URL and recover unless that page is already the offline one.
+    const failedUrl = validatedUrl || mainWindow.webContents.getURL() || '';
+    if (isOfflinePageUrl(failedUrl)) return;
+    const query = retryingFromOffline
+      ? { reason: 'offline', retryFailed: '1' }
+      : { reason: 'offline' };
+    retryingFromOffline = false;
+    if (!offlineLoadPending) {
+      loadOfflinePage(query);
     }
   });
 
@@ -484,11 +580,22 @@ function createMainWindow() {
     }
   });
 
-  // Electron has no default context menu; provide native cut/copy/paste and
-  // spellcheck suggestions for text fields, messages and selections.
+  // Electron has no default context menu; provide native cut/copy/paste, link
+  // actions and spellcheck suggestions for text fields, messages and selections.
   mainWindow.webContents.on('context-menu', (_event, params) => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
-    const template = buildContextMenuTemplate(params || {}, menuLabels(activeLocale()), mainWindow.webContents);
+    const template = buildContextMenuTemplate(params || {}, menuLabels(activeLocale()), mainWindow.webContents, {
+      openExternal: (url) => {
+        void shell.openExternal(url).catch(() => {});
+      },
+      copyText: (text) => {
+        try {
+          if (clipboard && typeof clipboard.writeText === 'function') clipboard.writeText(text);
+        } catch {
+          // Clipboard failures must not break the context menu.
+        }
+      },
+    });
     if (template.length === 0) return;
     Menu.buildFromTemplate(template).popup({ window: mainWindow });
   });
@@ -505,7 +612,7 @@ function createMainWindow() {
   });
 
   mainWindow.on('unresponsive', () => {
-    if (!mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
+    if (isQuitting || !mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
     const win = mainWindow;
     const labels = menuLabels(activeLocale());
     unresponsivePromptOpen = true;
@@ -531,8 +638,8 @@ function createMainWindow() {
       if (response === 1) {
         isQuitting = true;
         app.quit();
-      } else if (response === 0 && typeof win.webContents?.reload === 'function') {
-        win.webContents.reload();
+      } else if (response === 0) {
+        reloadMainWindow(win);
       }
     }).catch(() => {}).finally(() => {
       if (unresponsivePromptWindow === win) {
@@ -553,6 +660,8 @@ function createMainWindow() {
 
   mainWindow.on('closed', () => {
     cancelWindowStateSave();
+    retryingFromOffline = false;
+    retryAttempt += 1;
     if (unresponsivePromptWindow === mainWindow) {
       unresponsivePromptOpen = false;
       unresponsivePromptWindow = null;
@@ -669,19 +778,8 @@ if (!singleLock) {
       const senderUrl = String(event.senderFrame?.url || '');
       const fromOffline = isOfflinePageUrl(senderUrl);
       if (!fromOffline && !isAllowedOrigin(senderUrl, process.env, securityOptions())) return;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        retryingFromOffline = true;
-        void mainWindow.loadURL(resolveStartUrl(process.env, securityOptions())).catch(() => {
-          const hadRetry = retryingFromOffline;
-          retryingFromOffline = false;
-          if (!mainWindow || mainWindow.isDestroyed() || offlineLoadPending) return;
-          const stillOnOfflinePage = isOfflinePageUrl(mainWindow.webContents?.getURL?.());
-          // A failed retry that never committed leaves the offline page as the
-          // current URL; reload it with retryFailed even when hadRetry is true.
-          if (!hadRetry && stillOnOfflinePage) return;
-          loadOfflinePage({ reason: 'offline', ...(hadRetry ? { retryFailed: '1' } : {}) });
-        });
-      }
+      if (isQuitting) return;
+      retryMainWindow(mainWindow);
     });
 
     createMainWindow();

@@ -205,6 +205,46 @@ test('will-redirect blocks disallowed redirects on every frame and uses 4th arg 
   assert.match(MAIN_JS, /handleWillRedirect\(event,\s*targetUrl,\s*isInPlace,\s*isMainFrame/);
 });
 
+test('will-redirect applies the app-shell policy to main-frame redirects and only origin rules to subframes', () => {
+  const run = (targetUrl, isMainFrame) => {
+    let prevented = 0;
+    const opened = [];
+    handleWillRedirect(
+      { preventDefault: () => { prevented += 1; } },
+      targetUrl,
+      false,
+      isMainFrame,
+      { env: {}, options: {}, isOfflinePageUrl: () => false, openExternal: (u) => opened.push(u) },
+    );
+    return { prevented, opened };
+  };
+
+  // Auxiliary official pages reached by a main-frame redirect belong in the browser.
+  for (const url of [
+    'https://nexachat.io.vn/download.html',
+    'https://nexachat.io.vn/privacy.html',
+    'https://nexachat.io.vn/delete-account.html#lang-vi',
+    'https://www.nexachat.io.vn/',
+  ]) {
+    assert.deepEqual(run(url, true), { prevented: 1, opened: [url] }, url);
+  }
+
+  // App-shell redirects (including the www -> apex rewrite) stay in the app window.
+  for (const url of [
+    'https://nexachat.io.vn/social/',
+    'https://nexachat.io.vn/social',
+    'https://www.nexachat.io.vn/social/#chat',
+    'https://nexachat.io.vn/social/clip/abc',
+  ]) {
+    assert.deepEqual(run(url, true), { prevented: 0, opened: [] }, url);
+  }
+
+  // Same-origin subframe redirects outside /social/ stay in the frame and never pop a browser.
+  assert.deepEqual(run('https://nexachat.io.vn/embed/player', false), { prevented: 0, opened: [] });
+  // Foreign subframe redirects are still blocked without opening the browser.
+  assert.deepEqual(run('https://evil.example.com/phish', false), { prevented: 1, opened: [] });
+});
+
 test('BrowserWindow and preload enforce Electron security hardening flags and package includes offline assets', () => {
   assert.match(MAIN_JS, /contextIsolation:\s*true/);
   assert.match(MAIN_JS, /nodeIntegration:\s*false/);

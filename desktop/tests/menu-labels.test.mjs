@@ -20,6 +20,24 @@ test('Vietnamese locales receive Vietnamese menu labels', () => {
   }
 });
 
+test('English and Vietnamese label tables keep full key parity with non-empty copy', () => {
+  const en = menuLabels('en');
+  const vi = menuLabels('vi');
+  assert.deepEqual(Object.keys(vi).sort(), Object.keys(en).sort());
+  for (const key of Object.keys(en)) {
+    assert.equal(typeof en[key], 'string', `en.${key}`);
+    assert.ok(en[key].trim().length > 0, `en.${key} is empty`);
+    assert.equal(typeof vi[key], 'string', `vi.${key}`);
+    assert.ok(vi[key].trim().length > 0, `vi.${key} is empty`);
+  }
+  for (const key of ['openLink', 'copyLink', 'about', 'hide', 'hideOthers', 'unhide', 'front']) {
+    assert.ok(key in en, `missing en.${key}`);
+    assert.ok(key in vi, `missing vi.${key}`);
+  }
+  assert.equal(vi.openLink, 'Mở liên kết');
+  assert.equal(vi.copyLink, 'Sao chép địa chỉ liên kết');
+});
+
 test('other or missing locales fall back to English labels', () => {
   for (const locale of ['en-US', 'fr-FR', '', null, undefined]) {
     const labels = menuLabels(locale);

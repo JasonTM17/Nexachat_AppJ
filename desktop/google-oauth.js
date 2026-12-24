@@ -245,6 +245,9 @@ function createDesktopGoogleOAuthManager({
             const idToken = String(payload?.idToken || '').trim();
             const error = String(payload?.error || '').trim();
             const accepted = Boolean(idToken);
+            // Only access_denied means the user backed out at Google; provider
+            // or network errors are failures, not cancellations.
+            const cancelled = !accepted && error === 'access_denied';
             res.writeHead(200, {
               'Content-Type': 'application/json',
               'Cache-Control': 'no-store',
@@ -253,19 +256,22 @@ function createDesktopGoogleOAuthManager({
             res.end(JSON.stringify({
               ok: true,
               accepted,
-              error: accepted ? null : (error ? 'cancelled' : 'failed'),
-            }), () => {
-              try {
-                onFocusWindow();
-              } catch {
-                // Ignore focus errors cleanly.
-              }
-              if (idToken) {
-                finish(null, idToken);
-              } else {
-                finish(new Error(error ? 'GOOGLE_CANCELLED' : 'GOOGLE_FAILED'), null);
-              }
-            });
+              error: accepted ? null : (cancelled ? 'cancelled' : 'failed'),
+            }));
+            // Settle now that the validated result is written. Waiting for the
+            // response flush callback would drop a completed sign-in whenever
+            // the browser tab closes before reading the reply. server.close()
+            // stops new connections only; this socket still finishes flushing.
+            try {
+              onFocusWindow();
+            } catch {
+              // Ignore focus errors cleanly.
+            }
+            if (idToken) {
+              finish(null, idToken);
+            } else {
+              finish(new Error(cancelled ? 'GOOGLE_CANCELLED' : 'GOOGLE_FAILED'), null);
+            }
           });
           return;
         }
@@ -314,7 +320,15 @@ function createDesktopGoogleOAuthManager({
       });
 
       server.listen(0, '127.0.0.1', () => {
-        if (settled) return;
+        if (settled) {
+          // The flow was cancelled before the bind completed; release it.
+          try {
+            server.close();
+          } catch {
+            // Ignore server close errors cleanly.
+          }
+          return;
+        }
         const addr = server.address();
         const port = addr && typeof addr === 'object' ? addr.port : 0;
         if (!port || port < 1024 || port > 65535) {
@@ -352,9 +366,15 @@ function createDesktopGoogleOAuthManager({
           // Fall back to opening Google directly when the return URI cannot carry the marker.
         }
 
-        Promise.resolve(openExternal(launchUrl)).catch(() => {
+        try {
+          Promise.resolve(openExternal(launchUrl)).catch(() => {
+            finish(new Error('GOOGLE_UNAVAILABLE'), null);
+          });
+        } catch {
+          // A synchronous browser-launch failure must reject the flow instead
+          // of escaping the listen callback as an uncaught exception.
           finish(new Error('GOOGLE_UNAVAILABLE'), null);
-        });
+        }
       });
     });
   }

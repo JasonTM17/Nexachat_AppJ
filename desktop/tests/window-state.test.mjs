@@ -13,6 +13,7 @@ const {
   WINDOW_STATE_FILE,
   clampWindowBounds,
   clampWindowStateToDisplays,
+  defaultWindowBounds,
   loadWindowState,
   sanitizeWindowBounds,
   sanitizeWindowState,
@@ -134,4 +135,47 @@ test('restored bounds clamp onto the visible display and off-screen windows cent
   );
   assert.equal(clampWindowBounds({ x: 1 }, [primary], primary), null);
   assert.deepEqual(clampWindowStateToDisplays(null, [primary], primary), { bounds: null, maximized: false });
+});
+
+test('default window bounds fit inside small or scaled primary work areas and center otherwise', () => {
+  assert.deepEqual(defaultWindowBounds([], null), { ...DEFAULT_BOUNDS });
+  assert.deepEqual(defaultWindowBounds(null, null), { ...DEFAULT_BOUNDS });
+  assert.deepEqual(
+    defaultWindowBounds([{ workArea: { width: -1 } }], null),
+    { ...DEFAULT_BOUNDS },
+    'invalid display geometry falls back to the default size',
+  );
+
+  const primary = { workArea: { x: 0, y: 0, width: 1920, height: 1040 } };
+  assert.deepEqual(
+    defaultWindowBounds([primary], primary),
+    { x: 350, y: 110, width: 1220, height: 820 },
+    'default size is centered on a large primary display',
+  );
+
+  const scaled = { workArea: { x: 0, y: 0, width: 1093, height: 614 } };
+  assert.deepEqual(
+    defaultWindowBounds([scaled], scaled),
+    { x: 0, y: 0, width: 1093, height: 614 },
+    '1366x768 at 125% scaling fits the whole default window',
+  );
+
+  const shortDisplay = { workArea: { x: 0, y: 0, width: 1366, height: 728 } };
+  assert.deepEqual(
+    defaultWindowBounds([shortDisplay], shortDisplay),
+    { x: 73, y: 0, width: 1220, height: 728 },
+    'only the overflowing dimension shrinks',
+  );
+
+  const secondary = { workArea: { x: 1920, y: 0, width: 1920, height: 1040 } };
+  assert.deepEqual(
+    defaultWindowBounds([primary, secondary], secondary),
+    { x: 2270, y: 110, width: 1220, height: 820 },
+    'centers on the primary display even when another display is listed first',
+  );
+  assert.deepEqual(
+    defaultWindowBounds([primary], null),
+    { x: 350, y: 110, width: 1220, height: 820 },
+    'falls back to the first usable display when primary is unknown',
+  );
 });
