@@ -342,6 +342,7 @@
 
 .chat-people-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -356,7 +357,9 @@
 }
 
 .chat-people-actions .button {
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
   border: 0;
   border-radius: 999px;
   background: transparent;

@@ -750,7 +750,21 @@
 @media (max-width: 410px) {
   .shorts-swipe-hint:not([hidden]) { display: none; }
   .shorts-toolbar-actions { order: 2; margin-inline-start: auto; }
-  .shorts-feed-tabs { order: 3; flex: 1 0 100%; justify-content: center; }
+  .shorts-feed-tabs {
+    order: 3;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    justify-content: center;
+  }
+  /* Enlarged type can make both labels wider than the dialog; let the
+     pills drop onto their own rows instead of clipping past the right edge. */
+  .shorts-feed-tabs .shorts-feed-tab {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    text-align: center;
+  }
   .shorts-actions { grid-template-columns: minmax(0, 1fr); }
   .shorts-actions .shorts-navigation {
     grid-column: 1;
