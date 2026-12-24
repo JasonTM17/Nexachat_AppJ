@@ -6,6 +6,30 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.110] - 2026-12-24
+
+- **Contact aliases (Android and web chat)**: added a shared contact directory
+  and alias editor so private owner aliases stay synchronized across Inbox,
+  direct chat header, group senders, reply quotes, read receipts, typing
+  indicators, Active Now strip, Friends, and Author Profile sheets (with
+  dedicated unit and contract tests). Reuses the canonical
+  `updateChatContactAlias` client helper and syncs `site/check.py` with the
+  nested `/api/social/v1/chat/contacts/:path*` rewrite.
+- **Group calls and call cards**: the server now posts a
+  `CALL|COMPLETED|0|<user>[|VIDEO]` system message when the last live
+  participant leaves a group call; web chat adds call-back triggers, group-call
+  ended toasts, and post-call thread/inbox refresh with refined call-card
+  styles.
+- **Notifications and deep links**: social activity FCM pushes include
+  `actorId` so clients can match the target row even if the notification id is
+  unavailable or rotated, and Android dispatches pending social-activity launch
+  targets after leaving the splash screen.
+- **Landing page polish**: eliminated initial landing page font and header
+  layout shift across static public pages.
+- **Release automation**: configured the HMAC-SHA256 release webhook secrets on
+  GitHub Actions and production API so unified releases push live update
+  metadata immediately upon publication.
+
 ## [1.2.109] - 2026-12-24
 
 - **Bots and external bot platform**: built-in `helper_bot` / `dice_bot` slash
