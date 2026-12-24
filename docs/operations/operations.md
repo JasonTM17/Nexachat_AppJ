@@ -352,7 +352,7 @@ on the first send.
 #### Google service-account credentials
 
 Both FCM and the Firebase bridge read the key through
-[`GoogleServiceAccountCredentialsFactory`](../../server/src/main/java/com/nexachat/google/GoogleServiceAccountCredentialsFactory.java).
+[`GoogleServiceAccountCredentialsFactory`](../../server/src/main/java/com/nexachat/google/support/GoogleServiceAccountCredentialsFactory.java).
 `FCM_SERVICE_ACCOUNT_JSON` must be a service-account private-key JSON: either
 the JSON document itself or a readable path to it. The document must contain
 `"type": "service_account"`, `client_email`, `token_uri` and `private_key`;
@@ -363,7 +363,7 @@ Firebase bridge.
 
 The key must belong to the project in `FCM_PROJECT_ID`, the same project as
 `android/app/google-services.json`.
-[`FirebaseRealtimeConfiguration`](../../server/src/main/java/com/nexachat/firebase/config/FirebaseRealtimeConfiguration.java)
+[`FirebaseRealtimeConfiguration`](../../server/src/main/java/com/nexachat/firebase/config/config/FirebaseRealtimeConfiguration.java)
 requires `FCM_PROJECT_ID` when the bridge is enabled and rejects a key whose
 `project_id` differs; FCM sends would also fail against the wrong project.
 

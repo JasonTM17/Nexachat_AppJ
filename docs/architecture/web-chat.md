@@ -39,13 +39,13 @@ Với một thao tác mới trên tin nhắn, đưa quy tắc kiểm tra dữ li
 
 ## Thông báo trên Android
 
-[ActivityFragment](../../android/app/src/main/java/com/nexachat/feature/activity/ActivityFragment.java) sở hữu giao diện, hộp thoại và điều hướng. Quan sát trạng thái theo `viewLifecycleOwner` để một phản hồi đến muộn không cập nhật cây giao diện đã bị hủy.
+[ActivityFragment](../../android/app/src/main/java/com/nexachat/feature/activity/ui/ActivityFragment.java) sở hữu giao diện, hộp thoại và điều hướng. Quan sát trạng thái theo `viewLifecycleOwner` để một phản hồi đến muộn không cập nhật cây giao diện đã bị hủy.
 
-- [ActivityViewModel](../../android/app/src/main/java/com/nexachat/feature/activity/ActivityViewModel.java) giữ trạng thái qua các lần tạo lại giao diện, điều phối phân trang, đánh dấu đã đọc và phản hồi lời mời. Lần làm mới phải thay thế yêu cầu trang cũ để kết quả đến trễ không khôi phục lời mời đã xử lý.
-- [ActivityRepository](../../android/app/src/main/java/com/nexachat/feature/activity/ActivityRepository.java) là ranh giới giữa [DTO của Retrofit](../../android/app/src/main/java/com/nexachat/feature/activity/ActivityDto.java) và các dòng bất biến `ActivityRow`. Khi thêm trường hiển thị, cập nhật ánh xạ và kiểm tra lại phép so sánh của adapter. Đừng sửa tại chỗ một dòng đã gửi cho `ListAdapter` vì nó cần cả bản cũ và bản mới để nhận biết thay đổi.
+- [ActivityViewModel](../../android/app/src/main/java/com/nexachat/feature/activity/viewmodel/ActivityViewModel.java) giữ trạng thái qua các lần tạo lại giao diện, điều phối phân trang, đánh dấu đã đọc và phản hồi lời mời. Lần làm mới phải thay thế yêu cầu trang cũ để kết quả đến trễ không khôi phục lời mời đã xử lý.
+- [ActivityRepository](../../android/app/src/main/java/com/nexachat/feature/activity/repository/ActivityRepository.java) là ranh giới giữa [DTO của Retrofit](../../android/app/src/main/java/com/nexachat/feature/activity/dto/ActivityDto.java) và các dòng bất biến `ActivityRow`. Khi thêm trường hiển thị, cập nhật ánh xạ và kiểm tra lại phép so sánh của adapter. Đừng sửa tại chỗ một dòng đã gửi cho `ListAdapter` vì nó cần cả bản cũ và bản mới để nhận biết thay đổi.
 - Khi sửa cách tải dữ liệu hoặc phản hồi lời mời, bổ sung [kiểm thử Android](../../android/app/src/test/java/com/nexachat/feature/activity/). Giữ riêng kiểm thử đổi trạng thái và kiểm thử hợp đồng HTTP.
 
 ## Kết bạn và nhóm
 
-- Trên web, [friends.js](../../site/social/chat/people/friends.js) quản lý gợi ý và lời mời. [group.js](../../site/social/chat/people/group.js) quản lý chọn thành viên và gửi yêu cầu tạo nhóm. Android dùng [CreateGroupViewModel](../../android/app/src/main/java/com/nexachat/feature/group/CreateGroupViewModel.java) cho màn hình tạo nhóm.
+- Trên web, [friends.js](../../site/social/chat/people/friends.js) quản lý gợi ý và lời mời. [group.js](../../site/social/chat/people/group.js) quản lý chọn thành viên và gửi yêu cầu tạo nhóm. Android dùng [CreateGroupViewModel](../../android/app/src/main/java/com/nexachat/feature/group/viewmodel/CreateGroupViewModel.java) cho màn hình tạo nhóm.
 - Trên server, [gói friend](../../server/src/main/java/com/nexachat/friend/) tách Controller, Service, Repository và DTO. Quyền phản hồi, giới hạn gửi và tác động đến danh bạ thuộc về máy chủ. Hai người có thể thấy số điện thoại của nhau sau khi đồng ý, nên cần giữ thông báo về quyền riêng tư ở bước xác nhận. Xem [hợp đồng kết bạn](api-contract.md#friends).

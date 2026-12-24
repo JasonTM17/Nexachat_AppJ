@@ -10,7 +10,7 @@ lossy WebP at --quality. `cover.webp` is copied from the pack's `hi` sticker
 (or the first sticker found when `hi` is absent).
 
 The pack and sticker id lists mirror StickerCatalog.java
-(android/app/src/main/java/com/nexachat/feature/chat/sticker/StickerCatalog.java).
+(android/app/src/main/java/com/nexachat/feature/chat/sticker/model/StickerCatalog.java).
 Keep both in sync when the catalog changes.
 
 Usage:

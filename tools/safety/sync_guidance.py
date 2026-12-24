@@ -23,7 +23,7 @@ def outputs():
         rules.append('        new Guide(' + ', '.join([quote(entry['id']), quote(entry['category']),
             phrases('topic'), phrases('evidence'), quote(entry['examples']), quote(entry['vi']), quote(entry['en'])]) + ')')
     java = (BASE / 'SafetyGuidance.java.in').read_text(encoding='utf8').replace('/* GUIDES */', ',\n'.join(rules))
-    for prefix, package in [('server', 'rag.safety'), ('android/app', 'feature.safety')]:
+    for prefix, package in [('server', 'rag.safety.support'), ('android/app', 'feature.safety.model')]:
         path = prefix + '/src/main/java/com/nexachat/' + package.replace('.', '/') + '/SafetyGuidance.java'
         yield path, banner + java.replace('PACKAGE', package)
 
