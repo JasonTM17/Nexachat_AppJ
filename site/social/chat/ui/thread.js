@@ -5,7 +5,7 @@ import { isEncryptedConversation, isEncryptedMessage, normalizeReactions } from 
 import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
 import { buildReceiptDescriptor } from '../domain/receipts.js';
 import { bindReactionTray, dismissReactions } from '../../reaction-tray.js';
-import { symbol } from '../people/group-info-copy.js';
+import { symbol, svgNamespace } from '../people/group-info-copy.js';
 
 export function createThreadView({
   pins, starMessage, avatarNodeFor, onCallBack,
@@ -124,6 +124,35 @@ export function createThreadView({
     return symbol(doc, isVideo ? 'video' : 'audio');
   }
 
+  function buildCallStatusGlyph(outcome, direction) {
+    if (typeof doc?.createElementNS !== 'function') return null;
+    const ns = svgNamespace();
+    const svg = doc.createElementNS(ns, 'svg');
+    for (const [k, v] of Object.entries({
+      viewBox: '0 0 16 16', 'aria-hidden': 'true', fill: 'none', stroke: 'currentColor',
+      'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+      class: 'chat-call-card-status-svg',
+    })) svg.setAttribute(k, v);
+    const p = doc.createElementNS(ns, 'path');
+    if (outcome === 'missed') {
+      p.setAttribute('d', 'M3 4l5 5 5-5M13 9V4H8');
+    } else if (outcome === 'declined' || outcome === 'busy') {
+      p.setAttribute('d', 'M4 4l8 8M12 4l-8 8');
+    } else if (outcome === 'cancelled') {
+      p.setAttribute('d', 'M4 8h8');
+    } else if (outcome === 'failed') {
+      p.setAttribute('d', 'M8 3.5v5.5M8 12v.5');
+    } else if (direction === 'outgoing') {
+      p.setAttribute('d', 'M4 12L12 4M7 4h5v5');
+    } else if (direction === 'incoming') {
+      p.setAttribute('d', 'M12 4L4 12M4 7v5h5');
+    } else {
+      p.setAttribute('d', 'M3.5 8.5l3 3 6-6');
+    }
+    svg.append(p);
+    return svg;
+  }
+
   function buildCallSystemRow(msg, conv, account) {
     const isGroup = String(conv?.type || '').toUpperCase() === 'GROUP';
     const isOwn = Boolean(account && msg.senderId === account.id);
@@ -135,27 +164,51 @@ export function createThreadView({
       sysRow.dataset.messageId = msg.id;
       return sysRow;
     }
-    const card = el('div', `chat-msg-system chat-msg-call is-${info.outcome} is-${info.media}`);
+    const card = el('div', `chat-msg-system chat-msg-call is-${info.outcome} is-${info.media} is-${info.direction}`);
     card.dataset.messageId = msg.id;
     card.dataset.callOutcome = info.outcome;
     card.dataset.callMedia = info.media;
+    card.dataset.callDirection = info.direction;
+    card.setAttribute('role', 'group');
+    const summaryText = info.statusLabel
+      ? `${info.label} · ${info.statusLabel}`
+      : (info.durationLabel ? `${info.label} · ${tr('callDurationMeta', { duration: info.durationLabel })}` : info.label);
+    card.setAttribute('aria-label', summaryText);
 
     const badge = el('span', 'chat-call-card-icon');
     badge.setAttribute('aria-hidden', 'true');
     badge.append(buildCallIcon(info.isVideo));
+    const statusGlyph = buildCallStatusGlyph(info.outcome, info.direction);
+    if (statusGlyph) {
+      const pip = el('span', 'chat-call-card-pip');
+      pip.append(statusGlyph);
+      badge.append(pip);
+    }
 
     const body = el('div', 'chat-call-card-body');
     body.append(el('span', 'chat-call-card-title', info.label));
-    if (info.durationLabel) {
-      body.append(el('span', 'chat-call-card-meta', tr('callDurationMeta', { duration: info.durationLabel })));
+    const metaText = info.statusLabel
+      || (info.durationLabel ? tr('callDurationMeta', { duration: info.durationLabel }) : '');
+    if (metaText) {
+      const meta = el('span', 'chat-call-card-meta');
+      const dot = el('span', 'chat-call-card-dot');
+      dot.setAttribute('aria-hidden', 'true');
+      meta.append(dot, el('span', 'chat-call-card-meta-text', metaText));
+      body.append(meta);
     }
     card.append(badge, body);
 
     if (typeof onCallBack === 'function' && conv && (isGroup || !isEncryptedConversation(conv))) {
-      const btn = el('button', 'chat-call-card-action', tr('callBack'));
+      const btn = el('button', 'chat-call-card-action');
       btn.type = 'button';
       btn.dataset.chatAction = 'call-back';
-      btn.setAttribute('aria-label', `${tr('callBack')} · ${info.label}`);
+      btn.setAttribute('aria-label', `${tr('callBack')} · ${summaryText}`);
+      if (typeof doc?.createElementNS === 'function') {
+        const actionIcon = buildCallIcon(info.isVideo);
+        actionIcon.classList?.add?.('chat-call-card-action-icon');
+        btn.append(actionIcon);
+      }
+      btn.append(el('span', '', tr('callBack')));
       btn.addEventListener('click', () => {
         onCallBack(conv, info.isVideo);
       });

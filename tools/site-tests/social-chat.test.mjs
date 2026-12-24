@@ -2547,8 +2547,8 @@ test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRea
     ['Missed video call', 'Outgoing voice call'],
   );
   assert.equal(callRows[0].classList.contains('is-missed'), true);
-  assert.equal(callRows[0].querySelector('.chat-call-card-meta'), null);
-  assert.equal(callRows[1].querySelector('.chat-call-card-meta')?.textContent, 'Duration 2:05');
+  assert.equal(callRows[0].querySelector('.chat-call-card-meta')?.textContent, 'No answer');
+  assert.equal(callRows[1].querySelector('.chat-call-card-meta')?.textContent, 'Ended · 2:05');
   assert.deepEqual(
     callRows.map((n) => n.querySelector('[data-chat-action="call-back"]')?.textContent),
     ['Call back', 'Call back'],

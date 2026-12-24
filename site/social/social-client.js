@@ -864,6 +864,101 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/calls/${safeSegment(callId, 'callId')}/offer`, { method: 'GET' });
   }
 
+  function idempotencyHeaders(idempotencyKey) {
+    const key = typeof idempotencyKey === 'string' && idempotencyKey.trim()
+      ? idempotencyKey.trim()
+      : randomIdempotencyKey();
+    return { 'Idempotency-Key': key };
+  }
+
+  async function listMyBots({ limit = 20, cursor = null, signal } = {}) {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (cursor) params.set('cursor', String(cursor));
+    return request(`/bots/me?${params.toString()}`, { method: 'GET', signal });
+  }
+
+  async function getMyBot(botId, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}`, { method: 'GET', signal });
+  }
+
+  async function createMyBot({ username, displayName, description, idempotencyKey } = {}, { signal } = {}) {
+    const body = { username, displayName };
+    if (description !== undefined && description !== null && description !== '') {
+      body.description = description;
+    }
+    return request('/bots/me', {
+      method: 'POST',
+      headers: idempotencyHeaders(idempotencyKey),
+      body,
+      signal,
+    });
+  }
+
+  async function updateMyBot(botId, patch = {}, { signal } = {}) {
+    const body = {};
+    if (patch.displayName !== undefined) body.displayName = patch.displayName;
+    if (patch.description !== undefined) body.description = patch.description;
+    if (patch.enabled !== undefined) body.enabled = Boolean(patch.enabled);
+    return request(`/bots/me/${safeSegment(botId, 'botId')}`, {
+      method: 'PATCH',
+      body,
+      signal,
+    });
+  }
+
+  async function replaceMyBotCommands(botId, commands = [], { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/commands`, {
+      method: 'PUT',
+      body: { commands },
+      signal,
+    });
+  }
+
+  async function rotateMyBotToken(botId, idempotencyKey, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/token/rotate`, {
+      method: 'POST',
+      headers: idempotencyHeaders(idempotencyKey),
+      signal,
+    });
+  }
+
+  async function revokeMyBotToken(botId, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/token`, {
+      method: 'DELETE',
+      signal,
+    });
+  }
+
+  async function deleteMyBot(botId, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}`, {
+      method: 'DELETE',
+      signal,
+    });
+  }
+
+  async function getMyBotDelivery(botId, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/delivery`, {
+      method: 'GET',
+      signal,
+    });
+  }
+
+  async function putMyBotWebhook(botId, body = {}, { signal } = {}) {
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/webhook`, {
+      method: 'PUT',
+      body,
+      signal,
+    });
+  }
+
+  async function deleteMyBotWebhook(botId, dropPendingUpdates = false, { signal } = {}) {
+    const qs = dropPendingUpdates ? '?dropPendingUpdates=true' : '?dropPendingUpdates=false';
+    return request(`/bots/me/${safeSegment(botId, 'botId')}/webhook${qs}`, {
+      method: 'DELETE',
+      signal,
+    });
+  }
+
   async function refreshAccess(capturedAccessToken, activeGeneration) {
     assertFresh(activeGeneration);
     if (session.accessToken !== capturedAccessToken) {
@@ -937,7 +1032,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return refreshInFlight;
   }
 
-  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false, withStatus = false, keepalive = false } = {}) {
+  async function authorizedRequest(fullUrl, { method = 'GET', body, headers: extraHeaders, signal, asBlob = false, withStatus = false, keepalive = false } = {}) {
     const activeGeneration = generation;
     assertFresh(activeGeneration);
 
@@ -947,7 +1042,15 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
 
     const send = (token) => {
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = {};
+      if (extraHeaders && typeof extraHeaders === 'object') {
+        for (const [key, value] of Object.entries(extraHeaders)) {
+          if (value !== undefined && value !== null && key.toLowerCase() !== 'authorization') {
+            headers[key] = String(value);
+          }
+        }
+      }
+      headers.Authorization = `Bearer ${token}`;
       const init = {
         method,
         headers,
@@ -1117,6 +1220,17 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     updateChatContactAlias,
     getCallIceConfig,
     getCallOffer,
+    listMyBots,
+    getMyBot,
+    createMyBot,
+    updateMyBot,
+    replaceMyBotCommands,
+    rotateMyBotToken,
+    revokeMyBotToken,
+    deleteMyBot,
+    getMyBotDelivery,
+    putMyBotWebhook,
+    deleteMyBotWebhook,
     setActiveConversationPresence,
     clearActiveConversationPresence,
   };

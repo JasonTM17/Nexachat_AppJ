@@ -23,8 +23,9 @@
   --focus-ring: #592850;
   --radius: 12px;
   --control-radius: 8px;
-  --scrollbar-thumb: rgb(115 63 104 / 0.24);
-  --scrollbar-thumb-hover: rgb(115 63 104 / 0.44);
+  --scrollbar-thumb: rgb(115 63 104 / 0.22);
+  --scrollbar-thumb-hover: rgb(115 63 104 / 0.42);
+  --scrollbar-thumb-active: rgb(115 63 104 / 0.6);
 }
 
 :root[data-theme="dark"] {
@@ -45,29 +46,40 @@
   --input-border: #9b8d95;
   --error: #ffb4ab;
   --focus-ring: #f4b2e2;
-  --scrollbar-thumb: rgb(244 178 226 / 0.22);
-  --scrollbar-thumb-hover: rgb(244 178 226 / 0.42);
+  --scrollbar-thumb: rgb(244 178 226 / 0.2);
+  --scrollbar-thumb-hover: rgb(244 178 226 / 0.38);
+  --scrollbar-thumb-active: rgb(244 178 226 / 0.56);
 }
 
 @supports selector(::-webkit-scrollbar) {
   *::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
+    width: 10px;
+    height: 10px;
   }
 
   *::-webkit-scrollbar-track {
     background: transparent;
+    margin-block: 4px;
+    margin-inline: 4px;
   }
 
   *::-webkit-scrollbar-thumb {
     background-color: var(--scrollbar-thumb);
     border-radius: 999px;
-    border: 2px solid transparent;
+    border: 3px solid transparent;
     background-clip: content-box;
+    min-height: 36px;
+    min-width: 36px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
     background-color: var(--scrollbar-thumb-hover);
+    border-width: 2px;
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: var(--scrollbar-thumb-active, var(--scrollbar-thumb-hover));
+    border-width: 2px;
   }
 
   *::-webkit-scrollbar-corner {
@@ -1278,8 +1290,6 @@ html[data-lang='en'] #lang-vi {
     padding: 0 1.5rem 1rem;
     overflow-x: auto;
     scroll-snap-type: x mandatory;
-    scrollbar-width: thin;
-    scrollbar-color: var(--secondary-hover) transparent;
   }
 
   .shots > li {

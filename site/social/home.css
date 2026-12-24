@@ -423,7 +423,9 @@ html[data-signed-in-hint] .social-layout {
     align-self: start;
     max-height: calc(100dvh - var(--header-clearance) - 16px);
     overflow-y: auto;
-    scrollbar-width: thin;
+    overscroll-behavior-y: contain;
+    padding-inline-end: 4px;
+    scrollbar-gutter: stable;
   }
   .context-panel .notes-list {
     grid-auto-flow: column;
@@ -469,7 +471,6 @@ html[data-signed-in-hint] .social-layout {
     min-width: 0;
     overflow-x: auto;
     gap: 4px;
-    scrollbar-width: thin;
     scroll-snap-type: x proximity;
     padding: 3px;
   }
