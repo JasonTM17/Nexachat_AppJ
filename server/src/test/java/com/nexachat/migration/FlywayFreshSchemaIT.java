@@ -33,6 +33,19 @@ class FlywayFreshSchemaIT {
                     """,
                     Integer.class);
             assertThat(tableCount).isGreaterThan(10);
+
+            // V102 ships the full E2EE runtime policy enabled by default:
+            // activation forced ON, signed v2 required, Android settings UI
+            // visible, and the maximum 20 active devices per user.
+            var policy = jdbc.queryForMap("""
+                    SELECT activation_enabled, require_v2, settings_ui_enabled, max_active_devices, revision
+                    FROM e2ee_settings WHERE id = 1
+                    """);
+            assertThat(policy.get("activation_enabled")).isEqualTo(true);
+            assertThat(policy.get("require_v2")).isEqualTo(true);
+            assertThat(policy.get("settings_ui_enabled")).isEqualTo(true);
+            assertThat(((Number) policy.get("max_active_devices")).intValue()).isEqualTo(20);
+            assertThat(((Number) policy.get("revision")).longValue()).isEqualTo(2L);
         }
     }
 }

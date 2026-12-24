@@ -75,7 +75,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_GOOGLE_SIGNIN_ISSUER` | No (comma-separated exact ID-token `iss` allow-list; blank or empty fails startup) | `accounts.google.com,https://accounts.google.com` | `accounts.google.com,https://accounts.google.com` |
 | `NEXACHAT_GOOGLE_JWKS_URI` | No (Google's rotating public keys; override only for tests) | `https://www.googleapis.com/oauth2/v3/certs` | `https://www.googleapis.com/oauth2/v3/certs` |
 | `NEXACHAT_GOOGLE_NONCE_TTL_SECONDS` | No (single-use sign-in nonce lifetime) | `300` | `300` |
-| `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED` | No (experimental gate for newly enabling E2EE in a direct chat; not a kill switch — see [docs/architecture/e2ee.md](../architecture/e2ee.md)) | `false` | `false` |
+| `NEXACHAT_E2EE_V1_ACTIVATION_ENABLED` | No (fallback gate for newly enabling E2EE in a direct chat when no explicit runtime policy override exists; V102 sets `activation_enabled=true` in `e2ee_settings` by default; not a kill switch - see [docs/architecture/e2ee.md](../architecture/e2ee.md)) | `false` | `false` |
 | `FCM_ENABLED` | No (optional push notifications) | `false` | `false` (set `true` only with valid credentials) |
 | `FCM_PROJECT_ID` | Yes when `FCM_ENABLED=true` or the Firebase bridge is enabled | Empty | `your-firebase-project-id` |
 | `FCM_SERVICE_ACCOUNT_JSON` | Yes when `FCM_ENABLED=true` or the Firebase bridge is enabled | Empty | Inline service-account JSON or a path to the key file |
@@ -1722,7 +1722,8 @@ use a V75-compatible image and fix forward. Keep the old upload writers offline.
 Set HARDEN_P2_QUOTA_STORE_MODE=enforce. Retention review uses NEXACHAT_RETENTION_ENABLED
 and NEXACHAT_RETENTION_DRY_RUN both true, with the ATTACHMENTS, PUBLIC_FEED and
 PRESIGNED_UPLOADS job switches enabled. Check dry-run metrics before considering
-any separate deletion decision. Keep E2EE v2 gated until device verification.
+any separate deletion decision. E2EE v2 signing is required by the V102 default
+runtime policy; keep the device-verification UX under review.
 
 The direct API rejects declared crawler products listed in denied-agent-products.txt.
 The parity test compares the list with site/robots.txt. Headless QA browsers remain

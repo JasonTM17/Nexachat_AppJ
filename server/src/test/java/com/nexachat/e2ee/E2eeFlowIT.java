@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -111,6 +112,20 @@ class E2eeFlowIT {
         bobDevice = UUID.randomUUID();
         putDevice(alice, aliceDevice, publicKey(1)).andExpect(status().isOk());
         putDevice(bob, bobDevice, publicKey(2)).andExpect(status().isOk());
+    }
+
+    @BeforeEach
+    void resetE2eePolicy() {
+        // V102 ships the full all-on policy for deployments; this suite pins the
+        // legacy v1-compatible policy baseline (env activation allowed, no v2
+        // requirement, 10-device cap) so each contract branch stays explicit.
+        jdbcTemplate.update("""
+                UPDATE e2ee_settings SET revision = 1,
+                    activation_enabled = NULL, require_v2 = false,
+                    settings_ui_enabled = NULL, max_active_devices = 10,
+                    updated_by = NULL, updated_at = now(), updated_reason = NULL
+                WHERE id = 1
+                """);
     }
 
     private static String publicKey(int seed) {

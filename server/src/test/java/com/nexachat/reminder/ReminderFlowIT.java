@@ -106,6 +106,14 @@ class ReminderFlowIT {
                 "DELETE FROM conversation_reminders WHERE created_by IN"
                         + " (SELECT id FROM users WHERE phone LIKE ?)",
                 PHONE_PREFIX + "%");
+        // Exercise the legacy v1 activation path independent of V102's full policy.
+        jdbcTemplate.update("""
+                UPDATE e2ee_settings SET revision = 1,
+                    activation_enabled = NULL, require_v2 = false,
+                    settings_ui_enabled = NULL, max_active_devices = 10,
+                    updated_by = NULL, updated_at = now(), updated_reason = NULL
+                WHERE id = 1
+                """);
     }
 
     // ------------------------------------------------------------------ CRUD

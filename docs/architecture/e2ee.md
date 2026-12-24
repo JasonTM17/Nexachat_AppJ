@@ -105,19 +105,31 @@ is still 41,000 characters: for the worst-case 10,000-character plaintext,
 
 ## Server surface
 
-Experimental status: v1 is a rollout-gated preview, not a certified feature.
+Experimental status: v1 is a DIRECT-only rollout-gated preview, not a certified feature.
 `nexachat.e2ee.v1-activation-enabled`
-(`NEXACHAT_E2EE_V1_ACTIVATION_ENABLED`, default `false`) controls whether a
-conversation may newly turn encryption on. The gate is deliberately narrow:
-it rejects only false→true transitions with `E2EE_V1_ACTIVATION_DISABLED`
-before any readiness check or write. Already enabled conversations can
-still send and read encrypted messages subject to the device and keyset
-checks. Users can turn encryption off, and existing ciphertext remains
-encrypted. Device registration stays available. On Android, the compiled
-`BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` must also be true: it compiles
-`false` in every variant by default, with an explicit opt-in for
-`debug`/`localSmoke` via `-Pe2eeV1ActivationEnabled=true`, and stays
-`false` in release even when the property is passed.
+(`NEXACHAT_E2EE_V1_ACTIVATION_ENABLED`, default `false`) is the fallback gate
+used when no explicit runtime policy override exists. The gate is deliberately
+narrow: it rejects only false→true transitions with
+`E2EE_V1_ACTIVATION_DISABLED` before any readiness check or write. Already
+enabled conversations can still send and read encrypted messages subject to
+the device and keyset checks. Users can turn encryption off, and existing
+ciphertext remains encrypted. Device registration stays available.
+
+The shipped runtime policy (Flyway `V102__e2ee_full_policy_defaults.sql`) turns
+the complete admin control plane ON by default: new activations are forced ON
+(`activation_enabled=true`), new activations require signed E2EE v2
+(`require_v2=true`), the Android encryption settings UI is shown
+(`settings_ui_enabled=true`), and the per-user active device limit is the
+maximum of 20. That explicit DB override is authoritative and is honored by
+clients through `GET /api/v1/e2ee/policy` and
+`GET /api/v1/conversations/{id}/e2ee` — including release Android builds whose
+compiled `BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` and
+`BuildConfig.E2EE_SETTINGS_UI_ENABLED` remain `false` as defense-in-depth
+fallbacks (`-Pe2eeV1ActivationEnabled=true` still only opts `debug`/`localSmoke`
+in when the server policy is absent). The compiled project property defaults to
+`false` in every variant, with release always staying `false` even when the
+property is passed. Admins can still change or emergency-disable policy through
+the audited endpoints below.
 
 ### Runtime admin control plane (zero backdoor)
 
@@ -179,7 +191,10 @@ paginated).
   `BuildConfig.E2EE_SETTINGS_UI_ENABLED` stay `false` in release builds
   (preserving `EncryptionReleasePolicyTest`). Compatible apps read
   `GET /api/v1/e2ee/policy` and honor explicit server-managed activation
-  overrides (`serverManagedActivation=true`) and UI visibility flags.
+  overrides (`serverManagedActivation=true`) and UI visibility flags. Because
+  V102 sets `activation_enabled=true` and `settings_ui_enabled=true` in the
+  runtime policy, release builds get the full E2EE settings UI and activation
+  capability by default without weakening the compiled release guards.
 
 - `PUT /api/v1/e2ee/devices/{deviceId}` — idempotent registration of a
   base64url 32-byte public key and optional `signingPublicKey` (base64url

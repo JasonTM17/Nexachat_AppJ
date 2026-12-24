@@ -7,6 +7,7 @@ import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.RegisterRequest;
 import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,6 +79,19 @@ class E2eeActivationPolicyIT {
     @BeforeAll
     void cleanFixtures() {
         ItPhoneRanges.clean(jdbcTemplate, E2eeActivationPolicyIT.class);
+    }
+
+    @BeforeEach
+    void pinGateOffPolicy() {
+        // V102 enables the full runtime policy by default; this suite verifies
+        // the env-driven gate-off branch, so restore the V84 policy baseline.
+        jdbcTemplate.update("""
+                UPDATE e2ee_settings SET revision = 1,
+                    activation_enabled = NULL, require_v2 = false,
+                    settings_ui_enabled = NULL, max_active_devices = 10,
+                    updated_by = NULL, updated_at = now(), updated_reason = NULL
+                WHERE id = 1
+                """);
     }
 
     private TestUser registerUser(String displayName) {

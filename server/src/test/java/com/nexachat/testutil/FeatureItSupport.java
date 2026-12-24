@@ -119,6 +119,17 @@ public abstract class FeatureItSupport {
                                         published_at = NULL
                                     WHERE id = 1
                                     """);
+                            // V102 enables the full E2EE runtime policy for real
+                            // deployments; these suites exercise the legacy policy
+                            // shapes explicitly (v1 activation, 10-device cap), so
+                            // restore the V84 baseline before every test.
+                            statement.execute("""
+                                    UPDATE e2ee_settings SET revision = 1,
+                                        activation_enabled = NULL, require_v2 = false,
+                                        settings_ui_enabled = NULL, max_active_devices = 10,
+                                        updated_by = NULL, updated_at = now(), updated_reason = NULL
+                                    WHERE id = 1
+                                    """);
                         } finally {
                             statement.execute("SET lock_timeout = 0");
                         }
