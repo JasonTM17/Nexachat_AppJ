@@ -1076,6 +1076,7 @@ public final class BotManageFragment extends Fragment {
     @Nullable private OwnerBotDtos.WebhookTestResultDto webhookTestResult;
     @Nullable private MyBotsRepository.Failure webhookTestError;
     @Nullable private String webhookTestBotId;
+    @Nullable private Long webhookTestGeneration;
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater,
                                                  @Nullable ViewGroup container,
@@ -1416,6 +1417,7 @@ public final class BotManageFragment extends Fragment {
             webhookTestResult = null;
             webhookTestError = null;
             webhookTestBotId = null;
+            webhookTestGeneration = null;
         }
     }
 
@@ -1424,31 +1426,60 @@ public final class BotManageFragment extends Fragment {
         MyBotsViewModel.State state = viewModel.getCurrentState();
         OwnerBotDto confirmed = state == null ? null : state.getConfirmed();
         if (confirmed == null || confirmed.isAdminDisabled()) return;
+        DeliveryDto delivery = confirmed.getDelivery();
+        if (delivery == null
+                || !MyBotsViewModel.MODE_WEBHOOK.equals(delivery.getMode())
+                || !delivery.isSecretConfigured()) {
+            return;
+        }
         cancelWebhookTest(true);
         webhookTesting = true;
-        webhookTestBotId = confirmed.getId();
+        final String targetBotId = confirmed.getId();
+        final Long targetGeneration = delivery.getGeneration();
+        webhookTestBotId = targetBotId;
+        webhookTestGeneration = targetGeneration;
         if (root != null) renderDelivery(state);
         webhookTestHandle = viewModel.testWebhook(
                 new MyBotsRepository.Callback<OwnerBotDtos.WebhookTestResultDto>() {
                     @Override public void onSuccess(
                             @NonNull OwnerBotDtos.WebhookTestResultDto value) {
-                        if (!isAdded() || root == null) return;
+                        if (!isAdded() || root == null || viewModel == null) return;
+                        if (!isCurrentWebhookTest(targetBotId, targetGeneration)) return;
                         webhookTestHandle = null;
                         webhookTesting = false;
                         webhookTestResult = value;
                         webhookTestError = null;
-                        if (viewModel != null) renderDelivery(viewModel.getCurrentState());
+                        renderDelivery(viewModel.getCurrentState());
                     }
 
                     @Override public void onFailure(@NonNull MyBotsRepository.Failure failure) {
-                        if (!isAdded() || root == null) return;
+                        if (!isAdded() || root == null || viewModel == null) return;
+                        if (!isCurrentWebhookTest(targetBotId, targetGeneration)) return;
                         webhookTestHandle = null;
                         webhookTesting = false;
                         webhookTestResult = null;
                         webhookTestError = failure;
-                        if (viewModel != null) renderDelivery(viewModel.getCurrentState());
+                        renderDelivery(viewModel.getCurrentState());
                     }
                 });
+    }
+
+    private boolean isCurrentWebhookTest(@Nullable String targetBotId,
+                                         @Nullable Long targetGeneration) {
+        if (viewModel == null || !Objects.equals(webhookTestBotId, targetBotId)
+                || !Objects.equals(webhookTestGeneration, targetGeneration)) {
+            return false;
+        }
+        MyBotsViewModel.State current = viewModel.getCurrentState();
+        OwnerBotDto bot = current == null ? null : current.getConfirmed();
+        if (bot == null || bot.isAdminDisabled() || !Objects.equals(bot.getId(), targetBotId)) {
+            return false;
+        }
+        DeliveryDto delivery = bot.getDelivery();
+        return delivery != null
+                && MyBotsViewModel.MODE_WEBHOOK.equals(delivery.getMode())
+                && delivery.isSecretConfigured()
+                && Objects.equals(delivery.getGeneration(), targetGeneration);
     }
 
     private void onSaveClicked() {
@@ -1803,9 +1834,14 @@ public final class BotManageFragment extends Fragment {
                         : R.string.bot_delivery_secret_not_configured);
         boolean confirmedWebhook = delivery != null
                 && MyBotsViewModel.MODE_WEBHOOK.equals(delivery.getMode());
+        Long confirmedGeneration = delivery == null ? null : delivery.getGeneration();
         root.findViewById(R.id.botDeliveryPausedWarning).setVisibility(
                 confirmedWebhook && !configured ? View.VISIBLE : View.GONE);
-        if (webhookTestBotId != null && !webhookTestBotId.equals(confirmed.getId())) {
+        if ((webhookTestBotId != null && !webhookTestBotId.equals(confirmed.getId()))
+                || (webhookTestGeneration != null
+                        && !Objects.equals(webhookTestGeneration, confirmedGeneration))
+                || (webhookTestBotId != null && (!confirmedWebhook || !configured
+                        || confirmed.isAdminDisabled()))) {
             cancelWebhookTest(true);
         }
 

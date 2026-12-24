@@ -170,9 +170,10 @@ class BotOwnerServiceTest {
         List<OwnerCommandRequest> longDesc = List.of(cmd("cmd", "😀".repeat(257), null));
         List<OwnerCommandRequest> longSuffix = List.of(cmd("cmd", "desc", "🚀".repeat(129)));
         List<OwnerCommandRequest> blankDesc = List.of(cmd("cmd", "", null));
+        List<OwnerCommandRequest> whitespaceDesc = List.of(cmd("cmd", "   \t ", null));
 
         for (List<OwnerCommandRequest> invalid : List.of(
-                tooMany, duplicate, badName, longName, longDesc, longSuffix, blankDesc)) {
+                tooMany, duplicate, badName, longName, longDesc, longSuffix, blankDesc, whitespaceDesc)) {
             ApiException failure = apiFailure(() -> BotOwnerService.validateCommands(invalid));
             assertThat(failure.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
             assertThat(failure.getDetails()).containsEntry("field", "commands");

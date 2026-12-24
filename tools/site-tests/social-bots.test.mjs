@@ -15,6 +15,7 @@ import {
 import { createSocialClient } from '../../site/social/social-client.js';
 import { createPresenter } from '../../site/social/chat/ui/presenter.js';
 import { translate } from '../../site/social/chat/ui/labels.js';
+import { createConversationBots } from '../../site/social/chat/ui/bots.js';
 
 const read = (rel) => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 
@@ -238,4 +239,185 @@ test('bots dialog tabs and controls wrap at 200% text and keep 44px touch target
     css,
     /@media \(pointer: coarse\) \{\s*\.bots-icon-btn \{\s*width:\s*44px;\s*height:\s*44px;\s*\}\s*\.bots-btn-sm,\s*\.bots-tab,\s*\.bots-link-btn \{\s*min-height:\s*44px;\s*\}\s*\}/,
   );
+});
+
+test('chat slash bar floats above composer and stays hidden when [hidden] is set', () => {
+  const css = read('site/social/styles/dialogs.css');
+  assert.match(css, /\.chat-slash-bar\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(css, /\.chat-slash-bar\s*\{[^}]*position:\s*absolute;/);
+});
+
+test('conversation bots handles commandsFor, E2EE suppression, canManage, install/remove, and Discover merge', async () => {
+  class FakeEl {
+    constructor(tag, className = '') {
+      this.tagName = String(tag).toUpperCase();
+      this.className = className;
+      this.children = [];
+      this.attrs = {};
+      this.listeners = new Map();
+      this.textContent = '';
+      this.value = '';
+      this.disabled = false;
+      this.type = '';
+      this.open = false;
+    }
+    setAttribute(k, v) { this.attrs[k] = String(v); }
+    getAttribute(k) { return this.attrs[k]; }
+    append(...nodes) { this.children.push(...nodes); }
+    replaceChildren(...nodes) { this.children = [...nodes]; }
+    addEventListener(type, fn) {
+      const list = this.listeners.get(type) || [];
+      list.push(fn);
+      this.listeners.set(type, list);
+    }
+    async click() {
+      for (const fn of this.listeners.get('click') || []) {
+        await fn({ target: this, preventDefault() {} });
+      }
+    }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    focus() {}
+    findAll(pred, out = []) {
+      if (pred(this)) out.push(this);
+      for (const child of this.children) {
+        if (child && typeof child.findAll === 'function') child.findAll(pred, out);
+      }
+      return out;
+    }
+  }
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const dialog = new FakeEl('dialog');
+  const inserted = [];
+  let canManage = false;
+  let installed = false;
+  const makeDto = () => ({
+    available: true,
+    canManage,
+    unavailableReason: null,
+    bots: [
+      {
+        id: 'b1',
+        username: 'Demo_Bot',
+        displayName: 'Demo Bot',
+        kind: 'EXTERNAL',
+        enabled: true,
+        installed,
+        commands: [
+          { command: 'ping', description: 'Check latency', usage: '/ping@Demo_Bot [ms]' },
+        ],
+      },
+      {
+        id: 'b2',
+        username: 'off_bot',
+        displayName: 'Disabled Bot',
+        kind: 'EXTERNAL',
+        enabled: false,
+        installed: true,
+        commands: [{ command: 'noop', description: 'Nope', usage: '/noop@off_bot' }],
+      },
+    ],
+  });
+
+  const client = {
+    calls: [],
+    async getConversationBots(convId) {
+      this.calls.push(['get', convId]);
+      return makeDto();
+    },
+    async discoverBots(opts) {
+      this.calls.push(['discover', opts]);
+      return {
+        items: [
+          { id: 'b1', username: 'demo_bot', displayName: 'Demo Bot', kind: 'EXTERNAL', enabled: true },
+          { id: 'b3', username: 'helper_bot', displayName: 'Helper Bot', kind: 'BUILTIN', enabled: true },
+        ],
+        nextCursor: null,
+      };
+    },
+    async installConversationBot(convId, username) {
+      this.calls.push(['install', convId, username]);
+      installed = true;
+      return makeDto();
+    },
+    async removeConversationBot(convId, username) {
+      this.calls.push(['remove', convId, username]);
+      installed = false;
+      return makeDto();
+    },
+  };
+
+  const state = {
+    lang: 'en',
+    enabled: true,
+    account: { id: 'u1' },
+    activeView: 'chat',
+    sessionEpoch: 1,
+    activeConversationId: 'c1',
+    conversations: [
+      { id: 'c1', e2eeEnabled: false },
+      { id: 'c2', e2eeEnabled: true },
+    ],
+  };
+
+  const ui = createConversationBots({
+    $: (id) => (id === 'chat-bots-dialog' ? dialog : null),
+    el: (tag, className) => new FakeEl(tag, className),
+    doc: { activeElement: null },
+    state,
+    client,
+    handleChatError: () => false,
+    onInsertCommand: (txt) => inserted.push(txt),
+  });
+
+  // E2EE conversation suppresses prefetch and commandsFor.
+  state.activeConversationId = 'c2';
+  ui.sync();
+  await flush();
+  assert.deepEqual(client.calls, []);
+  assert.deepEqual(ui.commandsFor('c2'), []);
+
+  // Normal conversation prefetches once; canManage=false disables toggles.
+  state.activeConversationId = 'c1';
+  ui.open();
+  await flush();
+  assert.equal(ui.commandsFor('c1').length, 0);
+  const toggleWhenReadOnly = dialog.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Add')[0];
+  assert.ok(toggleWhenReadOnly);
+  assert.equal(toggleWhenReadOnly.disabled, true);
+
+  // When canManage=true, install updates cache + commandsFor with stripped usageSuffix.
+  canManage = true;
+  ui.open();
+  await flush();
+  const addBtn = dialog.findAll((n) => n.tagName === 'BUTTON' && n.textContent === 'Add')[0];
+  assert.equal(addBtn.disabled, false);
+  await addBtn.click();
+  await flush();
+  assert.deepEqual(ui.commandsFor('c1'), [
+    {
+      botUsername: 'Demo_Bot',
+      botName: 'Demo Bot',
+      command: 'ping',
+      description: 'Check latency',
+      usageSuffix: '[ms]',
+    },
+  ]);
+
+  // Discover merges installed status case-insensitively ('Demo_Bot' === 'demo_bot').
+  const discoverTab = dialog.findAll((n) => n.getAttribute?.('role') === 'tab' && n.textContent === 'Discover')[0];
+  await discoverTab.click();
+  await flush();
+  const discoverCards = dialog.findAll((n) => n.className === 'chat-bots-card');
+  assert.equal(discoverCards.length, 2);
+  const demoCardAction = discoverCards[0].findAll((n) => n.tagName === 'BUTTON')[0];
+  const helperCardAction = discoverCards[1].findAll((n) => n.tagName === 'BUTTON')[0];
+  assert.equal(demoCardAction.textContent, 'Remove');
+  assert.equal(helperCardAction.textContent, 'Add');
+
+  // Remove clears commandsFor.
+  await demoCardAction.click();
+  await flush();
+  assert.deepEqual(ui.commandsFor('c1'), []);
 });

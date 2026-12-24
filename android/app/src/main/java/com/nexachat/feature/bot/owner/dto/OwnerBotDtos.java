@@ -45,6 +45,7 @@ public final class OwnerBotDtos {
     }
 
     public static boolean isValidDisplayName(@Nullable String displayName) {
+        if (blank(displayName)) return false;
         int length = codePointCount(displayName);
         return length >= 1 && length <= MAX_DISPLAY_NAME_CODE_POINTS
                 && !containsNul(displayName);
@@ -73,7 +74,7 @@ public final class OwnerBotDtos {
             }
             String description = command.getDescription();
             int descriptionLength = codePointCount(description);
-            if (descriptionLength < 1
+            if (blank(description) || descriptionLength < 1
                     || descriptionLength > MAX_COMMAND_DESCRIPTION_CODE_POINTS
                     || containsNul(description)) return false;
             String suffix = command.getUsageSuffix();

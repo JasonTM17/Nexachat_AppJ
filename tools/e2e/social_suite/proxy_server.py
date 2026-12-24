@@ -96,6 +96,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/chat/users/search": "/api/v1/users/search",
         "/api/social/v1/chat/friends": "/api/v1/friends",
         "/api/social/v1/chat/contacts": "/api/v1/contacts",
+        "/api/social/v1/bots": "/api/v1/bots",
+        "/api/social/v1/bots/discover": "/api/v1/bots/discover",
         "/api/social/v1/bots/me": "/api/v1/bots/me",
     }
     if path in exact_map:

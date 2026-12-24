@@ -332,15 +332,19 @@ def _make_handler(bot: "WebhookBot"):
                 return False
             ts_raw = timestamps[0].strip()
             sig_raw = signatures[0].strip()
-            if not ts_raw or len(ts_raw) > 20 or not ts_raw.isdigit():
+            if not ts_raw or len(ts_raw) > 20 or not (ts_raw.isascii() and ts_raw.isdigit()):
                 return False
             ts = int(ts_raw)
             if abs(int(time.time()) - ts) > bot.max_clock_skew_seconds:
                 return False
             if not sig_raw.startswith(SIGNATURE_PREFIX) or len(sig_raw) > 128:
                 return False
+            try:
+                sig_bytes = sig_raw.encode("ascii")
+            except UnicodeEncodeError:
+                return False
             expected = compute_webhook_signature(bot.secret, ts_raw, raw)
-            return hmac.compare_digest(expected.encode("ascii"), sig_raw.encode("ascii", "ignore"))
+            return hmac.compare_digest(expected.encode("ascii"), sig_bytes)
 
         def do_POST(self):  # noqa: N802
             path = urlsplit(self.path).path

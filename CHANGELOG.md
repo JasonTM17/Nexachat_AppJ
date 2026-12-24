@@ -6,6 +6,23 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.116] - 2026-12-24
+
+- **Floating notifications (Web/Desktop and Android)**: browser notification
+  permission controls and first-send prompt, `renotify` for repeat messages,
+  delta-sync notification coverage, Service Worker fallback/click routing,
+  shared call-toast timer and safe-area placement; Android now suppresses
+  alerts only for the open conversation, retries failed posts, and stops
+  rewriting bubble channel settings on API 30+.
+- **Owner-created bots and webhooks**: HMAC-SHA256 signed deliveries and
+  rate-limited test ping, backoff/error reset on config changes, HTTP-date
+  `Retry-After`, WEBHOOK-only error summaries, `adminDisabled` owner fields,
+  aligned URL validation and safe error mapping, paused-without-secret state,
+  Web and Android webhook test UI, Web conversation-bots panel, and the shared
+  `NEXACHAT_BOT_WEBHOOK_ENCRYPTION_KEY` configuration/docs/examples.
+- **Admin Web**: paused webhook state on the bot detail and WEBHOOK-only error
+  indicator; rebuilt `site/admin/` with the production API URL.
+
 ## [1.2.115] - 2026-12-24
 
 - **Android message notifications & Chat Bubbles fix**: restored `FLAG_MUTABLE`

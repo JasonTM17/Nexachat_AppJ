@@ -625,7 +625,7 @@ public class BotOwnerService {
                 throw validation("command names must be unique", "commands");
             }
             String description = request.description();
-            if (description == null) {
+            if (description == null || description.isBlank()) {
                 throw validation("command description is required", "commands");
             }
             rejectNul(description, "commands");

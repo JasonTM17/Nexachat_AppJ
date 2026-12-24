@@ -597,6 +597,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   let deliveryLoading = false;
   let webhookTesting = false;
   let webhookTestResult = null;
+  let webhookTestSeq = 0;
+  let deliveryUrlDirty = false;
   let deliverySecretRevealed = false;
   let deliveryDraft = { url: '', secretAction: 'KEEP', secretToken: '', dropPendingUpdates: false };
   let deliveryErrors = {};
@@ -663,6 +665,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     deliveryLoading = false;
     webhookTesting = false;
     webhookTestResult = null;
+    webhookTestSeq += 1;
+    deliveryUrlDirty = false;
     deliveryDraft = { url: '', secretAction: 'KEEP', secretToken: '', dropPendingUpdates: false };
     deliveryErrors = {};
     manageMessage = { key: '', kind: '', vars: {} };
@@ -802,20 +806,30 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   }
 
   function syncDeliveryFromDto(delivery, { preserveDraft = false } = {}) {
+    const prev = deliveryData;
     deliveryData = delivery;
     const configured = Boolean(delivery?.secretConfigured);
     const hasUrl = Boolean(delivery?.url);
+    const isWebhook = String(delivery?.mode || 'POLLING').toUpperCase() === 'WEBHOOK';
     if (preserveDraft) {
+      if (!isWebhook || !configured || (prev && prev.generation !== delivery?.generation)) {
+        webhookTestSeq += 1;
+        webhookTesting = false;
+        webhookTestResult = null;
+      }
       const nextAction = !configured && deliveryDraft.secretAction !== 'REPLACE'
         ? 'REPLACE'
         : (deliveryDraft.secretAction || (hasUrl && configured ? 'KEEP' : 'REPLACE'));
       deliveryDraft = {
         ...deliveryDraft,
-        url: deliveryDraft.url || delivery?.url || '',
+        url: deliveryUrlDirty ? deliveryDraft.url : (delivery?.url || ''),
         secretAction: nextAction,
       };
       return;
     }
+    deliveryUrlDirty = false;
+    webhookTestSeq += 1;
+    webhookTesting = false;
     deliveryDraft = {
       url: delivery?.url || '',
       secretAction: configured ? 'KEEP' : 'REPLACE',
@@ -866,6 +880,9 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const epoch = sessionEpoch;
     const seq = ++activeRequestSeq;
     if (!preserveReceipt) clearSecrets();
+    webhookTestSeq += 1;
+    webhookTesting = false;
+    webhookTestResult = null;
     pendingConfirm = null;
     manageMessage = preserveReceipt ? manageMessage : { key: '', kind: '', vars: {} };
     rotateUncertain = false;
@@ -1340,20 +1357,21 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (!user || !selectedBot || webhookTesting || mutationPending) return;
     const epoch = sessionEpoch;
     const botId = selectedBot.id;
+    const testSeq = ++webhookTestSeq;
     webhookTesting = true;
     webhookTestResult = null;
     manageMessage = { key: '', kind: '', vars: {} };
     render();
     try {
       const result = await client.testMyBotWebhook(botId);
-      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      if (epoch !== sessionEpoch || selectedBot?.id !== botId || testSeq !== webhookTestSeq) return;
       webhookTestResult = result;
     } catch (error) {
-      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      if (epoch !== sessionEpoch || selectedBot?.id !== botId || testSeq !== webhookTestSeq) return;
       if (handleSessionError(error, epoch)) return;
       manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
     } finally {
-      if (epoch === sessionEpoch && selectedBot?.id === botId) {
+      if (epoch === sessionEpoch && selectedBot?.id === botId && testSeq === webhookTestSeq) {
         webhookTesting = false;
         render();
       }
@@ -2201,6 +2219,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       statusCard.append(testRow);
     }
 
+    let testResultEl = null;
     if (webhookTestResult) {
       const ok = Boolean(webhookTestResult.reachable);
       const ms = webhookTestResult.durationMs ?? 0;
@@ -2210,9 +2229,9 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         : (webhookTestResult.statusCode
             ? t('deliveryTestFailStatus', { status: webhookTestResult.statusCode, detail, ms })
             : t('deliveryTestFail', { detail }));
-      const card = h('p', `bots-test-result ${ok ? 'is-ok' : 'is-fail'}`, label);
-      card.setAttribute('role', ok ? 'status' : 'alert');
-      statusCard.append(card);
+      testResultEl = h('p', `bots-test-result ${ok ? 'is-ok' : 'is-fail'}`, label);
+      testResultEl.setAttribute('role', ok ? 'status' : 'alert');
+      statusCard.append(testResultEl);
     }
     container.append(statusCard);
 
@@ -2236,6 +2255,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     urlInput.addEventListener('input', () => {
       deliveryDraft.url = urlInput.value;
       deliveryDirty = true;
+      deliveryUrlDirty = true;
+      if (webhookTestResult) {
+        webhookTestResult = null;
+        testResultEl?.remove?.();
+        testResultEl = null;
+      }
       if (deliveryErrors.url) {
         delete deliveryErrors.url;
         urlInput.removeAttribute('aria-invalid');
