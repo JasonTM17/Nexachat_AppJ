@@ -233,6 +233,7 @@ class DomDoc {
     this._listeners = new Map();
   }
   createElement(tag) { return new DomNode(this, tag); }
+  createElementNS(_ns, tag) { return new DomNode(this, tag); }
   getElementById(id) {
     const visit = (node) => {
       if (node.id === id) return node;
@@ -2217,4 +2218,52 @@ test('W4-1: duplicate Enter on email link does not double-send, inline cancel cl
   hWrong.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
   await flush();
   assert.equal(focused, true, 'WRONG_PASSWORD must focus #account-phone-password');
+});
+
+test('closing My bots opened from Account restores focus to the Account opener', async () => {
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url.startsWith('/api/social/v1/bots/me') && (!init.method || init.method === 'GET')) {
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const opener = h.doc.getElementById('session-user-pill');
+  opener.click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-dialog').open, true);
+  h.doc.getElementById('account-bots-open').click();
+  await flush();
+  const botsDialog = h.doc.getElementById('bots-dialog');
+  assert.equal(botsDialog.open, true, 'My bots opens from the Account dialog');
+  assert.equal(h.doc.getElementById('account-dialog').open, false);
+
+  const closeBtn = botsDialog.querySelectorAll('button').find((button) => button.getAttribute('aria-label') === 'Đóng');
+  assert.ok(closeBtn, 'bots dialog close button rendered');
+  closeBtn.click();
+  assert.equal(botsDialog.open, false);
+  assert.equal(h.doc.activeElement?.id, opener.id,
+    'focus must return to the Account dialog opener, not a button inside the closed Account dialog');
 });

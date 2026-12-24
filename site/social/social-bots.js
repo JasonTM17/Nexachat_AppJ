@@ -515,6 +515,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   let manageMessage = { key: '', kind: '', vars: {} };
   let mutationPending = false;
   let rotateUncertain = false;
+  // Each manage tab keeps its own draft; a refresh or profile save must not
+  // replace edits the owner already made in another section.
+  let profileDirty = false;
+  let commandsDirty = false;
+  let deliveryDirty = false;
+  // Stable control key focused after a full re-render (tabs, confirmations).
+  let pendingFocusKey = null;
 
   // One-time credential receipt — held strictly in memory until dismissed/closed.
   let tokenReceipt = null; // { botId, token, generation, revealed, copyStatus: '' | 'copied' | 'failed' }
@@ -570,6 +577,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     mutationPending = false;
     rotateUncertain = false;
     pendingConfirm = null;
+    profileDirty = false;
+    commandsDirty = false;
+    deliveryDirty = false;
+    pendingFocusKey = null;
   }
 
   function handleSessionError(error, epoch) {
@@ -620,13 +631,17 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     }
   }
 
-  function syncDraftsFromBot(bot) {
+  function syncProfileFromBot(bot) {
     profileDraft = {
       displayName: bot?.displayName || '',
       description: bot?.description || '',
       enabled: Boolean(bot?.enabled),
     };
     profileErrors = {};
+    profileDirty = false;
+  }
+
+  function syncCommandsFromBot(bot) {
     commandsDraft = Array.isArray(bot?.commands)
       ? bot.commands.map((cmd) => ({
           command: cmd?.command || '',
@@ -637,20 +652,26 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     lastRemovedCommand = null;
     commandsErrors = [];
     commandsLimitError = false;
+    commandsDirty = false;
+  }
+
+  function syncDraftsFromBot(bot) {
+    syncProfileFromBot(bot);
+    syncCommandsFromBot(bot);
     syncDeliveryFromDto(bot?.delivery || null);
   }
 
   function syncDeliveryFromDto(delivery) {
     deliveryData = delivery;
     const configured = Boolean(delivery?.secretConfigured);
-    const hasUrl = Boolean(delivery?.url);
     deliveryDraft = {
       url: delivery?.url || '',
-      secretAction: hasUrl && configured ? 'KEEP' : (configured ? 'KEEP' : 'REPLACE'),
+      secretAction: configured ? 'KEEP' : 'REPLACE',
       secretToken: '',
       dropPendingUpdates: false,
     };
     deliveryErrors = {};
+    deliveryDirty = false;
   }
 
   async function loadList(reset = true) {
@@ -678,6 +699,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     } finally {
       if (epoch === sessionEpoch && seq === activeRequestSeq) {
         listLoading = false;
+        const active = doc.activeElement;
+        if (!active || active === doc.body || active === doc.documentElement || active === dialog) {
+          pendingFocusKey = 'refresh-list';
+        }
         render();
       }
     }
@@ -695,18 +720,22 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     activeTab = 'profile';
     detailLoading = true;
     detailError = '';
+    profileDirty = false;
+    commandsDirty = false;
+    deliveryDirty = false;
     const cached = bots.find((b) => b.id === botId) || null;
-    if (cached) {
-      selectedBot = cached;
-      syncDraftsFromBot(cached);
-    }
+    selectedBot = cached;
+    if (cached) syncDraftsFromBot(cached);
+    pendingFocusKey = 'back';
     render();
     try {
       const fresh = await client.getMyBot(botId);
       if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
       selectedBot = fresh;
       upsertBotInList(fresh);
-      syncDraftsFromBot(fresh);
+      if (!profileDirty) syncProfileFromBot(fresh);
+      if (!commandsDirty) syncCommandsFromBot(fresh);
+      if (!deliveryDirty) syncDeliveryFromDto(fresh.delivery || null);
     } catch (error) {
       if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
       if (handleSessionError(error, epoch)) return;
@@ -731,7 +760,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       selectedBot = { ...selectedBot, delivery: dto };
       upsertBotInList(selectedBot);
-      syncDeliveryFromDto(dto);
+      if (deliveryDirty) deliveryData = dto;
+      else syncDeliveryFromDto(dto);
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
@@ -808,6 +838,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       }
       view = 'manage';
       activeTab = 'profile';
+      pendingFocusKey = tokenReceipt ? 'token-copy' : 'back';
       render();
     } catch (error) {
       if (epoch !== sessionEpoch) return;
@@ -819,6 +850,9 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         const mapped = mapOwnerError(error);
         if (mapped.field) createErrors = { [mapped.field]: mapped.key };
         createMessage = { key: mapped.key, kind: 'error' };
+        if (mapped.field === 'username') pendingFocusKey = 'create-username';
+        else if (mapped.field === 'displayName') pendingFocusKey = 'create-name';
+        else if (mapped.field === 'description') pendingFocusKey = 'create-description';
       }
     } finally {
       if (epoch === sessionEpoch) {
@@ -856,14 +890,17 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       selectedBot = updated;
       upsertBotInList(updated);
-      syncDraftsFromBot(updated);
+      // Saving the profile must not discard unsaved command or delivery drafts.
+      syncProfileFromBot(updated);
       manageMessage = { key: 'profileSaved', kind: 'success', vars: {} };
+      pendingFocusKey = 'profile-save';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       const mapped = mapOwnerError(error);
       if (mapped.field) profileErrors = { [mapped.field]: mapped.key };
       manageMessage = { key: mapped.key, kind: 'error', vars: {} };
+      pendingFocusKey = 'profile-save';
     } finally {
       if (epoch === sessionEpoch) {
         mutationPending = false;
@@ -900,14 +937,17 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       } else {
         manageMessage = { key: 'errTokenLost', kind: 'error', vars: {} };
       }
+      pendingFocusKey = tokenReceipt ? 'token-copy' : 'rotate-token';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       if (isUncertainError(error)) {
         rotateUncertain = true;
         manageMessage = { key: 'errRotateUncertain', kind: 'error', vars: {} };
+        pendingFocusKey = 'refresh-bot';
       } else {
         manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
+        pendingFocusKey = 'rotate-token';
       }
     } finally {
       if (epoch === sessionEpoch) {
@@ -932,10 +972,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       selectedBot = updated;
       upsertBotInList(updated);
       manageMessage = { key: 'tokenRevokedSuccess', kind: 'success', vars: {} };
+      pendingFocusKey = 'rotate-token';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
+      pendingFocusKey = 'revoke-token';
     } finally {
       if (epoch === sessionEpoch) {
         mutationPending = false;
@@ -959,7 +1001,11 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       selectedBot = null;
       view = 'list';
       activeTab = 'profile';
+      profileDirty = false;
+      commandsDirty = false;
+      deliveryDirty = false;
       manageMessage = { key: '', kind: '', vars: {} };
+      pendingFocusKey = 'create-open';
     } catch (error) {
       if (epoch !== sessionEpoch) return;
       if (handleSessionError(error, epoch)) return;
@@ -1005,11 +1051,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       }));
       commandsErrors = [];
       lastRemovedCommand = null;
+      commandsDirty = false;
       manageMessage = { key: 'commandsSaved', kind: 'success', vars: {} };
+      pendingFocusKey = 'commands-save';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
+      pendingFocusKey = 'commands-save';
     } finally {
       if (epoch === sessionEpoch) {
         mutationPending = false;
@@ -1022,7 +1071,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     event?.preventDefault?.();
     if (!user || !selectedBot || mutationPending) return;
     if (commandsDraft.length === 0) {
-      pendingConfirm = { type: 'emptyCommands' };
+      pendingConfirm = { type: 'emptyCommands', returnKey: 'commands-save' };
+      pendingFocusKey = 'confirm-cancel';
       render();
       return;
     }
@@ -1032,7 +1082,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   async function saveWebhookNow() {
     if (!user || !selectedBot || mutationPending) return;
     const url = deliveryDraft.url.trim();
-    const action = deliveryDraft.secretAction;
+    // The server requires a secret on first configuration, so KEEP/CLEAR are
+    // only valid once one is already configured.
+    const configured = Boolean(deliveryData?.secretConfigured ?? selectedBot?.delivery?.secretConfigured);
+    const action = configured ? deliveryDraft.secretAction : 'REPLACE';
     const secret = deliveryDraft.secretToken;
     const dropPendingUpdates = Boolean(deliveryDraft.dropPendingUpdates);
     const errs = {};
@@ -1062,12 +1115,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       upsertBotInList(selectedBot);
       syncDeliveryFromDto(dto);
       manageMessage = { key: 'deliverySaved', kind: 'success', vars: {} };
+      pendingFocusKey = 'save-webhook';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       const mapped = mapOwnerError(error);
       if (mapped.field) deliveryErrors = { [mapped.field]: mapped.key };
       manageMessage = { key: mapped.key, kind: 'error', vars: {} };
+      pendingFocusKey = mapped.field === 'secretToken' ? 'webhook-secret' : 'webhook-url';
     } finally {
       if (epoch === sessionEpoch) {
         deliveryDraft.secretToken = '';
@@ -1080,15 +1135,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   function submitWebhook(event) {
     event?.preventDefault?.();
     if (!user || !selectedBot || mutationPending) return;
-    const needsClear = deliveryDraft.secretAction === 'CLEAR' && deliveryData?.secretConfigured;
+    const configured = Boolean(deliveryData?.secretConfigured ?? selectedBot?.delivery?.secretConfigured);
+    const needsClear = configured && deliveryDraft.secretAction === 'CLEAR';
     const needsDrop = Boolean(deliveryDraft.dropPendingUpdates);
     if (needsClear) {
-      pendingConfirm = { type: 'clearSecret', next: needsDrop ? 'dropPending' : null };
+      pendingConfirm = { type: 'clearSecret', next: needsDrop ? 'dropPending' : null, returnKey: 'save-webhook' };
+      pendingFocusKey = 'confirm-cancel';
       render();
       return;
     }
     if (needsDrop) {
-      pendingConfirm = { type: 'dropPending' };
+      pendingConfirm = { type: 'dropPending', returnKey: 'save-webhook' };
+      pendingFocusKey = 'confirm-cancel';
       render();
       return;
     }
@@ -1111,10 +1169,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       upsertBotInList(selectedBot);
       syncDeliveryFromDto(dto);
       manageMessage = { key: 'deliverySaved', kind: 'success', vars: {} };
+      pendingFocusKey = 'save-webhook';
     } catch (error) {
       if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       manageMessage = { key: mapOwnerError(error).key, kind: 'error', vars: {} };
+      pendingFocusKey = 'save-webhook';
     } finally {
       if (epoch === sessionEpoch) {
         mutationPending = false;
@@ -1125,11 +1185,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
 
   async function copyTokenReceipt() {
     if (!tokenReceipt?.token) return;
+    const receipt = tokenReceipt;
     try {
       if (win?.navigator?.clipboard?.writeText) {
-        await win.navigator.clipboard.writeText(tokenReceipt.token);
-        if (tokenReceipt) {
-          tokenReceipt.copyStatus = 'copied';
+        await win.navigator.clipboard.writeText(receipt.token);
+        // A receipt dismissed or replaced while the clipboard call was in
+        // flight must never inherit the stale result.
+        if (tokenReceipt === receipt) {
+          receipt.copyStatus = 'copied';
           render();
         }
         return;
@@ -1137,18 +1200,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     } catch {
       // Fallback below.
     }
-    const input = root.querySelector('input[data-token-input="true"]');
-    if (input && typeof input.select === 'function') {
-      tokenReceipt.revealed = true;
-      render();
-      const visible = root.querySelector('input[data-token-input="true"]');
-      visible?.focus?.();
-      visible?.select?.();
-    }
-    if (tokenReceipt) {
-      tokenReceipt.copyStatus = 'failed';
-      render();
-    }
+    if (tokenReceipt !== receipt) return;
+    receipt.revealed = true;
+    receipt.copyStatus = 'failed';
+    // Render once before selecting so the recreated input keeps focus and selection.
+    render();
+    const visible = root.querySelector('input[data-token-input="true"]');
+    visible?.focus?.();
+    visible?.select?.();
   }
 
   function renderHeader(titleText, subtitleText, { showBack = false, onBack = null, rightNode = null } = {}) {
@@ -1158,6 +1217,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       const backBtn = h('button', 'bots-icon-btn');
       backBtn.type = 'button';
       backBtn.setAttribute('aria-label', t('backToList'));
+      backBtn.setAttribute('data-focus-key', 'back');
       backBtn.append(svgIcon(doc, ICONS.back));
       backBtn.addEventListener('click', () => onBack?.());
       lead.append(backBtn);
@@ -1179,6 +1239,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const closeBtn = h('button', 'bots-icon-btn');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', t('close'));
+    closeBtn.setAttribute('data-focus-key', 'close');
     closeBtn.append(svgIcon(doc, ICONS.close));
     closeBtn.addEventListener('click', () => closeDialog());
     actions.append(closeBtn);
@@ -1217,6 +1278,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
 
     const toggleBtn = h('button', 'button button-secondary bots-btn-sm');
     toggleBtn.type = 'button';
+    toggleBtn.setAttribute('data-focus-key', 'token-toggle');
     toggleBtn.append(svgIcon(doc, tokenReceipt.revealed ? ICONS.eyeOff : ICONS.eye, 'bots-btn-icon'), h('span', '', t(tokenReceipt.revealed ? 'tokenHide' : 'tokenShow')));
     toggleBtn.addEventListener('click', () => {
       if (!tokenReceipt) return;
@@ -1229,13 +1291,16 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const actions = h('div', 'bots-token-actions');
     const copyBtn = h('button', 'button button-primary bots-btn-sm');
     copyBtn.type = 'button';
+    copyBtn.setAttribute('data-focus-key', 'token-copy');
     copyBtn.append(svgIcon(doc, tokenReceipt.copyStatus === 'copied' ? ICONS.check : ICONS.copy, 'bots-btn-icon'), h('span', '', t(tokenReceipt.copyStatus === 'copied' ? 'tokenCopied' : 'tokenCopy')));
     copyBtn.addEventListener('click', () => void copyTokenReceipt());
 
     const doneBtn = h('button', 'button button-secondary bots-btn-sm', t('tokenDone'));
     doneBtn.type = 'button';
+    doneBtn.setAttribute('data-focus-key', 'token-done');
     doneBtn.addEventListener('click', () => {
       clearSecrets();
+      pendingFocusKey = 'tab-profile';
       render();
     });
     actions.append(copyBtn, doneBtn);
@@ -1260,7 +1325,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         danger: true,
         run: () => {
           if (pendingConfirm?.next === 'dropPending') {
-            pendingConfirm = { type: 'dropPending' };
+            pendingConfirm = { type: 'dropPending', returnKey: 'save-webhook' };
+            pendingFocusKey = 'confirm-cancel';
             render();
             return;
           }
@@ -1281,12 +1347,16 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const row = h('div', 'bots-confirm-actions');
     const cancel = h('button', 'button button-secondary bots-btn-sm', t('cancelAction'));
     cancel.type = 'button';
+    cancel.setAttribute('data-focus-key', 'confirm-cancel');
     cancel.addEventListener('click', () => {
+      const returnKey = pendingConfirm?.returnKey || null;
       pendingConfirm = null;
+      pendingFocusKey = returnKey;
       render();
     });
     const confirm = h('button', `button bots-btn-sm ${cfg.danger ? 'bots-btn-danger' : 'button-primary'}`, t('confirmAction'));
     confirm.type = 'button';
+    confirm.setAttribute('data-focus-key', 'confirm-ok');
     confirm.disabled = mutationPending;
     confirm.addEventListener('click', cfg.run);
     row.append(cancel, confirm);
@@ -1302,6 +1372,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const createCta = h('button', 'button button-primary bots-btn-sm');
     createCta.type = 'button';
     createCta.id = 'bots-create-open';
+    createCta.setAttribute('data-focus-key', 'create-open');
     createCta.disabled = listLoading || bots.length >= MAX_BOTS_PER_OWNER;
     createCta.append(svgIcon(doc, ICONS.plus, 'bots-btn-icon'), h('span', '', t('createBtn')));
     createCta.addEventListener('click', () => {
@@ -1309,6 +1380,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       createMessage = { key: '', kind: '' };
       createUncertain = false;
       view = 'create';
+      pendingFocusKey = 'create-username';
       render();
       root.querySelector('#bots-create-username')?.focus?.();
     });
@@ -1324,9 +1396,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     metaRow.append(renderBotBadge(t('quota', { count: bots.length, limit: MAX_BOTS_PER_OWNER }), 'accent'));
     const refreshBtn = h('button', 'bots-link-btn');
     refreshBtn.type = 'button';
+    refreshBtn.setAttribute('data-focus-key', 'refresh-list');
     refreshBtn.disabled = listLoading;
     refreshBtn.append(svgIcon(doc, ICONS.refresh, 'bots-btn-icon'), h('span', '', t('refresh')));
-    refreshBtn.addEventListener('click', () => void loadList(true));
+    refreshBtn.addEventListener('click', () => {
+      pendingFocusKey = 'refresh-list';
+      void loadList(true);
+    });
     metaRow.append(refreshBtn);
     body.append(metaRow);
 
@@ -1345,7 +1421,11 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       errBox.append(svgIcon(doc, ICONS.alert, 'bots-empty-icon'), h('p', 'bots-empty-body', t(listError)));
       const retry = h('button', 'button button-secondary bots-btn-sm', t('retry'));
       retry.type = 'button';
-      retry.addEventListener('click', () => void loadList(true));
+      retry.setAttribute('data-focus-key', 'refresh-list');
+      retry.addEventListener('click', () => {
+        pendingFocusKey = 'refresh-list';
+        void loadList(true);
+      });
       errBox.append(retry);
       body.append(errBox);
     } else if (bots.length === 0) {
@@ -1366,6 +1446,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         createMessage = { key: '', kind: '' };
         createUncertain = false;
         view = 'create';
+        pendingFocusKey = 'create-username';
         render();
         root.querySelector('#bots-create-username')?.focus?.();
       });
@@ -1380,6 +1461,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         const card = h('button', 'bots-item-card');
         card.type = 'button';
         card.setAttribute('aria-label', t('manageAria', { name: bot.displayName || bot.username }));
+        if (bot.id) card.setAttribute('data-focus-key', `bot-${bot.id}`);
         const avatar = h('span', 'bots-item-avatar', botInitial(bot));
         avatar.setAttribute('aria-hidden', 'true');
         const info = h('span', 'bots-item-info');
@@ -1404,8 +1486,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       if (nextCursor) {
         const more = h('button', 'button button-secondary bots-load-more', t('loadMore'));
         more.type = 'button';
+        more.setAttribute('data-focus-key', 'load-more');
         more.disabled = listLoading;
-        more.addEventListener('click', () => void loadList(false));
+        more.addEventListener('click', () => {
+          pendingFocusKey = 'load-more';
+          void loadList(false);
+        });
         body.append(more);
       }
     }
@@ -1422,6 +1508,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         onBack: () => {
           view = 'list';
           pendingConfirm = null;
+          pendingFocusKey = 'create-open';
           render();
         },
       },
@@ -1442,6 +1529,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     uWrap.append(h('span', 'bots-input-prefix', '@'));
     const uInput = h('input', 'text-input');
     uInput.id = 'bots-create-username';
+    uInput.setAttribute('data-focus-key', 'create-username');
     uInput.type = 'text';
     uInput.maxLength = 32;
     uInput.autocomplete = 'off';
@@ -1475,6 +1563,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     nLabelRow.append(nLabel, nCount);
     const nInput = h('input', 'text-input');
     nInput.id = 'bots-create-name';
+    nInput.setAttribute('data-focus-key', 'create-name');
     nInput.type = 'text';
     nInput.maxLength = 80;
     nInput.placeholder = t('namePlaceholder');
@@ -1502,6 +1591,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     dLabelRow.append(dLabel, dCount);
     const dInput = h('textarea', 'text-input bots-textarea');
     dInput.id = 'bots-create-description';
+    dInput.setAttribute('data-focus-key', 'create-description');
     dInput.rows = 3;
     dInput.maxLength = 600;
     dInput.placeholder = t('descriptionPlaceholder');
@@ -1524,10 +1614,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (createUncertain) {
       const checkBtn = h('button', 'button button-secondary', t('refresh'));
       checkBtn.type = 'button';
+      checkBtn.setAttribute('data-focus-key', 'create-check');
       checkBtn.addEventListener('click', () => {
         createUncertain = false;
         createMessage = { key: '', kind: '' };
         view = 'list';
+        pendingFocusKey = 'refresh-list';
         void loadList(true);
       });
       footer.append(checkBtn);
@@ -1537,11 +1629,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       cancel.disabled = createPending;
       cancel.addEventListener('click', () => {
         view = 'list';
+        pendingFocusKey = 'create-open';
         render();
       });
       const submit = h('button', 'button button-primary', t(createPending ? 'creating' : 'createSubmit'));
       submit.type = 'submit';
       submit.id = 'bots-create-submit';
+      submit.setAttribute('data-focus-key', 'create-submit');
       submit.disabled = createPending;
       footer.append(cancel, submit);
     }
@@ -1571,6 +1665,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     nInput.disabled = mutationPending;
     nInput.addEventListener('input', () => {
       profileDraft.displayName = nInput.value;
+      profileDirty = true;
       nCount.textContent = `${codePointCount(profileDraft.displayName)}/${MAX_DISPLAY_NAME_LENGTH}`;
     });
     nGroup.append(nLabelRow, nInput);
@@ -1592,6 +1687,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     dInput.disabled = mutationPending;
     dInput.addEventListener('input', () => {
       profileDraft.description = dInput.value;
+      profileDirty = true;
       dCount.textContent = `${codePointCount(profileDraft.description)}/${MAX_DESCRIPTION_LENGTH}`;
     });
     dGroup.append(dLabelRow, dInput);
@@ -1608,6 +1704,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     toggle.disabled = mutationPending;
     toggle.addEventListener('change', () => {
       profileDraft.enabled = toggle.checked;
+      profileDirty = true;
     });
     switchRow.append(switchText, toggle);
     form.append(switchRow);
@@ -1615,6 +1712,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const saveRow = h('div', 'bots-form-actions');
     const saveBtn = h('button', 'button button-primary bots-btn-sm', t(mutationPending ? 'saving' : 'saveProfile'));
     saveBtn.type = 'submit';
+    saveBtn.setAttribute('data-focus-key', 'profile-save');
     saveBtn.disabled = mutationPending;
     saveRow.append(saveBtn);
     form.append(saveRow);
@@ -1630,18 +1728,22 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const tokenActions = h('div', 'bots-inline-actions');
     const rotateBtn = h('button', 'button button-secondary bots-btn-sm', t('tokenRotate'));
     rotateBtn.type = 'button';
+    rotateBtn.setAttribute('data-focus-key', 'rotate-token');
     rotateBtn.disabled = mutationPending || rotateUncertain;
     rotateBtn.addEventListener('click', () => {
-      pendingConfirm = { type: 'rotate' };
+      pendingConfirm = { type: 'rotate', returnKey: 'rotate-token' };
+      pendingFocusKey = 'confirm-cancel';
       render();
     });
     tokenActions.append(rotateBtn);
     if (bot.credentialActive) {
       const revokeBtn = h('button', 'button bots-btn-sm bots-btn-danger-outline', t('tokenRevoke'));
       revokeBtn.type = 'button';
+      revokeBtn.setAttribute('data-focus-key', 'revoke-token');
       revokeBtn.disabled = mutationPending;
       revokeBtn.addEventListener('click', () => {
-        pendingConfirm = { type: 'revoke' };
+        pendingConfirm = { type: 'revoke', returnKey: 'revoke-token' };
+        pendingFocusKey = 'confirm-cancel';
         render();
       });
       tokenActions.append(revokeBtn);
@@ -1649,6 +1751,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (rotateUncertain) {
       const refreshBot = h('button', 'button button-secondary bots-btn-sm', t('refresh'));
       refreshBot.type = 'button';
+      refreshBot.setAttribute('data-focus-key', 'refresh-bot');
       refreshBot.addEventListener('click', () => void openBotManage(bot.id));
       tokenActions.append(refreshBot);
     }
@@ -1661,10 +1764,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     dangerCard.append(h('p', 'bots-helper', t('dangerBody')));
     const deleteBtn = h('button', 'button bots-btn-sm bots-btn-danger');
     deleteBtn.type = 'button';
+    deleteBtn.setAttribute('data-focus-key', 'delete-bot');
     deleteBtn.disabled = mutationPending;
     deleteBtn.append(svgIcon(doc, ICONS.trash, 'bots-btn-icon'), h('span', '', t('deleteBot')));
     deleteBtn.addEventListener('click', () => {
-      pendingConfirm = { type: 'delete' };
+      pendingConfirm = { type: 'delete', returnKey: 'delete-bot' };
+      pendingFocusKey = 'confirm-cancel';
       render();
     });
     dangerCard.append(deleteBtn);
@@ -1680,10 +1785,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     top.append(renderBotBadge(t('commandsCountLabel', { count: commandsDraft.length, limit: MAX_COMMANDS }), 'accent'));
     const addBtn = h('button', 'button button-secondary bots-btn-sm');
     addBtn.type = 'button';
+    addBtn.setAttribute('data-focus-key', 'command-add');
     addBtn.disabled = mutationPending || commandsDraft.length >= MAX_COMMANDS;
     addBtn.append(svgIcon(doc, ICONS.plus, 'bots-btn-icon'), h('span', '', t('commandAdd')));
     addBtn.addEventListener('click', () => {
       commandsDraft = [...commandsDraft, { command: '', description: '', usageSuffix: '' }];
+      commandsDirty = true;
+      pendingFocusKey = 'command-add';
       render();
       const inputs = root.querySelectorAll('.bots-cmd-name-input');
       inputs[inputs.length - 1]?.focus?.();
@@ -1701,7 +1809,9 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         const next = [...commandsDraft];
         next.splice(Math.min(lastRemovedCommand.index, next.length), 0, lastRemovedCommand.row);
         commandsDraft = next;
+        commandsDirty = true;
         lastRemovedCommand = null;
+        pendingFocusKey = 'command-add';
         render();
       });
       undoBar.append(undoBtn);
@@ -1732,7 +1842,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         cmdInput.disabled = mutationPending;
         cmdInput.setAttribute('aria-label', `${t('commandFieldName')} ${idx + 1}`);
         if (rowErr.command) cmdInput.setAttribute('aria-invalid', 'true');
-        cmdInput.addEventListener('input', () => { row.command = cmdInput.value; });
+        cmdInput.addEventListener('input', () => {
+          row.command = cmdInput.value;
+          commandsDirty = true;
+        });
         cmdWrap.append(cmdInput);
 
         const removeBtn = h('button', 'bots-icon-btn is-danger');
@@ -1744,6 +1857,8 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
           lastRemovedCommand = { row: { ...row }, index: idx };
           commandsDraft = commandsDraft.filter((_, i) => i !== idx);
           commandsErrors = [];
+          commandsDirty = true;
+          pendingFocusKey = 'command-add';
           render();
         });
         head.append(cmdWrap, removeBtn);
@@ -1758,7 +1873,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         descInput.disabled = mutationPending;
         descInput.setAttribute('aria-label', `${t('commandFieldDesc')} ${idx + 1}`);
         if (rowErr.description) descInput.setAttribute('aria-invalid', 'true');
-        descInput.addEventListener('input', () => { row.description = descInput.value; });
+        descInput.addEventListener('input', () => {
+          row.description = descInput.value;
+          commandsDirty = true;
+        });
         card.append(descInput);
         if (rowErr.description) card.append(h('p', 'bots-field-error', t(rowErr.description)));
 
@@ -1770,7 +1888,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         suffixInput.disabled = mutationPending;
         suffixInput.setAttribute('aria-label', `${t('commandFieldSuffix')} ${idx + 1}`);
         if (rowErr.usageSuffix) suffixInput.setAttribute('aria-invalid', 'true');
-        suffixInput.addEventListener('input', () => { row.usageSuffix = suffixInput.value; });
+        suffixInput.addEventListener('input', () => {
+          row.usageSuffix = suffixInput.value;
+          commandsDirty = true;
+        });
         card.append(suffixInput);
         if (rowErr.usageSuffix) card.append(h('p', 'bots-field-error', t(rowErr.usageSuffix)));
 
@@ -1783,6 +1904,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const actions = h('div', 'bots-form-actions');
     const saveBtn = h('button', 'button button-primary bots-btn-sm', t(mutationPending ? 'saving' : 'saveCommands'));
     saveBtn.type = 'submit';
+    saveBtn.setAttribute('data-focus-key', 'commands-save');
     saveBtn.disabled = mutationPending;
     actions.append(saveBtn);
     form.append(actions);
@@ -1792,15 +1914,23 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   function renderDeliveryTab(container) {
     const info = deliveryData || selectedBot?.delivery || { mode: 'POLLING', secretConfigured: false, pendingUpdateCount: 0, inFlightCount: 0 };
     const isWebhook = String(info.mode || 'POLLING').toUpperCase() === 'WEBHOOK';
+    const secretConfigured = Boolean(info.secretConfigured);
+    // First-time webhook setup requires a secret, so KEEP/CLEAR are only offered
+    // when one is already configured (the server rejects them otherwise).
+    const secretAction = secretConfigured ? deliveryDraft.secretAction : 'REPLACE';
 
     const statusCard = h('section', 'bots-section-card');
     const statusHead = h('div', 'bots-section-head');
     statusHead.append(h('strong', '', t('deliveryStatusTitle')));
     const refreshBtn = h('button', 'bots-link-btn');
     refreshBtn.type = 'button';
+    refreshBtn.setAttribute('data-focus-key', 'refresh-delivery');
     refreshBtn.disabled = deliveryLoading;
     refreshBtn.append(svgIcon(doc, ICONS.refresh, 'bots-btn-icon'), h('span', '', t('refresh')));
-    refreshBtn.addEventListener('click', () => void refreshDelivery());
+    refreshBtn.addEventListener('click', () => {
+      pendingFocusKey = 'refresh-delivery';
+      void refreshDelivery();
+    });
     statusHead.append(refreshBtn);
     statusCard.append(statusHead);
 
@@ -1831,13 +1961,17 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     urlLabel.htmlFor = 'bots-webhook-url';
     const urlInput = h('input', 'text-input');
     urlInput.id = 'bots-webhook-url';
+    urlInput.setAttribute('data-focus-key', 'webhook-url');
     urlInput.type = 'url';
     urlInput.autocomplete = 'off';
     urlInput.placeholder = t('deliveryWebhookUrlPlaceholder');
     urlInput.value = deliveryDraft.url;
     urlInput.disabled = mutationPending;
     if (deliveryErrors.url) urlInput.setAttribute('aria-invalid', 'true');
-    urlInput.addEventListener('input', () => { deliveryDraft.url = urlInput.value; });
+    urlInput.addEventListener('input', () => {
+      deliveryDraft.url = urlInput.value;
+      deliveryDirty = true;
+    });
     urlGroup.append(urlLabel, urlInput, h('p', 'bots-helper', t('deliveryWebhookUrlHelper')));
     if (deliveryErrors.url) urlGroup.append(h('p', 'bots-field-error', t(deliveryErrors.url)));
     form.append(urlGroup);
@@ -1845,20 +1979,22 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     const fs = h('fieldset', 'bots-fieldset');
     fs.append(h('legend', 'bots-label', t('deliverySecretActionLabel')));
     const options = h('div', 'bots-radio-row');
-    const choices = info.secretConfigured
+    const choices = secretConfigured
       ? [['KEEP', 'deliverySecretKeep'], ['REPLACE', 'deliverySecretReplace'], ['CLEAR', 'deliverySecretClear']]
-      : [['REPLACE', 'deliverySecretReplace'], ['CLEAR', 'deliverySecretClear']];
+      : [['REPLACE', 'deliverySecretReplace']];
     for (const [value, key] of choices) {
-      const lbl = h('label', `bots-radio-pill ${deliveryDraft.secretAction === value ? 'is-active' : ''}`);
+      const lbl = h('label', `bots-radio-pill ${secretAction === value ? 'is-active' : ''}`);
       const radio = h('input');
       radio.type = 'radio';
       radio.name = 'bots-secret-action';
       radio.value = value;
-      radio.checked = deliveryDraft.secretAction === value;
+      radio.setAttribute('data-focus-key', `secret-${value}`);
+      radio.checked = secretAction === value;
       radio.disabled = mutationPending;
       radio.addEventListener('change', () => {
         if (!radio.checked) return;
         deliveryDraft.secretAction = value;
+        deliveryDirty = true;
         if (value !== 'REPLACE') deliveryDraft.secretToken = '';
         render();
       });
@@ -1868,12 +2004,13 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     fs.append(options);
     form.append(fs);
 
-    if (deliveryDraft.secretAction === 'REPLACE') {
+    if (secretAction === 'REPLACE') {
       const sGroup = h('div', 'bots-field');
       const sLabel = h('label', 'bots-label', t('deliverySecretInputLabel'));
       sLabel.htmlFor = 'bots-webhook-secret';
       const sInput = h('input', 'text-input');
       sInput.id = 'bots-webhook-secret';
+      sInput.setAttribute('data-focus-key', 'webhook-secret');
       sInput.type = 'password';
       sInput.autocomplete = 'new-password';
       sInput.spellcheck = false;
@@ -1883,7 +2020,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       sInput.value = deliveryDraft.secretToken;
       sInput.disabled = mutationPending;
       if (deliveryErrors.secretToken) sInput.setAttribute('aria-invalid', 'true');
-      sInput.addEventListener('input', () => { deliveryDraft.secretToken = sInput.value; });
+      sInput.addEventListener('input', () => {
+        deliveryDraft.secretToken = sInput.value;
+        deliveryDirty = true;
+      });
       sGroup.append(sLabel, sInput);
       if (deliveryErrors.secretToken) sGroup.append(h('p', 'bots-field-error', t(deliveryErrors.secretToken)));
       form.append(sGroup);
@@ -1894,7 +2034,10 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     dropCheck.type = 'checkbox';
     dropCheck.checked = Boolean(deliveryDraft.dropPendingUpdates);
     dropCheck.disabled = mutationPending;
-    dropCheck.addEventListener('change', () => { deliveryDraft.dropPendingUpdates = dropCheck.checked; });
+    dropCheck.addEventListener('change', () => {
+      deliveryDraft.dropPendingUpdates = dropCheck.checked;
+      deliveryDirty = true;
+    });
     dropRow.append(dropCheck, h('span', '', t('deliveryDropPending')));
     form.append(dropRow);
 
@@ -1902,15 +2045,18 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (isWebhook) {
       const removeBtn = h('button', 'button bots-btn-sm bots-btn-danger-outline', t('deliveryRemoveWebhook'));
       removeBtn.type = 'button';
+      removeBtn.setAttribute('data-focus-key', 'remove-webhook');
       removeBtn.disabled = mutationPending;
       removeBtn.addEventListener('click', () => {
-        pendingConfirm = { type: 'removeWebhook' };
+        pendingConfirm = { type: 'removeWebhook', returnKey: 'remove-webhook' };
+        pendingFocusKey = 'confirm-cancel';
         render();
       });
       actions.append(removeBtn);
     }
     const saveBtn = h('button', 'button button-primary bots-btn-sm', t(mutationPending ? 'saving' : 'deliverySaveWebhook'));
     saveBtn.type = 'submit';
+    saveBtn.setAttribute('data-focus-key', 'save-webhook');
     saveBtn.disabled = mutationPending;
     actions.append(saveBtn);
     form.append(actions);
@@ -1929,6 +2075,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
           pendingConfirm = null;
           rotateUncertain = false;
           view = 'list';
+          pendingFocusKey = bot?.id ? `bot-${bot.id}` : 'close';
           render();
         },
       },
@@ -1969,6 +2116,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
       const btn = h('button', `bots-tab ${activeTab === tabId ? 'is-active' : ''}`, t(labelKey));
       btn.type = 'button';
       btn.setAttribute('role', 'tab');
+      btn.setAttribute('data-focus-key', `tab-${tabId}`);
       btn.setAttribute('aria-selected', String(activeTab === tabId));
       btn.tabIndex = activeTab === tabId ? 0 : -1;
       btn.addEventListener('click', () => {
@@ -1976,18 +2124,23 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         if (activeTab === 'delivery') deliveryDraft.secretToken = '';
         pendingConfirm = null;
         activeTab = tabId;
+        pendingFocusKey = `tab-${tabId}`;
         render();
         if (tabId === 'delivery' && selectedBot) void refreshDelivery();
       });
       btn.addEventListener('keydown', (event) => {
-        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
         event.preventDefault();
         const delta = event.key === 'ArrowRight' ? 1 : -1;
-        const nextIdx = (index + delta + tabItems.length) % tabItems.length;
+        const nextIdx = event.key === 'Home' ? 0
+          : event.key === 'End' ? tabItems.length - 1
+            : (index + delta + tabItems.length) % tabItems.length;
         const nextId = tabItems[nextIdx][0];
+        if (nextId === activeTab) return;
         if (activeTab === 'delivery') deliveryDraft.secretToken = '';
         pendingConfirm = null;
         activeTab = nextId;
+        pendingFocusKey = `tab-${nextId}`;
         render();
         if (nextId === 'delivery' && selectedBot) void refreshDelivery();
         root.querySelectorAll('[role="tab"]')[nextIdx]?.focus?.();
@@ -2007,10 +2160,21 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   }
 
   function render() {
+    // Rebuilding the dialog must not drop keyboard focus to <body>: remember
+    // the focused control's stable key (or an explicit post-action target)
+    // and move focus to its replacement.
+    const active = doc.activeElement;
+    const activeKey = active && root.contains?.(active) ? active.getAttribute?.('data-focus-key') : null;
+    const wantedKey = pendingFocusKey || activeKey;
+    pendingFocusKey = null;
     root.replaceChildren();
     if (view === 'create') renderCreateView();
     else if (view === 'manage') renderManageView();
     else renderListView();
+    if (wantedKey) {
+      const target = root.querySelector?.(`[data-focus-key="${wantedKey}"]`);
+      if (target && !target.disabled && typeof target.focus === 'function') target.focus();
+    }
   }
 
   function openDialog(trigger = null, { initialView = 'list' } = {}) {
@@ -2018,6 +2182,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     returnFocus = trigger || doc.activeElement || null;
     clearSecrets();
     pendingConfirm = null;
+    pendingFocusKey = null;
     view = initialView === 'create' ? 'create' : 'list';
     render();
     if (!dialog.open && typeof dialog.showModal === 'function') {
@@ -2025,12 +2190,14 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     } else if (!dialog.open) {
       dialog.open = true;
     }
+    if (view === 'create') root.querySelector('#bots-create-username')?.focus?.();
     if (view === 'list') void loadList(true);
   }
 
   function closeDialog() {
     clearSecrets();
     pendingConfirm = null;
+    pendingFocusKey = null;
     if (dialog.open) {
       if (typeof dialog.close === 'function') dialog.close();
       else dialog.open = false;

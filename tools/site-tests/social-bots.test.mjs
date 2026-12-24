@@ -198,3 +198,18 @@ test('Account bots card button can wrap its label instead of clipping at 200% te
     /@media \(max-width: 34rem\)\s*\{[\s\S]*?\.account-dialog \.account-bots-btn\s*\{[^}]*width:\s*100%;[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;/,
   );
 });
+
+test('bots dialog tabs and controls wrap at 200% text and keep 44px touch targets', () => {
+  const css = read('site/social/styles/dialogs.css');
+  const tabBlock = /\.bots-tab\s*\{([^}]*)\}/.exec(css)?.[1] || '';
+  assert.match(tabBlock, /min-width:\s*0;/);
+  assert.match(tabBlock, /overflow-wrap:\s*anywhere;/);
+  assert.match(
+    css,
+    /\.bots-dialog \.bots-btn-sm,\s*\.bots-dialog \.bots-btn-sm span\s*\{\s*white-space:\s*normal;\s*overflow-wrap:\s*anywhere;\s*\}/,
+  );
+  assert.match(
+    css,
+    /@media \(pointer: coarse\) \{\s*\.bots-icon-btn \{\s*width:\s*44px;\s*height:\s*44px;\s*\}\s*\.bots-btn-sm,\s*\.bots-tab,\s*\.bots-link-btn \{\s*min-height:\s*44px;\s*\}\s*\}/,
+  );
+});

@@ -1685,6 +1685,9 @@ test('author modal handles 404/500, 401 session expiry, and Escape cancel ignori
           await authorGate;
           return jsonRes(200, { userId: authorId, displayName: 'An', avatarUrl: null, postCount: 9 });
         }
+        if (authorMode === 'ok') {
+          return jsonRes(200, { userId: authorId, displayName: 'An', avatarUrl: null, postCount: 1 });
+        }
         return jsonRes(401, { error: { code: 'UNAUTHORIZED' } });
       }
       if (url === '/api/social/v1/session/refresh') {
@@ -1700,8 +1703,29 @@ test('author modal handles 404/500, 401 session expiry, and Escape cancel ignori
   // 500 error shows authorProfileError and keeps filter button hidden
   trigger.click();
   await flush();
-  assert.equal(h.doc.getElementById('author-dialog-status').dataset.statusKey, 'authorProfileError');
+  const authorStatus = h.doc.getElementById('author-dialog-status');
+  assert.equal(authorStatus.dataset.statusKey, 'authorProfileError');
   assert.equal(h.doc.getElementById('author-dialog-filter').hidden, true);
+  assert.equal(authorStatus.querySelectorAll('button').length, 1);
+
+  // Switching language must localize the error without wiping the retry action.
+  h.doc.getElementById('lang-vi-button').click();
+  assert.equal(authorStatus.dataset.statusKey, 'authorProfileError');
+  assert.match(authorStatus._text, /^Không tải được hồ sơ tác giả\./);
+  assert.equal(authorStatus.querySelectorAll('button').length, 1, 'language switch must keep the retry button');
+  assert.equal(authorStatus.querySelector('button').textContent, 'Thử lại');
+  h.doc.getElementById('lang-en-button').click();
+  assert.match(authorStatus._text, /^Could not load author profile\./);
+  assert.equal(authorStatus.querySelectorAll('button').length, 1);
+  assert.equal(authorStatus.querySelector('button').textContent, 'Retry');
+
+  // The rebuilt retry button still retries the same author.
+  authorMode = 'ok';
+  authorStatus.querySelector('button').click();
+  await flush();
+  assert.equal(authorStatus.dataset.statusKey, '');
+  assert.equal(h.doc.getElementById('author-dialog-title').textContent, 'An');
+  assert.equal(h.doc.getElementById('author-dialog').open, true);
   h.doc.getElementById('author-dialog-close').click();
 
   // Delayed fetch cancelled by Escape/close must not repopulate dialog
