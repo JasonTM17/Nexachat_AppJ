@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -122,15 +123,19 @@ export function UnsavedChangesRouterBlocker() {
   const blocker = useBlocker(shouldBlock);
   const blockerRef = useRef(blocker);
   blockerRef.current = blocker;
-  const handledRef = useRef(false);
+  // Track the exact blocked navigation we already answered by object identity.
+  // A quick Back → Stay → Back sequence can enter blocked→blocked before the
+  // reset render is observed; a boolean flag would leave the second prompt
+  // unanswered and let the browser URL drift away from the router.
+  const handledBlockerRef = useRef<typeof blocker | null>(null);
 
   useEffect(() => {
     if (blocker.state !== 'blocked') {
-      handledRef.current = false;
+      handledBlockerRef.current = null;
       return;
     }
-    if (handledRef.current) return;
-    handledRef.current = true;
+    if (handledBlockerRef.current === blocker) return;
+    handledBlockerRef.current = blocker;
     if (!actions || me === null) {
       blockerRef.current.reset?.();
       return;
@@ -141,7 +146,7 @@ export function UnsavedChangesRouterBlocker() {
       if (leave) current.proceed?.();
       else current.reset?.();
     });
-  }, [blocker.state, actions, me]);
+  }, [blocker, actions, me]);
 
   // A blocked navigation from before the session ended must be dropped so the
   // mandatory /login redirect can proceed.
@@ -158,7 +163,9 @@ export function UnsavedChangesRouterBlocker() {
 export function useUnsavedChangesRegistration(isDirty: boolean) {
   const actions = useContext(ActionsContext);
   const id = useId();
-  useEffect(() => {
+  // Layout effect: register in the same commit as the input update so an
+  // immediate Back/navigation right after typing cannot slip past the guard.
+  useLayoutEffect(() => {
     if (!actions) return;
     actions.setDirty(id, isDirty);
     return () => actions.setDirty(id, false);
