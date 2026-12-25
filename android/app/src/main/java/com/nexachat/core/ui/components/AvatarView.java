@@ -272,7 +272,16 @@ public class AvatarView extends FrameLayout {
         avatarCircleDrawable.setColor(container);
         if (showStoryRing) {
             int strokeWidth = dpToPx(2);
-            int strokeColor = ContextCompat.getColor(getContext(), R.color.brand_indigo);
+            TypedValue primaryValue = new TypedValue();
+            int strokeColor;
+            if (getContext().getTheme().resolveAttribute(
+                    androidx.appcompat.R.attr.colorPrimary, primaryValue, true)) {
+                strokeColor = primaryValue.resourceId != 0
+                        ? ContextCompat.getColor(getContext(), primaryValue.resourceId)
+                        : primaryValue.data;
+            } else {
+                strokeColor = ContextCompat.getColor(getContext(), R.color.brand_indigo);
+            }
             avatarCircleDrawable.setStroke(strokeWidth, strokeColor);
         } else {
             avatarCircleDrawable.setStroke(0, 0);

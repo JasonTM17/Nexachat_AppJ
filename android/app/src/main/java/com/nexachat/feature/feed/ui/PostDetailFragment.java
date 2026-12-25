@@ -334,6 +334,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         } else {
             binding.detailEditBanner.setVisibility(View.VISIBLE);
             binding.detailEditLabel.setText(R.string.feed_editing_comment);
+            binding.detailEditPreview.setMaxLines(2);
             binding.detailEditPreview.setText(editing.body() == null ? "" : editing.body());
             if (!Objects.equals(lastEditingCommentId, editing.id())) {
                 lastEditingCommentId = editing.id();

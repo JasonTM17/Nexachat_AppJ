@@ -289,14 +289,22 @@
                     app:icon="@drawable/ic_call"
                     app:iconGravity="textStart" />
 
-                <TextView
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/groupRetry"
-                    style="@style/GroupInfoRow"
-                    android:clickable="true"
+                    style="@style/Widget.NexaChat.Button.Outlined"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center_horizontal"
+                    android:layout_marginVertical="@dimen/space_sm"
+                    android:accessibilityLiveRegion="polite"
                     android:minHeight="@dimen/min_touch_target"
                     android:text="@string/group_info_error"
                     android:textColor="?attr/colorError"
-                    android:visibility="gone" />
+                    android:visibility="gone"
+                    app:icon="@drawable/ic_refresh"
+                    app:iconGravity="textStart"
+                    app:iconTint="?attr/colorError"
+                    app:strokeColor="?attr/colorError" />
 
                 <com.google.android.material.card.MaterialCardView
                     android:id="@+id/descriptionCard"

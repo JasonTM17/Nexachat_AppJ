@@ -280,7 +280,20 @@ public class NexaHostActivity extends AppCompatActivity {
                     boolean shortVideoImmersive = isShortVideoImmersive(currentDestinationId);
                     updateBottomNavDestination(currentDestinationId,
                             BottomNavPolicy.shouldShowBottomNav(currentDestinationId, shortVideoImmersive));
-                    updateShortVideoBars(insetTarget, currentDestinationId == R.id.shortVideoFragment);
+                    if (currentDestinationId == R.id.shortVideoFragment) {
+                        updateShortVideoBars(insetTarget, true);
+                    } else if (currentDestinationId == R.id.mediaViewerFragment
+                            || currentDestinationId == R.id.cameraCaptureFragment) {
+                        applyDarkChromeBars(
+                                insetTarget,
+                                true,
+                                false,
+                                currentDestinationId == R.id.mediaViewerFragment
+                                        ? R.color.nexa_media_meta_surface
+                                        : R.color.nexa_short_video_surface);
+                    } else {
+                        updateShortVideoBars(insetTarget, false);
+                    }
                     renderConnectivityBanner();
                     if (appUpdateDialogHost != null) {
                         appUpdateDialogHost.onDestinationChanged(currentDestinationId);
@@ -992,7 +1005,6 @@ public class NexaHostActivity extends AppCompatActivity {
                 config.orientation == Configuration.ORIENTATION_LANDSCAPE);
     }
 
-    @SuppressWarnings("deprecation") // Android 14 and earlier use the window's explicit bar colors.
     private void updateShortVideoBars(View host, boolean enabled) {
         Configuration config = getResources().getConfiguration();
         boolean edgeToEdge = enabled && ShortVideoLayoutPolicy.useOverlay(
@@ -1000,15 +1012,19 @@ public class NexaHostActivity extends AppCompatActivity {
                 config.screenHeightDp,
                 config.fontScale,
                 config.orientation == Configuration.ORIENTATION_LANDSCAPE);
-        if (shortVideoBars == enabled && shortVideoEdgeToEdge == edgeToEdge) return;
+        applyDarkChromeBars(host, enabled, edgeToEdge, R.color.nexa_short_video_surface);
+    }
+
+    @SuppressWarnings("deprecation") // Android 14 and earlier use the window's explicit bar colors.
+    private void applyDarkChromeBars(View host, boolean enabled, boolean edgeToEdge, int backgroundColorRes) {
         shortVideoBars = enabled;
         if (shortVideoEdgeToEdge != edgeToEdge) {
             shortVideoEdgeToEdge = edgeToEdge;
             updateShortVideoEdgeToEdge(edgeToEdge);
         }
-        int background = getColor(R.color.nexa_short_video_surface);
+        int background = getColor(backgroundColorRes);
         // The window paints the current theme (including AMOLED) on every other
-        // destination, even when leaving Shorts for a screen without the dock.
+        // destination, even when leaving dark chrome for a screen without the dock.
         if (enabled) {
             host.setBackgroundColor(background);
         } else {

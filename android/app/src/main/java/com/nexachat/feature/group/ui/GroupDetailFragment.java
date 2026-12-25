@@ -2,6 +2,7 @@ package com.nexachat.feature.group.ui;
 
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.InputFilter;
 import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
@@ -498,6 +499,7 @@ public final class GroupDetailFragment extends Fragment {
             inputLayout.setHint(getString(R.string.group_name_label));
             renameInput = new TextInputEditText(inputLayout.getContext());
             renameInput.setSingleLine(true);
+            renameInput.setFilters(new InputFilter[] { new InputFilter.LengthFilter(80) });
             renameInput.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -510,12 +512,12 @@ public final class GroupDetailFragment extends Fragment {
             inputLayout.addView(renameInput);
             LinearLayout container = new LinearLayout(requireContext());
             int pad = getResources().getDimensionPixelSize(R.dimen.dialog_padding);
-            container.setPadding(pad, 0, pad, 0);
+            container.setPadding(pad, pad, pad, 0);
             container.addView(inputLayout, new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             renameDialog = new MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.action_rename_group)
-                    .setView(container)
+                    .setView(FormDialogs.scrollableBody(container))
                     .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissRename())
                     .setPositiveButton(R.string.action_save, (d, w) -> viewModel.confirmRename())
                     .setOnCancelListener(d -> viewModel.dismissRename())

@@ -243,8 +243,8 @@
         <item name="iconTint">@null</item>
         <item name="iconSize">@dimen/icon_size</item>
         <item name="iconPadding">@dimen/space_inset</item>
-        <item name="backgroundTint">@color/colorSurfaceContainerLowest</item>
-        <item name="strokeColor">@color/colorOutlineVariant</item>
+        <item name="backgroundTint">?attr/colorSurfaceContainerLowest</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
         <item name="strokeWidth">@dimen/control_stroke_width</item>
         <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textAppearance">@style/TextAppearance.NexaChat.LabelLarge</item>
