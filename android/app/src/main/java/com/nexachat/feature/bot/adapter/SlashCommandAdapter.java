@@ -7,10 +7,12 @@ import android.view.LayoutInflater;
 import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemSlashCommandBinding;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
 
 /** Bounded, wrapping and keyboard-selectable server-defined command rows from XML. */
@@ -23,8 +25,28 @@ public final class SlashCommandAdapter extends RecyclerView.Adapter<SlashCommand
         this.onSelected = onSelected;
     }
     public void submit(List<SlashCommandRules.Candidate> candidates) {
-        items = List.copyOf(candidates.subList(0, Math.min(candidates.size(), SlashCommandRules.MAX_SUGGESTIONS)));
-        notifyDataSetChanged();
+        List<SlashCommandRules.Candidate> previous = items;
+        List<SlashCommandRules.Candidate> next = List.copyOf(
+                candidates.subList(0, Math.min(candidates.size(), SlashCommandRules.MAX_SUGGESTIONS)));
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return previous.size(); }
+            @Override public int getNewListSize() { return next.size(); }
+            @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                SlashCommandRules.Candidate a = previous.get(oldPos);
+                SlashCommandRules.Candidate b = next.get(newPos);
+                return Objects.equals(a.getQualifiedCommand(), b.getQualifiedCommand())
+                        && Objects.equals(a.getBotName(), b.getBotName());
+            }
+            @Override public boolean areContentsTheSame(int oldPos, int newPos) {
+                SlashCommandRules.Candidate a = previous.get(oldPos);
+                SlashCommandRules.Candidate b = next.get(newPos);
+                return Objects.equals(a.getQualifiedCommand(), b.getQualifiedCommand())
+                        && Objects.equals(a.getDescription(), b.getDescription())
+                        && Objects.equals(a.getBotName(), b.getBotName());
+            }
+        });
+        items = next;
+        diff.dispatchUpdatesTo(this);
     }
     public boolean focusFirst() {
         RecyclerView owner = recycler;

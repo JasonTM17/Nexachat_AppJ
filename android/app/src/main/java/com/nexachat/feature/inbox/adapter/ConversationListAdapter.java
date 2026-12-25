@@ -43,6 +43,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
 
     private static final Object DRAFT_PAYLOAD = new Object();
     private static final Object GROUP_CALL_PAYLOAD = new Object();
+    private static final Object LABELS_PAYLOAD = new Object();
+    private static final Object ALIAS_PAYLOAD = new Object();
 
     public interface Listener {
         void onConversationClick(@NonNull String conversationId);
@@ -125,6 +127,16 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             holder.bindGroupCallBadge(conversation, activeGroupCalls.get(conversation.getId()));
             return;
         }
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == LABELS_PAYLOAD)) {
+            holder.bindLabelsOnly(conversation, labelDefinitions);
+            return;
+        }
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == ALIAS_PAYLOAD)) {
+            holder.bindAliasOnly(conversation, contactDirectory);
+            return;
+        }
         onBindViewHolder(holder, position);
     }
 
@@ -137,7 +149,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     public void setLabelDefinitions(@NonNull List<ConversationLabel> labels) {
         if (labelDefinitions.equals(labels)) return;
         labelDefinitions = List.copyOf(labels);
-        notifyItemRangeChanged(0, getItemCount());
+        notifyItemRangeChanged(0, getItemCount(), LABELS_PAYLOAD);
     }
 
     public void setActiveGroupCalls(
@@ -168,7 +180,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             return;
         }
         contactDirectory = next;
-        notifyItemRangeChanged(0, getItemCount());
+        notifyItemRangeChanged(0, getItemCount(), ALIAS_PAYLOAD);
     }
 
     public void setComposerDrafts(@NonNull Map<String, String> drafts) {
@@ -287,44 +299,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             applyGroupCallBadge(conversation, activeGroupCall);
             bindMuteIndicator(conversation);
             applyTitleVerticalAlignment();
-
-            if (labelChips != null) {
-                labelChips.removeAllViews();
-                boolean night = (itemView.getResources().getConfiguration().uiMode
-                        & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                        == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-                float density = itemView.getResources().getDisplayMetrics().density;
-                for (String labelId : conversation.getLabelIds()) {
-                    ConversationLabel label = labelDefinitions.stream()
-                            .filter(item -> item.getId().equals(labelId))
-                            .findFirst()
-                            .orElse(null);
-                    if (label == null) continue;
-                    int labelArgb = label.getColor().getBackgroundColor();
-                    Chip chip = new Chip(itemView.getContext());
-                    TextViewCompat.setTextAppearance(chip, R.style.TextAppearance_NexaChat_LabelSmall);
-                    chip.setText(label.getName());
-                    chip.setTextColor(LabelChipColors.textArgb(labelArgb, night));
-                    chip.setChipBackgroundColor(ColorStateList.valueOf(
-                            LabelChipColors.backgroundArgb(labelArgb, night)));
-                    chip.setChipStrokeWidth(0f);
-                    chip.setChipCornerRadius(12f * density);
-                    chip.setEnsureMinTouchTargetSize(false);
-                    chip.setChipMinHeight(24f * density);
-                    chip.setChipStartPadding(8f * density);
-                    chip.setChipEndPadding(8f * density);
-                    chip.setTextStartPadding(0f);
-                    chip.setTextEndPadding(0f);
-                    chip.setClickable(false);
-                    chip.setCheckable(false);
-                    chip.setFocusable(false);
-                    chip.setContentDescription(itemView.getContext().getString(
-                            R.string.label_chip_description, label.getName()));
-                    labelChips.addView(chip, new ChipGroup.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                }
-                labelChips.setVisibility(labelChips.getChildCount() > 0 ? View.VISIBLE : View.GONE);
-            }
+            bindLabelChips(conversation, labelDefinitions);
 
             itemView.setContentDescription(rowAccessibilityDescription());
             itemView.setOnClickListener(v -> listener.onConversationClick(conversation.getId()));
@@ -332,6 +307,68 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 listener.onConversationLongClick(conversation);
                 return true;
             });
+        }
+
+        void bindLabelsOnly(
+                @NonNull ConversationSummary conversation,
+                @NonNull List<ConversationLabel> labelDefinitions) {
+            boundConversation = conversation;
+            bindLabelChips(conversation, labelDefinitions);
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        void bindAliasOnly(
+                @NonNull ConversationSummary conversation,
+                @NonNull ContactDirectory contactDirectory) {
+            boundConversation = conversation;
+            this.contactDirectory = contactDirectory;
+            String displayTitle = ConversationPreviewHelper.displayTitle(
+                    itemView.getContext(), conversation, contactDirectory);
+            title.setText(displayTitle);
+            avatar.setName(displayTitle);
+            applyTitlePresenceDescription(displayTitle, InboxBadgeRules.resolveOnlineStatus(conversation));
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        private void bindLabelChips(
+                @NonNull ConversationSummary conversation,
+                @NonNull List<ConversationLabel> labelDefinitions) {
+            if (labelChips == null) return;
+            labelChips.removeAllViews();
+            boolean night = (itemView.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            float density = itemView.getResources().getDisplayMetrics().density;
+            for (String labelId : conversation.getLabelIds()) {
+                ConversationLabel label = labelDefinitions.stream()
+                        .filter(item -> item.getId().equals(labelId))
+                        .findFirst()
+                        .orElse(null);
+                if (label == null) continue;
+                int labelArgb = label.getColor().getBackgroundColor();
+                Chip chip = new Chip(itemView.getContext());
+                TextViewCompat.setTextAppearance(chip, R.style.TextAppearance_NexaChat_LabelSmall);
+                chip.setText(label.getName());
+                chip.setTextColor(LabelChipColors.textArgb(labelArgb, night));
+                chip.setChipBackgroundColor(ColorStateList.valueOf(
+                        LabelChipColors.backgroundArgb(labelArgb, night)));
+                chip.setChipStrokeWidth(0f);
+                chip.setChipCornerRadius(12f * density);
+                chip.setEnsureMinTouchTargetSize(false);
+                chip.setChipMinHeight(24f * density);
+                chip.setChipStartPadding(8f * density);
+                chip.setChipEndPadding(8f * density);
+                chip.setTextStartPadding(0f);
+                chip.setTextEndPadding(0f);
+                chip.setClickable(false);
+                chip.setCheckable(false);
+                chip.setFocusable(false);
+                chip.setContentDescription(itemView.getContext().getString(
+                        R.string.label_chip_description, label.getName()));
+                labelChips.addView(chip, new ChipGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            labelChips.setVisibility(labelChips.getChildCount() > 0 ? View.VISIBLE : View.GONE);
         }
 
         void bindGroupCallBadge(

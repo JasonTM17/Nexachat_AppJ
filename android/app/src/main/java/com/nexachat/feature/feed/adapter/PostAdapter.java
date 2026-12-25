@@ -54,6 +54,8 @@ import com.nexachat.feature.feed.service.FeedVideoController;
  */
 public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdapter.Holder> {
 
+    private static final Object MANAGE_MODE_PAYLOAD = new Object();
+
     /** What the list does when a row, author, reaction, or menu is tapped. */
     public interface Listener {
         void onOpenPost(@NonNull FeedRepository.Post post);
@@ -99,7 +101,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     public void setManagingOwnPosts(boolean managing) {
         if (managingOwnPosts == managing) return;
         managingOwnPosts = managing;
-        notifyItemRangeChanged(0, getItemCount());
+        notifyItemRangeChanged(0, getItemCount(), MANAGE_MODE_PAYLOAD);
     }
 
     private final Listener listener;
@@ -123,6 +125,27 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         View row = LayoutInflater.from(parent.getContext())
                 .inflate(R.layout.item_feed_post, parent, false);
         return new Holder(row);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
+        FeedRepository.Post post = getItem(position);
+        if (holder.boundPost != null && holder.boundPost.id().equals(post.id())
+                && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == MANAGE_MODE_PAYLOAD)) {
+            holder.boundPost = post;
+            bindManageActions(holder, post);
+            return;
+        }
+        onBindViewHolder(holder, position);
+    }
+
+    private void bindManageActions(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
+        boolean manage = managingOwnPosts && post.mine();
+        holder.quickEdit.setVisibility(manage ? View.VISIBLE : View.GONE);
+        holder.quickDelete.setVisibility(manage ? View.VISIBLE : View.GONE);
+        holder.quickEdit.setOnClickListener(manage ? v -> listener.onEditPost(post) : null);
+        holder.quickDelete.setOnClickListener(manage ? v -> listener.onDeletePost(post) : null);
     }
 
     @Override
@@ -170,11 +193,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.itemView.setOnClickListener(ignored -> listener.onOpenPost(post));
         holder.authorHeader.setOnClickListener(
                 ignored -> listener.onOpenAuthor(post.author(), post.mine()));
-        boolean manage = managingOwnPosts && post.mine();
-        holder.quickEdit.setVisibility(manage ? View.VISIBLE : View.GONE);
-        holder.quickDelete.setVisibility(manage ? View.VISIBLE : View.GONE);
-        holder.quickEdit.setOnClickListener(manage ? v -> listener.onEditPost(post) : null);
-        holder.quickDelete.setOnClickListener(manage ? v -> listener.onDeletePost(post) : null);
+        bindManageActions(holder, post);
         holder.menu.setOnClickListener(anchor -> listener.onPostMenu(post, anchor));
     }
 

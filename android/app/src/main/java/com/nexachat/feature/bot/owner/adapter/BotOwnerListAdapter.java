@@ -9,11 +9,13 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.feature.bot.owner.dto.OwnerBotDtos.OwnerBotDto;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Native owner bot rows: display name, {@code @username}, token state and the
@@ -35,9 +37,32 @@ public final class BotOwnerListAdapter
     }
 
     public void submitBots(@Nullable List<OwnerBotDto> updated) {
+        List<OwnerBotDto> previous = new ArrayList<>(bots);
+        List<OwnerBotDto> next = updated == null ? List.of() : new ArrayList<>(updated);
+        DiffUtil.DiffResult diff = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return previous.size(); }
+            @Override public int getNewListSize() { return next.size(); }
+            @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                OwnerBotDto a = previous.get(oldPos);
+                OwnerBotDto b = next.get(newPos);
+                if (a == null || b == null) return a == b;
+                return Objects.equals(a.getId(), b.getId());
+            }
+            @Override public boolean areContentsTheSame(int oldPos, int newPos) {
+                OwnerBotDto a = previous.get(oldPos);
+                OwnerBotDto b = next.get(newPos);
+                if (a == null || b == null) return a == b;
+                String modeA = a.getDelivery() == null ? null : a.getDelivery().getMode();
+                String modeB = b.getDelivery() == null ? null : b.getDelivery().getMode();
+                return Objects.equals(a.getDisplayName(), b.getDisplayName())
+                        && Objects.equals(a.getUsername(), b.getUsername())
+                        && a.isCredentialActive() == b.isCredentialActive()
+                        && Objects.equals(modeA, modeB);
+            }
+        });
         bots.clear();
-        if (updated != null) bots.addAll(updated);
-        notifyDataSetChanged();
+        bots.addAll(next);
+        diff.dispatchUpdatesTo(this);
     }
 
     public int botCount() {
