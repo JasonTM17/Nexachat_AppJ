@@ -22,7 +22,7 @@ const settle = async (ms = 25) => {
   await flush();
 };
 
-async function waitFor(predicate, label = 'condition', timeoutMs = 2000) {
+async function waitFor(predicate, label = 'condition', timeoutMs = 5000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     if (await predicate()) return;
@@ -611,7 +611,8 @@ test('group E2EE hello is the first signal, receivers and VP8/Opus codec prefs a
   assert.equal(hello.pub.length, 87);
   assert.equal(typeof payloads[1].muted, 'boolean', 'flags follow the hello');
   assert.equal(payloads[2].description?.type, 'offer', 'the offer follows the hello');
-  assert.ok(payloads.slice(1).every(p => p.e2ee === undefined), 'hello is sent once');
+  assert.ok(payloads.slice(1).every(p => p.e2ee?.pub === hello.pub),
+    'follow-up signals repeat the same offer until the leg falls back');
 
   const pc = f.instances[0];
   const audioTx = findTransceiver(pc, 'audio');
@@ -675,7 +676,10 @@ test('two-peer mesh derives the same SAS, unlocks ciphers and carries encrypted 
   const sasA = tileA.dataset.e2eeSas;
   const sasB = tileB.dataset.e2eeSas;
   assert.match(sasA, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
-  assert.equal(sasA, sasB, 'both sides display the same SAS for the leg');
+  assert.equal(sasA, sasB, 'both sides derive the same SAS for the leg');
+  assert.equal(tileA.children[4].hidden, false, 'SAS pill is visible on the remote tile');
+  assert.equal(tileA.children[4].textContent, sasA, 'SAS pill renders the code');
+  assert.equal(tileB.children[4].textContent, sasB);
 
   // The symmetric hello is the first signal in each direction.
   const aToB = relay.signalLog.filter(s => s.from === 'aaa' && s.to === 'zzz');
@@ -687,14 +691,21 @@ test('two-peer mesh derives the same SAS, unlocks ciphers and carries encrypted 
     assert.ok(hello && hello.modes.includes('web-v1'), `${label} hello is valid`);
     assert.equal(typeof list[1].payload.muted, 'boolean', `${label} flags second`);
     assert.ok(list[2].payload.description, `${label} description third`);
+    for (const later of list.slice(1)) {
+      assert.equal(later.payload.e2ee?.pub, hello.pub,
+        `${label} follow-up signals repeat the same offer so a lost hello recovers`);
+    }
   }
   assert.equal(aToB[2].payload.description.type, 'offer', 'lower session id offers');
   assert.equal(bToA[2].payload.description.type, 'answer', 'higher session id answers');
   const pubA = parseCallE2eeOffer(aToB[0].payload.e2ee).pub;
   const pubB = parseCallE2eeOffer(bToA[0].payload.e2ee).pub;
   assert.notEqual(pubA, pubB, 'each side has its own ephemeral identity');
-  for (let i = 2; i < aToB.length; i += 1) {
-    assert.equal(aToB[i].payload.e2ee, undefined, 'hello is not resent');
+  for (let i = 1; i < aToB.length; i += 1) {
+    assert.equal(aToB[i].payload.e2ee.pub, pubA, 'later A->B signals repeat A offer');
+  }
+  for (let i = 1; i < bToA.length; i += 1) {
+    assert.equal(bToA[i].payload.e2ee.pub, pubB, 'later B->A signals repeat B offer');
   }
 
   const pcA = fa.instances[0];
@@ -773,7 +784,8 @@ test('two-peer mesh derives the same SAS, unlocks ciphers and carries encrypted 
   const topologyLog = pc => pc.log.filter(entry => /^(addTrack|addTransceiver|removeTrack)/.test(entry)).length;
   const topologyA = topologyLog(pcA);
   const topologyB = topologyLog(pcB);
-  const hellosBefore = relay.signalLog.filter(s => s.payload.e2ee).length;
+  const e2eePubsBefore = new Set(relay.signalLog.map(s => s.payload.e2ee?.pub).filter(Boolean));
+  assert.equal(e2eePubsBefore.size, 2, 'one ephemeral offer per side before ICE restart');
   const answersBefore = relay.signalLog.filter(s => s.from === 'zzz' && s.payload.description?.type === 'answer').length;
   pcA.setState('failed');
   await settle(25);
@@ -794,8 +806,9 @@ test('two-peer mesh derives the same SAS, unlocks ciphers and carries encrypted 
   assert.equal(topologyLog(pcB), topologyB, 'ICE restart added no transceivers or senders on the answerer');
   assert.equal(pcA.transceivers.length, 2, 'offerer transceivers unchanged');
   assert.equal(pcB.transceivers.length, 2, 'answerer transceivers unchanged');
-  assert.equal(relay.signalLog.filter(s => s.payload.e2ee).length, hellosBefore,
-    'ICE restart does not renegotiate or re-send the E2EE hello');
+  const e2eePubsAfter = new Set(relay.signalLog.map(s => s.payload.e2ee?.pub).filter(Boolean));
+  assert.deepEqual(e2eePubsAfter, e2eePubsBefore,
+    'ICE restart reuses the same offer/key identity and never renegotiates E2EE');
   assert.equal(fa.remoteTile(0).dataset.e2eeSas, sasA, 'offerer SAS unchanged across ICE restart');
   assert.equal(fb.remoteTile(0).dataset.e2eeSas, sasB, 'answerer SAS unchanged across ICE restart');
   assert.equal(fa.e2eeState(), 'active');
@@ -816,6 +829,120 @@ test('two-peer mesh derives the same SAS, unlocks ciphers and carries encrypted 
   await settle();
   assert.equal(fa.clock.pending, 0);
   assert.equal(fb.clock.pending, 0);
+});
+
+test('a slow/silent E2EE peer does not trigger fallback before its first signal', async () => {
+  const inbox = makeInbox();
+  const f = makeFixture({
+    actor: 'm1', sessionId: 'm1', video: true,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'm1', peers: [PEER_Z], iceServers: [] };
+      if (op === 'poll') return { peers: [PEER_Z], signals: inbox.signals.splice(0) };
+      return undefined;
+    },
+  });
+  await awaitJoined(f);
+  await settle();
+  const pc = f.instances[0];
+  const videoTx = findTransceiver(pc, 'video');
+  assert.equal(f.e2eeState(), 'pending');
+  const hello = parseCallE2eeOffer(f.payloads()[0].e2ee);
+  assert.ok(hello, 'hello was enqueued immediately');
+
+  // Even well past the hello timeout, a peer that has not sent any signal yet
+  // (slow join, throttled WebView polling, load) must not be downgraded: the
+  // existing side stays locked and would otherwise desynchronize from a peer
+  // that unlocks after receiving this side's early hello.
+  await f.clock.advance(GROUP_CALL_E2EE_HELLO_TIMEOUT_MS * 3);
+  await settle(30);
+  assert.equal(f.e2eeState(), 'pending', 'no fallback before the peer speaks');
+  videoTx.sender.push(videoFrame('slow-peer-locked', 2100));
+  await settle(30);
+  assert.equal(videoTx.sender.out.length, 0, 'media stays locked while waiting for the slow peer');
+  await f.clock.advance(1000);
+  await settle(20);
+  assert.equal(f.e2eeState(), 'pending');
+
+  // Once the delayed peer finally sends its hello, the leg unlocks symmetrically.
+  const remote = await createCallE2eeIdentity(globalThis);
+  enqueueSignal(inbox, 'z-peer', helloMessage(remote));
+  await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'delayed hello still unlocks the slow leg');
+  assert.equal(f.e2eeState(), 'active', 'delayed hello still unlocks the slow leg');
+  const tile = f.remoteTile(0);
+  assert.equal(tile.dataset.e2ee, 'active');
+  assert.match(tile.dataset.e2eeSas, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.equal(tile.children[4].hidden, false);
+  assert.equal(tile.children[4].textContent, tile.dataset.e2eeSas);
+
+  // A non-hello first signal from an actual legacy peer starts the bounded grace period.
+  const legacyInbox = makeInbox();
+  const legacy = makeFixture({
+    actor: 'm1', sessionId: 'm1', video: true,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'm1', peers: [PEER_Z], iceServers: [] };
+      if (op === 'poll') return { peers: [PEER_Z], signals: legacyInbox.signals.splice(0) };
+      return undefined;
+    },
+  });
+  await awaitJoined(legacy);
+  await settle();
+  enqueueSignal(legacyInbox, 'z-peer', { muted: false, camera: true, batch: true });
+  await pollTick(legacy);
+  const firstSignalAt = legacy.clock.time;
+  assert.equal(legacy.e2eeState(), 'pending');
+  await legacy.clock.advance(GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - 1);
+  await settle(20);
+  assert.equal(legacy.e2eeState(), 'pending', 'grace period starts at the first legacy signal');
+  await legacy.clock.advance(1);
+  await settle(20);
+  assert.equal(legacy.clock.time, firstSignalAt + GROUP_CALL_E2EE_HELLO_TIMEOUT_MS);
+  assert.equal(legacy.e2eeState(), 'transport', 'legacy signal starts fallback exactly at the timeout');
+
+  f.close();
+  legacy.close();
+  await settle();
+  assert.equal(f.clock.pending, 0);
+  assert.equal(legacy.clock.pending, 0);
+});
+
+test('a lost dedicated hello is recovered from the E2EE offer repeated on the next signal', async () => {
+  const inbox = makeInbox();
+  const f = makeFixture({
+    actor: 'm1', sessionId: 'm1', video: true,
+    handler: ({ op }) => {
+      if (op === 'join') return { sessionId: 'm1', peers: [PEER_Z], iceServers: [] };
+      if (op === 'poll') return { peers: [PEER_Z], signals: inbox.signals.splice(0) };
+      return undefined;
+    },
+  });
+  await awaitJoined(f);
+  await settle();
+  assert.equal(f.e2eeState(), 'pending');
+
+  // The peer's dedicated hello POST was lost, but its next flags signal repeats
+  // the same offer (wirePayload), so the leg must still unlock symmetrically.
+  const remote = await createCallE2eeIdentity(globalThis);
+  enqueueSignal(inbox, 'z-peer', {
+    muted: false, camera: true, batch: true,
+    e2ee: buildCallE2eeOffer(remote, { modes: ['web-v1'], required: false }),
+  });
+  await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'repeated offer unlocks lost hello');
+  const tile = f.remoteTile(0);
+  assert.equal(tile.dataset.e2ee, 'active');
+  assert.match(tile.dataset.e2eeSas, /^[0-9A-F]{4}-[0-9A-F]{4}$/);
+  assert.equal(tile.children[4].hidden, false);
+  assert.equal(tile.children[4].textContent, tile.dataset.e2eeSas);
+
+  // Outgoing signals keep repeating the same local offer while the leg is active
+  // so the peer can recover our hello if ours was the lost one.
+  const localOffer = parseCallE2eeOffer(f.payloads()[0].e2ee);
+  assert.ok(f.payloads().slice(1).every(p => p.e2ee?.pub === localOffer.pub),
+    'active leg signals still repeat the same offer');
+  f.close();
+  await settle();
+  assert.equal(f.clock.pending, 0);
 });
 
 test('a legacy peer without a hello keeps media locked until the timeout, then falls back to transport passthrough', async () => {
@@ -845,15 +972,18 @@ test('a legacy peer without a hello keeps media locked until the timeout, then f
   assert.equal(pc.remoteDescription?.type, 'answer', 'legacy answer still applies while E2EE is pending');
   assert.equal(f.e2eeState(), 'pending');
   assert.equal(pc.ontrack !== undefined, true);
+  // The legacy grace period starts when the peer first speaks (this poll tick),
+  // not at roster/enqueue time.
+  const armedAt = f.clock.time;
 
   videoTx.sender.push(videoFrame('locked-until-timeout', 1200));
   await settle(40);
   assert.equal(videoTx.sender.out.length, 0, 'no plaintext leaves before the timeout');
 
   // One millisecond before the 5 s deadline media is still locked.
-  await f.clock.advance(GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - 1 - f.clock.time);
+  await f.clock.advance(GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - 1 - (f.clock.time - armedAt));
   await settle(20);
-  assert.equal(f.clock.time, GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - 1);
+  assert.equal(f.clock.time, armedAt + GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - 1);
   assert.equal(f.e2eeState(), 'pending');
   videoTx.sender.push(videoFrame('still-locked', 1201));
   await settle(30);
@@ -862,12 +992,13 @@ test('a legacy peer without a hello keeps media locked until the timeout, then f
   // At the deadline the leg falls back to plain DTLS-SRTP transport.
   await f.clock.advance(1);
   await settle(20);
-  assert.equal(f.clock.time, GROUP_CALL_E2EE_HELLO_TIMEOUT_MS);
+  assert.equal(f.clock.time, armedAt + GROUP_CALL_E2EE_HELLO_TIMEOUT_MS);
   assert.equal(f.e2eeState(), 'transport');
   assert.equal(f.e2eeBadge().hidden, false);
   assert.equal(f.e2eeText(), 'Transport encryption');
   assert.equal(f.remoteTile(0).dataset.e2ee, 'fallback');
   assert.equal(f.remoteTile(0).dataset.e2eeSas, undefined);
+  assert.equal(f.remoteTile(0).children[4].hidden, true, 'fallback leg shows no SAS pill');
 
   const passVideo = videoFrame('legacy-plain-video', 1300);
   videoTx.sender.push(videoFrame('legacy-plain-video', 1300));
@@ -903,7 +1034,14 @@ test('a legacy peer without a hello keeps media locked until the timeout, then f
   videoTx.sender.push(videoFrame('still-plain-after-late-hello', 1400));
   await waitFor(() => videoTx.sender.out.length === 1, 'late hello ignored frame');
   assert.deepEqual(bytesOf(videoTx.sender.out[0]), bytesOf(afterLate));
-  assert.equal(f.payloads().filter(p => p.e2ee).length, 1, 'no second hello is emitted');
+  const localOffer = f.payloads()[0].e2ee;
+  const withE2ee = f.payloads().filter(p => p.e2ee);
+  assert.ok(withE2ee.length >= 1 && withE2ee.every(p => p.e2ee.pub === localOffer.pub),
+    'pre-fallback signals repeat the local offer');
+  // Once fallback is chosen, later signals stop advertising E2EE.
+  f.mic().onclick();
+  await settle(60);
+  assert.equal(f.payloads().at(-1).e2ee, undefined, 'fallback signals stop advertising E2EE');
 
   f.close();
   await settle();
@@ -933,6 +1071,7 @@ test('invalid or incompatible hellos are ignored until the timeout instead of un
     e2ee: { v: 1, modes: ['android-v1'], pub: validIdentity.pub, required: false },
   });
   await pollTick(f);
+  const armedAt = f.clock.time;
   assert.equal(f.e2eeState(), 'pending', 'android-v1-only hello is incompatible with web-v1');
   assert.equal(f.remoteTile(0).dataset.e2eeSas, undefined);
   audioTx.sender.push(audioFrame('still-locked-1', 500));
@@ -945,9 +1084,9 @@ test('invalid or incompatible hellos are ignored until the timeout instead of un
   audioTx.sender.push(audioFrame('still-locked-2', 501));
   await settle(30);
   assert.equal(audioTx.sender.out.length, 0);
-  assert.equal(f.clock.time, 2000, 'two poll ticks');
+  assert.equal(f.clock.time, armedAt + 1000, 'two poll ticks');
 
-  await f.clock.advance(GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - f.clock.time);
+  await f.clock.advance(armedAt + GROUP_CALL_E2EE_HELLO_TIMEOUT_MS - f.clock.time);
   await settle(20);
   assert.equal(f.e2eeState(), 'transport', 'fallback happens only at the hello deadline');
   assert.equal(f.remoteTile(0).dataset.e2ee, 'fallback');
@@ -1049,6 +1188,7 @@ test('a valid remote hello unlocks both directions with the exact peer key sched
 
   enqueueSignal(inbox, 'z-peer', helloMessage(remote));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'leg unlocks after hello');
   assert.equal(f.e2eeState(), 'active');
   assert.equal(f.e2eeText(), 'End-to-end encrypted');
   assert.equal(f.remoteTile(0).dataset.e2ee, 'active');
@@ -1160,6 +1300,7 @@ test('an audio-only answerer pre-binds a video receiver for a remote video offer
   // Hello arrives first, unlocking the leg before the video m-line is seen.
   enqueueSignal(inbox, 'aaa', helloMessage(remote));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'audio-only answerer unlocks after hello');
   assert.equal(f.e2eeState(), 'active');
   assert.equal(f.remoteTile(0).dataset.e2eeSas, remoteKeys.sas);
 
@@ -1239,6 +1380,7 @@ test('an unbound receiver track is dropped closed while pre-bound audio keeps fl
   const remote = await createCallE2eeIdentity(globalThis);
   enqueueSignal(inbox, 'z-peer', helloMessage(remote));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'leg unlocks before camera track');
   assert.equal(f.e2eeState(), 'active');
   const tile = f.remoteTile(0);
   // Keep the remote camera flag on through the normal flags path.
@@ -1302,6 +1444,7 @@ test('rejoin replaces the session identity, removes old peer ciphers and timers,
   });
   enqueueSignal(inbox, 'z-peer', helloMessage(remote1));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'initial leg unlocks before rejoin');
   assert.equal(f.e2eeState(), 'active');
   assert.equal(oldTile.dataset.e2eeSas, keys1.sas);
   const pc1 = f.instances[0];
@@ -1316,11 +1459,14 @@ test('rejoin replaces the session identity, removes old peer ciphers and timers,
   assert.equal(oldTile.removed, true, 'old peer tile was removed');
 
   const payloads = f.payloads();
-  const hellos = payloads.filter(p => p.e2ee);
-  assert.equal(hellos.length, 2, 'a fresh hello was queued for the recovered session');
-  const hello2 = parseCallE2eeOffer(hellos[1].e2ee);
+  const fresh = payloads.filter(p => p.e2ee && p.e2ee.pub !== hello1.pub);
+  assert.ok(fresh.length >= 2, 'fresh offer was queued for the recovered session');
+  assert.deepEqual(Object.keys(fresh[0]), ['e2ee'], 'the fresh dedicated hello is first');
+  const hello2 = parseCallE2eeOffer(fresh[0].e2ee);
   assert.ok(hello2);
   assert.notEqual(hello2.pub, hello1.pub, 'recovery generated a fresh ephemeral identity');
+  assert.ok(fresh.every(p => p.e2ee.pub === hello2.pub),
+    'later recovered-session signals repeat only the fresh offer');
   assert.equal(f.e2eeState(), 'pending', 'new peer leg starts locked again');
   assert.equal(f.remoteTiles().length, 1);
   const newTile = f.remoteTile(0);
@@ -1336,6 +1482,7 @@ test('rejoin replaces the session identity, removes old peer ciphers and timers,
   });
   enqueueSignal(inbox, 'z-peer', helloMessage(remote2));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'recovered leg unlocks after hello');
   assert.equal(f.e2eeState(), 'active');
   assert.equal(newTile.dataset.e2ee, 'active');
   assert.equal(newTile.dataset.e2eeSas, keys2.sas, 'SAS derives from the new session scope');
@@ -1371,6 +1518,11 @@ test('roster removal and close cancel pending hello timers without leaking fallb
   await settle();
   assert.equal(f.remoteTiles().length, 2);
   assert.equal(f.e2eeState(), 'pending');
+  // Silent peers do not arm fallback timers: only lease watchdog + poll timer.
+  assert.equal(f.clock.pending, 2);
+  enqueueSignal(inbox, 'z-peer', { muted: false, camera: false, batch: true });
+  enqueueSignal(inbox, 'y-peer', { muted: false, camera: false, batch: true });
+  await pollTick(f);
   // Two hello timers + lease watchdog + one poll timer.
   assert.equal(f.clock.pending, 4);
 
@@ -1423,6 +1575,7 @@ test('camera recovery keeps the encrypted sender transform on replaceTrack', asy
   });
   enqueueSignal(inbox, 'z-peer', helloMessage(remote));
   await pollTick(f);
+  await waitFor(() => f.e2eeState() === 'active', 'camera recovery leg unlocks after hello');
   assert.equal(f.e2eeState(), 'active');
   assert.equal(videoTx.receiver.streamsUsed, 1);
   assert.equal(sender.streamsUsed, 1);

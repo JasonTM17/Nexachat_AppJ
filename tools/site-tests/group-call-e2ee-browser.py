@@ -305,6 +305,8 @@ def e2ee_snapshot(page):
           name: tile.querySelector('.gc-name')?.textContent || '',
           state: tile.dataset.e2ee || '',
           sas: tile.dataset.e2eeSas || '',
+          sasVisible: tile.querySelector('.gc-e2ee-sas')?.hidden === false,
+          sasText: tile.querySelector('.gc-e2ee-sas')?.textContent || '',
         })),
       };
     }""")
@@ -487,11 +489,15 @@ def e2ee_mesh_scenario(browsers):
             assert snap["badgeHidden"] is False and snap["badgeVisible"] is True, (actor, snap)
             assert snap["badgeText"] == "Mã hóa đầu cuối", (actor, snap)
             assert len(snap["tiles"]) == 2 and all(tile["state"] == "active" for tile in snap["tiles"]), (actor, snap)
+            assert all(tile["sasVisible"] is True and tile["sasText"] == tile["sas"] for tile in snap["tiles"]), (actor, snap)
         assert_pairwise_sas(snapshots, DISPLAY, [("p1", "p2"), ("p1", "p3"), ("p2", "p3")])
 
-        # Hello is the first signal in every direction; no hello is ever resent.
+        # The dedicated hello is the first signal in every direction, and every
+        # later signal repeats the same offer so a lost hello cannot strand one
+        # side active while the other falls back.
         first = first_signals_by_pair(room)
-        for left, right in [("p1", "p2"), ("p2", "p1"), ("p1", "p3"), ("p3", "p1"), ("p2", "p3"), ("p3", "p2")]:
+        directions = [("p1", "p2"), ("p2", "p1"), ("p1", "p3"), ("p3", "p1"), ("p2", "p3"), ("p3", "p2")]
+        for left, right in directions:
             key = (SESSIONS[left], SESSIONS[right])
             assert key in first, (left, right, list(first))
             signal, payload = first[key]
@@ -499,14 +505,17 @@ def e2ee_mesh_scenario(browsers):
             offer = payload["e2ee"]
             assert offer["v"] == 1 and offer["modes"] == ["web-v1"] and offer["required"] is False, (left, right, offer)
             assert len(offer["pub"]) == 87, (left, right, offer)
-        hello_counts = {}
+        expected_dirs = {(SESSIONS[l], SESSIONS[r]) for l, r in directions}
+        seen_dirs = set()
         for signal in room.signals:
+            key = (signal["from"], signal["to"])
+            if key not in expected_dirs:
+                continue
+            seen_dirs.add(key)
             payload = json.loads(signal["payload"])
-            if "e2ee" in payload:
-                hello_counts[(signal["from"], signal["to"])] = hello_counts.get((signal["from"], signal["to"]), 0) + 1
-        assert set(hello_counts.keys()) == {(SESSIONS[l], SESSIONS[r]) for l, r in
-                                           [("p1", "p2"), ("p2", "p1"), ("p1", "p3"), ("p3", "p1"), ("p2", "p3"), ("p3", "p2")]}
-        assert all(count == 1 for count in hello_counts.values()), hello_counts
+            assert "e2ee" in payload, (key, payload)
+            assert payload["e2ee"]["pub"] == first[key][1]["e2ee"]["pub"], (key, payload["e2ee"])
+        assert seen_dirs == expected_dirs, (seen_dirs, expected_dirs)
 
         # Offerer and answerer SDPs on every video leg are restricted to VP8(+RTX) and Opus.
         assert_e2ee_sdp_codecs(room, minimum=6)
@@ -618,13 +627,21 @@ def legacy_fallback_scenario(browsers):
         modern = e2ee_snapshot(pages["modern"])
         assert legacy["state"] == "transport" and legacy["badgeText"] == "Mã hóa vận chuyển", legacy
         assert len(legacy["tiles"]) == 1 and legacy["tiles"][0]["state"] == "off" and legacy["tiles"][0]["sas"] == "", legacy
+        assert legacy["tiles"][0]["sasVisible"] is False and legacy["tiles"][0]["sasText"] == "", legacy
         assert modern["state"] == "transport" and modern["badgeText"] == "Mã hóa vận chuyển", modern
         assert modern["badgeHidden"] is False and modern["badgeVisible"] is True, modern
         assert len(modern["tiles"]) == 1 and modern["tiles"][0]["state"] == "fallback" and modern["tiles"][0]["sas"] == "", modern
+        assert modern["tiles"][0]["sasVisible"] is False and modern["tiles"][0]["sasText"] == "", modern
 
-        # Modern peer still sent exactly one hello and restricted its answer to Opus; legacy sent none and kept defaults.
-        hellos = [json.loads(s["payload"]) for s in room.signals if "e2ee" in json.loads(s["payload"])]
-        assert len(hellos) == 1 and hellos[0]["e2ee"]["modes"] == ["web-v1"], hellos
+        # Modern peer advertised E2EE (repeated offer) and restricted its answer to
+        # Opus; OLD_LEGACY_JS sent no e2ee field at all and kept its default codecs.
+        modern_offers = [json.loads(s["payload"])["e2ee"] for s in room.signals
+                         if s["from"] == "s-200" and "e2ee" in json.loads(s["payload"])]
+        legacy_offers = [json.loads(s["payload"])["e2ee"] for s in room.signals
+                         if s["from"] == "s-100" and "e2ee" in json.loads(s["payload"])]
+        assert len(modern_offers) >= 1 and legacy_offers == [], (modern_offers, legacy_offers)
+        assert all(offer["modes"] == ["web-v1"] for offer in modern_offers), modern_offers
+        assert len({offer["pub"] for offer in modern_offers}) == 1, "modern peer keeps one offer per session"
         modern_answer = next(
             json.loads(s["payload"])["description"]["sdp"]
             for s in room.signals

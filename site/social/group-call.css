@@ -217,6 +217,24 @@
 /* Notices stack above the name at bottom-left, away from the top-right self PiP. */
 .gc-notice { bottom: 42px; left: 10px; }
 .gc-notice:empty { display: none; }
+.gc-e2ee-sas {
+  position: absolute;
+  z-index: 2;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 24px);
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: #0b0c12cc;
+  color: #a5e9ce;
+  font-size: clamp(.66em, .8vw, .78em);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .04em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gc-e2ee-sas[hidden] { display: none; }
 .gc-controls {
   order: 3;
   flex: 0 0 auto;

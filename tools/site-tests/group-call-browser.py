@@ -458,6 +458,8 @@ def e2ee_snapshot(page):
           name: tile.querySelector('.gc-name')?.textContent || '',
           state: tile.dataset.e2ee || '',
           sas: tile.dataset.e2eeSas || '',
+          sasVisible: tile.querySelector('.gc-e2ee-sas')?.hidden === false,
+          sasText: tile.querySelector('.gc-e2ee-sas')?.textContent || '',
         })),
       };
     }""")
@@ -502,6 +504,7 @@ def verify_e2ee(pages, room):
         assert len(snap["tiles"]) == 2, (actor, snap)
         assert all(tile["state"] == "active" for tile in snap["tiles"]), (actor, snap)
         assert all(re.fullmatch(r"[0-9A-F]{4}-[0-9A-F]{4}", tile["sas"]) for tile in snap["tiles"]), (actor, snap)
+        assert all(tile["sasVisible"] is True and tile["sasText"] == tile["sas"] for tile in snap["tiles"]), (actor, snap)
     for left, right in (("a", "b"), ("a", "c"), ("b", "c")):
         sas_left = next(tile["sas"] for tile in snapshots[left]["tiles"] if tile["name"] == names[right])
         sas_right = next(tile["sas"] for tile in snapshots[right]["tiles"] if tile["name"] == names[left])

@@ -38,6 +38,7 @@ const labels = {
     audioApplyFailed: 'Không áp dụng được thiết lập âm thanh.',
     e2eeActive: 'Mã hóa đầu cuối', e2eePending: 'Đang mã hóa…',
     e2eeTransport: 'Mã hóa vận chuyển', e2eeFailed: 'Không thể mã hóa đầu cuối',
+    e2eeSas: 'Mã xác minh',
   },
   en: {
     lostCamera: 'Camera stopped',
@@ -65,6 +66,7 @@ const labels = {
     audioApplyFailed: 'Could not apply audio settings.',
     e2eeActive: 'End-to-end encrypted', e2eePending: 'Encrypting…',
     e2eeTransport: 'Transport encryption', e2eeFailed: 'Could not encrypt end-to-end',
+    e2eeSas: 'Verification code',
   },
 };
 
@@ -432,11 +434,13 @@ function makeRoom(doc, text, video, groupName) {
     const play = element('button', 'play', text.play);
     play.type = 'button';
     play.hidden = true;
+    const sasLabel = element('span', 'e2ee-sas', '');
+    sasLabel.hidden = true;
     const resume = () => player.play().then(() => { play.hidden = true; }, () => {
       if (!local && player.srcObject && player.paused) play.hidden = false;
     });
     play.onclick = resume;
-    panel.append(initials, player, identity, notice, play);
+    panel.append(initials, player, identity, notice, sasLabel, play);
     grid.append(panel);
     let cameraActive = false;
     function refresh() {
@@ -455,6 +459,10 @@ function makeRoom(doc, text, video, groupName) {
         else delete panel.dataset.e2ee;
         if (sas) panel.dataset.e2eeSas = sas;
         else delete panel.dataset.e2eeSas;
+        const visible = state === 'active' && Boolean(sas);
+        sasLabel.hidden = !visible;
+        sasLabel.textContent = visible ? sas : '';
+        sasLabel.setAttribute('aria-label', visible ? `${text.e2eeSas} ${sas}` : '');
       },
       showCamera(visible) { cameraActive = visible; refresh(); },
       stream(stream) {
@@ -750,12 +758,21 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     const e = peer?.e2ee;
     if (!e || e.state !== 'pending' || e.helloQueued) return;
     e.helloQueued = true;
+    // The legacy-fallback timer is armed only once this peer actually sends us
+    // a signal (see receive()). Starting it at enqueue time could expire while a
+    // slow but E2EE-capable peer is still joining/polling, producing asymmetric
+    // legs where one side is active and the other has fallen back to plaintext.
+    enqueue(peer, { kind: 'e2ee', payload: { e2ee: e.offer } });
+  }
+
+  function armPeerE2eeTimeout(peer) {
+    const e = peer?.e2ee;
+    if (!e || e.state !== 'pending' || e.remotePub || e.timer !== null) return;
     e.timer = schedule(() => {
       e.timer = null;
-      if (!activePeer(peer) || peer.e2ee !== e || e.state !== 'pending') return;
+      if (!activePeer(peer) || peer.e2ee !== e || e.state !== 'pending' || e.remotePub) return;
       fallbackPeerE2ee(peer);
     }, helloTimeoutMs);
-    enqueue(peer, { kind: 'e2ee', payload: { e2ee: e.offer } });
   }
 
   function bindPeerReceivers(peer) {
@@ -860,7 +877,15 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
       added = true;
     }
     if (added) bindPeerReceivers(peer);
-    preferCallE2eeCodecs(pc, win);
+    try {
+      preferCallE2eeCodecs(pc, win);
+    } catch (error) {
+      // A committed (valid hello received) leg must be encrypted with the
+      // web-v1 codecs or fail closed. Before a hello, the peer may be an older
+      // client without VP8/Opus: skip the restriction so it can still negotiate
+      // and use the transport fallback at the hello deadline.
+      if (e.remotePub) throw error;
+    }
   }
 
   function handlePeerE2eeHello(peer, raw) {
@@ -1182,6 +1207,19 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     void drain(peer);
     return true;
   }
+  // Until a leg falls back, repeat the same E2EE offer on every outgoing signal.
+  // The first signal is still the dedicated hello, but if that POST is lost or
+  // throttled the next flags/description/candidate batch re-delivers the offer,
+  // so a transient signaling failure cannot strand the peers in asymmetric
+  // active/fallback states.
+  function wirePayload(peer, payload) {
+    const e = peer?.e2ee;
+    if (!e || !e.offer || e.state === 'fallback' || !payload || payload.e2ee !== undefined) {
+      return payload;
+    }
+    return { ...payload, e2ee: e.offer };
+  }
+
   async function drain(peer) {
     if (peer.sending || !activePeer(peer)) return;
     peer.sending = true;
@@ -1190,7 +1228,7 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         const item = peer.queue.shift();
         peer.current = item;
         try {
-          await post('signal', { sessionId, to: peer.id, payload: JSON.stringify(item.payload) });
+          await post('signal', { sessionId, to: peer.id, payload: JSON.stringify(wirePayload(peer, item.payload)) });
           if (!activePeer(peer)) return;
           peer.current = null;
           peer.attempt = 0;
@@ -1560,6 +1598,10 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
     if (!message || typeof message !== 'object') return;
     const { pc } = peer;
     if (message.e2ee !== undefined) handlePeerE2eeHello(peer, message.e2ee);
+    // A peer that has spoken without committing a valid hello gets the bounded
+    // legacy grace period, measured from its first signal rather than from our
+    // own enqueue/roster timing. Silence keeps the leg locked (no plaintext).
+    if (peer.e2ee?.state === 'pending' && !peer.e2ee.remotePub) armPeerE2eeTimeout(peer);
     const addCandidate = async candidate => {
       if (!pc.remoteDescription) {
         if (peer.pending.length < CANDIDATE_LIMIT) peer.pending.push(candidate);
@@ -1599,7 +1641,9 @@ export function startGroupCall({ conversationId, video, client, doc, win, lang, 
         try {
           prepareRemoteOfferE2ee(peer, message.description);
         } catch {
-          failPeerE2ee(peer);
+          // Only a leg already committed by a valid hello fails closed here; a
+          // pending leg may be a legacy peer and stays on the fallback path.
+          if (peer.e2ee?.remotePub) failPeerE2ee(peer);
         }
         try {
           await pc.setRemoteDescription(message.description);
