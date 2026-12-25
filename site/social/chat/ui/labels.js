@@ -181,7 +181,7 @@ const LABELS = {
     groupSubtitle: '{count} thành viên',
     syncLive: 'Trực tuyến',
     syncConnecting: 'Đang kết nối…',
-    syncFallback: 'Đang đồng bộ nền',
+    syncFallback: 'Đang kết nối lại…',
     e2eeBadge: 'E2EE',
     e2eeNotice: 'Cuộc trò chuyện này bật mã hóa đầu cuối (E2EE). Để bảo vệ khóa riêng tư, bạn chỉ có thể đọc thông tin đồng bộ cơ bản trên web và nhắn tin đầy đủ trên ứng dụng Android.',
     e2eeSnippet: 'Tin nhắn được mã hóa đầu cuối',
