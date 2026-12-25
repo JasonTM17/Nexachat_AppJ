@@ -49,6 +49,21 @@ public final class VideoThumbnailLoader {
         thread.setDaemon(true);
         return thread;
     });
+    @Nullable private static volatile Handler mainHandler;
+
+    private static Handler mainHandler() {
+        Handler existing = mainHandler;
+        if (existing == null) {
+            synchronized (VideoThumbnailLoader.class) {
+                existing = mainHandler;
+                if (existing == null) {
+                    existing = new Handler(Looper.getMainLooper());
+                    mainHandler = existing;
+                }
+            }
+        }
+        return existing;
+    }
 
     private VideoThumbnailLoader() {}
 
@@ -93,7 +108,7 @@ public final class VideoThumbnailLoader {
     public static void load(@NonNull ImageView target, @NonNull String url) {
         Context context = target.getContext().getApplicationContext();
         load(target, url, () -> extract(context, url), EXECUTOR,
-                action -> new Handler(Looper.getMainLooper()).post(action));
+                action -> mainHandler().post(action));
     }
 
     // Injectable scheduling and decoding allow the session boundary to be tested
