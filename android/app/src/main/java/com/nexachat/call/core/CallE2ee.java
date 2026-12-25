@@ -245,11 +245,21 @@ public final class CallE2ee {
     /** Caller side: generate an ephemeral identity and the {@code android-v1} INVITE offer. */
     public static CallerInvite prepareCallerInvite(String conversationId, String callId)
             throws E2eeException {
+        return prepareCallerInvite(conversationId, callId, false);
+    }
+
+    /**
+     * Caller side with an explicit required flag. A text-E2EE conversation passes
+     * {@code true} so the offer itself demands E2EE even if the server does not
+     * enforce it.
+     */
+    public static CallerInvite prepareCallerInvite(String conversationId, String callId,
+                                                   boolean required) throws E2eeException {
         scopeFor(conversationId, callId);
         Identity identity = generateIdentity();
         try {
             CallSignal.E2ee offer = CallSignal.E2ee.invite(
-                    VERSION, ANDROID_MODES, identity.getPub(), false);
+                    VERSION, ANDROID_MODES, identity.getPub(), required);
             return new CallerInvite(identity, offer);
         } catch (RuntimeException exception) {
             identity.destroy();

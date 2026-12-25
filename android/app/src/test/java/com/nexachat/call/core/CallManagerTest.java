@@ -416,6 +416,13 @@ public final class CallManagerTest {
 
         manager.accept("current-call");
         scheduler.runCurrent();
+        // The push-woken answer waits for the STOMP INVITE (which carries any
+        // E2EE offer) before sending ACCEPT.
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertTrue(signaling.sent.isEmpty());
+
+        signaling.emit(invite("current-call", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
         assertEquals(CallState.CONNECTING, session().getState());
         assertEquals(CallSignal.Type.ACCEPT, signaling.lastSignal().getType());
         assertEquals("current-call", signaling.lastSignal().getCallId());
@@ -453,6 +460,8 @@ public final class CallManagerTest {
         scheduler.runCurrent();
         admission.assertValueCount(1);
         manager.accept("current-call");
+        scheduler.runCurrent();
+        signaling.emit(invite("current-call", "conversation-1", "peer-1"));
         scheduler.runCurrent();
         media.listener.onConnected();
         scheduler.runCurrent();
@@ -1100,7 +1109,7 @@ public final class CallManagerTest {
     }
 
     @Test
-    public void pushWokenAcceptParksAcceptUntilSignalingConnects() {
+    public void pushWokenAcceptDefersUntilInviteThenParksAcceptUntilSignalingConnects() {
         signaling.disconnect();
         scheduler.runCurrent();
         TestObserver<CallSession> admission = admitPush(
@@ -1113,8 +1122,15 @@ public final class CallManagerTest {
 
         assertEquals(CallState.CONNECTING, session().getState());
         assertEquals(0, deliveredSignals(CallSignal.Type.ACCEPT));
+        assertTrue(signaling.sent.isEmpty());
 
+        // Reconnecting before the invite arrives still must not send an
+        // offerless ACCEPT: the queued STOMP INVITE is authoritative.
         signaling.connect();
+        scheduler.runCurrent();
+        assertTrue(signaling.sent.isEmpty());
+
+        signaling.emit(invite("call-push-accept", "conversation-1", "peer-1"));
         scheduler.runCurrent();
 
         assertEquals(CallState.CONNECTING, session().getState());

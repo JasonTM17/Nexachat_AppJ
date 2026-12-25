@@ -66,7 +66,8 @@ public final class CallFrameCodec {
                         string(payload == null ? null : payload.get("reason")),
                         string(root.get("reason"))),
                 integer(payload == null ? null : payload.get("durationSeconds")),
-                null);
+                null,
+                Boolean.TRUE.equals(root.get("e2eeEnabled")));
     }
 
     public CallEvent decodeError(String json) {

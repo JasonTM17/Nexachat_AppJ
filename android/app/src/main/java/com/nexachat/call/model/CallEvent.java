@@ -27,6 +27,7 @@ public final class CallEvent {
     private final String reason;
     private final Integer durationSeconds;
     private final String errorCode;
+    private final boolean e2eeEnabled;
 
     public CallEvent(
             Type type,
@@ -39,6 +40,22 @@ public final class CallEvent {
             String reason,
             Integer durationSeconds,
             String errorCode) {
+        this(type, wireType, callId, conversationId, fromUserId, serverTs, signal, reason,
+                durationSeconds, errorCode, false);
+    }
+
+    public CallEvent(
+            Type type,
+            String wireType,
+            String callId,
+            String conversationId,
+            String fromUserId,
+            String serverTs,
+            CallSignal signal,
+            String reason,
+            Integer durationSeconds,
+            String errorCode,
+            boolean e2eeEnabled) {
         this.type = type == null ? Type.UNKNOWN : type;
         this.wireType = wireType;
         this.callId = callId;
@@ -49,6 +66,7 @@ public final class CallEvent {
         this.reason = reason;
         this.durationSeconds = durationSeconds;
         this.errorCode = errorCode;
+        this.e2eeEnabled = e2eeEnabled;
     }
 
     public Type getType() { return type; }
@@ -61,4 +79,6 @@ public final class CallEvent {
     public String getReason() { return reason; }
     public Integer getDurationSeconds() { return durationSeconds; }
     public String getErrorCode() { return errorCode; }
+    /** Server-authoritative conversation E2EE flag carried on CALL_INVITE. */
+    public boolean isE2eeEnabled() { return e2eeEnabled; }
 }

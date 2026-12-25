@@ -41,7 +41,20 @@ public final class ChatCallRouterTest {
              var peer = mockStatic(CallLauncher.class)) {
             ChatCallRouter.launch(context, "direct", state, CallMediaType.VIDEO);
             peer.verify(() -> CallLauncher.start(context, "direct", "other", "Lan",
-                    null, CallMediaType.VIDEO));
+                    null, CallMediaType.VIDEO, false));
+            room.verifyNoInteractions();
+        }
+    }
+
+    @Test public void directCallInE2eeConversationRequestsRequiredE2ee() {
+        when(state.getOtherUserId()).thenReturn("other");
+        when(state.getPeerName()).thenReturn("Lan");
+        when(state.isE2eeEnabled()).thenReturn(true);
+        try (var room = mockStatic(GroupCallActivity.class);
+             var peer = mockStatic(CallLauncher.class)) {
+            ChatCallRouter.launch(context, "direct", state, CallMediaType.VIDEO);
+            peer.verify(() -> CallLauncher.start(context, "direct", "other", "Lan",
+                    null, CallMediaType.VIDEO, true));
             room.verifyNoInteractions();
         }
     }

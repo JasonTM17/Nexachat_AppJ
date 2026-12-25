@@ -176,6 +176,8 @@ public final class CallFrameCodecTest {
         assertEquals("conversation-1", event.getConversationId());
         assertEquals("peer-1", event.getFromUserId());
         assertEquals(CallMediaType.VIDEO, event.getSignal().getMediaType());
+        assertTrue("conversation E2EE flag must be decoded from CALL_INVITE",
+                event.isE2eeEnabled());
     }
 
     @Test

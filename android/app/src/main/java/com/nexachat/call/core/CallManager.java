@@ -122,8 +122,13 @@ public final class CallManager implements AutoCloseable {
     private Cancellable pendingAcceptTimeout;
     @Nullable private String pendingAcceptCallId;
     @Nullable private PendingCallerE2ee pendingCallerE2ee;
+    private boolean pendingCallerE2eeRequired;
     @Nullable private IncomingE2eeOffer incomingE2eeOffer;
+    private boolean incomingE2eeRequired;
     @Nullable private ActiveE2ee activeE2ee;
+    @Nullable private String deferredAcceptCallId;
+    private boolean deferredAcceptVoiceOnly;
+    @Nullable private Cancellable deferredAcceptTimeout;
     private boolean mediaStarted;
     private boolean mediaStartPending;
     private boolean mediaConnected;
@@ -220,6 +225,20 @@ public final class CallManager implements AutoCloseable {
             String peerUserId,
             String peerName,
             CallMediaType mediaType) {
+        startOutgoing(conversationId, peerUserId, peerName, mediaType, false);
+    }
+
+    /**
+     * Starts an outgoing direct call; {@code e2eeRequired} comes from the
+     * conversation's E2EE state and makes both the INVITE offer and the ACCEPT
+     * check fail closed even if the server does not enforce it.
+     */
+    public void startOutgoing(
+            String conversationId,
+            String peerUserId,
+            String peerName,
+            CallMediaType mediaType,
+            boolean e2eeRequired) {
         CallMediaType resolvedMediaType = CallMediaType.orAudio(mediaType);
         scheduler.execute(() -> {
             if (closed || isCallInProgress(currentSession.getState())) return;
@@ -239,14 +258,19 @@ public final class CallManager implements AutoCloseable {
             ringDeadlineMs = safeDeadline(clock.getAsLong(), ringTimeoutMs);
             CallE2ee.CallerInvite prepared = null;
             try {
-                prepared = CallE2ee.prepareCallerInvite(conversationId, callId);
+                prepared = CallE2ee.prepareCallerInvite(conversationId, callId, e2eeRequired);
             } catch (CallE2ee.E2eeException | RuntimeException cryptoFailure) {
-                // Crypto preparation failure degrades to a transport-secure INVITE;
-                // the server still rejects it for E2EE-required conversations.
+                // Optional E2EE preparation failure degrades to a transport-secure
+                // INVITE; a required E2EE conversation fails closed before dialing.
                 prepared = null;
+            }
+            if (e2eeRequired && prepared == null) {
+                notifyError(new CallError(CallError.Code.E2EE_FAILED));
+                return;
             }
             CallSignal.E2ee offer = prepared == null ? null : prepared.getOffer();
             pendingCallerE2ee = prepared == null ? null : new PendingCallerE2ee(callId, prepared);
+            pendingCallerE2eeRequired = prepared != null && e2eeRequired;
             setSession(new CallSession(
                     callId,
                     conversationId,
@@ -551,55 +575,113 @@ public final class CallManager implements AutoCloseable {
     private void acceptInternal(String callId, boolean voiceOnly) {
         scheduler.execute(() -> {
             if (!canResolveIncomingCall(callId)) return;
-            if (voiceOnly && currentSession.getMediaType() == CallMediaType.VIDEO) {
-                currentSession = currentSession.withMedia(CallMediaType.AUDIO, false);
-                publishSession();
-            }
-            cancelRingTimeout();
-            cancelReconnectGraceTimer();
-            String conversationId = currentSession.getConversationId();
-            IncomingE2eeOffer storedOffer = incomingE2eeOffer;
-            CallSignal.E2ee offer = storedOffer != null && callId.equals(storedOffer.callId)
-                    ? storedOffer.offer : null;
-            boolean compatible = CallE2ee.supportsAndroidMode(offer);
-            boolean required = offer != null && offer.isRequired();
-            CallSignal.E2ee answer = null;
-            CallE2ee.Material material = null;
-            if (compatible) {
-                try {
-                    CallE2ee.Accepter accepter =
-                            CallE2ee.prepareAccepter(conversationId, callId, offer);
-                    answer = accepter.getAnswer();
-                    material = accepter.getMaterial();
-                } catch (CallE2ee.E2eeException | RuntimeException cryptoFailure) {
-                    answer = null;
-                    material = null;
-                    if (required) {
-                        // Required E2EE cannot silently degrade to transport-only.
-                        finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.E2EE_FAILED));
-                        return;
-                    }
-                }
-            }
-            CallSignal acceptSignal = CallSignal.control(CallSignal.Type.ACCEPT, callId, answer);
-            if (!sendSignal(conversationId, acceptSignal)
-                    && !parkPushAccept(callId, conversationId, acceptSignal)) {
-                if (material != null) material.destroy();
-                finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.NETWORK));
+            if (currentSession.getState() == CallState.PENDING_INCOMING
+                    && !hasIncomingE2eeOffer(callId)) {
+                // Push wake can surface Accept before the STOMP INVITE (and its
+                // E2EE offer) arrives. Answering now would omit the E2EE handshake
+                // and silently downgrade a call both sides support.
+                deferPushAccept(callId, voiceOnly);
                 return;
             }
-            clearIncomingE2eeOffer();
-            if (material != null) {
-                activeE2ee = new ActiveE2ee(callId, material);
-            }
-            transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
-            if (material != null) {
-                setSessionE2ee(CallSession.E2eeStatus.ACTIVE, material.getCode());
-            } else {
-                setSessionE2ee(CallSession.E2eeStatus.NONE, null);
-            }
-            beginMedia(callId, false);
+            completeAccept(callId, voiceOnly);
         });
+    }
+
+    private boolean hasIncomingE2eeOffer(String callId) {
+        IncomingE2eeOffer stored = incomingE2eeOffer;
+        return stored != null && callId.equals(stored.callId);
+    }
+
+    /**
+     * Parks a push-woken answer until its STOMP CALL_INVITE reveals the caller's
+     * E2EE offer, within the same bounded window used for a parked ACCEPT.
+     */
+    private void deferPushAccept(String callId, boolean voiceOnly) {
+        deferredAcceptCallId = callId;
+        deferredAcceptVoiceOnly = voiceOnly;
+        clearDeferredAcceptTimeout();
+        transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
+        deferredAcceptTimeout = scheduler.schedule(() -> {
+            deferredAcceptTimeout = null;
+            if (!callId.equals(deferredAcceptCallId) || !matches(callId)) return;
+            clearDeferredAccept();
+            finish(CallEndReason.FAILED, CallSignal.Type.REJECT,
+                    new CallError(CallError.Code.NETWORK));
+        }, PUSH_ACCEPT_DELIVERY_WINDOW_MS);
+    }
+
+    private void clearDeferredAcceptTimeout() {
+        if (deferredAcceptTimeout != null) {
+            deferredAcceptTimeout.cancel();
+            deferredAcceptTimeout = null;
+        }
+    }
+
+    private void clearDeferredAccept() {
+        clearDeferredAcceptTimeout();
+        deferredAcceptCallId = null;
+        deferredAcceptVoiceOnly = false;
+    }
+
+    /** Sends the ACCEPT (with its E2EE answer when known) and starts media setup. */
+    private void completeAccept(String callId, boolean voiceOnly) {
+        if (voiceOnly && currentSession.getMediaType() == CallMediaType.VIDEO) {
+            currentSession = currentSession.withMedia(CallMediaType.AUDIO, false);
+            publishSession();
+        }
+        cancelRingTimeout();
+        cancelReconnectGraceTimer();
+        clearDeferredAccept();
+        String conversationId = currentSession.getConversationId();
+        IncomingE2eeOffer storedOffer = incomingE2eeOffer;
+        CallSignal.E2ee offer = storedOffer != null && callId.equals(storedOffer.callId)
+                ? storedOffer.offer : null;
+        boolean compatible = CallE2ee.supportsAndroidMode(offer);
+        boolean required = incomingE2eeRequired || (offer != null && offer.isRequired());
+        CallSignal.E2ee answer = null;
+        CallE2ee.Material material = null;
+        if (compatible) {
+            try {
+                CallE2ee.Accepter accepter =
+                        CallE2ee.prepareAccepter(conversationId, callId, offer);
+                answer = accepter.getAnswer();
+                material = accepter.getMaterial();
+            } catch (CallE2ee.E2eeException | RuntimeException cryptoFailure) {
+                answer = null;
+                material = null;
+                if (required) {
+                    // Required E2EE cannot silently degrade to transport-only.
+                    finishBeforeAccept(new CallError(CallError.Code.E2EE_FAILED));
+                    return;
+                }
+            }
+        }
+        CallSignal acceptSignal = CallSignal.control(CallSignal.Type.ACCEPT, callId, answer);
+        if (!sendSignal(conversationId, acceptSignal)
+                && !parkPushAccept(callId, conversationId, acceptSignal)) {
+            if (material != null) material.destroy();
+            finishBeforeAccept(new CallError(CallError.Code.NETWORK));
+            return;
+        }
+        clearIncomingE2eeOffer();
+        if (material != null) {
+            activeE2ee = new ActiveE2ee(callId, material);
+        }
+        transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
+        if (material != null) {
+            setSessionE2ee(CallSession.E2eeStatus.ACTIVE, material.getCode());
+        } else {
+            setSessionE2ee(CallSession.E2eeStatus.NONE, null);
+        }
+        beginMedia(callId, false);
+    }
+
+    /**
+     * No ACCEPT was delivered yet (ringing or deferred push accept), so REJECT is
+     * the terminal signal the server can apply to the still-RINGING call.
+     */
+    private void finishBeforeAccept(CallError error) {
+        finish(CallEndReason.FAILED, CallSignal.Type.REJECT, error);
     }
 
     /**
@@ -783,6 +865,7 @@ public final class CallManager implements AutoCloseable {
             cancelRingTimeout();
             cancelReconnectGraceTimer();
             clearPendingAccept();
+            clearDeferredAccept();
             clearE2eeState();
             pendingSubscriptions.clear();
             pendingRemoteSignals.clear();
@@ -816,6 +899,7 @@ public final class CallManager implements AutoCloseable {
             closed = true;
             pendingSubscriptions.clear();
             cancelRingTimeout();
+            clearDeferredAccept();
             clearE2eeState();
             stopMedia();
             signaling.stop();
@@ -909,6 +993,8 @@ public final class CallManager implements AutoCloseable {
         CallSignal.E2ee accepted = signal == null ? null : signal.getE2ee();
         PendingCallerE2ee pending = pendingCallerE2ee;
         pendingCallerE2ee = null;
+        boolean required = pendingCallerE2eeRequired;
+        pendingCallerE2eeRequired = false;
         if (pending != null && !callId.equals(pending.callId)) {
             pending.invite.destroy();
             pending = null;
@@ -917,6 +1003,12 @@ public final class CallManager implements AutoCloseable {
             if (pending != null) pending.invite.destroy();
             clearIncomingE2eeOffer();
             transition(CallState.CONNECTING, null, currentSession.getAnsweredAtMs());
+            if (required) {
+                // Required E2EE (conversation flag or required offer) never falls
+                // back to transport media, even if a server omitted the e2ee field.
+                finishLocal(CallEndReason.FAILED, new CallError(CallError.Code.E2EE_FAILED));
+                return;
+            }
             setSessionE2ee(CallSession.E2eeStatus.NONE, null);
             beginMedia(callId, true);
             return;
@@ -956,7 +1048,35 @@ public final class CallManager implements AutoCloseable {
         CallSignal signal = event.getSignal();
         CallSignal.E2ee offer = signal == null ? null : signal.getE2ee();
         boolean compatible = CallE2ee.supportsAndroidMode(offer);
-        boolean required = offer != null && offer.isRequired();
+        boolean required = event.isE2eeEnabled() || (offer != null && offer.isRequired());
+        if (callId.equals(deferredAcceptCallId)) {
+            if (!callId.equals(currentSession.getCallId())
+                    || !event.getConversationId().equals(currentSession.getConversationId())
+                    || !event.getFromUserId().equals(currentSession.getPeerUserId())) {
+                return;
+            }
+            boolean voiceOnly = deferredAcceptVoiceOnly;
+            clearDeferredAccept();
+            if (required && !compatible) {
+                // This push-woken answer was waiting for the invite; the offer
+                // demands an E2EE mode this build cannot speak. Nothing was sent yet.
+                finishBeforeAccept(new CallError(CallError.Code.E2EE_FAILED));
+                return;
+            }
+            CallMediaType inviteMedia = voiceOnly ? CallMediaType.AUDIO : mediaTypeOf(event);
+            currentSession = currentSession.withMedia(
+                    inviteMedia, inviteMedia == CallMediaType.VIDEO);
+            if (offer != null) {
+                incomingE2eeOffer = new IncomingE2eeOffer(callId, offer);
+                incomingE2eeRequired = required;
+            }
+            if (compatible) {
+                currentSession = currentSession.withE2ee(CallSession.E2eeStatus.NEGOTIATING, null);
+            }
+            publishSession();
+            completeAccept(callId, voiceOnly);
+            return;
+        }
         if (required && !compatible) {
             if (callId.equals(currentSession.getCallId())
                     && !isRinging(currentSession.getState())) {
@@ -984,7 +1104,10 @@ public final class CallManager implements AutoCloseable {
                     currentSession = currentSession.withMedia(
                             inviteMedia, inviteMedia == CallMediaType.VIDEO);
                 }
-                if (offer != null) incomingE2eeOffer = new IncomingE2eeOffer(callId, offer);
+                if (offer != null) {
+                    incomingE2eeOffer = new IncomingE2eeOffer(callId, offer);
+                    incomingE2eeRequired = required;
+                }
                 if (compatible) {
                     currentSession = currentSession.withE2ee(
                             CallSession.E2eeStatus.NEGOTIATING, null);
@@ -1020,7 +1143,10 @@ public final class CallManager implements AutoCloseable {
         String fallbackName = unknownCallerDisplayName(event.getFromUserId());
         CallMediaType mediaType = mediaTypeOf(event);
         boolean video = mediaType == CallMediaType.VIDEO;
-        if (offer != null) incomingE2eeOffer = new IncomingE2eeOffer(callId, offer);
+        if (offer != null) {
+            incomingE2eeOffer = new IncomingE2eeOffer(callId, offer);
+            incomingE2eeRequired = required;
+        }
         setSession(new CallSession(
                 callId,
                 event.getConversationId(),
@@ -1052,6 +1178,7 @@ public final class CallManager implements AutoCloseable {
         cancelRingTimeout();
         cancelReconnectGraceTimer();
         clearPendingAccept();
+        clearDeferredAccept();
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();
         clearE2eeState();
@@ -1507,6 +1634,7 @@ public final class CallManager implements AutoCloseable {
         cancelRingTimeout();
         cancelReconnectGraceTimer();
         clearPendingAccept();
+        clearDeferredAccept();
         clearE2eeState();
         mediaStartPending = false;
         pendingRemoteSignals.clear();
@@ -1572,8 +1700,10 @@ public final class CallManager implements AutoCloseable {
     private void clearE2eeState() {
         PendingCallerE2ee pending = pendingCallerE2ee;
         pendingCallerE2ee = null;
+        pendingCallerE2eeRequired = false;
         if (pending != null) pending.invite.destroy();
         incomingE2eeOffer = null;
+        incomingE2eeRequired = false;
         ActiveE2ee active = activeE2ee;
         activeE2ee = null;
         if (active != null) active.material.destroy();
@@ -1581,6 +1711,7 @@ public final class CallManager implements AutoCloseable {
 
     private void clearIncomingE2eeOffer() {
         incomingE2eeOffer = null;
+        incomingE2eeRequired = false;
     }
 
     @Nullable
@@ -1675,6 +1806,7 @@ public final class CallManager implements AutoCloseable {
         cancelRingTimeout();
         cancelReconnectGraceTimer();
         clearPendingAccept();
+        clearDeferredAccept();
         clearE2eeState();
         pendingRemoteSignals.clear();
         pendingOutboundSignals.clear();

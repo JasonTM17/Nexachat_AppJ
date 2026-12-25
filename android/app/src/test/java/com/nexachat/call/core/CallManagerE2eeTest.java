@@ -456,6 +456,136 @@ public final class CallManagerE2eeTest {
     }
 
     @Test
+    public void callerInE2eeConversationOffersRequiredAndFailsClosedOnOfferlessAccept() {
+        manager.startOutgoing(CONVERSATION, PEER, "Peer", CallMediaType.AUDIO, true);
+        scheduler.runCurrent();
+        CallSignal invite = signaling.lastSignal();
+        assertEquals(CallSignal.Type.INVITE, invite.getType());
+        assertNotNull(invite.getE2ee());
+        assertTrue("E2EE conversation invite must be required", invite.getE2ee().isRequired());
+
+        signaling.emit(acceptedEvent(CALL_ID, null));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.FAILED, session().getEndReason());
+        assertEquals(CallSession.E2eeStatus.NONE, session().getE2eeStatus());
+        assertEquals(0, media.startCount);
+        assertEquals(CallSignal.Type.END, signaling.lastSignal().getType());
+    }
+
+    @Test
+    public void incomingInviteInE2eeConversationWithoutOfferIsIgnored() {
+        signaling.emit(inviteEvent(CALL_ID, CONVERSATION, PEER, CallMediaType.AUDIO, null, true));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.IDLE, session().getState());
+        assertTrue(signaling.sent.isEmpty());
+        assertEquals(0, media.startCount);
+    }
+
+    @Test
+    public void incomingInviteInE2eeConversationRequiresE2eeAnswerEvenIfOfferFlagWasDropped() throws Exception {
+        CallE2ee.CallerInvite callerInvite = CallE2ee.prepareCallerInvite(CONVERSATION, CALL_ID);
+        // Simulate a misbehaving/older relay that lost required=true but kept the
+        // conversation flag: the client still must answer with E2EE.
+        signaling.emit(inviteEvent(CALL_ID, CONVERSATION, PEER, CallMediaType.AUDIO,
+                callerInvite.getOffer(), true));
+        scheduler.runCurrent();
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertEquals(CallSession.E2eeStatus.NEGOTIATING, session().getE2eeStatus());
+
+        manager.accept(CALL_ID);
+        scheduler.runCurrent();
+
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallSession.E2eeStatus.ACTIVE, session().getE2eeStatus());
+        CallSignal acceptSignal = lastDelivered(CallSignal.Type.ACCEPT);
+        assertNotNull(acceptSignal);
+        assertNotNull(acceptSignal.getE2ee());
+        assertTrue(CallE2ee.isValidAccept(acceptSignal.getE2ee()));
+        assertNotNull(media.lastE2ee);
+        assertEquals(media.lastE2ee.getCode(), session().getE2eeCode());
+        callerInvite.destroy();
+    }
+
+    @Test
+    public void pushPendingAcceptBeforeInviteWaitsForOfferAndAnswersWithE2ee() throws Exception {
+        signaling.disconnect();
+        scheduler.runCurrent();
+        TestObserver<CallSession> admission = manager.admitIncomingPush(
+                "call-push-e2ee", CONVERSATION, PEER, "Peer", nowMs, "user-me", 1L,
+                nowMs + 20_000L, () -> true).test();
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+
+        manager.accept("call-push-e2ee");
+        scheduler.runCurrent();
+
+        // No INVITE yet: the answer is deferred instead of sending a bare ACCEPT.
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(0, deliveredCount(CallSignal.Type.ACCEPT));
+        assertEquals(0, media.startCount);
+        assertTrue(signaling.sent.isEmpty());
+
+        CallE2ee.CallerInvite callerInvite =
+                CallE2ee.prepareCallerInvite(CONVERSATION, "call-push-e2ee");
+        signaling.connect();
+        scheduler.runCurrent();
+        assertEquals(0, deliveredCount(CallSignal.Type.ACCEPT));
+
+        signaling.emit(inviteEvent("call-push-e2ee", CONVERSATION, PEER, CallMediaType.AUDIO,
+                callerInvite.getOffer()));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallSession.E2eeStatus.ACTIVE, session().getE2eeStatus());
+        assertEquals(1, deliveredCount(CallSignal.Type.ACCEPT));
+        assertEquals(1, media.startCount);
+        CallSignal acceptSignal = lastDelivered(CallSignal.Type.ACCEPT);
+        assertNotNull(acceptSignal);
+        assertNotNull("delayed ACCEPT must carry the E2EE answer", acceptSignal.getE2ee());
+        assertTrue(CallE2ee.isValidAccept(acceptSignal.getE2ee()));
+        assertNotNull(media.lastE2ee);
+        CallE2ee.Material callerMaterial = CallE2ee.completeCaller(
+                callerInvite, CONVERSATION, "call-push-e2ee", acceptSignal.getE2ee());
+        assertEquals(callerMaterial.getCode(), media.lastE2ee.getCode());
+        assertArrayEquals(callerMaterial.getSendKey(), media.lastE2ee.getReceiveKey());
+        assertArrayEquals(callerMaterial.getReceiveKey(), media.lastE2ee.getSendKey());
+    }
+
+    @Test
+    public void pushPendingAcceptBeforeInviteFailsWhenInviteRequiresUnsupportedE2ee() throws Exception {
+        signaling.disconnect();
+        scheduler.runCurrent();
+        TestObserver<CallSession> admission = manager.admitIncomingPush(
+                "call-push-web-only", CONVERSATION, PEER, "Peer", nowMs, "user-me", 1L,
+                nowMs + 20_000L, () -> true).test();
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.accept("call-push-web-only");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+
+        String webPub = CallE2ee.prepareCallerInvite(CONVERSATION, "call-push-web-only").getOffer().getPub();
+        CallSignal.E2ee requiredWebOnly = CallSignal.E2ee.invite(1, List.of("web-v1"), webPub, true);
+        signaling.emit(inviteEvent("call-push-web-only", CONVERSATION, PEER, CallMediaType.AUDIO,
+                requiredWebOnly));
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.FAILED, session().getEndReason());
+        assertEquals(0, deliveredCount(CallSignal.Type.ACCEPT));
+        assertEquals(0, media.startCount);
+        // The socket is still offline, so REJECT is parked in the sent queue for
+        // reconnect rather than delivered synchronously.
+        assertTrue(signaling.sent.stream().anyMatch(
+                signal -> signal.getType() == CallSignal.Type.REJECT));
+    }
+
+    @Test
     public void sessionBoundaryAndStalePushDiscardClearE2eeState() throws Exception {
         CallE2ee.CallerInvite callerInvite = CallE2ee.prepareCallerInvite(CONVERSATION, "call-live");
         signaling.emit(inviteEvent("call-live", CONVERSATION, PEER, CallMediaType.AUDIO,
@@ -549,11 +679,17 @@ public final class CallManagerE2eeTest {
 
     private static CallEvent inviteEvent(String callId, String conversationId, String fromUserId,
                                          CallMediaType mediaType, CallSignal.E2ee e2ee) {
+        return inviteEvent(callId, conversationId, fromUserId, mediaType, e2ee, false);
+    }
+
+    private static CallEvent inviteEvent(String callId, String conversationId, String fromUserId,
+                                         CallMediaType mediaType, CallSignal.E2ee e2ee,
+                                         boolean e2eeEnabled) {
         CallSignal signal = mediaType == null && e2ee == null
                 ? null
                 : CallSignal.control(CallSignal.Type.INVITE, callId, mediaType, e2ee);
         return new CallEvent(CallEvent.Type.CALL_INVITE, "CALL_INVITE", callId,
-                conversationId, fromUserId, null, signal, null, null, null);
+                conversationId, fromUserId, null, signal, null, null, null, e2eeEnabled);
     }
 
     private interface Clock {

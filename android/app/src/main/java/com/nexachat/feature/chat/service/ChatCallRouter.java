@@ -28,6 +28,7 @@ public final class ChatCallRouter {
                     .orElse("");
         }
         CallLauncher.start(context, conversationId, peerId,
-                state.getPeerName() == null ? "" : state.getPeerName(), null, media);
+                state.getPeerName() == null ? "" : state.getPeerName(), null, media,
+                state.isE2eeEnabled());
     }
 }

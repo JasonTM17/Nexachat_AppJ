@@ -73,9 +73,11 @@ public final class FrameCryptorNativeInstrumentedTest {
     private static final int RATCHET_WINDOW_SIZE = 0; // mirrors WebRtcMediaEngine
     private static final int FAILURE_TOLERANCE = 10;  // mirrors WebRtcMediaEngine
     private static final int KEY_RING_SIZE = 16;      // mirrors WebRtcMediaEngine
-    private static final int WIDTH = 320;
-    private static final int HEIGHT = 240;
-    private static final int FPS = 15;
+    // Small synthetic frames keep two-way software VP8 loopback deterministic on
+    // CPU-bound emulators; the cryptor path is resolution-independent.
+    private static final int WIDTH = 160;
+    private static final int HEIGHT = 120;
+    private static final int FPS = 10;
     private static final long CONNECT_TIMEOUT_SECONDS = 20L;
     private static final long DECODE_TIMEOUT_MS = 15_000L;
     private static final long NO_FRAME_WINDOW_MS = 5_000L;
@@ -249,10 +251,13 @@ public final class FrameCryptorNativeInstrumentedTest {
 
             assertConnected(a);
             assertConnected(b);
+            // Two simultaneous synthetic video encoders on a software-rendered
+            // emulator can take noticeably longer than a one-way leg under load.
+            long twoWayTimeoutMs = DECODE_TIMEOUT_MS * 2;
             assertTrue("Callee must decode frames encrypted with keyAtoB (" + describe(a, b) + ")",
-                    awaitFrames(b, DECODE_TIMEOUT_MS));
+                    awaitFrames(b, twoWayTimeoutMs));
             assertTrue("Caller must decode frames encrypted with keyBtoA (" + describe(a, b) + ")",
-                    awaitFrames(a, DECODE_TIMEOUT_MS));
+                    awaitFrames(a, twoWayTimeoutMs));
             assertTrue("Both peers installed sender and receiver cryptors",
                     a.cryptorCount() >= 2 && b.cryptorCount() >= 2);
             assertEquals("Caller saw a cryptor failure (" + describe(a, b) + ")",

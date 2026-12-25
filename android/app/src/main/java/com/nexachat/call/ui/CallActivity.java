@@ -1153,7 +1153,8 @@ public class CallActivity extends ComponentActivity {
                     getIntent().getStringExtra(CallLauncher.EXTRA_CONVERSATION_ID),
                     getIntent().getStringExtra(CallLauncher.EXTRA_PEER_USER_ID),
                     getIntent().getStringExtra(CallLauncher.EXTRA_PEER_NAME),
-                    requestedMediaType);
+                    requestedMediaType,
+                    getIntent().getBooleanExtra(CallLauncher.EXTRA_E2EE_REQUIRED, false));
         } else if (operation == PendingOperation.ACCEPT_INCOMING && currentSession != null) {
             CallForegroundService.startForCall(this,
                     currentSession.getMediaType() == CallMediaType.VIDEO);
