@@ -4,12 +4,15 @@ import android.content.ClipData;
 import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PersistableBundle;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.LinearLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -20,6 +23,7 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentInviteManageBinding;
+import com.nexachat.feature.invite.model.InviteHeaderLayoutPolicy;
 import com.nexachat.feature.ui.model.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
 import java.time.Duration;
@@ -50,6 +54,7 @@ public final class InviteManageFragment extends Fragment {
     @Nullable private androidx.appcompat.app.AlertDialog expiryDialog;
     @Nullable private androidx.appcompat.app.AlertDialog maxUsesDialog;
     @Nullable private androidx.appcompat.app.AlertDialog revokeDialog;
+    @Nullable private Boolean requestsHeaderStacked;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -88,7 +93,13 @@ public final class InviteManageFragment extends Fragment {
         binding.requestList.setAdapter(requestAdapter);
         binding.toolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
+        requestsHeaderStacked = null;
         binding.requestsHeader.setTitle(getString(R.string.invite_requests_title));
+        View.OnLayoutChangeListener headerLayoutListener =
+                (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) ->
+                        applyRequestsHeaderLayout();
+        binding.requestsHeaderRow.addOnLayoutChangeListener(headerLayoutListener);
+        binding.refreshRequestsButton.addOnLayoutChangeListener(headerLayoutListener);
         binding.expiryButton.setOnClickListener(ignored -> showExpiryOptions());
         binding.maxUsesButton.setOnClickListener(ignored -> showMaxUsesOptions());
         updateOptionLabels();
@@ -366,8 +377,55 @@ public final class InviteManageFragment extends Fragment {
     }
 
     @Override
+    public void onConfigurationChanged(@NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Font scale or width can change in place; re-measure once views relayout.
+        requestsHeaderStacked = null;
+        if (binding != null) {
+            binding.requestsHeaderRow.post(this::applyRequestsHeaderLayout);
+        }
+    }
+
+    /**
+     * Keeps the section title beside the refresh action while its widest word
+     * fits; otherwise stacks the action right-aligned below the full-width title
+     * so large type on a narrow phone never breaks the title one letter per line.
+     */
+    private void applyRequestsHeaderLayout() {
+        if (binding == null) return;
+        LinearLayout row = binding.requestsHeaderRow;
+        boolean stack = InviteHeaderLayoutPolicy.shouldStack(
+                row.getWidth(),
+                binding.refreshRequestsButton.getMeasuredWidth(),
+                binding.requestsHeader.minWidthForLongestWord(),
+                getResources().getDimensionPixelSize(R.dimen.space_sm));
+        if (Boolean.valueOf(stack).equals(requestsHeaderStacked)) {
+            return;
+        }
+        requestsHeaderStacked = stack;
+        if (stack) {
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.END);
+            binding.requestsHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            buttonParams.topMargin = getResources().getDimensionPixelSize(R.dimen.space_xs);
+            binding.refreshRequestsButton.setLayoutParams(buttonParams);
+        } else {
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            binding.requestsHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            binding.refreshRequestsButton.setLayoutParams(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         dismissTrackedDialogs();
+        requestsHeaderStacked = null;
         if (binding != null) {
             binding.requestList.setAdapter(null);
         }

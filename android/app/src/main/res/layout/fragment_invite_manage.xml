@@ -222,7 +222,11 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- One right-aligned row normally; InviteManageFragment stacks the
+                 action below the title when large type would leave the title
+                 narrower than its widest word (320dp at 200%). -->
             <LinearLayout
+                android:id="@+id/requestsHeaderRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_lg"

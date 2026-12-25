@@ -61,6 +61,59 @@ public final class FinalPolishLayoutContractTest {
     }
 
     @Test
+    public void skeletonRowsUseVisibleSurfaceContainerHighBlocks() throws Exception {
+        Document row = parse("layout/include_shimmer_row.xml");
+        int blocks = 0;
+        NodeList views = row.getElementsByTagName("View");
+        for (int i = 0; i < views.getLength(); i++) {
+            Element view = (Element) views.item(i);
+            assertEquals("skeleton block must use the contrasting skeleton drawable",
+                    "@drawable/bg_skeleton_block", android(view, "background"));
+            blocks++;
+        }
+        assertEquals("avatar slot plus two text bars", 3, blocks);
+        String rowXml = Files.readString(
+                locate("layout/include_shimmer_row.xml"), StandardCharsets.UTF_8);
+        assertFalse("surfaceContainerLowest (grouped-list band) is invisible on the list surface",
+                rowXml.contains("bg_grouped_list_band"));
+
+        Document block = parse("drawable/bg_skeleton_block.xml");
+        Element solid = (Element) block.getElementsByTagName("solid").item(0);
+        assertNotNull(solid);
+        assertEquals("?attr/colorSurfaceContainerHigh", android(solid, "color"));
+
+        Document loading = parse("layout/view_loading_state.xml");
+        Element container = byId(loading, "loadingSkeletonContainer");
+        assertEquals("@string/loading_status", android(container, "contentDescription"));
+        assertEquals("polite", android(container, "accessibilityLiveRegion"));
+        int includes = 0;
+        NodeList includeNodes = loading.getElementsByTagName("include");
+        for (int i = 0; i < includeNodes.getLength(); i++) {
+            Element include = (Element) includeNodes.item(i);
+            if ("@layout/include_shimmer_row".equals(include.getAttribute("layout"))) {
+                includes++;
+            }
+        }
+        assertEquals("shared loading view renders five skeleton rows", 5, includes);
+
+        // Light and dark ladders keep the high surface step visibly distinct from the list surface.
+        String lightColors = Files.readString(
+                locate("values/colors_nexachat.xml"), StandardCharsets.UTF_8);
+        String nightColors = Files.readString(
+                locate("values-night/colors_nexachat.xml"), StandardCharsets.UTF_8);
+        assertTrue(lightColors.contains("<color name=\"surface_light\">#FFFFFFFF</color>"));
+        assertTrue(lightColors.contains(
+                "<color name=\"surface_container_high_light\">#FFF1EBF1</color>"));
+        assertTrue(nightColors.contains("<color name=\"surface_light\">#FF151316</color>"));
+        assertTrue(nightColors.contains(
+                "<color name=\"surface_container_high_light\">#FF2C292D</color>"));
+        String amoled = Files.readString(locate("values/colors_amoled.xml"), StandardCharsets.UTF_8);
+        assertTrue(amoled.contains("<color name=\"amoled_black\">#FF000000</color>"));
+        assertTrue(amoled.contains(
+                "<color name=\"amoled_surface_container_high\">#FF1E1B1F</color>"));
+    }
+
+    @Test
     public void botEmptyStatesUseTheSharedEmptyStateView() throws Exception {
         Document myBots = parse("layout/fragment_my_bots.xml");
         Element myBotsEmpty = byId(myBots, "myBotsEmptyState");
@@ -165,13 +218,15 @@ public final class FinalPolishLayoutContractTest {
     }
 
     private static Document parse(String relative) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        return factory.newDocumentBuilder().parse(locate(relative).toFile());
+    }
+
+    private static Path locate(String relative) {
         for (String base : new String[]{"src/main/res/", "app/src/main/res/", "android/app/src/main/res/"}) {
-            File file = new File(base + relative);
-            if (file.isFile()) {
-                DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-                factory.setNamespaceAware(true);
-                return factory.newDocumentBuilder().parse(file);
-            }
+            Path candidate = Path.of(base + relative);
+            if (Files.isRegularFile(candidate)) return candidate;
         }
         throw new AssertionError("Missing res/" + relative);
     }
