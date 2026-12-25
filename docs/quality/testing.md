@@ -300,9 +300,9 @@ classes are pure unit tests and need no database; the `*IT` classes extend
 
 | Area | Unit (`mvn test`) | Integration (`mvn verify`, Failsafe `*IT`) |
 | --- | --- | --- |
-| Public feed | `server/src/test/java/com/nexachat/feed/FeedServiceTest.java`, `FeedCursorTest.java` | `FeedFlowIT`, `FeedAdminFlowIT` (moderation and audit rows), `FeedRetentionIT` (purge job) |
-| Streaks | `server/src/test/java/com/nexachat/streak/StreakRulesTest.java`, `StreakServiceTest.java` | `StreakFlowIT` |
-| Summary scope | `server/src/test/java/com/nexachat/summary/SummaryPeriodsTest.java`, `SummaryRequestTest.java`, `SummaryServiceTest.java` | `SummaryScopeApiIT`, `SummaryApiIT` |
+| Public feed | `server/src/test/java/com/nexachat/feed/service/FeedServiceTest.java`, `FeedCursorTest.java` | `FeedFlowIT`, `FeedAdminFlowIT` (moderation and audit rows), `FeedRetentionIT` (purge job) |
+| Streaks | `server/src/test/java/com/nexachat/streak/support/StreakRulesTest.java`, `StreakServiceTest.java` | `StreakFlowIT` |
+| Summary scope | `server/src/test/java/com/nexachat/summary/support/SummaryPeriodsTest.java`, `SummaryRequestTest.java`, `SummaryServiceTest.java` | `SummaryScopeApiIT`, `SummaryApiIT` |
 
 ```powershell
 # Unit tests only, no database

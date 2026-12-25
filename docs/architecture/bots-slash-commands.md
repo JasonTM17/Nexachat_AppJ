@@ -97,7 +97,7 @@ DIRECT/GROUP/invite relationship validation also rejects bot targets with typed
 errors. V100 generalizes those constraints with immutable `users.account_kind`
 (`HUMAN`/`BOT`), the dynamic `bots`/`bot_commands` registry, installation and
 membership epochs, the durable update/delivery queues and generic BOT-reference
-triggers; see [botfather-external-bots.md](botfather-external-bots.md#data-model-flyway-v49).
+triggers; see [botfather-external-bots.md](botfather-external-bots.md#data-model-flyway-v100).
 Enabling a bot never changes the two-human DIRECT roster.
 
 `MessageService.send` dispatches only newly inserted eligible human TEXT commands.

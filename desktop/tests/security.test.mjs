@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -324,6 +324,21 @@ test('all local main-process JavaScript imports are included in the desktop pack
   for (const [, localPath] of MAIN_JS.matchAll(/\brequire\(['"]\.\/([^'"]+)['"]\)/g)) {
     const fileName = localPath.endsWith('.js') ? localPath : `${localPath}.js`;
     assert.ok(PKG_JSON.build.files.includes(fileName), `${fileName} is required by main.js but missing from build.files`);
+  }
+});
+
+test('every local asset referenced by offline.html is on disk and included in the desktop package', () => {
+  const offlineHtml = readFileSync(new URL('../offline.html', import.meta.url), 'utf8');
+  const refs = [...offlineHtml.matchAll(/\b(?:src|href)="([^"]+)"/g)]
+    .map((match) => match[1].split(/[?#]/, 1)[0])
+    .filter((ref) => ref.length > 0 && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref));
+  for (const required of ['offline.css', 'offline-init.js', 'offline.js', 'assets/icon.svg']) {
+    assert.ok(refs.includes(required), `offline.html must reference ${required}`);
+  }
+  assert.ok(PKG_JSON.build.files.includes('offline.html'));
+  for (const ref of refs) {
+    assert.ok(PKG_JSON.build.files.includes(ref), `${ref} is referenced by offline.html but missing from build.files`);
+    assert.ok(existsSync(new URL(`../${ref}`, import.meta.url)), `${ref} is referenced by offline.html but missing on disk`);
   }
 });
 

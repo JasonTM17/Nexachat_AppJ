@@ -58,9 +58,10 @@ For isolated signing checks, `RELEASE_SIGNING_PROPERTIES` may point to a
 properties file outside the repository. The script builds an unsigned APK and
 passes signing passwords to `apksigner` through environment password sources.
 
-The script runs unsigned `./gradlew assembleRelease` on JDK 21 LTS, runs `zipalign`,
-signs the APK with the newest `apksigner` under `$ANDROID_HOME/build-tools/`,
-and prints `apksigner verify --print-certs`.
+The script runs unsigned `./gradlew assembleDirectRelease` on JDK 21 LTS
+(falling back to the legacy `app-release.apk` output path if present), runs
+`zipalign`, signs the APK with the newest `apksigner` under
+`$ANDROID_HOME/build-tools/`, and prints `apksigner verify --print-certs`.
 
 ## 3. Verify the signed APK
 

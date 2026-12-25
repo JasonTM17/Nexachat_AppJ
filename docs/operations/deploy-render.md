@@ -30,7 +30,7 @@ host, database role/password and firewall rules live in the Azure portal and
 the existing primary API environment; never commit them.
 
 Use a direct endpoint, not a transaction-mode pooler: Flyway and the scheduled
-jobs use **session-level** advisory locks (`server/src/main/java/com/nexachat/ops/ScheduledAdvisoryLock.java:30`),
+jobs use **session-level** advisory locks (`server/src/main/java/com/nexachat/ops/support/ScheduledAdvisoryLock.java:30`),
 which a PgBouncer transaction pooler does not support. The Render profile caps
 Hikari at 5 connections (`server/src/main/resources/application-render.yml`),
 which is ample for one small instance and stays well inside PostgreSQL
@@ -344,12 +344,12 @@ here. Resend uses HTTPS and is the configured provider.
   exhaust the allowance in about 16 days), but Neon is optional/legacy only and
   not the production database.
 - **Reminder scheduler idle fallback:** `ReminderScheduler` arms an in-memory
-  timer for the next due moment (`server/src/main/java/com/nexachat/reminder/ReminderScheduler.java:166-205`)
+  timer for the next due moment (`server/src/main/java/com/nexachat/reminder/scheduler/ReminderScheduler.java:166-205`)
   and re-arms after commit (`onScheduleChanged`, lines 144–149), with a 30-minute idle fallback
   configured on Render (`nexachat.reminders.max-idle-ms: 1800000` at `server/src/main/resources/application-render.yml:46-48`).
   Reminders wake the database only when one is due or on the 30-minute safety idle tick.
 - The Android client times out at 10 s connect / 15 s read
-  (`android/app/src/main/java/com/nexachat/core/network/NetworkModule.java:45-46`).
+  (`android/app/src/main/java/com/nexachat/core/network/di/NetworkModule.java:45-46`).
   If a request arrives during a cold start or redeploy, the client displays a
   localized waiting indicator and retries with bounded exponential backoff (the
   retry window is being re-tuned) rather than failing immediately.

@@ -162,8 +162,16 @@ jobs:
           else
             python tools/checks/check-migrations-immutable.py --base origin/main
           fi
-      - name: Check Markdown links
-        run: python tools/checks/check-markdown-links.py
+      - name: Check Markdown links and anchors
+        run: |
+          python tools/checks/check-markdown-links.py --self-test
+          python tools/checks/check-markdown-links.py
+      - name: Check migration history and doc source paths
+        run: |
+          python tools/checks/check-migration-history.py --self-test
+          python tools/checks/check-migration-history.py
+          python tools/checks/check-doc-source-paths.py --self-test
+          python tools/checks/check-doc-source-paths.py
       - name: Check static site
         run: |
           python tools/safety/sync_guidance.py --check
@@ -177,9 +185,10 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_keep_warm_cron.py tools/checks/test_check_dependency_cves.py
-          python -m unittest tools.release.test_verify_release_assets
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_dependency_cves.py
+          python -m unittest tools.release.test_verify_release_assets tools.release.test_notify_app_update_webhook
           python -B tools/demo/test_seed_demo_chat.py
+          python -B tools/demo/test_seed_demo_social.py
           bash tools/release/test-release-version.sh
           bash tools/release/test-sign-release-url-guard.sh
           bash tools/release/test-vercel-ignore-command.sh
@@ -201,6 +210,8 @@ jobs:
         run: python tools/checks/check-api-contract.py --self-test
       - name: Check API contract routes
         run: python tools/checks/check-api-contract.py
+      - name: Check BotFather UI contract
+        run: python tools/checks/check-botfather-ui-contract.py
       - name: Validate GitHub Actions workflows
         shell: bash
         run: |
