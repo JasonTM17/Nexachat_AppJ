@@ -747,7 +747,7 @@ test.describe('feed moderation', () => {
 
     const post = row(page, videoText);
     await post.getByRole('button', { name: 'Load reported video' }).click();
-    await expect(post.getByText('Could not play this video. Try again.')).toBeVisible();
+    await expect(post.getByText('The item is no longer available. Refresh and try again.')).toBeVisible();
     await expect(post.locator('video')).toHaveCount(0);
     // Exactly one audited attempt; nothing refetches on its own.
     expect(mock.calls.filter((c) => c.path.endsWith('/video'))).toHaveLength(1);

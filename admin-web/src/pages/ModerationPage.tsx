@@ -157,6 +157,8 @@ export default function ModerationPage() {
   const [stale, setStale] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
+  const [assigneesFailed, setAssigneesFailed] = useState(false);
+  const [assigneesError, setAssigneesError] = useState<unknown>(null);
   const [rescanOpen, setRescanOpen] = useState(false);
   const [rescanType, setRescanType] = useState<RescanTargetType>('POST');
   const [rescanTargetId, setRescanTargetId] = useState('');
@@ -168,15 +170,28 @@ export default function ModerationPage() {
   dataRef.current = data;
   const dataKeyRef = useRef('');
 
-  useEffect(() => {
+  const loadAssignees = useCallback(() => {
+    setAssigneesFailed(false);
+    setAssigneesError(null);
     latestAssignees(
       api<unknown>('/api/v1/admin/alerts/assignees')
         .then((res) => expectRecords<FeedAssignee>(res, 'staff assignees')),
-      (res) => {
-        if (res) setAssignees(res);
+      (res, err) => {
+        if (res) {
+          setAssignees(res);
+          setAssigneesFailed(false);
+          setAssigneesError(null);
+        } else {
+          setAssigneesFailed(true);
+          setAssigneesError(err);
+        }
       },
     );
   }, [latestAssignees]);
+
+  useEffect(() => {
+    loadAssignees();
+  }, [loadAssignees]);
 
   const query = useMemo(
     () => moderationQueuePath({
@@ -392,6 +407,14 @@ export default function ModerationPage() {
             {t('alerts.filter.dateInvalid')}
           </span>
         )}
+        {assigneesFailed && (
+          <span className="form-error dialog-inline-error" role="alert">
+            <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>
+            <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+              {t('common.retry')}
+            </button>
+          </span>
+        )}
       </div>
 
       {dateRangeInvalid ? (
@@ -546,13 +569,16 @@ export default function ModerationPage() {
               maxLength={36}
               value={rescanTargetId}
               aria-invalid={targetInvalid || undefined}
+              aria-describedby={targetInvalid ? 'rescan-target-id-error' : undefined}
               onChange={(e) => {
                 setRescanTargetId(e.target.value);
                 if (rescanError !== null) setRescanError(null);
               }}
             />
             {targetInvalid && (
-              <span className="form-error" role="alert">{t('rescan.targetId.invalid')}</span>
+              <span className="form-error" id="rescan-target-id-error" role="alert">
+                {t('rescan.targetId.invalid')}
+              </span>
             )}
           </label>
           {rescanError !== null && (

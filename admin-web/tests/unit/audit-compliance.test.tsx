@@ -347,9 +347,9 @@ describe('AuditPage compliance UI', () => {
 
     await user.click(screen.getByText('Async exports'));
     await waitFor(() => expect(listCalls).toBe(1));
-    expect(await screen.findByText('RUNNING')).toBeInTheDocument();
-    expect(screen.getByText('READY')).toBeInTheDocument();
-    expect(screen.getByText('FAILED')).toBeInTheDocument();
+    expect(await screen.findByText('Running')).toBeInTheDocument();
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+    expect(screen.getByText('Failed')).toBeInTheDocument();
     expect(screen.getByText('boom')).toBeInTheDocument();
     expect(screen.getByText(/10 \/ 50 rows \(max 5,000\)/)).toBeInTheDocument();
 
@@ -361,7 +361,7 @@ describe('AuditPage compliance UI', () => {
       }),
     );
     expect(await screen.findByText('Export queued.')).toBeInTheDocument();
-    expect(await screen.findByText('QUEUED')).toBeInTheDocument();
+    expect(await screen.findByText('Queued')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Refresh exports' }));
     await waitFor(() => expect(listCalls).toBe(2));
@@ -717,5 +717,40 @@ describe('AuditPage compliance UI', () => {
     await user.click(within(archiveSection).getByRole('button', { name: 'Run archive' }));
     expect(await within(archiveSection).findByRole('alert')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
+  it('handles archive batches with missing manifestHash without throwing', async () => {
+    const user = userEvent.setup();
+    baseStub((path, opts) => {
+      if (path === '/api/v1/admin/audit/governance' && !opts?.method) {
+        return Promise.resolve({
+          retentionDays: 365,
+          archiveEnabled: true,
+          archiveAfterDays: 30,
+          revision: 1,
+          updatedBy: null,
+          updatedAt: null,
+        });
+      }
+      if (path === '/api/v1/admin/audit/archive/batches?limit=25') {
+        return Promise.resolve([
+          {
+            id: 'batch-null',
+            requestedBy: 'me-admin',
+            fromId: 1,
+            toId: 5,
+            rowCount: 5,
+            manifestHash: null,
+            createdAt: '2026-11-17T08:00:00Z',
+            expiresAt: null,
+          },
+        ]);
+      }
+      return undefined;
+    });
+    renderAudit();
+    await screen.findByText('u-admin');
+    await user.click(screen.getByText('Governance & archive'));
+    expect(await screen.findByText('1-5')).toBeInTheDocument();
   });
 });

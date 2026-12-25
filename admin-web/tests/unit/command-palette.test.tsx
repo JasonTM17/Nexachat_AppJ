@@ -274,6 +274,19 @@ describe('CommandPalette', () => {
     await user.type(input, 'social');
     expect(screen.queryByRole('listbox')).toBeNull();
     expect(screen.getByRole('status')).toHaveTextContent('No matching pages or IDs.');
+
+    await user.clear(input);
+    await user.type(input, `bot:${UUID}`);
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('No matching pages or IDs.');
+
+    await user.clear(input);
+    await user.type(input, UUID);
+    const bareOptions = screen.getAllByRole('option');
+    expect(bareOptions).toHaveLength(4);
+    expect(bareOptions.map((o) => o.textContent)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining(`Open bot ${UUID}`)]),
+    );
   });
 
   it('renders the palette and entity labels in Vietnamese', async () => {

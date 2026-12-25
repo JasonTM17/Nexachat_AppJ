@@ -13,7 +13,7 @@ import { ConfirmDialog, useApiErrorMessage } from './ui';
 
 const MAX_REASON = 500;
 
-type BulkDialog = 'assign' | 'resolve' | null;
+type BulkDialog = 'resolve' | null;
 
 /**
  * Bulk triage toolbar for safety/feed report queues: claim, release, admin
@@ -189,39 +189,6 @@ export function ReportBulkActions({
             </ul>
           )}
         </section>
-      )}
-
-      {dialog === 'assign' && (
-        <ConfirmDialog
-          title={t('reports.bulk.assign')}
-          busy={busy}
-          confirmDisabled={!assigneeId}
-          onConfirm={() => {
-            if (assigneeId) assign(assigneeId, false);
-          }}
-          onCancel={() => {
-            setError(null);
-            setDialog(null);
-          }}
-        >
-          <label className="field">
-            <span>{t('reports.bulk.assignTo')}</span>
-            <select
-              className="select"
-              disabled={busy}
-              value={assigneeId}
-              onChange={(e) => setAssigneeId(e.target.value)}
-            >
-              <option value="">{t('reports.bulk.assignTo')}</option>
-              {assignees.map((person) => (
-                <option key={person.userId} value={person.userId}>
-                  {person.displayName || person.userId}
-                </option>
-              ))}
-            </select>
-          </label>
-          {error !== null && <div className="form-error" role="alert">{formatError(error)}</div>}
-        </ConfirmDialog>
       )}
 
       {dialog === 'resolve' && (

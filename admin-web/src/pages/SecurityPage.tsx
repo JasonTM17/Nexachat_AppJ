@@ -108,6 +108,9 @@ function normalizeRecoveryCodes(value: unknown): string[] {
 }
 
 async function copyText(text: string): Promise<boolean> {
+  const returnFocus = document.activeElement instanceof HTMLElement
+    ? document.activeElement
+    : null;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -116,19 +119,20 @@ async function copyText(text: string): Promise<boolean> {
   } catch {
     // Fall through to the legacy path below.
   }
+  const area = document.createElement('textarea');
   try {
-    const area = document.createElement('textarea');
     area.value = text;
     area.setAttribute('readonly', '');
     area.style.position = 'fixed';
     area.style.opacity = '0';
     document.body.appendChild(area);
     area.select();
-    const ok = typeof document.execCommand === 'function' && document.execCommand('copy');
-    area.remove();
-    return ok;
+    return typeof document.execCommand === 'function' && document.execCommand('copy');
   } catch {
     return false;
+  } finally {
+    area.remove();
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   }
 }
 
@@ -186,6 +190,7 @@ export default function SecurityPage() {
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [copied, setCopied] = useState<'secret' | 'uri' | 'codes' | null>(null);
   const [copyFailed, setCopyFailed] = useState(false);
+  const [downloadFailed, setDownloadFailed] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [disableOpen, setDisableOpen] = useState(false);
@@ -343,6 +348,7 @@ export default function SecurityPage() {
       setRecoveryCodes(codes);
       setCopied(null);
       setCopyFailed(false);
+      setDownloadFailed(false);
       toast.show(t('mfa.enabled.success'));
       loadStatus();
     } catch (err) {
@@ -356,6 +362,7 @@ export default function SecurityPage() {
     setRecoveryCodes(null);
     setCopied(null);
     setCopyFailed(false);
+    setDownloadFailed(false);
   };
 
   const disableMfa = async (payload: AdminMfaDisableRequest) => {
@@ -540,6 +547,9 @@ export default function SecurityPage() {
             {copyFailed && (
               <div className="form-error" role="alert">{t('mfa.setup.copyFailed')}</div>
             )}
+            {downloadFailed && (
+              <div className="form-error" role="alert">{t('mfa.recovery.downloadFailed')}</div>
+            )}
             <div className="action-row">
               <button
                 type="button"
@@ -552,14 +562,14 @@ export default function SecurityPage() {
                 type="button"
                 className="btn ghost sm"
                 onClick={() => {
+                  setDownloadFailed(false);
                   try {
                     downloadText(
                       'nexachat-admin-recovery-codes.txt',
                       `${t('mfa.recovery.title')}\n\n${recoveryCodes.join('\n')}\n`,
                     );
-                  } catch (err) {
-                    setCopyFailed(true);
-                    void err;
+                  } catch {
+                    setDownloadFailed(true);
                   }
                 }}
               >

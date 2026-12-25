@@ -154,6 +154,7 @@ export default function FeedPage() {
     report: FeedReport;
     userId: string;
   } | null>(null);
+  const [assignError, setAssignError] = useState<unknown>(null);
   const [data, setData] = useState<ReportPage<FeedReport> | null>(null);
   const [failed, setFailed] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -337,10 +338,41 @@ export default function FeedPage() {
     t('feed.success.resolved'),
     ).finally(() => setResolving(null));
 
-  const assign = (report: FeedReport, userId: string | null) => {
-    void run(report, () => api(feedAssignmentPath(report.id), {
-      method: 'PATCH', body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
-    }), t('feed.success.assigned')).finally(() => setEditingAssignment(null));
+  const assign = (report: FeedReport, userId: string | null, fromDialog = false) => {
+    setBusyIds((prev) => new Set(prev).add(report.id));
+    setActionError(null);
+    setAssignError(null);
+    api(feedAssignmentPath(report.id), {
+      method: 'PATCH',
+      body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
+    })
+      .then(() => {
+        toast.show(t('feed.success.assigned'));
+        setEditingAssignment(null);
+        setAssignError(null);
+        load(true);
+      })
+      .catch((err) => {
+        if (err instanceof ApiException && err.code === 'REPORT_ASSIGNMENT_CONFLICT') {
+          setEditingAssignment(null);
+          setAssignError(null);
+          setActionError(err);
+          load(false);
+        } else if (fromDialog) {
+          setAssignError(err);
+          setActionError(null);
+        } else {
+          setEditingAssignment(null);
+          setActionError(err);
+        }
+      })
+      .finally(() => {
+        setBusyIds((prev) => {
+          const nextIds = new Set(prev);
+          nextIds.delete(report.id);
+          return nextIds;
+        });
+      });
   };
 
   const toggle = (id: string) => {
@@ -769,6 +801,7 @@ export default function FeedPage() {
                             )}
                             {canOperateUi && canAssign && isAdmin && (
                               <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
+                                setAssignError(null);
                                 setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
                               }}>
                                 {t('feed.assignment.edit')}
@@ -874,8 +907,11 @@ export default function FeedPage() {
           title={t('feed.assignment.edit')}
           busy={busyIds.has(editingAssignment.report.id)}
           confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
-          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
-          onCancel={() => setEditingAssignment(null)}
+          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null, true)}
+          onCancel={() => {
+            setAssignError(null);
+            setEditingAssignment(null);
+          }}
         >
           <label className="field">
             <span>{t('feed.assignment.assignee')}</span>
@@ -884,6 +920,7 @@ export default function FeedPage() {
               disabled={busyIds.has(editingAssignment.report.id)}
               value={editingAssignment.userId}
               onChange={(e) => {
+                setAssignError(null);
                 setEditingAssignment({ ...editingAssignment, userId: e.target.value });
               }}
             >
@@ -898,6 +935,11 @@ export default function FeedPage() {
               ))}
             </select>
           </label>
+          {assignError !== null && (
+            <div className="form-error" role="alert">
+              {formatError(assignError)}
+            </div>
+          )}
           {assigneesFailed && (
             <div className="form-error dialog-inline-error" role="alert">
               <span>{t('common.error')}</span>

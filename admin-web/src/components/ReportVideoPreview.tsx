@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
+import { useApiErrorMessage } from './ui';
 
 const MAX_VIDEO_BYTES = 4 * 1024 * 1024;
 
@@ -13,9 +14,11 @@ const MAX_VIDEO_BYTES = 4 * 1024 * 1024;
  */
 export function ReportVideoPreview({ reportId }: { reportId: string }) {
   const { t } = useI18n();
+  const formatError = useApiErrorMessage();
   const [url, setUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [apiError, setApiError] = useState<unknown>(null);
   const pending = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
   const loadBtnRef = useRef<HTMLButtonElement>(null);
@@ -27,6 +30,7 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
       setUrl(null);
       setLoading(false);
       setFailed(false);
+      setApiError(null);
       return () => {
         pending.current?.abort();
         pending.current = null;
@@ -62,6 +66,7 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
     const controller = new AbortController();
     pending.current = controller;
     setFailed(false);
+    setApiError(null);
     setLoading(true);
     try {
       const blob = await api<Blob>(
@@ -82,9 +87,9 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
       const created = URL.createObjectURL(blob);
       objectUrl.current = created;
       setUrl(created);
-    } catch {
+    } catch (err) {
       if (pending.current === controller && !controller.signal.aborted) {
-        setFailed(true);
+        setApiError(err);
       }
     } finally {
       if (pending.current === controller) {
@@ -121,6 +126,8 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
     );
   }
 
+  const hasError = failed || apiError !== null;
+
   return (
     <span className="report-video">
       <button
@@ -133,9 +140,9 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
       >
         {t('feed.video.open')}
       </button>
-      <span role="status" className={failed ? 'report-video-status error' : 'report-video-status'}>
+      <span role="status" className={hasError ? 'report-video-status error' : 'report-video-status'}>
         {loading ? t('feed.video.loading') : null}
-        {failed ? t('feed.video.failed') : null}
+        {failed ? t('feed.video.failed') : apiError !== null ? formatError(apiError) : null}
       </span>
     </span>
   );

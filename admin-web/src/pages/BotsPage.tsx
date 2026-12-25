@@ -251,6 +251,8 @@ export default function BotsPage() {
   const [detailError, setDetailError] = useState<unknown>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const detailSeq = useRef(0);
+  const selectedBotIdRef = useRef(selectedBotId);
+  selectedBotIdRef.current = selectedBotId;
 
   const [actionTarget, setActionTarget] = useState<{ kind: AdminBotAction; bot: AdminBotItem } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
@@ -319,11 +321,11 @@ export default function BotsPage() {
     api<unknown>(adminBotDetailPath(botId))
       .then(normalizeDetail)
       .then((res) => {
-        if (seq !== detailSeq.current) return;
+        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
         setDetail(res);
       })
       .catch((err) => {
-        if (seq !== detailSeq.current) return;
+        if (seq !== detailSeq.current || selectedBotIdRef.current !== botId) return;
         setDetail(null);
         setDetailError(err ?? true);
       })
@@ -339,6 +341,8 @@ export default function BotsPage() {
       setDetail(null);
       setDetailError(null);
       setDetailLoading(false);
+      setActionTarget(null);
+      setActionError(null);
       return;
     }
     setDetail(null);
@@ -361,23 +365,24 @@ export default function BotsPage() {
   const runAction = async (reason: string) => {
     if (!actionTarget || actionBusy) return;
     const { kind, bot } = actionTarget;
+    const targetId = bot.id;
     setActionBusy(true);
     setActionError(null);
     try {
-      const result = normalizeDetail(await api<unknown>(adminBotActionPath(bot.id, kind), {
+      const result = normalizeDetail(await api<unknown>(adminBotActionPath(targetId, kind), {
         method: 'POST',
         body: { reason },
         noStore: true,
       }));
-      setDetail(result);
+      if (selectedBotIdRef.current === targetId) setDetail(result);
       setData((prev) => (prev
         ? { ...prev, items: prev.items.map((item) => (item.id === result.bot.id ? result.bot : item)) }
         : prev));
       toast.show(t(ACTION_KEYS[kind].toast, { username: result.bot.username }));
-      setActionTarget(null);
+      setActionTarget((cur) => (cur?.bot.id === targetId && cur.kind === kind ? null : cur));
       load();
     } catch (err) {
-      setActionError(err ?? true);
+      if (selectedBotIdRef.current === targetId) setActionError(err ?? true);
     } finally {
       setActionBusy(false);
     }

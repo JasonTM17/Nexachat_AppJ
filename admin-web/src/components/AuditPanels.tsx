@@ -10,7 +10,7 @@ import {
   type AuditGovernancePolicy,
   type AuditSavedView,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { expectRecords, isRecord, malformedResponse } from '../lib/shape';
 import {
   Chip,
@@ -49,6 +49,14 @@ function exportTone(status: string): string {
   }
 }
 
+const EXPORT_STATUS_KEYS: Partial<Record<string, StringKey>> = {
+  QUEUED: 'audit.exports.status.QUEUED',
+  RUNNING: 'audit.exports.status.RUNNING',
+  READY: 'audit.exports.status.READY',
+  FAILED: 'audit.exports.status.FAILED',
+  EXPIRED: 'audit.exports.status.EXPIRED',
+};
+
 // ---- Async audit exports (ADMIN) ----
 
 export function AuditExportsPanel({
@@ -73,6 +81,10 @@ export function AuditExportsPanel({
   const [downloadId, setDownloadId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<unknown>(null);
   const seqRef = useRef(0);
+
+  useEffect(() => () => {
+    seqRef.current += 1;
+  }, []);
 
   const loadJobs = useCallback(async () => {
     const seq = ++seqRef.current;
@@ -200,7 +212,9 @@ export function AuditExportsPanel({
                 <tr className="plain" key={job.id}>
                   <td data-label={t('audit.exports.col.created')} className="col-time">{fmtTime(job.createdAt)}</td>
                   <td data-label={t('audit.exports.col.status')}>
-                    <Chip tone={exportTone(job.status)}>{job.status}</Chip>
+                    <Chip tone={exportTone(job.status)}>
+                      {EXPORT_STATUS_KEYS[job.status] ? t(EXPORT_STATUS_KEYS[job.status]!) : job.status}
+                    </Chip>
                     {job.error && <div className="form-error">{job.error}</div>}
                   </td>
                   <td data-label={t('audit.exports.col.progress')} className="meta-copy">
@@ -258,19 +272,27 @@ export function AuditSavedViewsPanel({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AuditSavedView | null>(null);
+  const viewsSeqRef = useRef(0);
+
+  useEffect(() => () => {
+    viewsSeqRef.current += 1;
+  }, []);
 
   const loadViews = useCallback(async () => {
+    const seq = ++viewsSeqRef.current;
     setListBusy(true);
     setListError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/views');
       const rows = expectRecords<AuditSavedView>(res, 'saved views');
-      setViews(rows);
-      setListError(null);
+      if (seq === viewsSeqRef.current) {
+        setViews(rows);
+        setListError(null);
+      }
     } catch (err) {
-      setListError(err);
+      if (seq === viewsSeqRef.current) setListError(err);
     } finally {
-      setListBusy(false);
+      if (seq === viewsSeqRef.current) setListBusy(false);
     }
   }, []);
 
@@ -528,6 +550,13 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   const [chainBusy, setChainBusy] = useState(false);
   const [chainError, setChainError] = useState<string | null>(null);
   const [chainResult, setChainResult] = useState<AuditChainVerifyResult | null>(null);
+  const policySeqRef = useRef(0);
+  const batchesSeqRef = useRef(0);
+
+  useEffect(() => () => {
+    policySeqRef.current += 1;
+    batchesSeqRef.current += 1;
+  }, []);
 
   // Any change to the verification scope makes the previous verdict stale.
   useEffect(() => {
@@ -542,30 +571,38 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
   };
 
   const loadPolicy = useCallback(async () => {
+    const seq = ++policySeqRef.current;
     setPolicyBusy(true);
     setLoadError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/governance');
-      applyPolicy(normalizePolicy(res));
-      setLoadError(null);
+      const next = normalizePolicy(res);
+      if (seq === policySeqRef.current) {
+        applyPolicy(next);
+        setLoadError(null);
+      }
     } catch (err) {
-      setLoadError(err);
+      if (seq === policySeqRef.current) setLoadError(err);
     } finally {
-      setPolicyBusy(false);
+      if (seq === policySeqRef.current) setPolicyBusy(false);
     }
   }, []);
 
   const loadBatches = useCallback(async () => {
+    const seq = ++batchesSeqRef.current;
     setBatchesBusy(true);
     setBatchesError(null);
     try {
       const res = await api<unknown>('/api/v1/admin/audit/archive/batches?limit=25');
-      setBatches(normalizeBatches(res));
-      setBatchesError(null);
+      const rows = normalizeBatches(res);
+      if (seq === batchesSeqRef.current) {
+        setBatches(rows);
+        setBatchesError(null);
+      }
     } catch (err) {
-      setBatchesError(err);
+      if (seq === batchesSeqRef.current) setBatchesError(err);
     } finally {
-      setBatchesBusy(false);
+      if (seq === batchesSeqRef.current) setBatchesBusy(false);
     }
   }, []);
 
@@ -926,7 +963,9 @@ export function AuditGovernancePanel({ defaultPurpose }: { defaultPurpose: strin
                     <td data-label={t('audit.archive.col.range')} className="mono micro-copy">{batch.fromId}-{batch.toId}</td>
                     <td data-label={t('audit.archive.col.rows')}>{fmtNum(batch.rowCount)}</td>
                     <td data-label={t('audit.archive.col.manifest')} className="mono micro-copy" style={{ overflowWrap: 'anywhere' }}>
-                      {batch.manifestHash.slice(0, 16)}…
+                      {typeof batch.manifestHash === 'string' && batch.manifestHash
+                        ? `${batch.manifestHash.slice(0, 16)}…`
+                        : '—'}
                     </td>
                   </tr>
                 ))}
