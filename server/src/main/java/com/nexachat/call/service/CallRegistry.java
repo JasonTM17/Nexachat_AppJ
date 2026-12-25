@@ -29,6 +29,7 @@ public class CallRegistry {
     private final Map<UUID, CallSession> calls = new HashMap<>();
     private final Map<UUID, UUID> activeCallByUser = new HashMap<>();
     private final Map<UUID, CallSignal.Sdp> offers = new HashMap<>();
+    private final Map<UUID, CallSignal.E2ee> e2eeOffers = new HashMap<>();
 
     @Autowired
     public CallRegistry(@Value("${nexachat.calls.ring-timeout-ms:45000}") long ringTimeoutMillis) {
@@ -142,6 +143,7 @@ public class CallRegistry {
             return Optional.empty();
         }
         offers.remove(callId);
+        e2eeOffers.remove(callId);
         return Optional.of(finish(current, CallEndReason.FAILED, now, false));
     }
 
@@ -149,6 +151,7 @@ public class CallRegistry {
     public synchronized Optional<CallSession> evictStuck(UUID callId) {
         CallSession removed = calls.remove(callId);
         offers.remove(callId);
+        e2eeOffers.remove(callId);
         if (removed != null) {
             activeCallByUser.remove(removed.callerId(), callId);
             activeCallByUser.remove(removed.calleeId(), callId);
@@ -231,6 +234,7 @@ public class CallRegistry {
         // visit this callId again — release any SDP saved between the invite
         // and the failing transaction step here or it leaks.
         offers.remove(current.callId());
+        e2eeOffers.remove(current.callId());
     }
 
     public synchronized void rollback(Transition transition) {
@@ -260,12 +264,24 @@ public class CallRegistry {
         return Optional.ofNullable(offers.get(callId));
     }
 
+    public synchronized void saveE2eeOffer(UUID callId, CallSignal.E2ee offer) {
+        if (offer != null) {
+            e2eeOffers.put(callId, offer);
+        }
+    }
+
+    public synchronized Optional<CallSignal.E2ee> findE2eeOffer(UUID callId) {
+        evictExpiredTerminals(clock.instant());
+        return Optional.ofNullable(e2eeOffers.get(callId));
+    }
+
     private void evictExpiredTerminals(Instant now) {
         calls.entrySet().removeIf(entry -> {
             boolean expired = entry.getValue().state() == CallState.ENDED
                     && !now.isBefore(entry.getValue().endedAt().plus(TERMINAL_RETENTION));
             if (expired) {
                 offers.remove(entry.getKey());
+                e2eeOffers.remove(entry.getKey());
             }
             return expired;
         });

@@ -191,9 +191,12 @@ public class CallServiceTest {
         when(userRepository.findActiveUsersByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
                 .thenReturn(List.of(caller, activeUser(calleeId)));
         UUID callId = UUID.randomUUID();
+        String callerPub = validE2eePub();
+        CallSignal.E2ee offer = new CallSignal.E2ee(1, List.of("web-v1"),
+                null, callerPub, false);
 
         service.signal(conversationId, callerId,
-                new CallSignal(CallSignal.Type.INVITE, callId, null, null, CallMediaType.VIDEO));
+                new CallSignal(CallSignal.Type.INVITE, callId, null, null, CallMediaType.VIDEO, offer));
 
         org.mockito.ArgumentCaptor<CallDelivery> delivery =
                 org.mockito.ArgumentCaptor.forClass(CallDelivery.class);
@@ -205,7 +208,19 @@ public class CallServiceTest {
         assertThat(invite.callerDisplayName()).isEqualTo("Quyen Ngoc");
         assertThat(invite.callerAvatarUrl()).isEqualTo("/uploads/quyen.png");
         assertThat(invite.payload().mediaType()).isEqualTo("VIDEO");
+        // A text-E2EE conversation forces required=true even when the caller sent false.
+        assertThat(invite.payload().e2ee())
+                .isEqualTo(new CallSignal.E2ee(1, List.of("web-v1"), null, callerPub, true));
         assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
+    }
+
+    private static String validE2eePub() {
+        byte[] key = new byte[65];
+        key[0] = 0x04;
+        for (int index = 1; index < key.length; index++) {
+            key[index] = (byte) index;
+        }
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(key);
     }
 
     @Test

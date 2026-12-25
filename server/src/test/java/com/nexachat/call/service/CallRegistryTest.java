@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -111,6 +112,62 @@ public class CallRegistryTest {
         assertThat(registry.findOffer(callId)).isEmpty();
         assertThat(registry.activeCallForUser(CALLER)).isEmpty();
         assertThat(registry.activeCallForUser(CALLEE)).isEmpty();
+    }
+
+    @Test
+    public void rollbackReleasesSavedE2eeOffer() {
+        CallRegistry registry = registry(45_000);
+        UUID callId = UUID.randomUUID();
+        CallRegistry.Invitation invitation = registry.invite(
+                callId, CONVERSATION, CALLER, CALLEE, START);
+        CallSignal.E2ee offer = new CallSignal.E2ee(1, List.of("web-v1"), null, "pub", true);
+        registry.saveE2eeOffer(callId, offer);
+        assertThat(registry.findE2eeOffer(callId)).contains(offer);
+
+        registry.rollback(invitation);
+
+        assertThat(registry.find(callId)).isEmpty();
+        assertThat(registry.findE2eeOffer(callId)).isEmpty();
+    }
+
+    @Test
+    public void terminateBlockedAndEvictStuckReleaseSavedE2eeOffer() {
+        CallRegistry registry = registry(45_000);
+        CallSignal.E2ee offer = new CallSignal.E2ee(1, List.of("android-v1"), null, "pub", false);
+
+        UUID blockedCallId = UUID.randomUUID();
+        registry.invite(blockedCallId, CONVERSATION, CALLER, CALLEE, START);
+        registry.saveE2eeOffer(blockedCallId, offer);
+        CallRegistry.Transition blocked = registry.terminateBlocked(
+                blockedCallId, CONVERSATION, CALLEE, START.plusSeconds(1)).orElseThrow();
+        assertThat(blocked.session().state()).isEqualTo(CallState.ENDED);
+        assertThat(registry.findE2eeOffer(blockedCallId)).isEmpty();
+
+        UUID stuckCallId = UUID.randomUUID();
+        registry.invite(stuckCallId, CONVERSATION, CALLER, CALLEE, START.plusSeconds(2));
+        registry.saveE2eeOffer(stuckCallId, offer);
+        assertThat(registry.evictStuck(stuckCallId)).isPresent();
+        assertThat(registry.findE2eeOffer(stuckCallId)).isEmpty();
+    }
+
+    @Test
+    public void terminalEvictionReleasesSavedE2eeOffer() {
+        MutableClock clock = new MutableClock(START);
+        CallRegistry registry = new CallRegistry(clock, 45_000);
+        UUID callId = UUID.randomUUID();
+        registry.invite(callId, CONVERSATION, CALLER, CALLEE, START);
+        CallSignal.E2ee offer = new CallSignal.E2ee(1, List.of("web-v1"), null, "pub", true);
+        registry.saveE2eeOffer(callId, offer);
+        registry.accept(callId, CONVERSATION, CALLEE, START);
+        registry.end(callId, CONVERSATION, CALLER, START);
+        assertThat(registry.findE2eeOffer(callId)).contains(offer);
+
+        clock.advance(Duration.ofMinutes(4).plusSeconds(59));
+        assertThat(registry.findE2eeOffer(callId)).contains(offer);
+
+        clock.advance(Duration.ofSeconds(1));
+        assertThat(registry.find(callId)).isEmpty();
+        assertThat(registry.findE2eeOffer(callId)).isEmpty();
     }
 
     private static final class MutableClock extends Clock {

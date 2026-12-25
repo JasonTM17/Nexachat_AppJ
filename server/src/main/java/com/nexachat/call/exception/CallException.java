@@ -44,6 +44,10 @@ public class CallException extends RuntimeException {
         return new CallException(Code.CALL_STATE_INVALID, "Call action is invalid in the current state");
     }
 
+    public static CallException invalidState(String message) {
+        return new CallException(Code.CALL_STATE_INVALID, message);
+    }
+
     public static CallException validation(String message) {
         return new CallException(Code.VALIDATION_FAILED, message);
     }

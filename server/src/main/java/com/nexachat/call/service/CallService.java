@@ -24,9 +24,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
@@ -59,6 +63,12 @@ public class CallService {
     private static final long SDP_LIMIT = 16 * 1024;
     private static final long ICE_LIMIT = 1024;
     private static final int HISTORY_MAX_LIMIT = 100;
+    private static final int E2EE_VERSION = 1;
+    private static final int E2EE_PUB_MAX_LENGTH = 128;
+    private static final int E2EE_PUB_BYTES = 65;
+    private static final byte E2EE_PUB_UNCOMPRESSED_PREFIX = 0x04;
+    private static final int E2EE_MAX_MODES = 4;
+    private static final Set<String> E2EE_MODES = Set.of("web-v1", "android-v1");
 
     private final CallRegistry registry;
     private final CallRecordRepository recordRepository;
@@ -193,6 +203,12 @@ public class CallService {
         if (hasActiveGroupCall(callerId)) {
             throw CallException.invalidState();
         }
+        boolean conversationE2ee = conversation.isE2eeEnabled();
+        if (conversationE2ee && signal.e2ee() == null) {
+            throw CallException.invalidState(
+                    "End-to-end encryption is required for calls in this conversation");
+        }
+        CallSignal.E2ee inviteE2ee = normalizeInviteE2ee(signal.e2ee(), conversationE2ee);
         boolean calleeBusyInGroupCall = hasActiveGroupCall(calleeId);
         consume(callerId, "invite", 20);
         if (registry.hasCall(signal.callId())
@@ -217,10 +233,24 @@ public class CallService {
         if (signal.sdp() != null) {
             registry.saveOffer(signal.callId(), signal.sdp());
         }
+        if (inviteE2ee != null) {
+            registry.saveE2eeOffer(signal.callId(), inviteE2ee);
+        }
         eventPublisher.publishEvent(new CallRingingEvent(call.callId()));
         User caller = participants.get(callerId);
         deliver(call.calleeId(), event("CALL_INVITE", call, call.callerId(), signal, null, null,
-                conversation.isE2eeEnabled(), caller.getDisplayName(), caller.getAvatarUrl()));
+                conversationE2ee, caller.getDisplayName(), caller.getAvatarUrl(), inviteE2ee));
+    }
+
+    /** Normalizes the caller's INVITE offer; conversation E2EE forces required=true. */
+    private static CallSignal.E2ee normalizeInviteE2ee(CallSignal.E2ee requested,
+                                                       boolean conversationE2ee) {
+        if (requested == null) {
+            return null;
+        }
+        boolean required = conversationE2ee || Boolean.TRUE.equals(requested.required());
+        return new CallSignal.E2ee(E2EE_VERSION, List.copyOf(requested.modes()),
+                null, requested.pub(), required);
     }
 
     /**
@@ -248,6 +278,7 @@ public class CallService {
         if (!current.calleeId().equals(actorId) || current.state() != CallState.RINGING) {
             throw CallException.invalidState();
         }
+        CallSignal.E2ee acceptedE2ee = resolveAcceptedE2ee(signal);
         // Lock both participant user rows in canonical UUID order before checking
         // group-call leases or blocks, matching invite() and GroupCallController.join().
         List<UUID> orderedParticipants = Stream.of(current.callerId(), current.calleeId())
@@ -277,8 +308,37 @@ public class CallService {
         }
         persist(call);
         eventPublisher.publishEvent(new CallAcceptedEvent(call.callId(), actorId));
-        deliver(call.callerId(), event("CALL_ACCEPTED", call, call.calleeId(), signal, null, null));
-        deliver(call.calleeId(), event("CALL_ACCEPTED", call, call.callerId(), signal, null, null));
+        deliver(call.callerId(), event("CALL_ACCEPTED", call, call.calleeId(), signal, null, null,
+                null, null, null, acceptedE2ee));
+        deliver(call.calleeId(), event("CALL_ACCEPTED", call, call.callerId(), signal, null, null,
+                null, null, null, acceptedE2ee));
+    }
+
+    /**
+     * Enforces the E2EE offer/accept contract. A call without an E2EE offer is
+     * legacy/transport-secure and cannot be answered with E2EE; a call with a
+     * required offer cannot be answered without E2EE.
+     */
+    private CallSignal.E2ee resolveAcceptedE2ee(CallSignal signal) {
+        Optional<CallSignal.E2ee> storedOffer = registry.findE2eeOffer(signal.callId());
+        CallSignal.E2ee requested = signal.e2ee();
+        if (storedOffer.isEmpty()) {
+            if (requested != null) {
+                throw CallException.validation("e2ee ACCEPT requires an e2ee INVITE offer");
+            }
+            return null;
+        }
+        CallSignal.E2ee offer = storedOffer.get();
+        if (requested == null) {
+            if (Boolean.TRUE.equals(offer.required())) {
+                throw CallException.invalidState("End-to-end encryption is required for this call");
+            }
+            return null;
+        }
+        if (!offer.modes().contains(requested.mode())) {
+            throw CallException.validation("e2ee mode was not offered");
+        }
+        return new CallSignal.E2ee(E2EE_VERSION, null, requested.mode(), requested.pub(), null);
     }
 
     private void terminate(UUID conversationId, UUID actorId, CallSignal signal,
@@ -453,16 +513,19 @@ public class CallService {
 
     private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
                             CallEndReason reason, Long durationSeconds) {
-        return event(eventType, call, fromUserId, signal, reason, durationSeconds, null, null, null);
+        return event(eventType, call, fromUserId, signal, reason, durationSeconds,
+                null, null, null, null);
     }
 
     private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
                             CallEndReason reason, Long durationSeconds,
-                            Boolean e2eeEnabled, String callerDisplayName, String callerAvatarUrl) {
+                            Boolean e2eeEnabled, String callerDisplayName, String callerAvatarUrl,
+                            CallSignal.E2ee payloadE2ee) {
         CallEvent.Payload payload = new CallEvent.Payload(
                 signal == null ? null : signal.type().name(), call.callId(),
                 signal == null ? null : signal.sdp(), signal == null ? null : signal.candidate(),
-                reason == null ? null : reason.name(), durationSeconds, call.mediaType().name());
+                reason == null ? null : reason.name(), durationSeconds, call.mediaType().name(),
+                payloadE2ee);
         return new CallEvent(eventType, call.callId(), call.conversationId(), fromUserId,
                 registry.now(), payload, e2eeEnabled, callerDisplayName, callerAvatarUrl);
     }
@@ -624,6 +687,7 @@ public class CallService {
         if (signal.type() != CallSignal.Type.INVITE && signal.mediaType() != null) {
             throw CallException.validation("mediaType is only allowed on INVITE");
         }
+        validateE2ee(signal);
         if (signal.type() == CallSignal.Type.INVITE) {
             // An INVITE may carry the SDP offer for the push-wake fast path
             // (GET /calls/{id}/offer); ICE candidates still travel as ICE frames.
@@ -643,6 +707,69 @@ public class CallService {
         } else if (signal.type() != CallSignal.Type.SDP && signal.type() != CallSignal.Type.ICE
                 && (signal.sdp() != null || signal.candidate() != null)) {
             throw CallException.validation("Call control frames cannot include SDP or ICE");
+        }
+    }
+
+    private static void validateE2ee(CallSignal signal) {
+        CallSignal.E2ee e2ee = signal.e2ee();
+        if (e2ee == null) {
+            return;
+        }
+        if (signal.type() != CallSignal.Type.INVITE && signal.type() != CallSignal.Type.ACCEPT) {
+            throw CallException.validation("e2ee is only allowed on INVITE and ACCEPT");
+        }
+        if (e2ee.v() == null || e2ee.v() != E2EE_VERSION) {
+            throw CallException.validation("Unsupported e2ee version");
+        }
+        validateE2eePublicKey(e2ee.pub());
+        if (signal.type() == CallSignal.Type.INVITE) {
+            List<String> modes = e2ee.modes();
+            if (modes == null || modes.isEmpty() || modes.size() > E2EE_MAX_MODES) {
+                throw CallException.validation("e2ee.modes must contain 1 to 4 modes");
+            }
+            Set<String> seen = new HashSet<>();
+            for (String mode : modes) {
+                if (mode == null || !E2EE_MODES.contains(mode) || !seen.add(mode)) {
+                    throw CallException.validation("e2ee.modes contains an invalid or duplicate mode");
+                }
+            }
+            if (e2ee.mode() != null) {
+                throw CallException.validation("e2ee.mode is only allowed on ACCEPT");
+            }
+            return;
+        }
+        if (e2ee.mode() == null || !E2EE_MODES.contains(e2ee.mode())) {
+            throw CallException.validation("e2ee.mode is invalid");
+        }
+        if (e2ee.modes() != null) {
+            throw CallException.validation("e2ee.modes is only allowed on INVITE");
+        }
+        if (e2ee.required() != null) {
+            throw CallException.validation("e2ee.required is only allowed on INVITE");
+        }
+    }
+
+    private static void validateE2eePublicKey(String pub) {
+        if (pub == null || pub.isEmpty() || pub.length() > E2EE_PUB_MAX_LENGTH) {
+            throw CallException.validation("Invalid e2ee public key");
+        }
+        for (int index = 0; index < pub.length(); index++) {
+            char ch = pub.charAt(index);
+            boolean base64url = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+                    || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_';
+            if (!base64url) {
+                throw CallException.validation("Invalid e2ee public key");
+            }
+        }
+        byte[] decoded;
+        try {
+            decoded = Base64.getUrlDecoder().decode(pub);
+        } catch (IllegalArgumentException exception) {
+            throw CallException.validation("Invalid e2ee public key");
+        }
+        if (decoded.length != E2EE_PUB_BYTES || decoded[0] != E2EE_PUB_UNCOMPRESSED_PREFIX
+                || !Base64.getUrlEncoder().withoutPadding().encodeToString(decoded).equals(pub)) {
+            throw CallException.validation("Invalid e2ee public key");
         }
     }
 
