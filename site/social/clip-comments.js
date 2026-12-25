@@ -58,7 +58,7 @@ const drawerCopy = {
 
 export function createClipComments({
   byId, document, window, dialog, client, renderAvatarInto, setButtonLabel, onError, onCommentsChanged,
-  language, copy, currentClip, generation, isActive, isPending, render, openAuthorProfile, openReport,
+  language, copy, currentClip, generation, isActive, isPending, render, openAuthorProfile, openReport, confirmAction,
 }) {
   const commentsButton = byId('shorts-comments');
   const commentsDrawer = byId('shorts-comments-drawer');
@@ -323,6 +323,24 @@ export function createClipComments({
     }
   }
 
+  async function confirmAndDeleteClipComment(commentId, trigger) {
+    // Own-comment deletion is permanent, so confirm first exactly like feed comments.
+    if (typeof confirmAction === 'function') {
+      const words = copy();
+      let decision;
+      try {
+        decision = confirmAction(words.confirmDeleteComment || words.deleteComment, trigger, {
+          confirmLabel: words.deleteComment, tone: 'danger',
+        });
+        if (decision && typeof decision.then === 'function') decision = await decision;
+      } catch {
+        decision = false;
+      }
+      if (!decision) return;
+    }
+    await deleteClipComment(commentId, trigger);
+  }
+
   async function deleteClipComment(commentId, trigger) {
     const clip = currentClip();
     if (!clip || !commentId || !isActive()) return;
@@ -450,7 +468,7 @@ export function createClipComments({
             delBtn.type = 'button';
             delBtn.className = 'shorts-comment-delete';
             delBtn.textContent = words.deleteComment;
-            delBtn.addEventListener('click', () => void deleteClipComment(comment.id, delBtn));
+            delBtn.addEventListener('click', () => void confirmAndDeleteClipComment(comment.id, delBtn));
             actions.append(delBtn);
           } else {
             const reportBtn = document.createElement('button');

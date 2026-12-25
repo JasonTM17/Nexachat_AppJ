@@ -22,6 +22,21 @@ const INSERT_INPUT_TYPES = new Set([
 const COMPOSITION_INPUT_TYPES = new Set(['insertCompositionText', 'insertFromComposition']);
 const WHITESPACE_CHAR = /^\s$/;
 
+// Desktop keyboards send with Enter (Shift+Enter breaks the line). Touch-first
+// devices have no Shift+Enter chord, so their Enter key must insert a newline
+// and the Send button sends; unknown pointer capabilities keep Enter sending.
+export function enterSendsMessage(win) {
+  let query = null;
+  try { query = win?.matchMedia; } catch { query = null; }
+  if (typeof query !== 'function') return true;
+  try {
+    if (query.call(win, '(hover: hover) and (pointer: fine)')?.matches) return true;
+    return !query.call(win, '(pointer: coarse)')?.matches;
+  } catch {
+    return true;
+  }
+}
+
 function isHighSurrogate(code) {
   return code >= 0xd800 && code <= 0xdbff;
 }
@@ -915,7 +930,7 @@ export function createEditor({
         return;
       }
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing && enterSendsMessage(win)) {
       e.preventDefault?.();
       void submitComposerFromEditor(e);
       return;

@@ -43,6 +43,7 @@ import { createInboxView } from './chat/ui/inbox.js';
 import { createPresenter, formatCallDurationLabel, parseCallSystemMessage } from './chat/ui/presenter.js';
 import { translate } from './chat/ui/labels.js';
 import { showChatToast, hideChatToast } from './chat/ui/toast.js';
+import { createAskConfirm } from './chat/ui/confirm.js';
 
 export { parseCallSystemMessage };
 
@@ -73,7 +74,9 @@ export function initSocialChat({
   mediaDevices,
   AudioContextImpl,
   maxAttachmentBytes = MAX_CHAT_ATTACHMENT_BYTES,
+  confirmAction,
 } = {}) {
+  const askConfirm = createAskConfirm(confirmAction, win);
   const state = {
     lang: 'vi',
     languageApplied: false,
@@ -165,7 +168,7 @@ export function initSocialChat({
   const inbox = createInboxView({
     preferences,
     doc, els, tr, el, avatarNodeFor, clearStatus, showStatus, presenter, openConversation,
-    client, win, onReportConversation, refreshInbox, handleChatError,
+    client, win, onReportConversation, refreshInbox, handleChatError, confirm: askConfirm,
     removeLocal(conv) {
       if (submitting.has(conv.id) || !preferences.remove(conv)) return false;
       onRemoveFromInbox(conv.id);
@@ -394,7 +397,7 @@ export function initSocialChat({
     if (target) showStatus(target, tr('groupCallBusy'));
   }
   const groupInfo = createGroupInfo({
-    state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
+    state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController, confirm: askConfirm,
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
     onLeave: onRemoveFromInbox,
     onCallChange: () => groupCallBanner?.refresh(),
