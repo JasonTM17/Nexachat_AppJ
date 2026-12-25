@@ -45,6 +45,8 @@ from manifest import (
 )
 
 LOGGER = logging.getLogger(__name__)
+DOCKER_TOOL_TIMEOUT_SECONDS = 60
+POSTGRES_QUERY_TIMEOUT_SECONDS = 120
 
 
 def read_secret(name: str, file_var: str | None = None) -> str | None:
@@ -219,12 +221,16 @@ def build_pg_dump_command(db: dict[str, str], image: str | None = None) -> list[
 
 
 def pg_dump_client_major(image: str, env: dict[str, str]) -> int:
-    proc = subprocess.run(
-        ["docker", "run", "--rm", image, "pg_dump", "--version"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["docker", "run", "--rm", image, "pg_dump", "--version"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DOCKER_TOOL_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"pg_dump --version timed out after {DOCKER_TOOL_TIMEOUT_SECONDS}s") from exc
     if proc.returncode != 0:
         raise SystemExit(f"pg_dump --version failed: {proc.stderr.strip()}")
     match = re.search(r"(\d+)\.", proc.stdout or proc.stderr)
@@ -235,7 +241,17 @@ def pg_dump_client_major(image: str, env: dict[str, str]) -> int:
 
 def pg_server_major(db: dict[str, str], image: str, env: dict[str, str], host: str) -> int:
     cmd = build_docker_pg_tool_command(image, "psql", db, host) + ["-At", "-c", "SHOW server_version_num;"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            env=env,
+            check=False,
+            timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"server version query timed out after {POSTGRES_QUERY_TIMEOUT_SECONDS}s") from exc
     if proc.returncode != 0:
         raise SystemExit(f"server version query failed: {proc.stderr.strip()}")
     raw = (proc.stdout or "").strip()
@@ -382,28 +398,33 @@ COPY (
 ) TO STDOUT;
 """
     container = os.environ.get("BACKUP_PG_CONTAINER")
-    if container:
-        proc = subprocess.run(
-            ["docker", "exec", "-i", container, "psql", "-U", db["user"], "-d", db["database"], "-At", "-c", sql],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    else:
-        env = docker_pg_env(db)
-        proc = subprocess.run(
-            build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
-                "psql",
-                db,
-                docker_db_host(db),
+    try:
+        if container:
+            proc = subprocess.run(
+                ["docker", "exec", "-i", container, "psql", "-U", db["user"], "-d", db["database"], "-At", "-c", sql],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
             )
-            + ["-At", "-c", sql],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
+        else:
+            env = docker_pg_env(db)
+            proc = subprocess.run(
+                build_docker_pg_tool_command(
+                    os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
+                    "psql",
+                    db,
+                    docker_db_host(db),
+                )
+                + ["-At", "-c", sql],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+                timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"Storage reference inventory timed out after {POSTGRES_QUERY_TIMEOUT_SECONDS}s") from exc
     if proc.returncode != 0:
         raise SystemExit(f"Failed to inventory storage references: {proc.stderr.strip()}")
     return inventory_storage_keys(proc.stdout.splitlines())
@@ -417,28 +438,33 @@ WHERE datname = current_database()
   AND state <> 'idle';
 """
     container = os.environ.get("BACKUP_PG_CONTAINER")
-    if container:
-        proc = subprocess.run(
-            ["docker", "exec", container, "psql", "-U", db["user"], "-d", db["database"], "-At", "-c", sql],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    else:
-        env = docker_pg_env(db)
-        proc = subprocess.run(
-            build_docker_pg_tool_command(
-                os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
-                "psql",
-                db,
-                docker_db_host(db),
+    try:
+        if container:
+            proc = subprocess.run(
+                ["docker", "exec", container, "psql", "-U", db["user"], "-d", db["database"], "-At", "-c", sql],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
             )
-            + ["-At", "-c", sql],
-            capture_output=True,
-            text=True,
-            check=False,
-            env=env,
-        )
+        else:
+            env = docker_pg_env(db)
+            proc = subprocess.run(
+                build_docker_pg_tool_command(
+                    os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d"),
+                    "psql",
+                    db,
+                    docker_db_host(db),
+                )
+                + ["-At", "-c", sql],
+                capture_output=True,
+                text=True,
+                check=False,
+                env=env,
+                timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
+            )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(f"Active writers query timed out after {POSTGRES_QUERY_TIMEOUT_SECONDS}s") from exc
     if proc.returncode != 0:
         raise SystemExit(f"Failed to check active writers: {proc.stderr.strip()}")
     return int((proc.stdout or "0").strip() or "0")

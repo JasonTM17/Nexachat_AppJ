@@ -27,6 +27,8 @@ from manifest import (
 )
 
 LOGGER = logging.getLogger(__name__)
+POSTGRES_QUERY_TIMEOUT_SECONDS = 120
+RESTORE_TIMEOUT_SECONDS = 900
 
 ALLOWED_DB_PREFIX = "nexachat_restore_"
 ALLOWED_DB_TARGET = re.compile(r"^nexachat_restore_[A-Za-z0-9_]+$")
@@ -102,12 +104,18 @@ def assert_empty_database(db_name: str, user: str) -> None:
         "SELECT count(*)::text FROM pg_tables "
         "WHERE schemaname NOT IN ('pg_catalog','information_schema');"
     )
-    proc = subprocess.run(
-        ["docker", "exec", container, "psql", "-U", user, "-d", db_name, "-At", "-c", sql],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            ["docker", "exec", container, "psql", "-U", user, "-d", db_name, "-At", "-c", sql],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=POSTGRES_QUERY_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SystemExit(
+            f"Inspecting restore database {db_name} timed out after {POSTGRES_QUERY_TIMEOUT_SECONDS}s"
+        ) from exc
     if proc.returncode != 0:
         raise SystemExit(f"Cannot inspect restore database {db_name}: {proc.stderr.strip()}")
     if int((proc.stdout or "0").strip()) > 0:
@@ -153,12 +161,18 @@ def restore_database(db_name: str, backup_dir: Path, payload: dict, user: str) -
     )
     cmd = build_restore_psql_argv(container, user, db_name)
     with dump.open("rb") as dump_handle:
-        proc = subprocess.run(
-            cmd,
-            stdin=dump_handle,
-            capture_output=True,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                cmd,
+                stdin=dump_handle,
+                capture_output=True,
+                check=False,
+                timeout=RESTORE_TIMEOUT_SECONDS,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise SystemExit(
+                f"Database restore timed out after {RESTORE_TIMEOUT_SECONDS}s"
+            ) from exc
     if proc.returncode != 0:
         raise SystemExit(f"Database restore failed: {proc.stderr.decode(errors='replace')}")
 
