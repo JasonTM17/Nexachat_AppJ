@@ -366,6 +366,55 @@ public class CallE2eeSignalingTest {
     }
 
     @Test
+    public void enablingConversationE2eeWhileRingingRejectsPlaintextAccept() {
+        String callerPub = pubKey(14);
+        String calleePub = pubKey(15);
+        UUID callId = UUID.randomUUID();
+        service.signal(conversationId, callerId, invite(callId,
+                inviteOffer(callerPub, false, "web-v1")));
+        // E2EE is switched on (e.g. from another device) while the call rings.
+        when(conversation.isE2eeEnabled()).thenReturn(true);
+        Mockito.clearInvocations(eventPublisher, recordRepository, systemMessageWriter);
+
+        assertThatThrownBy(() -> service.signal(conversationId, calleeId,
+                accept(callId, null)))
+                .isInstanceOf(CallException.class)
+                .hasMessageContaining("End-to-end encryption is required")
+                .extracting("code").isEqualTo(CallException.Code.CALL_STATE_INVALID);
+        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
+        verify(eventPublisher, never()).publishEvent(any(CallAcceptedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(CallDelivery.class));
+        verify(recordRepository, never()).save(any());
+
+        // Answering with the offered E2EE mode still completes once the switch is on.
+        service.signal(conversationId, calleeId, accept(callId,
+                acceptChoice(calleePub, "web-v1")));
+        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.ACTIVE);
+        assertThat(delivery(callId, callerId, "CALL_ACCEPTED").payload().e2ee())
+                .isEqualTo(new CallSignal.E2ee(1, null, "web-v1", calleePub, null));
+    }
+
+    @Test
+    public void enablingConversationE2eeWhileRingingRejectsOfferlessPlaintextAccept() {
+        UUID callId = UUID.randomUUID();
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, callId, null, null));
+        assertThat(registry.findE2eeOffer(callId)).isEmpty();
+        when(conversation.isE2eeEnabled()).thenReturn(true);
+        Mockito.clearInvocations(eventPublisher, recordRepository, systemMessageWriter);
+
+        assertThatThrownBy(() -> service.signal(conversationId, calleeId,
+                accept(callId, null)))
+                .isInstanceOf(CallException.class)
+                .hasMessageContaining("End-to-end encryption is required")
+                .extracting("code").isEqualTo(CallException.Code.CALL_STATE_INVALID);
+        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
+        verify(eventPublisher, never()).publishEvent(any(CallAcceptedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(CallDelivery.class));
+        verify(recordRepository, never()).save(any());
+    }
+
+    @Test
     public void busyInviteDoesNotStoreOrRelayE2eeOffer() {
         UUID thirdId = UUID.randomUUID();
         UUID thirdConversation = directConversationWith(calleeId, thirdId);

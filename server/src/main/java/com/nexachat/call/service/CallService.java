@@ -278,7 +278,11 @@ public class CallService {
         if (!current.calleeId().equals(actorId) || current.state() != CallState.RINGING) {
             throw CallException.invalidState();
         }
-        CallSignal.E2ee acceptedE2ee = resolveAcceptedE2ee(signal);
+        // E2EE can be enabled while the call is still ringing (for example from
+        // another device). Re-check the current conversation flag at ACCEPT so a
+        // plaintext answer can never complete after that switch.
+        boolean conversationE2ee = requireDirectConversation(conversationId).isE2eeEnabled();
+        CallSignal.E2ee acceptedE2ee = resolveAcceptedE2ee(signal, conversationE2ee);
         // Lock both participant user rows in canonical UUID order before checking
         // group-call leases or blocks, matching invite() and GroupCallController.join().
         List<UUID> orderedParticipants = Stream.of(current.callerId(), current.calleeId())
@@ -319,18 +323,21 @@ public class CallService {
      * legacy/transport-secure and cannot be answered with E2EE; a call with a
      * required offer cannot be answered without E2EE.
      */
-    private CallSignal.E2ee resolveAcceptedE2ee(CallSignal signal) {
+    private CallSignal.E2ee resolveAcceptedE2ee(CallSignal signal, boolean conversationE2ee) {
         Optional<CallSignal.E2ee> storedOffer = registry.findE2eeOffer(signal.callId());
         CallSignal.E2ee requested = signal.e2ee();
         if (storedOffer.isEmpty()) {
             if (requested != null) {
                 throw CallException.validation("e2ee ACCEPT requires an e2ee INVITE offer");
             }
+            if (conversationE2ee) {
+                throw CallException.invalidState("End-to-end encryption is required for this call");
+            }
             return null;
         }
         CallSignal.E2ee offer = storedOffer.get();
         if (requested == null) {
-            if (Boolean.TRUE.equals(offer.required())) {
+            if (conversationE2ee || Boolean.TRUE.equals(offer.required())) {
                 throw CallException.invalidState("End-to-end encryption is required for this call");
             }
             return null;
