@@ -32,7 +32,7 @@
 | [Bots and slash commands](#bots-and-slash-commands) | `/api/v1/bots`, `/api/v1/conversations/{id}/bots` | Built-in and external bot catalog/discovery, per-chat installation, authoritative commands and durable command replies |
 | [BotFather owner API](#botfather-owner-api--apiv1botsme) | `/api/v1/bots/me` | Owner-managed bot profiles, commands, one-time tokens, rotate/revoke/delete and delivery control |
 | [Bot API](#bot-api--apiv1bot-api) | `/api/v1/bot-api` | Isolated bot-token `getMe`/`getUpdates`/`sendMessage`/command/webhook POST methods |
-| [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak) | `/api/v1/streaks`, `/api/v1/conversations/{id}/streak` | Direct-chat streaks, per-user check-in streak, opt-in daily reminder push |
+| [Streaks](#streaks---apiv1streaks-and-apiv1conversationsidstreak) | `/api/v1/streaks`, `/api/v1/conversations/{id}/streak` | Direct-chat streaks, per-user check-in streak, opt-in daily reminder push |
 | [Public feed](#public-feed--apiv1feed) | `/api/v1/feed` | Plaintext public posts, image upload, comments, emoji reactions, feed reporting |
 | [Admin feed moderation](#admin-feed-moderation--apiv1adminfeed) | `/api/v1/admin/feed` | Report queue, assignments and moderation for posts, comments and 24-hour Notes |
 | [Firebase realtime bridge](#firebase-realtime-bridge-opt-in) | `/api/v1/realtime` | Opt-in Firebase custom token, bridge lease renewal and revocation |
@@ -183,15 +183,22 @@ Android client can consume the API but no dedicated screen is merged into
 | V85 | `V85__admin_investigation_indexes.sql` | Adds additive admin investigation indexes on messages, reports, users and conversation_members for audit/report triage and search. |
 | V86 | `V86__rag_backfill_checkpoint.sql` | Adds `rag_backfill_state` and a partial edited-at index so RAG embedding backfill resumes from a stored checkpoint instead of rescanning newest-first. |
 | V87 | `V87__scope_rag_edited_index.sql` | Recreates `idx_messages_edited_at_id` with the RAG-eligible predicate (not deleted, text/media types) so per-conversation edited-delta queries keep the V19 planner path. |
+| V88 | `V88__admin_report_workflow.sql` | Adds report resolution provenance (`resolved_by`/`resolved_at`/`resolution_reason`), an optimistic `resolution_revision`, an `updated_at` watermark and a per-report `report_events` timeline; `account_notes` gains hide provenance (`hidden_by`/`hidden_reason`). |
+| V89 | `V89__admin_alert_triage_queue.sql` | Adds `message_alerts.resolution_reason` and optimistic `assignment_revision`, with assignee/unassigned/date-range indexes for the unified moderation queue. |
 | V90 | `V90__admin_roles_mfa.sql` | Widens `users.role` to `USER`/`MODERATOR`/`ADMIN`/`AUDITOR`/`SUPPORT`; adds `admin_mfa_credentials` (encrypted TOTP secret), single-use `admin_mfa_recovery_codes`, and short-lived hashed `admin_step_up_tokens` bound to actor, purpose, access-token version and session. |
+| V91 | `V91__admin_audit_governance.sql` | Adds a tamper-evident `admin_audit_log` hash chain (`prev_hash`/`row_hash`), asynchronous audit export jobs, saved audit filters, retention/archive governance and archive snapshot tables, and admin broadcast history. |
+| V92 | `V92__admin_ops_settings.sql` | Adds the revisioned `admin_runtime_settings` key/value table for Ops/Release dashboard overrides (alert pipeline and expected release); absent rows inherit environment defaults. |
 | V93 | `V93__e2ee_fleet_operations.sql` | Adds device revocation provenance (`e2ee_devices.revoked_by`, `revoke_reason`), `e2ee_settings.updated_reason`, the global roster index, and append-only `e2ee_policy_history` (revision, actor, before/after JSONB, reason, timestamp) for E2EE fleet operations. |
 | V94 | `V94__admin_passkeys.sql` | Staff passkeys (WebAuthn): `admin_webauthn_credentials` (base64url credential id unique, raw COSE public key, sign counter, transports, optional AAGUID/label, soft revocation) and single-use `admin_webauthn_challenges` (`REGISTER`/`STEP_UP`, bound to actor, session and step-up purpose, 5-minute TTL). |
+| V95 | `V95__app_update_email_announcements.sql` | Extends `app_update_announcements` with an atomic multi-instance email lease and high-water marker so each strictly higher release is emailed once; adds aggregate `mail_broadcast_log` delivery history. |
 | V96 | `V96__structured_moderation_notices.sql` | Adds `user_notices.category` (`LEGACY` default, `ACCOUNT`/`MESSAGE`), optional `user_message` (blank rejected), and checks that legacy rows carry no custom message. |
 | V97 | `V97__app_update_live_metadata.sql` | Persists webhook-published Android app-update live metadata (version, APK URL, SHA-256, release notes) on `app_update_announcements`. |
 | V98 | `V98__conversation_bots.sql` | Suspended credential-free built-in bot identities, narrow credential constraints and per-conversation bot installation. |
 | V99 | `V99__bot_membership_boundary.sql` | Durable exclusion of built-in bot identities from the human membership roster. |
 | V100 | `V100__dynamic_bot_registry.sql` | `users.account_kind` HUMAN/BOT, dynamic `bots`/`bot_commands` registry, installation/membership epochs, durable `bot_updates`/`bot_dispatch_config`/`bot_credential_operations` and generic BOT-reference triggers. |
 | V101 | `V101__admin_bot_governance.sql` | Adds `bots.admin_disabled_at`, `admin_disabled_by`, `admin_disabled_reason` and a consistency check so an ADMIN quarantine is distinct from the owner's enabled switch and cannot be cleared by the owner. |
+| V102 | `V102__e2ee_full_policy_defaults.sql` | Enables the complete E2EE runtime policy by default in `e2ee_settings`: new activations allowed, signed v2 required, Android settings UI shown, and up to 20 active devices per user; admins can still override or disable it. |
+| V103 | `V103__archive_query_indexes.sql` | Adds additive archive-query indexes aligned with media, file and link scans: `idx_msg_conv_archive_seq`, `idx_att_msg_id` and partial `idx_msg_conv_archive_links_seq`. |
 
 ## Bots and slash commands
 
@@ -1204,7 +1211,7 @@ scan on small datasets.
 `false`, and both `streakReminders` and `socialNotifications` default to `false`. `PATCH /users/me/settings`
 accepts any of the fields independently; an omitted field remains unchanged,
 and an empty object is rejected. `streakReminders` opts the account in or out
-of the daily `STREAK_REMINDER` push (see [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak)).
+of the daily `STREAK_REMINDER` push (see [Streaks](#streaks---apiv1streaks-and-apiv1conversationsidstreak)).
 `socialNotifications` opts the account into pointer-only `SOCIAL_ACTIVITY` FCM
 pushes for reactions, comments, note replies, follows and contact-added
 notices; `FRIEND_REQUEST` and `FRIEND_ACCEPTED` pushes are always sent
