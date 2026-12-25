@@ -6,6 +6,31 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.118] - 2026-12-25
+
+- **Android phone notifications (closed/killed app, backgrounded chat, ordering)**:
+  - Immediately enqueue a durable deferred notification worker before any cold
+    session/token/membership lookup or inline delivery, resolve the signed-in
+    audience when the worker runs, dedupe inline vs worker publication through
+    the occurrence ledger, and cap retries at 12 attempts.
+  - Releasing an open chat when it is backgrounded keeps new messages unread so
+    they alert, then reopens and marks them read on return; guards an in-flight
+    initial chat open against late read receipts and duplicate STOMP
+    subscriptions.
+  - Track the highest delivered sequence per account and conversation so delayed
+    older pushes cannot overwrite or re-alert over newer notifications; retry
+    hydration on 401/transient failures and walk up to 12 inbox pages for cold
+    conversations.
+  - Record the Android 13+ permission prompt cooldown only after the OS dialog
+    result, and show an Inbox notifications-off recovery notice with a System
+    settings action when denied or disabled.
+  - Preserve legacy channel sound/vibration/importance/lockscreen/badge settings
+    when migrating to `messages_v2`, flag muted or too-quiet message/call
+    channels in notification health, and serialize shortcut writes so the
+    just-notified conversation shortcut survives inbox republishes.
+- **FCM server**: bounded retries for transient OAuth token endpoint failures
+  (including token refresh after a 401); malformed or configuration failures
+  fail promptly without extra requests.
 - **Web floating notifications (mobile inbox)**: keep browser notifications
   active when an incoming message targets the last-open conversation while the
   narrow-viewport inbox is displayed (thread pane collapsed).
