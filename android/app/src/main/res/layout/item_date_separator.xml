@@ -15,6 +15,6 @@
         android:minHeight="24dp"
         android:paddingHorizontal="@dimen/space_inset"
         android:paddingVertical="@dimen/space_xs"
-        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textAppearance="?attr/textAppearanceLabelSmall"
         android:textColor="?attr/colorOnSurfaceVariant" />
 </FrameLayout>

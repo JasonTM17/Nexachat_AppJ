@@ -85,8 +85,6 @@
         <com.google.android.material.card.MaterialCardView
             style="@style/ProfileCard"
             android:id="@+id/profileIdentity"
-            app:cardBackgroundColor="?android:attr/colorBackground"
-            app:strokeWidth="0dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"

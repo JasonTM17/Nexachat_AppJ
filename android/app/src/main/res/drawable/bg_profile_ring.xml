@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Neutral halo around the profile avatar: replaces the loud pink-purple gradient. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item>
         <shape android:shape="oval">
-            <gradient android:angle="45" android:startColor="#FFAB55"
-                android:centerColor="#DF4781" android:endColor="#7853DB" />
+            <solid android:color="?attr/colorSurfaceContainerHigh" />
+            <stroke
+                android:width="@dimen/control_stroke_width"
+                android:color="?attr/colorOutlineVariant" />
         </shape>
     </item>
     <item android:bottom="3dp" android:left="3dp" android:right="3dp" android:top="3dp">
         <shape android:shape="oval">
-            <solid android:color="?android:attr/colorBackground" />
+            <solid android:color="?attr/colorSurface" />
         </shape>
     </item>
 </layer-list>

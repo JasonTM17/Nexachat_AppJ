@@ -109,11 +109,11 @@ public final class ChatSurfacePolishContractTest {
     @Test
     public void bubbleDesignTokensMatchTheMessengerStyleSystem() throws Exception {
         Document dimens = parse("src/main/res/values/dimens_nexachat.xml");
-        assertEquals("22dp", dimen(dimens, "corner_bubble_outer"));
-        assertEquals("10dp", dimen(dimens, "corner_bubble_join"));
-        assertEquals("8dp", dimen(dimens, "corner_bubble_tail"));
-        assertEquals("20dp", dimen(dimens, "corner_bubble_media"));
-        assertEquals("14dp", dimen(dimens, "corner_bubble_quote"));
+        assertEquals("18dp", dimen(dimens, "corner_bubble_outer"));
+        assertEquals("6dp", dimen(dimens, "corner_bubble_join"));
+        assertEquals("4dp", dimen(dimens, "corner_bubble_tail"));
+        assertEquals("16dp", dimen(dimens, "corner_bubble_media"));
+        assertEquals("12dp", dimen(dimens, "corner_bubble_quote"));
         assertEquals("1dp", dimen(dimens, "bubble_elevation_incoming"));
         assertEquals("2dp", dimen(dimens, "bubble_elevation_outgoing"));
         assertEquals("4dp", dimen(dimens, "reaction_row_elevation"));

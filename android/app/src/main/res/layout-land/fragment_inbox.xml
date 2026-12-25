@@ -59,9 +59,8 @@
                         android:layout_marginStart="@dimen/space_sm"
                         android:accessibilityHeading="true"
                         android:text="@string/app_name"
-                        android:textAppearance="?attr/textAppearanceTitleLarge"
-                        android:textColor="?attr/colorPrimary"
-                        android:textStyle="bold"
+                        android:textAppearance="?attr/textAppearanceTitleMedium"
+                        android:textColor="?attr/colorOnSurface"
                         tools:targetApi="p" />
                 </LinearLayout>
 
@@ -127,9 +126,10 @@
                 android:nextFocusDown="@id/filterAllChip"
                 android:nextFocusForward="@id/filterAllChip"
                 app:cardBackgroundColor="?attr/colorSurfaceContainer"
-                app:cardCornerRadius="@dimen/corner_full"
+                app:cardCornerRadius="@dimen/corner_lg"
                 app:cardElevation="0dp"
-                app:strokeWidth="0dp">
+                app:strokeColor="?attr/colorOutlineVariant"
+                app:strokeWidth="@dimen/control_stroke_width">
 
                 <!-- The search mark has a fixed design size and is excluded from the pill accessibility label. -->
                 <LinearLayout

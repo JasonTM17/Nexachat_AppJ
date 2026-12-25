@@ -2,25 +2,28 @@
 <resources>
     <dimen name="profile_gutter">12dp</dimen>
 
+    <!-- Grouped settings cards: porcelain/graphite surface with a hairline outline. -->
     <style name="ProfileCardBase" parent="Widget.Material3.CardView.Filled">
         <item name="cardCornerRadius">@dimen/corner_xl</item>
         <item name="cardElevation">0dp</item>
-        <item name="strokeWidth">0dp</item>
+        <item name="strokeWidth">@dimen/control_stroke_width</item>
+        <item name="strokeColor">?attr/colorOutlineVariant</item>
     </style>
 
     <style name="ProfileCard" parent="ProfileCardBase">
-        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLow</item>
+        <item name="cardBackgroundColor">?attr/colorSurfaceContainerLowest</item>
     </style>
 
+    <!-- Quiet micro-label section headers instead of bold card titles. -->
     <style name="ProfileSectionTitle">
         <item name="android:layout_width">match_parent</item>
         <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginStart">@dimen/space_sm</item>
-        <item name="android:layout_marginTop">@dimen/space_md</item>
+        <item name="android:layout_marginStart">@dimen/space_xs</item>
+        <item name="android:layout_marginTop">@dimen/space_lg</item>
         <item name="android:layout_marginBottom">@dimen/space_sm</item>
-        <item name="android:textAppearance">?attr/textAppearanceTitleSmall</item>
-        <item name="android:textColor">?attr/colorOnSurface</item>
-        <item name="android:textStyle">bold</item>
+        <item name="android:textAppearance">?attr/textAppearanceLabelMedium</item>
+        <item name="android:textColor">?attr/colorOnSurfaceVariant</item>
+        <item name="android:letterSpacing">0.08</item>
     </style>
 
     <style name="ProfileDivider">
@@ -28,7 +31,7 @@
         <item name="android:layout_height">@dimen/divider_height</item>
         <item name="android:layout_marginStart">72dp</item>
         <item name="android:layout_marginEnd">@dimen/space_md</item>
-        <item name="android:background">?attr/colorSurfaceContainerHighest</item>
+        <item name="android:background">?attr/colorOutlineVariant</item>
         <item name="android:importantForAccessibility">no</item>
     </style>
 

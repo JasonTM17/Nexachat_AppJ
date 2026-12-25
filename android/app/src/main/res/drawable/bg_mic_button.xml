@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Quiet secondary composer action: neutral circle with a hairline outline. -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
     android:color="@color/nexa_button_ripple">
     <item>
         <shape android:shape="oval">
-            <solid android:color="?attr/colorPrimaryContainer" />
+            <solid android:color="?attr/colorSurfaceContainerHigh" />
+            <stroke
+                android:width="@dimen/control_stroke_width"
+                android:color="?attr/colorOutlineVariant" />
         </shape>
     </item>
 </ripple>

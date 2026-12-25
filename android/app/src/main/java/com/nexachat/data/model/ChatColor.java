@@ -9,7 +9,7 @@ import androidx.annotation.Nullable;
  * outgoing text at a contrast ratio of at least 4.5:1.
  */
 public enum ChatColor {
-    PLUM(0xFF75436D, 0xFF67355D),
+    PLUM(0xFF75436D, 0xFF7A356F),
     INDIGO(0xFF3949AB, 0xFF303F9F),
     BLUE(0xFF1565C0, 0xFF0D47A1),
     TEAL(0xFF00695C, 0xFF00574D),

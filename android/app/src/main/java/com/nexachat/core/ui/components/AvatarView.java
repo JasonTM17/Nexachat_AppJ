@@ -15,6 +15,7 @@ import android.widget.TextView;
 import androidx.annotation.ColorInt;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import androidx.core.content.res.ResourcesCompat;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.nexachat.R;
@@ -52,7 +53,9 @@ public class AvatarView extends FrameLayout {
         initialsView.setGravity(Gravity.CENTER);
         initialsView.setMaxLines(1);
         initialsView.setEllipsize(TextUtils.TruncateAt.END);
-        initialsView.setTypeface(Typeface.DEFAULT_BOLD);
+        Typeface inter = ResourcesCompat.getFont(context, R.font.inter);
+        initialsView.setTypeface(inter != null
+                ? Typeface.create(inter, Typeface.BOLD) : Typeface.DEFAULT_BOLD);
         initialsView.setIncludeFontPadding(false);
         // Decoration: the avatar container's own content description carries
         // the accessible name, so the raw initial would only be announced twice.

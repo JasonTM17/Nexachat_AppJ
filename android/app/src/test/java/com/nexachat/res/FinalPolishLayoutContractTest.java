@@ -103,14 +103,14 @@ public final class FinalPolishLayoutContractTest {
                 locate("values-night/colors_nexachat.xml"), StandardCharsets.UTF_8);
         assertTrue(lightColors.contains("<color name=\"surface_light\">#FFFFFFFF</color>"));
         assertTrue(lightColors.contains(
-                "<color name=\"surface_container_high_light\">#FFF1EBF1</color>"));
-        assertTrue(nightColors.contains("<color name=\"surface_light\">#FF151316</color>"));
+                "<color name=\"surface_container_high_light\">#FFE9E9EE</color>"));
+        assertTrue(nightColors.contains("<color name=\"surface_light\">#FF0B0C0F</color>"));
         assertTrue(nightColors.contains(
-                "<color name=\"surface_container_high_light\">#FF2C292D</color>"));
+                "<color name=\"surface_container_high_light\">#FF202229</color>"));
         String amoled = Files.readString(locate("values/colors_amoled.xml"), StandardCharsets.UTF_8);
         assertTrue(amoled.contains("<color name=\"amoled_black\">#FF000000</color>"));
         assertTrue(amoled.contains(
-                "<color name=\"amoled_surface_container_high\">#FF1E1B1F</color>"));
+                "<color name=\"amoled_surface_container_high\">#FF1D1F25</color>"));
     }
 
     @Test

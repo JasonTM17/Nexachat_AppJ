@@ -20,16 +20,16 @@
     <color name="call_avatar_fg_6">#FFFFFCFF</color>
     <color name="call_avatar_bg_7">#FF654779</color>
     <color name="call_avatar_fg_7">#FFFFFCFF</color>
-    <color name="call_preview_background">#FF100C12</color>
+    <color name="call_preview_background">#FF0D0E12</color>
     <color name="call_accept_background">#FF246B57</color>
     <color name="call_decline_background">#FFB3261E</color>
     <color name="call_end_background">#FFB3261E</color>
     <color name="call_text_primary">#FFFFFCFF</color>
-    <color name="call_text_secondary">#FFD7CCD9</color>
-    <color name="call_text_muted" tools:ignore="UnusedResources">#FFD7CCD9</color>
-    <color name="call_video_header_shade_top">#CC1D1920</color>
-    <color name="call_video_header_shade_bottom">#AC1D1920</color>
-    <color name="call_video_header_detail">#FFF2EDF3</color>
+    <color name="call_text_secondary">#FFD3D5DC</color>
+    <color name="call_text_muted" tools:ignore="UnusedResources">#FFD3D5DC</color>
+    <color name="call_video_header_shade_top">#CC14161B</color>
+    <color name="call_video_header_shade_bottom">#AC14161B</color>
+    <color name="call_video_header_detail">#FFF4F4F6</color>
     <color name="call_icon_on_control">#FFFFFCFF</color>
     <color name="call_action_decline_text">#FFFFB4AB</color>
     <color name="call_action_accept_text">#FF8CD6B7</color>
@@ -38,10 +38,10 @@
     <color name="call_control_selected_icon">#FF331B2F</color>
     <color name="call_control_disabled_background">#FF342D38</color>
     <color name="call_control_disabled_icon">#FFBDB0BF</color>
-    <color name="call_dock_background">#E6231C25</color>
-    <color name="call_dock_stroke">#4DDFC0DE</color>
-    <color name="call_preview_stroke">#91DFC0DE</color>
-    <color name="call_pulse_ring_stroke">#40F4B2E2</color>
-    <color name="call_pulse_ring_fill">#1AF4B2E2</color>
+    <color name="call_dock_background">#E6171A20</color>
+    <color name="call_dock_stroke">#4DFFFFFF</color>
+    <color name="call_preview_stroke">#66FFFFFF</color>
+    <color name="call_pulse_ring_stroke">#66E9B8DC</color>
+    <color name="call_pulse_ring_fill">#1FE9B8DC</color>
     <color name="call_dialog_action">#FFF4B2E2</color>
 </resources>
