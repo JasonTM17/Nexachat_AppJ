@@ -22,6 +22,7 @@ function createThemeContext({ storage = {}, isDark = () => false, landing = true
   const sources = [{ media: 'not all' }, { media: 'not all' }];
   const store = new Map(Object.entries(storage));
   const context = {
+    location: { hash: '' },
     document: {
       documentElement: root,
       addEventListener: (event, callback) => { listeners[event] = callback; },
@@ -85,8 +86,13 @@ test('landing and public pages follow the OS dark preference before defaulting t
   dark.listeners.DOMContentLoaded();
   assert.equal(dark.toggle.hidden, false);
   assert.equal(dark.toggle['aria-pressed'], 'true');
+  assert.equal(dark.toggle['aria-label'], 'Chuyển sang giao diện sáng');
+  assert.equal(dark.toggle.title, 'Chuyển sang giao diện sáng');
   dark.toggle.click();
   assert.equal(dark.root['data-theme'], 'light');
+  assert.equal(dark.toggle['aria-pressed'], 'false');
+  assert.equal(dark.toggle['aria-label'], 'Chuyển sang giao diện tối');
+  assert.equal(dark.toggle.title, 'Chuyển sang giao diện tối');
   assert.equal(dark.sources[0].media, 'not all');
   assert.equal(dark.store.get('social.theme.v2'), 'light', 'toggle writes the shared canonical key');
   assert.equal(dark.store.has('nexa.homeTheme'), false, 'landing no longer writes the legacy key');
@@ -97,6 +103,25 @@ test('landing and public pages follow the OS dark preference before defaulting t
   const lightSystem = createThemeContext({ landing: false, isDark: () => false });
   assert.equal(lightSystem.root['data-theme'], 'light');
   assert.match(read('site/style.css'), /html\[data-theme-toggle\] \.home-theme/);
+});
+
+test('landing theme toggle labels follow the stored language and keep aria-pressed in sync', () => {
+  const english = createThemeContext({
+    storage: { 'nexachat-lang': 'en', 'social.theme.v2': 'light' },
+  });
+  assert.equal(english.root.lang, 'en');
+  assert.equal(english.root['data-lang'], 'en');
+  assert.equal(english.toggle['aria-pressed'], 'false');
+  assert.equal(english.toggle['aria-label'], 'Switch to dark theme');
+  english.listeners.DOMContentLoaded();
+  assert.equal(english.toggle['aria-label'], 'Switch to dark theme');
+  assert.equal(english.toggle.title, 'Switch to dark theme');
+  english.toggle.click();
+  assert.equal(english.root['data-theme'], 'dark');
+  assert.equal(english.toggle['aria-pressed'], 'true');
+  assert.equal(english.toggle['aria-label'], 'Switch to light theme');
+  english.toggle.click();
+  assert.equal(english.toggle['aria-label'], 'Switch to dark theme');
 });
 
 test('legacy landing theme is migrated to social.theme.v2 and canonical choice wins', () => {

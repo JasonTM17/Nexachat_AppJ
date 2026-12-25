@@ -832,7 +832,8 @@ if (!singleLock) {
       applyUnreadBadge(count);
     });
     ipcMain.on('nexachat:language', (event, value) => {
-      if (!isTrustedAppFrame(event)) return;
+      // The bundled offline recovery page exposes the same language control.
+      if (!isTrustedAppFrame(event) && !isTrustedOfflineFrame(event)) return;
       const language = normalizeLanguage(value);
       if (!language || language === preferences.language) return;
       preferences = { ...preferences, language };
@@ -850,7 +851,7 @@ if (!singleLock) {
       }
     });
     ipcMain.on('nexachat:theme', (event, value) => {
-      if (!isTrustedAppFrame(event)) return;
+      if (!isTrustedAppFrame(event) && !isTrustedOfflineFrame(event)) return;
       const normalized = normalizeTheme(value);
       if (!normalized) return;
       const theme = normalized === 'system' ? null : normalized;

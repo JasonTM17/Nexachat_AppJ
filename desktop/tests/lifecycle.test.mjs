@@ -475,6 +475,50 @@ test('language/theme IPC persists preferences, localizes offline recovery, and s
   }
 });
 
+test('offline recovery page language/theme IPC persists preferences while other pages stay rejected', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'nexachat-lifecycle-'));
+  try {
+    const harness = createElectronHarness({ userDataDir: dir, nativeThemeDark: true });
+    await harness.waitReady();
+    const win = harness.createdWindows[0];
+    const languageHandler = harness.ipcListeners.get('nexachat:language');
+    const themeHandler = harness.ipcListeners.get('nexachat:theme');
+    win.webContents._url = offlinePageUrl('reason=offline');
+    const fromOffline = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    languageHandler(fromOffline, 'en');
+    themeHandler(fromOffline, 'light');
+    assert.deepEqual(
+      JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8')),
+      { language: 'en', theme: 'light' },
+    );
+    assert.equal(win.backgroundColor, '#f5f1f3', 'theme chosen on the offline page updates the window background');
+
+    // Auxiliary website pages and foreign senders still cannot change desktop preferences.
+    win.webContents._url = 'https://nexachat.io.vn/privacy.html';
+    const fromAux = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
+    languageHandler(fromAux, 'vi');
+    themeHandler(fromAux, 'dark');
+    assert.deepEqual(
+      JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8')),
+      { language: 'en', theme: 'light' },
+    );
+    win.webContents._url = 'https://nexachat.io.vn/social/';
+    languageHandler({ sender: {}, senderFrame: win.webContents.mainFrame }, 'vi');
+    themeHandler({ sender: {}, senderFrame: win.webContents.mainFrame }, 'dark');
+    assert.deepEqual(
+      JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8')),
+      { language: 'en', theme: 'light' },
+    );
+
+    // The next offline load inherits the updated language and theme.
+    win.webContents.emit('did-fail-load', {}, -106, 'ERR_INTERNET_DISCONNECTED', 'https://nexachat.io.vn/social/', true);
+    assert.deepEqual(win.loadFileCalls.at(-1).options, { query: { lang: 'en', theme: 'light', reason: 'offline' } });
+    win.emit('close', { preventDefault() {} });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function deferred() {
   let resolve;
   let reject;

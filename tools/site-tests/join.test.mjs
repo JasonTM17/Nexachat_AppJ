@@ -96,6 +96,23 @@ test('loading documents defer init until DOMContentLoaded', () => {
   assert.equal(els['invite-valid'].hasAttribute('hidden'), false);
 });
 
+test('join/index.html exposes a hash-free language switch wired to data-lang state', () => {
+  const html = readFileSync(new URL('../../site/join/index.html', import.meta.url), 'utf8');
+  const nav = html.match(/<nav class="language-switch join-language" aria-label="Ngôn ngữ \/ Language">([\s\S]*?)<\/nav>/);
+  assert.ok(nav, 'join page needs a language switch');
+  assert.equal(nav[1].includes('#lang-'), false, 'join language buttons must not add #lang-* fragments');
+  assert.equal(nav[1].includes('<a '), false, 'join language switch uses buttons, not anchors');
+  assert.match(nav[1], /<button type="button" data-lang-switch="vi" lang="vi" aria-pressed="true">Tiếng Việt<\/button>/);
+  assert.match(nav[1], /<button type="button" data-lang-switch="en" lang="en" aria-pressed="false">English<\/button>/);
+  const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
+  assert.match(css, /html:not\(\[data-lang\]\) \.join-language\s*\{\s*display:\s*none;/);
+  assert.match(
+    css,
+    /html\[data-lang='vi'\] \.join-language \[data-lang-switch='vi'\],\s*html\[data-lang='en'\] \.join-language \[data-lang-switch='en'\]\s*\{[^}]*color:\s*var\(--logo-on-brand\);[^}]*background-color:\s*var\(--btn-bg\);/,
+  );
+  assert.match(css, /\.join-language button\s*\{[^}]*min-height:\s*2\.75rem;/);
+});
+
 test('join/index.html places /social/ navigation inside footer nav, outside #app-fallback', () => {
   const html = readFileSync(new URL('../../site/join/index.html', import.meta.url), 'utf8');
   assert.ok(html.includes('<span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span>'));
