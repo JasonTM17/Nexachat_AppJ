@@ -10,6 +10,7 @@ const copy = {
     retrySlow: 'Kết nối lại đang mất nhiều thời gian hơn dự kiến. Kiểm tra mạng rồi thử lại.',
     webLink: 'Mở NexaChat trên web',
     downloadLink: 'Tải ứng dụng cho máy tính',
+    alternativesLabel: 'Tùy chọn khác',
   },
   en: {
     heading: 'Can’t connect to NexaChat',
@@ -22,6 +23,7 @@ const copy = {
     retrySlow: 'Reconnecting is taking longer than expected. Check your connection and try again.',
     webLink: 'Open NexaChat on the web',
     downloadLink: 'Download for desktop',
+    alternativesLabel: 'Other options',
   },
 };
 
@@ -55,8 +57,10 @@ document.getElementById('offline-instruction').textContent = isCrash
 retryButton.textContent = copy[language].action;
 const webLink = document.getElementById('offline-web-link');
 const downloadLink = document.getElementById('offline-download-link');
+const alternativesNav = document.getElementById('offline-alternatives');
 if (webLink) webLink.textContent = copy[language].webLink;
 if (downloadLink) downloadLink.textContent = copy[language].downloadLink;
+if (alternativesNav) alternativesNav.setAttribute('aria-label', copy[language].alternativesLabel);
 if (retryFailed && status) {
   status.textContent = copy[language].stillOffline;
   if (headingElement && typeof headingElement.setAttribute === 'function') {

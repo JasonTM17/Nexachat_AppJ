@@ -36,6 +36,7 @@
       "preferences.js",
       "offline.html",
       "offline.css",
+      "offline-init.js",
       "offline.js",
       "assets/icon.png",
       "assets/icon.svg",

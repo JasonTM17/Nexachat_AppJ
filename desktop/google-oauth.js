@@ -32,6 +32,10 @@ function buildCallbackHtml(nonce, locale) {
   const cancelledMsg = isVi
     ? 'Bạn đã hủy đăng nhập Google. Hãy quay lại NexaChat Desktop và thử lại.'
     : 'Google sign-in was cancelled. Return to NexaChat Desktop and try again.';
+  const expiredHeading = isVi ? 'Yêu cầu đăng nhập đã hết hạn' : 'Sign-in request expired';
+  const expiredMsg = isVi
+    ? 'Phiên đăng nhập Google này đã hết hạn hoặc đã được hoàn tất. Hãy quay lại NexaChat Desktop và bắt đầu lại.'
+    : 'This Google sign-in request has expired or was already completed. Return to NexaChat Desktop and start again.';
 
   return `<!DOCTYPE html>
 <html lang="${isVi ? 'vi' : 'en'}">
@@ -61,6 +65,7 @@ function buildCallbackHtml(nonce, locale) {
       const results = {
         done: { heading: ${JSON.stringify(doneHeading)}, text: ${JSON.stringify(doneMsg)} },
         cancelled: { heading: ${JSON.stringify(cancelledHeading)}, text: ${JSON.stringify(cancelledMsg)} },
+        expired: { heading: ${JSON.stringify(expiredHeading)}, text: ${JSON.stringify(expiredMsg)} },
         failed: { heading: ${JSON.stringify(failHeading)}, text: ${JSON.stringify(failMsg)} },
       };
       const titleEl = document.getElementById('title');
@@ -86,6 +91,11 @@ function buildCallbackHtml(nonce, locale) {
           body: JSON.stringify({ state, idToken, error }),
           cache: 'no-store',
         }).then((res) => {
+          if (res.status === 410) {
+            const err = new Error('EXPIRED');
+            err.kind = 'expired';
+            throw err;
+          }
           if (!res.ok) throw new Error('HTTP ' + res.status);
           return res.json();
         }).then((data) => {
@@ -95,8 +105,8 @@ function buildCallbackHtml(nonce, locale) {
           }
           showResult('done');
           try { window.close(); } catch {}
-        }).catch(() => {
-          showResult('failed');
+        }).catch((err) => {
+          showResult(err && err.kind === 'expired' ? 'expired' : 'failed');
         });
       } catch {
         showResult('failed');
