@@ -8,7 +8,10 @@
   if ((landing || root.hasAttribute?.('data-title-vi')) && typeof location !== 'undefined') {
     const hash = String(location.hash || '');
     const match = /^#lang-(vi|en)$/.exec(hash);
-    let initialLang = match ? match[1] : null;
+    // Landing section anchors carry the pane suffix (#features-en); hint that
+    // pane before first paint so a shared deep link can scroll on first visit.
+    const sectionMatch = match ? null : /^#.+-(en|vi)$/.exec(hash);
+    let initialLang = match ? match[1] : (sectionMatch ? sectionMatch[1] : null);
     if (!initialLang && !hash) {
       try {
         const primary = localStorage.getItem('nexachat-lang');

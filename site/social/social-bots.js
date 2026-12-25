@@ -623,7 +623,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   // One-time credential receipt — held strictly in memory until dismissed/closed.
   let tokenReceipt = null; // { botId, token, generation, revealed, copyStatus: '' | 'copied' | 'failed' }
   let pendingConfirm = null; // { type: 'rotate' | 'revoke' | 'delete' | 'emptyCommands' | 'clearSecret' | 'dropPending' | 'removeWebhook' }
-  let activeRequestSeq = 0;
+  // Each async lane owns its token and loading flag: superseding a request in
+  // one lane must invalidate its stale response without leaving another lane's
+  // control disabled until reload.
+  let listSeq = 0;
+  let detailSeq = 0;
+  let deliverySeq = 0;
 
   const t = (key, vars) => formatText(COPY[lang] || COPY.vi, key, vars);
 
@@ -644,14 +649,22 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     for (const input of tokenInputs) input.value = '';
   }
 
+  function cancelPendingRequests() {
+    listSeq += 1;
+    detailSeq += 1;
+    deliverySeq += 1;
+    listLoading = false;
+    detailLoading = false;
+    deliveryLoading = false;
+  }
+
   function resetAllState() {
-    activeRequestSeq += 1;
+    cancelPendingRequests();
     clearSecrets();
     view = 'list';
     activeTab = 'profile';
     bots = [];
     nextCursor = null;
-    listLoading = false;
     listError = '';
     listMessage = { key: '', kind: '', vars: {} };
     createForm = { username: '', displayName: '', description: '' };
@@ -661,7 +674,6 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     createUncertain = false;
     selectedBot = null;
     lastManageBotId = null;
-    detailLoading = false;
     detailError = '';
     profileDraft = null;
     profileErrors = {};
@@ -670,7 +682,6 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     commandsErrors = [];
     commandsLimitError = false;
     deliveryData = null;
-    deliveryLoading = false;
     webhookTesting = false;
     webhookTestResult = null;
     webhookTestSeq += 1;
@@ -852,7 +863,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   async function loadList(reset = true) {
     if (!user || listLoading) return;
     const epoch = sessionEpoch;
-    const seq = ++activeRequestSeq;
+    const seq = ++listSeq;
     listLoading = true;
     listError = '';
     if (reset) nextCursor = null;
@@ -862,17 +873,17 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
         limit: MAX_BOTS_PER_OWNER,
         cursor: reset ? null : nextCursor,
       });
-      if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
+      if (epoch !== sessionEpoch || seq !== listSeq) return;
       const items = Array.isArray(page?.items) ? page.items : [];
       bots = reset ? items : [...bots, ...items.filter((b) => !bots.some((prev) => prev.id === b.id))];
       nextCursor = page?.nextCursor || null;
       if (createUncertain && reset) createUncertain = false;
     } catch (error) {
-      if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
+      if (epoch !== sessionEpoch || seq !== listSeq) return;
       if (handleSessionError(error, epoch)) return;
       listError = 'loadError';
     } finally {
-      if (epoch === sessionEpoch && seq === activeRequestSeq) {
+      if (epoch === sessionEpoch && seq === listSeq) {
         listLoading = false;
         const active = doc.activeElement;
         if (!active || active === doc.body || active === doc.documentElement || active === dialog) {
@@ -886,7 +897,15 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   async function openBotManage(botId, { preserveReceipt = false } = {}) {
     if (!user || !botId) return;
     const epoch = sessionEpoch;
-    const seq = ++activeRequestSeq;
+    // Opening a bot supersedes an in-flight list refresh and any delivery
+    // refresh from the previously selected bot. Invalidate both lanes and drop
+    // their loading flags so returning to the list or opening another bot is
+    // never blocked by a request whose response will be discarded.
+    listSeq += 1;
+    listLoading = false;
+    deliverySeq += 1;
+    deliveryLoading = false;
+    const seq = ++detailSeq;
     if (!preserveReceipt) clearSecrets();
     webhookTestSeq += 1;
     webhookTesting = false;
@@ -909,19 +928,19 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     render();
     try {
       const fresh = await client.getMyBot(botId);
-      if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
+      if (epoch !== sessionEpoch || seq !== detailSeq) return;
       selectedBot = fresh;
       upsertBotInList(fresh);
       if (!profileDirty) syncProfileFromBot(fresh);
       if (!commandsDirty) syncCommandsFromBot(fresh);
       if (!deliveryDirty) syncDeliveryFromDto(fresh.delivery || null);
     } catch (error) {
-      if (epoch !== sessionEpoch || seq !== activeRequestSeq) return;
+      if (epoch !== sessionEpoch || seq !== detailSeq) return;
       if (handleSessionError(error, epoch)) return;
       if (!selectedBot) detailError = 'detailError';
       else manageMessage = { key: mapOwnerError(error, 'detailError').key, kind: 'error', vars: {} };
     } finally {
-      if (epoch === sessionEpoch && seq === activeRequestSeq) {
+      if (epoch === sessionEpoch && seq === detailSeq) {
         detailLoading = false;
         render();
       }
@@ -932,22 +951,23 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
     if (!user || !selectedBot || deliveryLoading) return;
     const epoch = sessionEpoch;
     const botId = selectedBot.id;
+    const seq = ++deliverySeq;
     deliveryLoading = true;
     render();
     try {
       const dto = await client.getMyBotDelivery(botId);
-      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      if (epoch !== sessionEpoch || seq !== deliverySeq || selectedBot?.id !== botId) return;
       selectedBot = { ...selectedBot, delivery: dto };
       upsertBotInList(selectedBot);
       syncDeliveryFromDto(dto, { preserveDraft: deliveryDirty });
     } catch (error) {
-      if (epoch !== sessionEpoch || selectedBot?.id !== botId) return;
+      if (epoch !== sessionEpoch || seq !== deliverySeq || selectedBot?.id !== botId) return;
       if (handleSessionError(error, epoch)) return;
       manageMessage = { key: mapOwnerError(error, 'errSaveFailed').key, kind: 'error', vars: {} };
     } finally {
-      if (epoch === sessionEpoch && selectedBot?.id === botId) {
+      if (epoch === sessionEpoch && seq === deliverySeq) {
         deliveryLoading = false;
-        render();
+        if (selectedBot?.id === botId) render();
       }
     }
   }
@@ -2429,6 +2449,12 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
           clearSecrets();
           pendingConfirm = null;
           rotateUncertain = false;
+          // Leaving the manage view abandons its detail and delivery requests;
+          // late responses must not repaint the list or keep loading flags set.
+          detailSeq += 1;
+          detailLoading = false;
+          deliverySeq += 1;
+          deliveryLoading = false;
           view = 'list';
           pendingFocusKey = bot?.id ? `bot-${bot.id}` : 'close';
           render();
@@ -2541,6 +2567,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
 
   function openDialog(trigger = null, { initialView = 'list' } = {}) {
     if (!user) return;
+    cancelPendingRequests();
     returnFocus = trigger || doc.activeElement || null;
     clearSecrets();
     pendingConfirm = null;
@@ -2557,6 +2584,7 @@ export function initSocialBots({ document: doc, window: win, client, onSessionEx
   }
 
   function closeDialog() {
+    cancelPendingRequests();
     clearSecrets();
     pendingConfirm = null;
     pendingFocusKey = null;

@@ -382,6 +382,87 @@ function jsonRes(status, body) {
   });
 }
 
+function notificationClickHarness({ userId, convId, autoRestore = false } = {}) {
+  const listeners = new Set();
+  const state = { messageCalls: 0, inboxCalls: 0 };
+  let heldRestore = null;
+  const serviceWorker = {
+    register: async () => ({ scope: '/social/' }),
+    addEventListener: (type, fn) => { if (type === 'message') listeners.add(fn); },
+  };
+  const conv = {
+    id: convId,
+    type: 'DIRECT',
+    unreadCount: 0,
+    members: [
+      { userId, displayName: 'Minh Anh' },
+      { userId: '22222222-2222-4222-8222-222222222222', displayName: 'Lan' },
+    ],
+    lastMessage: null,
+  };
+  const restorePayload = {
+    user: { id: userId, displayName: 'Minh Anh', avatarUrl: null },
+    accessToken: 'restored-access',
+    accessTokenExpiresIn: 900,
+    refreshToken: 'restored-refresh',
+  };
+  const h = makeHarness({
+    navigator: { serviceWorker },
+    handler: async (url, init = {}) => {
+      const method = String(init.method || 'GET').toUpperCase();
+      if (url === '/api/social/v1/session/restore') {
+        if (heldRestore) return heldRestore;
+        if (autoRestore) return jsonRes(200, restorePayload);
+        return null;
+      }
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: userId, displayName: 'Minh Anh' },
+          accessToken: 'acc-1',
+          accessTokenExpiresIn: 900,
+          refreshToken: 'ref-1',
+        });
+      }
+      if (url === '/api/social/v1/session/logout') return new Response(null, { status: 204 });
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      if (url === '/api/social/v1/notes') return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { id: userId, displayName: 'Minh Anh', email: 'a@example.test', emailVerified: true });
+      }
+      if (url === '/api/social/v1/chat/conversations') {
+        state.inboxCalls += 1;
+        return jsonRes(200, [conv]);
+      }
+      if (url === '/api/social/v1/chat/conversations?archived=true') return jsonRes(200, []);
+      if (url.startsWith(`/api/social/v1/chat/conversations/${convId}/messages`)) {
+        state.messageCalls += 1;
+        return jsonRes(200, { items: [], hasMore: false, nextBeforeSeq: null });
+      }
+      if (url === `/api/social/v1/chat/conversations/${convId}/pins`) return jsonRes(200, []);
+      if (url.startsWith('/api/social/v1/chat/contacts')) return jsonRes(200, []);
+      if (url === '/api/social/v1/chat/friends/active') return jsonRes(200, { online: [], offline: [], incomingCount: 0 });
+      if (url === '/api/social/v1/chat/sync') return jsonRes(200, { deltas: [], serverTime: '2026-12-24T10:00:00Z' });
+      if (url === '/api/social/v1/presence/active-conversation' && (method === 'POST' || method === 'DELETE')) {
+        return jsonRes(200, {});
+      }
+      if (url.startsWith('/api/social/v1/activity')) return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      return null;
+    },
+  });
+  return {
+    h,
+    state,
+    holdRestore() {
+      let resolve;
+      heldRestore = new Promise((res) => { resolve = res; });
+      return () => resolve(jsonRes(200, restorePayload));
+    },
+    emitClick(data) {
+      for (const fn of listeners) fn({ data });
+    },
+  };
+}
+
 function createStorage() {
   const map = new Map();
   return {
@@ -775,6 +856,75 @@ test('leaving an opened conversation keeps an explicit language when storage dif
   assert.equal(h.doc.getElementById('nav-tab-feed').getAttribute('aria-pressed'), 'true');
   assert.equal(h.doc.documentElement.lang, 'vi');
   assert.equal(storage.getItem('social.language'), 'en');
+});
+
+test('WEB-3: a notification click received while signed out opens the conversation after sign-in', async (t) => {
+  const convId = '44444444-4444-4444-8444-444444444444';
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const { h, state, emitClick } = notificationClickHarness({ userId, convId });
+  t.after(async () => { await confirmSignOut(h); });
+  await h.ready;
+  await flush();
+  assert.equal(h.doc.getElementById('welcome').hidden, false, 'the tab starts signed out');
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+
+  emitClick({ type: 'nexachat-notification-click', convId });
+  await flush();
+  assert.equal(state.messageCalls, 0, 'nothing opens while signed out');
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
+
+  // Unrelated service-worker messages must not discard the pending target.
+  emitClick({ type: 'other-message', convId: 'ignored' });
+  h.doc.getElementById('login-identifier').value = 'a@example.test';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  await flush();
+
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true', 'chat view opens after sign-in');
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, false);
+  assert.ok(state.messageCalls >= 1, 'the clicked conversation messages are requested');
+  assert.ok(h.requests.some((r) => r.url.startsWith(`/api/social/v1/chat/conversations/${convId}/messages`)));
+  assert.equal(h.windowStub.location.hash, `#chat/${convId}`);
+});
+
+test('WEB-3: a notification click during session restore opens the conversation once restored', async (t) => {
+  const convId = '55555555-5555-4555-8555-555555555555';
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const harness = notificationClickHarness({ userId, convId });
+  const releaseRestore = harness.holdRestore();
+  const { h, state, emitClick } = harness;
+  t.after(async () => { await confirmSignOut(h); });
+  await flush();
+  assert.equal(h.doc.getElementById('workspace').hidden, true, 'restore is still in flight');
+
+  emitClick({ type: 'nexachat-notification-click', convId });
+  releaseRestore();
+  await h.ready;
+  await flush();
+  await flush();
+
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true');
+  assert.ok(state.messageCalls >= 1, 'the restored session opens the clicked conversation');
+  assert.ok(h.requests.some((r) => r.url.startsWith(`/api/social/v1/chat/conversations/${convId}/messages`)));
+  assert.equal(h.windowStub.location.hash, `#chat/${convId}`);
+});
+
+test('WEB-3: a notification click while signed in opens the conversation immediately', async (t) => {
+  const convId = '66666666-6666-4666-8666-666666666666';
+  const userId = '11111111-1111-4111-8111-111111111111';
+  const { h, state, emitClick } = notificationClickHarness({ userId, convId, autoRestore: true });
+  t.after(async () => { await confirmSignOut(h); });
+  await h.ready;
+  await flush();
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+
+  emitClick({ type: 'nexachat-notification-click', convId });
+  await flush();
+  await flush();
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true');
+  assert.ok(state.messageCalls >= 1);
+  assert.equal(h.windowStub.location.hash, `#chat/${convId}`);
 });
 
 test('opening the original short from Messenger switches to the visible Feed post', { timeout: 5000 }, async (t) => {
