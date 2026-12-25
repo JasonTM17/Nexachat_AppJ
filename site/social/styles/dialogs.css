@@ -2060,6 +2060,8 @@ html.profile-photo-viewer-locked {
   font-size: 0.84rem;
   color: var(--muted);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .bots-item-badges {
@@ -2719,6 +2721,31 @@ html.profile-photo-viewer-locked {
   .bots-dialog .bots-btn-sm {
     max-width: 100%;
   }
+  /* Phones + enlarged text: drop the decorative chevron and let badges wrap so
+     long bot handles and status pills stay readable inside the card. */
+  .bots-item-card {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 12px;
+    padding: 12px;
+  }
+  .bots-item-chevron {
+    display: none;
+  }
+  .bots-item-badges .bots-pill {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  /* Three equal tab columns leave ~64px of text at 200% on a 320px phone,
+     which broke "Nhận lệnh" mid-word; let tabs grow and wrap at word bounds. */
+  .bots-tabs {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .bots-tab {
+    flex: 1 1 5rem;
+    overflow-wrap: break-word;
+  }
 }
 
 @media (pointer: coarse) {
@@ -2753,12 +2780,15 @@ html.profile-photo-viewer-locked {
 
 .chat-bots-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
 }
 
 .chat-bots-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  min-width: 0;
   padding: 12px 14px;
   border-radius: 14px;
   border: 1px solid color-mix(in srgb, var(--hairline) 76%, transparent);
@@ -2783,6 +2813,12 @@ html.profile-photo-viewer-locked {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 8px;
+  min-width: 0;
+}
+
+.chat-bots-card-title strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .chat-bots-desc {

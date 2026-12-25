@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { initSocialBots } from '../../site/social/social-bots.js';
+import { initSocialBots, MAX_BOTS_PER_OWNER } from '../../site/social/social-bots.js';
 
 /**
  * Behaviour tests for the owner Bots dialog (site/social/social-bots.js).
@@ -633,4 +633,42 @@ test('bot list flags a newer failed delivery with a warning pill and accessible 
   disabledView.api.openDialog(disabledView.root, { initialView: 'list' });
   await flush();
   assert.equal(disabledView.root.querySelectorAll('.bots-pill').some((pill) => pill.className.includes('is-warn')), false);
+});
+
+test('bot quota limit disables Create bot with a visible reason in both languages', async () => {
+  const makeBots = (count) => Array.from({ length: count }, (_, i) => makeBot({
+    id: `bot-${i + 1}`, username: `helper_${i + 1}_bot`,
+  }));
+  const atLimit = makeClient(null, {
+    listMyBots: async () => ({ items: makeBots(MAX_BOTS_PER_OWNER), nextCursor: null }),
+  });
+  const view = mount({ client: atLimit.client });
+  view.api.openDialog(view.root, { initialView: 'list' });
+  await flush();
+  let create = view.root.querySelector('#bots-create-open');
+  assert.equal(create.disabled, true, 'Create bot is disabled at the owner limit');
+  assert.equal(create.getAttribute('aria-describedby'), 'bots-quota-helper');
+  const helper = view.root.querySelector('#bots-quota-helper');
+  assert.ok(helper, 'the limit reason is rendered inline, not only in an aria attribute');
+  assert.equal(helper.textContent, `Đã đạt giới hạn ${MAX_BOTS_PER_OWNER} bot. Xóa bớt một bot để tạo bot mới.`);
+  assert.match(view.root.querySelector('.bots-list-meta').textContent, new RegExp(`${MAX_BOTS_PER_OWNER} / ${MAX_BOTS_PER_OWNER} bot`));
+
+  view.api.applyLanguage('en');
+  create = view.root.querySelector('#bots-create-open');
+  assert.equal(create.disabled, true, 'Create bot stays disabled after switching language');
+  assert.equal(create.getAttribute('aria-describedby'), 'bots-quota-helper');
+  assert.equal(view.root.querySelector('#bots-quota-helper').textContent,
+    `You have reached the ${MAX_BOTS_PER_OWNER}-bot limit. Delete a bot to create a new one.`);
+
+  // One slot below the limit: Create is enabled and no limit hint is shown.
+  const below = makeClient(null, {
+    listMyBots: async () => ({ items: makeBots(MAX_BOTS_PER_OWNER - 1), nextCursor: null }),
+  });
+  const belowView = mount({ client: below.client });
+  belowView.api.openDialog(belowView.root, { initialView: 'list' });
+  await flush();
+  create = belowView.root.querySelector('#bots-create-open');
+  assert.equal(create.disabled, false);
+  assert.equal(create.getAttribute('aria-describedby'), null);
+  assert.equal(belowView.root.querySelector('#bots-quota-helper'), null);
 });
