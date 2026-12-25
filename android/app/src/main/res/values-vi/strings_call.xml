@@ -15,6 +15,9 @@
     <string name="call_failure_peer_offline_reason">Người này đang ngoại tuyến nên chưa nhận được cuộc gọi.</string>
     <string name="call_failure_network_reason">Mất kết nối khi gọi. Hãy kiểm tra mạng trước khi gọi lại.</string>
     <string name="call_failure_generic_reason">Không thể thực hiện cuộc gọi. Hãy thử lại.</string>
+    <string name="call_failure_e2ee_reason">Không thể thiết lập mã hóa đầu cuối cho cuộc gọi này. Hãy thử lại.</string>
+    <string name="call_e2ee_badge">Mã hóa đầu cuối · %1$s</string>
+    <string name="call_e2ee_badge_generic">Mã hóa đầu cuối</string>
     <string name="call_mute">Tắt mic</string>
     <string name="call_unmute">Bật mic</string>
     <string name="call_speaker">Dùng loa ngoài</string>

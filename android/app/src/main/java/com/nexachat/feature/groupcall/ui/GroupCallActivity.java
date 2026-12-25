@@ -526,8 +526,11 @@ public final class GroupCallActivity extends AppCompatActivity {
                                 + "media-src blob:; frame-src 'none'; base-uri 'none'; form-action 'none'"),
                         new ByteArrayInputStream(HTML.getBytes(StandardCharsets.UTF_8)));
             }
+            // Exact filenames only; group-call.js imports the shared call-e2ee.js module.
             if (!request.isForMainFrame()
-                    && ((PATH + "group-call.css").equals(url) || (PATH + "group-call.js").equals(url))) {
+                    && ((PATH + "group-call.css").equals(url)
+                            || (PATH + "group-call.js").equals(url)
+                            || (PATH + "call-e2ee.js").equals(url))) {
                 try {
                     return new WebResourceResponse(url.endsWith(".js") ? "text/javascript" : "text/css",
                             "utf-8", getAssets().open(request.getUrl().getLastPathSegment()));

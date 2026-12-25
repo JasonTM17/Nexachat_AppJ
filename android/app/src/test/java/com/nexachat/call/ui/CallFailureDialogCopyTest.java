@@ -22,6 +22,12 @@ public class CallFailureDialogCopyTest {
         assertCopy(CallError.Code.NETWORK, R.string.call_failure_network_reason);
     }
 
+    @Test public void e2eeFailureUsesDedicatedEncryptionReason() {
+        assertCopy(CallError.Code.E2EE_FAILED, R.string.call_failure_e2ee_reason);
+        assertNotEquals(R.string.call_failure_generic_reason,
+                CallFailureDialogCopy.forCode(CallError.Code.E2EE_FAILED).getReasonResource());
+    }
+
     @Test public void microphonePermissionDenialExplainsRequiredPermission() {
         assertCopy(CallFailureDialogCopy.forPermissionDenied(),
                 R.string.call_mic_permission_needed);

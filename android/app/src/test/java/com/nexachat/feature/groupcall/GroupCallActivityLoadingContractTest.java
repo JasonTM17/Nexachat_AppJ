@@ -7,7 +7,10 @@ import static org.junit.Assert.assertTrue;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.Test;
 import org.w3c.dom.Document;
@@ -169,6 +172,64 @@ public final class GroupCallActivityLoadingContractTest {
                 1, occurrences(app, "GroupCallWebViewWarmup.warmInBackground("));
         assertFalse("Application must not schedule warmup on its own",
                 app.contains("GroupCallWebViewWarmup.scheduleAfterFirstFrame("));
+    }
+
+    @Test
+    public void groupCallPackagesAndServesSharedE2eeModuleAsset() throws Exception {
+        String source = readSource("com/nexachat/feature/groupcall/ui/GroupCallActivity.java");
+        assertTrue("exact URL allowlist must include call-e2ee.js",
+                source.contains("(PATH + \"call-e2ee.js\").equals(url)"));
+        assertTrue(source.contains("(PATH + \"group-call.js\").equals(url)"));
+        assertTrue(source.contains("(PATH + \"group-call.css\").equals(url)"));
+        assertTrue("JS assets are served as text/javascript",
+                source.contains("url.endsWith(\".js\") ? \"text/javascript\" : \"text/css\""));
+        assertFalse("only exact group-call filenames may be served",
+                source.contains("url.startsWith(PATH)") || source.contains("PATH + request"));
+        int intercept = source.indexOf("shouldInterceptRequest(WebView view");
+        int allowList = source.indexOf("(PATH + \"call-e2ee.js\").equals(url)", intercept);
+        int forbidden = source.indexOf("403", allowList);
+        assertTrue("call-e2ee.js allowlist entry must sit inside the interceptor before the 403 fallback",
+                intercept > 0 && allowList > intercept && forbidden > allowList);
+
+        String build = readBuildGradle();
+        int sync = build.indexOf("syncGroupCallAssets");
+        int into = build.indexOf("generated/groupCallAssets", sync);
+        assertTrue("syncGroupCallAssets task must exist", sync > 0 && into > sync);
+        String block = build.substring(sync, into);
+        for (String asset : new String[]{"group-call.js", "group-call.css", "call-e2ee.js"}) {
+            assertTrue("syncGroupCallAssets must package " + asset, block.contains("'" + asset + "'"));
+        }
+
+        Path generated = generatedGroupCallAssetsDir();
+        assertTrue("preBuild must sync group-call assets into " + generated,
+                Files.isDirectory(generated));
+        Set<String> names = new HashSet<>();
+        try (Stream<Path> files = Files.list(generated)) {
+            files.filter(Files::isRegularFile).forEach(path -> names.add(path.getFileName().toString()));
+        }
+        assertEquals("packaged group-call asset set",
+                Set.of("group-call.js", "group-call.css", "call-e2ee.js"), names);
+        assertTrue("call-e2ee.js must be packaged non-empty",
+                Files.size(generated.resolve("call-e2ee.js")) > 0);
+    }
+
+    private static String readBuildGradle() throws Exception {
+        for (Path candidate : new Path[]{
+                Path.of("build.gradle"), Path.of("app/build.gradle"),
+                Path.of("android/app/build.gradle")}) {
+            if (Files.isRegularFile(candidate)) return Files.readString(candidate, StandardCharsets.UTF_8);
+        }
+        throw new AssertionError("Could not locate android app build.gradle");
+    }
+
+    private static Path generatedGroupCallAssetsDir() {
+        for (Path candidate : new Path[]{
+                Path.of("build", "generated", "groupCallAssets"),
+                Path.of("app", "build", "generated", "groupCallAssets"),
+                Path.of("android", "app", "build", "generated", "groupCallAssets")}) {
+            if (Files.isDirectory(candidate)) return candidate;
+        }
+        return Path.of("build", "generated", "groupCallAssets");
     }
 
     private static Path resDir() {

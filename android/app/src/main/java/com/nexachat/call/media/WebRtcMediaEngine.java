@@ -8,32 +8,46 @@ import android.media.AudioManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import com.nexachat.call.core.CallE2ee;
 import com.nexachat.call.core.CallMediaEngine;
 import com.nexachat.call.model.CallMediaType;
 import com.nexachat.call.core.CallSignal;
 import com.nexachat.call.core.IceConfig;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.logging.Logger;
 import org.webrtc.AudioSource;
 import org.webrtc.AudioTrack;
 import org.webrtc.Camera1Enumerator;
 import org.webrtc.Camera2Enumerator;
 import org.webrtc.CameraEnumerator;
 import org.webrtc.CameraVideoCapturer;
+import org.webrtc.CryptoOptions;
 import org.webrtc.DefaultVideoDecoderFactory;
 import org.webrtc.DefaultVideoEncoderFactory;
 import org.webrtc.EglBase;
+import org.webrtc.FrameCryptor;
+import org.webrtc.FrameCryptorAlgorithm;
+import org.webrtc.FrameCryptorFactory;
+import org.webrtc.FrameCryptorKeyProvider;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
 import org.webrtc.MediaStreamTrack;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
+import org.webrtc.RtpReceiver;
+import org.webrtc.RtpSender;
 import org.webrtc.RtpTransceiver;
 import org.webrtc.SdpObserver;
 import org.webrtc.SessionDescription;
@@ -54,6 +68,23 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private static final int VIDEO_CAPTURE_FPS = 24;
     /** Playout volume while another app only asked the call to duck. */
     private static final double DUCKED_REMOTE_VOLUME = 0.2;
+    private static final Logger LOGGER = Logger.getLogger("WebRtcMediaEngine");
+    // Call E2EE (android-v1): one no-ratchet AES-GCM key per direction and participant.
+    private static final String E2EE_LOCAL_PARTICIPANT = "local";
+    private static final String E2EE_REMOTE_PARTICIPANT = "remote";
+    private static final byte[] E2EE_RATCHET_SALT = "nexachat-e2ee-v1".getBytes(StandardCharsets.UTF_8);
+    private static final int E2EE_KEY_INDEX = 0;
+    // Static per-call key at index 0 with no key-rotation signaling. A ratchet window > 0
+    // makes a receiver try that many PBKDF2 ratchet steps on every decryption failure
+    // before restoring the initial key; 0 disables the auto-ratchet path entirely so a
+    // wrong/corrupt frame simply drops. Verified on emulator for window 0 and 16 in
+    // FrameCryptorNativeInstrumentedTest.
+    private static final int E2EE_RATCHET_WINDOW_SIZE = 0;
+    // Tolerate a few consecutive bad frames before the cryptor turns permanently failed.
+    private static final int E2EE_FAILURE_TOLERANCE = 10;
+    private static final int E2EE_KEY_RING_SIZE = 16;
+    private static final boolean E2EE_DISCARD_WHEN_NOT_READY = true;
+    private static final int MAX_CRYPTOR_WARNINGS = 6;
     private static final Object FACTORY_LOCK = new Object();
     private static PeerConnectionFactory sharedFactory;
     // Codecs and call-local camera/render contexts share textures through this process-owned root.
@@ -104,6 +135,12 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private AudioFocusRequest audioFocusRequest;
     private ScheduledFuture<?> connectTimeout;
     private final List<IceCandidate> pendingRemoteIce = new ArrayList<>();
+    private final Object frameCryptorLock = new Object();
+    private final List<FrameCryptor> frameCryptors = new ArrayList<>();
+    private final Map<String, FrameCryptor> receiverFrameCryptors = new HashMap<>();
+    private volatile FrameCryptorKeyProvider frameKeyProvider;
+    private volatile boolean frameEncryptionActive;
+    private final AtomicInteger cryptorWarnings = new AtomicInteger();
 
     public WebRtcMediaEngine(Context context) {
         appContext = context.getApplicationContext();
@@ -112,59 +149,234 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
 
     @Override
     public void start(boolean isCaller, IceConfig iceConfig, Listener callListener) {
-        start(isCaller, CallMediaType.AUDIO, iceConfig, callListener);
+        start(isCaller, CallMediaType.AUDIO, iceConfig, null, callListener);
     }
 
     @Override
     public void start(boolean isCaller, CallMediaType mediaType,
                       IceConfig iceConfig, Listener callListener) {
+        start(isCaller, mediaType, iceConfig, null, callListener);
+    }
+
+    @Override
+    public void start(boolean isCaller, CallMediaType mediaType, IceConfig iceConfig,
+                      CallE2ee.Material e2ee, Listener callListener) {
         long callGeneration = generation.incrementAndGet();
         CallMediaType requestedMediaType = CallMediaType.orAudio(mediaType);
+        // Copy the directional keys off the manager's material; wipe the copies once
+        // the native key provider owns them. Key bytes are never logged.
+        byte[] sendKey = e2ee == null ? null : e2ee.getSendKey();
+        byte[] receiveKey = e2ee == null ? null : e2ee.getReceiveKey();
         mediaExecutor.execute(() -> {
-            if (!isCurrent(callGeneration)) return;
-            releasePeerResources();
-            activeGeneration = callGeneration;
-            activeMediaType = requestedMediaType;
-            cameraOn = requestedMediaType == CallMediaType.VIDEO;
-            frontFacingCamera = true;
-            cameraSwitchInProgress = false;
-            listener = callListener;
-            failedGeneration = -1L;
-            connectedReported = false;
-            remoteDescriptionSet = false;
-            focusMuted = false;
-            pendingRemoteIce.clear();
             try {
-                PeerConnectionFactory factory = getFactory();
-                enterCommunicationMode(callGeneration);
-                peerConnection = factory.createPeerConnection(
-                        peerConfiguration(iceConfig), new PeerObserver(callGeneration));
-                if (peerConnection == null) throw new IllegalStateException("Peer connection unavailable");
-
-                MediaConstraints audioConstraints = new MediaConstraints();
-                audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
-                        "googEchoCancellation", "true"));
-                audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
-                        "googNoiseSuppression", "true"));
-                audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
-                        "googAutoGainControl", "true"));
-                localAudioSource = factory.createAudioSource(audioConstraints);
-                localAudioTrack = factory.createAudioTrack(AUDIO_TRACK_ID, localAudioSource);
-                applyMicEnabled();
-                peerConnection.addTrack(localAudioTrack, Collections.singletonList(AUDIO_STREAM_ID));
-                if (activeMediaType == CallMediaType.VIDEO) {
-                    setupLocalVideo(factory, callGeneration);
-                }
-                applySpeakerRoute();
-                connectTimeout = mediaExecutor.schedule(() -> {
-                    if (isActive(callGeneration) && !connectedReported) reportFailure(callGeneration);
-                }, 35L, TimeUnit.SECONDS);
-                if (isCaller) createDescription(callGeneration, true);
-            } catch (RuntimeException | LinkageError exception) {
-                reportFailure(callGeneration);
+                if (!isCurrent(callGeneration)) return;
                 releasePeerResources();
+                activeGeneration = callGeneration;
+                activeMediaType = requestedMediaType;
+                cameraOn = requestedMediaType == CallMediaType.VIDEO;
+                frontFacingCamera = true;
+                cameraSwitchInProgress = false;
+                listener = callListener;
+                failedGeneration = -1L;
+                connectedReported = false;
+                remoteDescriptionSet = false;
+                focusMuted = false;
+                pendingRemoteIce.clear();
+                cryptorWarnings.set(0);
+                try {
+                    PeerConnectionFactory factory = getFactory();
+                    enterCommunicationMode(callGeneration);
+                    if (sendKey != null && receiveKey != null) {
+                        try {
+                            setupFrameEncryption(sendKey, receiveKey);
+                        } catch (RuntimeException | LinkageError cryptorFailure) {
+                            // Negotiated E2EE must fail closed; never continue in plaintext.
+                            releasePeerResources();
+                            reportE2eeFailure(callGeneration);
+                            return;
+                        }
+                    }
+                    peerConnection = factory.createPeerConnection(
+                            peerConfiguration(iceConfig, frameEncryptionActive),
+                            new PeerObserver(callGeneration));
+                    if (peerConnection == null) throw new IllegalStateException("Peer connection unavailable");
+
+                    MediaConstraints audioConstraints = new MediaConstraints();
+                    audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
+                            "googEchoCancellation", "true"));
+                    audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
+                            "googNoiseSuppression", "true"));
+                    audioConstraints.mandatory.add(new MediaConstraints.KeyValuePair(
+                            "googAutoGainControl", "true"));
+                    localAudioSource = factory.createAudioSource(audioConstraints);
+                    localAudioTrack = factory.createAudioTrack(AUDIO_TRACK_ID, localAudioSource);
+                    applyMicEnabled();
+                    RtpSender audioSender = peerConnection.addTrack(
+                            localAudioTrack, Collections.singletonList(AUDIO_STREAM_ID));
+                    attachSenderFrameCryptor(factory, audioSender);
+                    if (activeMediaType == CallMediaType.VIDEO) {
+                        setupLocalVideo(factory, callGeneration);
+                    }
+                    applySpeakerRoute();
+                    connectTimeout = mediaExecutor.schedule(() -> {
+                        if (isActive(callGeneration) && !connectedReported) reportFailure(callGeneration);
+                    }, 35L, TimeUnit.SECONDS);
+                    if (isCaller) createDescription(callGeneration, true);
+                } catch (FrameEncryptionException exception) {
+                    releasePeerResources();
+                    reportE2eeFailure(callGeneration);
+                } catch (RuntimeException | LinkageError exception) {
+                    reportFailure(callGeneration);
+                    releasePeerResources();
+                }
+            } finally {
+                wipe(sendKey);
+                wipe(receiveKey);
             }
         });
+    }
+
+    /**
+     * Runs on mediaExecutor. Installs the two directional AES-GCM keys in a per-call
+     * key provider. Participant "local" holds this endpoint's send key and is used by
+     * every RTP sender cryptor; "remote" holds the receive key for every RTP receiver
+     * cryptor. No ratcheting is used: both directions keep key index 0 for the call.
+     */
+    private void setupFrameEncryption(byte[] sendKey, byte[] receiveKey) {
+        FrameCryptorKeyProvider provider = FrameCryptorFactory.createFrameCryptorKeyProvider(
+                false,
+                E2EE_RATCHET_SALT.clone(),
+                E2EE_RATCHET_WINDOW_SIZE,
+                new byte[0],
+                E2EE_FAILURE_TOLERANCE,
+                E2EE_KEY_RING_SIZE,
+                E2EE_DISCARD_WHEN_NOT_READY);
+        if (provider == null) throw new IllegalStateException("Frame cryptor key provider unavailable");
+        frameKeyProvider = provider;
+        if (!provider.setKey(E2EE_LOCAL_PARTICIPANT, E2EE_KEY_INDEX, sendKey.clone())) {
+            throw new IllegalStateException("Frame cryptor key install failed");
+        }
+        if (!provider.setKey(E2EE_REMOTE_PARTICIPANT, E2EE_KEY_INDEX, receiveKey.clone())) {
+            throw new IllegalStateException("Frame cryptor key install failed");
+        }
+        frameEncryptionActive = true;
+    }
+
+    /** Runs on mediaExecutor. Fails closed when encryption is active but the sender cannot be keyed. */
+    private void attachSenderFrameCryptor(PeerConnectionFactory factory, RtpSender sender) {
+        if (!frameEncryptionActive) return;
+        FrameCryptorKeyProvider provider = frameKeyProvider;
+        if (sender == null || provider == null) {
+            throw new FrameEncryptionException();
+        }
+        FrameCryptor cryptor;
+        try {
+            cryptor = FrameCryptorFactory.createFrameCryptorForRtpSender(
+                    factory, sender, E2EE_LOCAL_PARTICIPANT,
+                    FrameCryptorAlgorithm.AES_GCM, provider);
+        } catch (RuntimeException | LinkageError failure) {
+            throw new FrameEncryptionException();
+        }
+        if (cryptor == null) throw new FrameEncryptionException();
+        try {
+            configureFrameCryptor(cryptor);
+        } catch (RuntimeException | LinkageError failure) {
+            disposeQuietly(cryptor);
+            throw new FrameEncryptionException();
+        }
+        synchronized (frameCryptorLock) {
+            frameCryptors.add(cryptor);
+        }
+    }
+
+    /**
+     * Called synchronously from {@link PeerObserver#onTrack} on the signaling thread,
+     * before frames can be delivered, so every received track has a decryptor.
+     */
+    private void attachReceiverFrameCryptor(RtpReceiver receiver, long callGeneration) {
+        if (receiver == null || !frameEncryptionActive) return;
+        FrameCryptorKeyProvider provider = frameKeyProvider;
+        if (provider == null) {
+            postE2eeFailure(callGeneration);
+            return;
+        }
+        String receiverKey = receiverKey(receiver);
+        try {
+            synchronized (frameCryptorLock) {
+                if (receiverFrameCryptors.containsKey(receiverKey)) return;
+                FrameCryptor cryptor = FrameCryptorFactory.createFrameCryptorForRtpReceiver(
+                        getFactory(), receiver, E2EE_REMOTE_PARTICIPANT,
+                        FrameCryptorAlgorithm.AES_GCM, provider);
+                if (cryptor == null) throw new IllegalStateException("Receiver frame cryptor unavailable");
+                configureFrameCryptor(cryptor);
+                receiverFrameCryptors.put(receiverKey, cryptor);
+                frameCryptors.add(cryptor);
+            }
+        } catch (RuntimeException | LinkageError failure) {
+            postE2eeFailure(callGeneration);
+        }
+    }
+
+    private static String receiverKey(RtpReceiver receiver) {
+        String id = receiver.id();
+        return id == null || id.isEmpty()
+                ? "receiver@" + System.identityHashCode(receiver)
+                : id;
+    }
+
+    private void configureFrameCryptor(FrameCryptor cryptor) {
+        cryptor.setObserver((participantId, state) -> {
+            if (state == FrameCryptor.FrameCryptionState.ENCRYPTIONFAILED
+                    || state == FrameCryptor.FrameCryptionState.DECRYPTIONFAILED
+                    || state == FrameCryptor.FrameCryptionState.MISSINGKEY
+                    || state == FrameCryptor.FrameCryptionState.INTERNALERROR) {
+                if (cryptorWarnings.incrementAndGet() <= MAX_CRYPTOR_WARNINGS) {
+                    // State names only; never key bytes or peer identifiers.
+                    LOGGER.warning("frame-cryptor-state=" + state);
+                }
+            }
+        });
+        cryptor.setEnabled(true);
+    }
+
+    /** Disposes all native cryptors and the key provider. Never exports key material. */
+    private void disposeFrameEncryption() {
+        List<FrameCryptor> cryptors;
+        synchronized (frameCryptorLock) {
+            cryptors = new ArrayList<>(frameCryptors);
+            frameCryptors.clear();
+            receiverFrameCryptors.clear();
+        }
+        for (FrameCryptor cryptor : cryptors) disposeQuietly(cryptor);
+        FrameCryptorKeyProvider provider = frameKeyProvider;
+        frameKeyProvider = null;
+        frameEncryptionActive = false;
+        if (provider != null) {
+            try {
+                provider.dispose();
+            } catch (RuntimeException ignored) {
+                // Continue releasing the rest of the peer resources.
+            }
+        }
+    }
+
+    private static void disposeQuietly(FrameCryptor cryptor) {
+        try {
+            cryptor.dispose();
+        } catch (RuntimeException ignored) {
+            // A cryptor that was already torn down natively must not block release.
+        }
+    }
+
+    private static void wipe(byte[] bytes) {
+        if (bytes != null) Arrays.fill(bytes, (byte) 0);
+    }
+
+    /** Signals a negotiated-E2EE setup failure so the call fails closed. */
+    private static final class FrameEncryptionException extends RuntimeException {
+        FrameEncryptionException() {
+            super("Call frame encryption unavailable");
+        }
     }
 
     @Override
@@ -483,7 +695,9 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                 surfaceTextureHelper, appContext, localVideoSource.getCapturerObserver());
         localVideoTrack = factory.createVideoTrack(VIDEO_TRACK_ID, localVideoSource);
         localVideoTrack.setEnabled(cameraOn);
-        peerConnection.addTrack(localVideoTrack, Collections.singletonList(VIDEO_STREAM_ID));
+        RtpSender videoSender = peerConnection.addTrack(
+                localVideoTrack, Collections.singletonList(VIDEO_STREAM_ID));
+        attachSenderFrameCryptor(factory, videoSender);
         if (cameraOn) startCapture();
         publishLocalVideoTrack(callGeneration);
     }
@@ -626,10 +840,29 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     }
 
     static PeerConnection.RTCConfiguration peerConfiguration(IceConfig iceConfig) {
+        return peerConfiguration(iceConfig, false);
+    }
+
+    static PeerConnection.RTCConfiguration peerConfiguration(
+            IceConfig iceConfig, boolean frameEncryption) {
         PeerConnection.RTCConfiguration configuration = new PeerConnection.RTCConfiguration(toRtcIceServers(iceConfig));
         configuration.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
         // Either peer may acquire a new network while the original offerer stays connected.
         configuration.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
+        if (frameEncryption) {
+            // Negotiated call E2EE. FrameCryptor rides the FrameTransformer pipeline in
+            // stream-webrtc 1.3.10. CryptoOptions.setRequireFrameEncryption(true) makes
+            // video receive use the legacy BufferedFrameDecryptor path, which a
+            // FrameCryptor cannot populate and which stashes (drops) every frame —
+            // verified on emulator in FrameCryptorNativeInstrumentedTest. Fail-closed is
+            // enforced instead by requiring a cryptor on every sender/receiver, enabling
+            // it only after keys are installed, discardFrameWhenCryptorNotReady=true and
+            // failing the call via onE2eeFailed when any cryptor cannot be created.
+            configuration.cryptoOptions = CryptoOptions.builder()
+                    .setEnableGcmCryptoSuites(true)
+                    .setRequireFrameEncryption(false)
+                    .createCryptoOptions();
+        }
         return configuration;
     }
 
@@ -850,6 +1083,7 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         iceRecoveryWatchdog.cancel();
         if (connectTimeout != null) connectTimeout.cancel(false);
         connectTimeout = null;
+        disposeFrameEncryption();
         if (peerConnection != null) {
             try {
                 peerConnection.close();
@@ -933,6 +1167,27 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         }
     }
 
+    private void reportE2eeFailure(long callGeneration) {
+        if (!isCurrent(callGeneration) || failedGeneration == callGeneration) return;
+        failedGeneration = callGeneration;
+        if (connectTimeout != null) {
+            connectTimeout.cancel(false);
+            connectTimeout = null;
+        }
+        Listener current = listener;
+        if (current != null) {
+            postToMain(callGeneration, current, current::onE2eeFailed);
+        }
+    }
+
+    private void postE2eeFailure(long callGeneration) {
+        try {
+            mediaExecutor.execute(() -> reportE2eeFailure(callGeneration));
+        } catch (RuntimeException ignored) {
+            // A late native callback after process shutdown has no live UI to notify.
+        }
+    }
+
     private void reportConnected(long callGeneration) {
         if (!isActive(callGeneration) || connectedReported) return;
         connectedReported = true;
@@ -1003,7 +1258,11 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
 
         @Override public void onTrack(RtpTransceiver transceiver) {
             if (transceiver == null || transceiver.getReceiver() == null) return;
-            MediaStreamTrack track = transceiver.getReceiver().track();
+            RtpReceiver receiver = transceiver.getReceiver();
+            // Attach the decryptor synchronously on the signaling thread before the
+            // remote track can deliver any frame to the decoder.
+            attachReceiverFrameCryptor(receiver, callGeneration);
+            MediaStreamTrack track = receiver.track();
             if (track instanceof AudioTrack) {
                 track.setEnabled(true);
                 try {

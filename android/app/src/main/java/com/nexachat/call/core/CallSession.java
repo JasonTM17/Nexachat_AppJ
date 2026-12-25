@@ -11,6 +11,16 @@ public final class CallSession {
         INCOMING
     }
 
+    /** Media E2EE state for the current call leg. */
+    public enum E2eeStatus {
+        /** No E2EE negotiated (transport-secure fallback or legacy peer). */
+        NONE,
+        /** Optional E2EE offered and still awaiting the ACCEPT answer. */
+        NEGOTIATING,
+        /** Frame cryptors are keyed; the call media is end-to-end encrypted. */
+        ACTIVE
+    }
+
     private final String callId;
     private final String conversationId;
     private final String peerUserId;
@@ -24,6 +34,8 @@ public final class CallSession {
     private final boolean speakerOn;
     private final CallMediaType mediaType;
     private final boolean cameraOn;
+    private final E2eeStatus e2eeStatus;
+    private final String e2eeCode;
 
     public CallSession(
             String callId,
@@ -39,7 +51,7 @@ public final class CallSession {
             boolean speakerOn) {
         this(callId, conversationId, peerUserId, peerDisplayName, direction, state,
                 endReason, startedAtMs, answeredAtMs, muted, speakerOn,
-                CallMediaType.AUDIO, false);
+                CallMediaType.AUDIO, false, E2eeStatus.NONE, null);
     }
 
     public CallSession(
@@ -56,6 +68,27 @@ public final class CallSession {
             boolean speakerOn,
             CallMediaType mediaType,
             boolean cameraOn) {
+        this(callId, conversationId, peerUserId, peerDisplayName, direction, state,
+                endReason, startedAtMs, answeredAtMs, muted, speakerOn,
+                mediaType, cameraOn, E2eeStatus.NONE, null);
+    }
+
+    public CallSession(
+            String callId,
+            String conversationId,
+            String peerUserId,
+            String peerDisplayName,
+            Direction direction,
+            CallState state,
+            CallEndReason endReason,
+            long startedAtMs,
+            Long answeredAtMs,
+            boolean muted,
+            boolean speakerOn,
+            CallMediaType mediaType,
+            boolean cameraOn,
+            E2eeStatus e2eeStatus,
+            String e2eeCode) {
         this.callId = callId;
         this.conversationId = conversationId;
         this.peerUserId = peerUserId;
@@ -69,6 +102,8 @@ public final class CallSession {
         this.speakerOn = speakerOn;
         this.mediaType = CallMediaType.orAudio(mediaType);
         this.cameraOn = cameraOn && this.mediaType == CallMediaType.VIDEO;
+        this.e2eeStatus = e2eeStatus == null ? E2eeStatus.NONE : e2eeStatus;
+        this.e2eeCode = this.e2eeStatus == E2eeStatus.ACTIVE ? e2eeCode : null;
     }
 
     public static CallSession idle() {
@@ -89,6 +124,10 @@ public final class CallSession {
     public boolean isSpeakerOn() { return speakerOn; }
     public CallMediaType getMediaType() { return mediaType; }
     public boolean isCameraOn() { return cameraOn; }
+    public E2eeStatus getE2eeStatus() { return e2eeStatus; }
+
+    /** SAS formatted {@code XXXX-XXXX} while E2EE is ACTIVE; null otherwise. */
+    public String getE2eeCode() { return e2eeCode; }
 
     public CallSession withState(CallState newState, CallEndReason reason, Long answerTimeMs) {
         return new CallSession(
@@ -104,7 +143,9 @@ public final class CallSession {
                 muted,
                 speakerOn,
                 mediaType,
-                cameraOn);
+                cameraOn,
+                e2eeStatus,
+                e2eeCode);
     }
 
     public CallSession withAudio(boolean newMuted, boolean newSpeakerOn) {
@@ -121,7 +162,9 @@ public final class CallSession {
                 newMuted,
                 newSpeakerOn,
                 mediaType,
-                cameraOn);
+                cameraOn,
+                e2eeStatus,
+                e2eeCode);
     }
 
     public CallSession withPeerDisplayName(String displayName) {
@@ -138,7 +181,9 @@ public final class CallSession {
                 muted,
                 speakerOn,
                 mediaType,
-                cameraOn);
+                cameraOn,
+                e2eeStatus,
+                e2eeCode);
     }
 
     public CallSession withMedia(CallMediaType newMediaType, boolean newCameraOn) {
@@ -155,6 +200,27 @@ public final class CallSession {
                 muted,
                 speakerOn,
                 newMediaType,
-                newCameraOn);
+                newCameraOn,
+                e2eeStatus,
+                e2eeCode);
+    }
+
+    public CallSession withE2ee(E2eeStatus newStatus, String newCode) {
+        return new CallSession(
+                callId,
+                conversationId,
+                peerUserId,
+                peerDisplayName,
+                direction,
+                state,
+                endReason,
+                startedAtMs,
+                answeredAtMs,
+                muted,
+                speakerOn,
+                mediaType,
+                cameraOn,
+                newStatus,
+                newCode);
     }
 }

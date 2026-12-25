@@ -21,6 +21,9 @@ public interface CallMediaEngine {
 
         /** The camera stopped working mid-call; the session must stop claiming it is on. */
         default void onCameraUnavailable() {}
+
+        /** Negotiated call E2EE could not be installed; media must fail closed. */
+        default void onE2eeFailed() {}
     }
 
     void start(boolean isCaller, IceConfig iceConfig, Listener listener);
@@ -28,6 +31,16 @@ public interface CallMediaEngine {
     default void start(boolean isCaller, CallMediaType mediaType,
                        IceConfig iceConfig, Listener listener) {
         start(isCaller, iceConfig, listener);
+    }
+
+    /**
+     * Starts media with negotiated call E2EE material, or transport-only when
+     * {@code e2ee} is null. Engines that do not support frame encryption keep
+     * the old behavior through this default delegation.
+     */
+    default void start(boolean isCaller, CallMediaType mediaType,
+                       IceConfig iceConfig, CallE2ee.Material e2ee, Listener listener) {
+        start(isCaller, mediaType, iceConfig, listener);
     }
 
     void onRemoteSdp(CallSignal.Sdp sdp);

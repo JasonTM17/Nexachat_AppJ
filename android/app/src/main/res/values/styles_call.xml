@@ -50,6 +50,16 @@
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Full</item>
     </style>
 
+    <style name="Widget.NexaChat.CallE2eeBadge" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:drawableStart">@drawable/ic_call_e2ee_lock</item>
+        <item name="android:drawablePadding">@dimen/space_xs</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:textAppearance">@style/TextAppearance.NexaChat.BodySmall</item>
+        <item name="android:visibility">gone</item>
+    </style>
+
     <style name="Widget.NexaChat.CallVideoPlaceholder" parent="">
         <item name="android:layout_width">wrap_content</item>
         <item name="android:layout_height">wrap_content</item>

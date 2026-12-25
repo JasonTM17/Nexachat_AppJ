@@ -15,6 +15,9 @@
     <string name="call_failure_peer_offline_reason">This person is offline and cannot receive a call right now.</string>
     <string name="call_failure_network_reason">A connection problem stopped the call. Check your connection before calling again.</string>
     <string name="call_failure_generic_reason">Could not complete the call. Try again.</string>
+    <string name="call_failure_e2ee_reason">Could not establish end-to-end encryption for this call. Try again.</string>
+    <string name="call_e2ee_badge">End-to-end encrypted · %1$s</string>
+    <string name="call_e2ee_badge_generic">End-to-end encrypted</string>
     <string name="call_mute">Mute</string>
     <string name="call_unmute">Unmute</string>
     <string name="call_speaker">Use speaker</string>

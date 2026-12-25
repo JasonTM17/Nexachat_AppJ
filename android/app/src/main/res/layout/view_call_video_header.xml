@@ -28,4 +28,11 @@
         android:fontFeatureSettings="tnum"
         android:textAppearance="@style/TextAppearance.NexaChat.BodySmall"
         android:textColor="@color/call_video_header_detail" />
+
+    <TextView
+        android:id="@+id/call_e2ee_badge_header"
+        style="@style/Widget.NexaChat.CallE2eeBadge"
+        android:layout_marginTop="@dimen/space_xxs"
+        android:drawableTint="@color/call_video_header_detail"
+        android:textColor="@color/call_video_header_detail" />
 </LinearLayout>

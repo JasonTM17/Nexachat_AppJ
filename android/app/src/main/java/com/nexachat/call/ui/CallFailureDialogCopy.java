@@ -23,6 +23,9 @@ public final class CallFailureDialogCopy {
             case NETWORK:
                 return new CallFailureDialogCopy(
                         R.string.call_state_failed, R.string.call_failure_network_reason);
+            case E2EE_FAILED:
+                return new CallFailureDialogCopy(
+                        R.string.call_state_failed, R.string.call_failure_e2ee_reason);
             case PERMISSION_DENIED:
                 return forPermissionDenied();
             default:

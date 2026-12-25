@@ -356,7 +356,8 @@ tasks.configureEach { task ->
 // Package only our self-hosted WebRTC client. The Android host supplies signaling.
 def syncGroupCallAssets = tasks.register('syncGroupCallAssets', Sync) {
     from(rootProject.file('../site/social')) {
-        include 'group-call.js', 'group-call.css'
+        // call-e2ee.js is the shared E2EE module imported by group-call.js.
+        include 'group-call.js', 'group-call.css', 'call-e2ee.js'
     }
     into layout.buildDirectory.dir('generated/groupCallAssets')
 }

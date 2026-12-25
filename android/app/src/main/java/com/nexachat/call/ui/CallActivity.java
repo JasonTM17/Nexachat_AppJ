@@ -111,6 +111,8 @@ public class CallActivity extends ComponentActivity {
     private TextView videoPeerName;
     private TextView videoDetail;
     private TextView videoPlaceholder;
+    private TextView e2eeBadgeCenter;
+    private TextView e2eeBadgeHeader;
     private boolean videoHeaderInUse;
     private Button muteButton;
     private Button speakerButton;
@@ -477,6 +479,8 @@ public class CallActivity extends ComponentActivity {
         videoPeerName = findViewById(R.id.call_video_peer_name);
         videoDetail = findViewById(R.id.call_video_detail);
         videoPlaceholder = findViewById(R.id.call_video_placeholder);
+        e2eeBadgeCenter = findViewById(R.id.call_e2ee_badge_center);
+        e2eeBadgeHeader = findViewById(R.id.call_e2ee_badge_header);
         muteButton = findViewById(R.id.call_mute);
         speakerButton = findViewById(R.id.call_speaker);
         hangUpButton = findViewById(R.id.call_hang_up);
@@ -698,6 +702,7 @@ public class CallActivity extends ComponentActivity {
             remoteVideoShowing = false;
             videoPlaceholder.setVisibility(View.GONE);
             setVideoHeaderInUse(false);
+            renderE2eeBadge(null, false);
             syncAutoHide(null);
             timer.setVisibility(View.GONE);
             mainHandler.removeCallbacks(timerTick);
@@ -735,6 +740,7 @@ public class CallActivity extends ComponentActivity {
         boolean showVideoHeader = videoCall && showTimer;
         boolean showDuration = showTimer && (!showVideoHeader || active);
         setVideoHeaderInUse(showVideoHeader);
+        renderE2eeBadge(session, showVideoHeader);
         TextView visibleName = showVideoHeader ? videoPeerName : peerName;
         visibleName.setText(name);
         TextView callStatus = showVideoHeader ? videoDetail : status;
@@ -798,6 +804,30 @@ public class CallActivity extends ComponentActivity {
                     ? R.string.call_switch_to_back_camera : R.string.call_switch_to_front_camera);
         }
         syncAutoHide(session);
+    }
+
+    /** Shows the lock + SAS badge only while media E2EE is active on a live call. */
+    private void renderE2eeBadge(@Nullable CallSession session, boolean showVideoHeader) {
+        CallE2eeBadgePolicy.Placement placement =
+                CallE2eeBadgePolicy.placement(session, showVideoHeader);
+        if (e2eeBadgeCenter != null) {
+            boolean show = placement == CallE2eeBadgePolicy.Placement.CENTER;
+            e2eeBadgeCenter.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) applyE2eeBadgeText(e2eeBadgeCenter, session);
+        }
+        if (e2eeBadgeHeader != null) {
+            boolean show = placement == CallE2eeBadgePolicy.Placement.HEADER;
+            e2eeBadgeHeader.setVisibility(show ? View.VISIBLE : View.GONE);
+            if (show) applyE2eeBadgeText(e2eeBadgeHeader, session);
+        }
+    }
+
+    private void applyE2eeBadgeText(TextView badge, @Nullable CallSession session) {
+        String code = session == null ? null : session.getE2eeCode();
+        String text = code == null || code.trim().isEmpty()
+                ? getString(R.string.call_e2ee_badge_generic)
+                : getString(R.string.call_e2ee_badge, code.trim());
+        if (!TextUtils.equals(text, badge.getText())) badge.setText(text);
     }
 
     private void updateVideoPlaceholder(boolean showing) {

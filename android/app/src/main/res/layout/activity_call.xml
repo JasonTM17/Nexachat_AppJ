@@ -110,6 +110,15 @@
             android:textStyle="bold"
             android:visibility="gone" />
 
+        <!-- Call E2EE verification badge (shown while media E2EE is active) -->
+        <TextView
+            android:id="@+id/call_e2ee_badge_center"
+            style="@style/Widget.NexaChat.CallE2eeBadge"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="@dimen/space_sm"
+            android:drawableTint="@color/call_text_secondary"
+            android:textColor="@color/call_text_secondary" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="0dp"

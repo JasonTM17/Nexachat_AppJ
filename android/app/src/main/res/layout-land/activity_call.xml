@@ -109,6 +109,14 @@
                 android:textColor="@color/call_text_primary"
                 android:textStyle="bold"
                 android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/call_e2ee_badge_center"
+                style="@style/Widget.NexaChat.CallE2eeBadge"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginTop="@dimen/space_xs"
+                android:drawableTint="@color/call_text_secondary"
+                android:textColor="@color/call_text_secondary" />
         </LinearLayout>
 
         <View

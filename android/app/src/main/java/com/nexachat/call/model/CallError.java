@@ -13,6 +13,7 @@ public final class CallError {
         PEER_OFFLINE,
         MEDIA_UNAVAILABLE,
         PERMISSION_DENIED,
+        E2EE_FAILED,
         NETWORK,
         UNKNOWN
     }

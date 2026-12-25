@@ -6,13 +6,19 @@ import com.squareup.moshi.Types;
 import java.io.IOException;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import com.nexachat.call.core.CallE2ee;
 import com.nexachat.call.core.CallSignal;
 /** JSON codec for the call signaling contract carried inside STOMP frames. */
 public final class CallFrameCodec {
     private static final int MAX_SDP_BYTES = 16 * 1024;
     private static final int MAX_CANDIDATE_BYTES = 1024;
+    private static final int E2EE_VERSION = 1;
     private static final Type MAP_TYPE = Types.newParameterizedType(
             Map.class, String.class, Object.class);
 
@@ -120,12 +126,27 @@ public final class CallFrameCodec {
         if (signal.getMediaType() != null) {
             frame.put("mediaType", signal.getMediaType().name());
         }
+        // e2ee only appears when negotiated; other frames stay byte-identical.
+        if (signal.getE2ee() != null) {
+            frame.put("e2ee", e2eeWireMap(signal.getE2ee()));
+        }
         return frame;
+    }
+
+    private static Map<String, Object> e2eeWireMap(CallSignal.E2ee e2ee) {
+        Map<String, Object> wire = new LinkedHashMap<>();
+        if (e2ee.getV() != null) wire.put("v", e2ee.getV());
+        if (e2ee.getModes() != null) wire.put("modes", new ArrayList<>(e2ee.getModes()));
+        if (e2ee.getMode() != null) wire.put("mode", e2ee.getMode());
+        if (e2ee.getPub() != null) wire.put("pub", e2ee.getPub());
+        if (e2ee.getRequired() != null) wire.put("required", e2ee.getRequired());
+        return wire;
     }
 
     private static boolean withinLimits(CallSignal signal) {
         if (signal.getType() == CallSignal.Type.SDP) {
-            if (signal.getSdp() == null || signal.getCandidate() != null) return false;
+            if (signal.getSdp() == null || signal.getCandidate() != null
+                    || signal.getE2ee() != null) return false;
             String type = signal.getSdp().getType();
             String description = signal.getSdp().getDescription();
             return ("offer".equals(type) || "answer".equals(type))
@@ -133,7 +154,8 @@ public final class CallFrameCodec {
                     && description.getBytes(StandardCharsets.UTF_8).length <= MAX_SDP_BYTES;
         }
         if (signal.getType() == CallSignal.Type.ICE) {
-            if (signal.getCandidate() == null || signal.getSdp() != null) return false;
+            if (signal.getCandidate() == null || signal.getSdp() != null
+                    || signal.getE2ee() != null) return false;
             String sdpMid = signal.getCandidate().getSdpMid();
             Integer lineIndex = signal.getCandidate().getSdpMLineIndex();
             String candidate = signal.getCandidate().getCandidate();
@@ -143,8 +165,28 @@ public final class CallFrameCodec {
                     && candidate.getBytes(StandardCharsets.UTF_8).length <= MAX_CANDIDATE_BYTES;
         }
         // The media type belongs to the offer; the server rejects it elsewhere.
-        return signal.getSdp() == null && signal.getCandidate() == null
-                && (signal.getType() == CallSignal.Type.INVITE || signal.getMediaType() == null);
+        if (signal.getSdp() != null || signal.getCandidate() != null) return false;
+        if (signal.getType() != CallSignal.Type.INVITE && signal.getMediaType() != null) return false;
+        return signal.getE2ee() == null || withinE2eeLimits(signal.getType(), signal.getE2ee());
+    }
+
+    /** Local validation mirroring the server contract before an e2ee frame is sent. */
+    private static boolean withinE2eeLimits(CallSignal.Type type, CallSignal.E2ee e2ee) {
+        if (type != CallSignal.Type.INVITE && type != CallSignal.Type.ACCEPT) return false;
+        if (e2ee.getV() == null || e2ee.getV() != E2EE_VERSION) return false;
+        if (!CallE2ee.isValidPublicKey(e2ee.getPub())) return false;
+        if (type == CallSignal.Type.INVITE) {
+            if (e2ee.getMode() != null) return false;
+            List<String> modes = e2ee.getModes();
+            if (modes == null || modes.isEmpty() || modes.size() > CallE2ee.MAX_MODES) return false;
+            Set<String> seen = new HashSet<>();
+            for (String mode : modes) {
+                if (!CallE2ee.isKnownMode(mode) || !seen.add(mode)) return false;
+            }
+            return true;
+        }
+        if (e2ee.getModes() != null || e2ee.getRequired() != null) return false;
+        return CallE2ee.isKnownMode(e2ee.getMode());
     }
 
     private static CallSignal parseSignal(String wireType, String callId, Map<?, ?> payload) {
@@ -161,7 +203,39 @@ public final class CallFrameCodec {
                 string(candidateMap.get("candidate")));
         String mediaType = string(payload.get("mediaType"));
         return new CallSignal(type, callId, sdp, candidate,
-                mediaType == null ? null : CallMediaType.parse(mediaType));
+                mediaType == null ? null : CallMediaType.parse(mediaType),
+                parseE2ee(map(payload.get("e2ee"))));
+    }
+
+    /**
+     * Decodes payload.e2ee without rejecting the event: an invalid offer is kept
+     * with null/default fields so the call manager can fail closed or fall back.
+     */
+    private static CallSignal.E2ee parseE2ee(Map<?, ?> raw) {
+        if (raw == null) return null;
+        Integer v = strictInteger(raw.get("v"));
+        List<String> modes = null;
+        Object rawModes = raw.get("modes");
+        if (rawModes instanceof List<?> list) {
+            modes = new ArrayList<>(list.size());
+            for (Object item : list) {
+                modes.add(item instanceof String ? (String) item : null);
+            }
+        }
+        String mode = string(raw.get("mode"));
+        String pub = string(raw.get("pub"));
+        Boolean required = raw.get("required") instanceof Boolean ? (Boolean) raw.get("required") : null;
+        return new CallSignal.E2ee(v, modes, mode, pub, required);
+    }
+
+    private static Integer strictInteger(Object value) {
+        if (!(value instanceof Number number)) return null;
+        double asDouble = number.doubleValue();
+        if (asDouble != Math.rint(asDouble)
+                || asDouble < Integer.MIN_VALUE || asDouble > Integer.MAX_VALUE) {
+            return null;
+        }
+        return (int) asDouble;
     }
 
     private static CallEvent.Type eventType(String value) {
