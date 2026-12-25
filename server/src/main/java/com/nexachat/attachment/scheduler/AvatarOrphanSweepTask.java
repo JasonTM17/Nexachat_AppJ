@@ -70,7 +70,9 @@ public class AvatarOrphanSweepTask {
         this.meterRegistry = meterRegistry;
     }
 
-    @Scheduled(fixedDelayString = "${nexachat.avatar-sweep.interval-ms:86400000}")
+    @Scheduled(
+            fixedDelayString = "${nexachat.avatar-sweep.interval-ms:86400000}",
+            initialDelayString = "${nexachat.avatar-sweep.initial-delay-ms:0}")
     public void scheduledSweep() {
         runOnce();
     }
