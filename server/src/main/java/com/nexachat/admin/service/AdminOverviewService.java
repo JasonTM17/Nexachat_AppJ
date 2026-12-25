@@ -162,22 +162,14 @@ public class AdminOverviewService {
         return overview;
     }
 
+    private record UserCounts(long registrationsToday, long dau, long wau) {
+    }
+
+    private record ReportCounts(long openSafety, long openFeed, long overdue) {
+    }
+
     private Kpis kpis() {
-        long registrationsToday = scalar(
-                "SELECT count(*) FROM users"
-                        + " WHERE account_kind = 'HUMAN'"
-                        + " AND created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')"
-                        + " AT TIME ZONE 'UTC'");
-        long dau = scalar("""
-                SELECT count(*) FROM users
-                WHERE account_kind = 'HUMAN'
-                  AND deleted_at IS NULL AND last_seen_at >= now() - interval '24 hours'
-                """);
-        long wau = scalar("""
-                SELECT count(*) FROM users
-                WHERE account_kind = 'HUMAN'
-                  AND deleted_at IS NULL AND last_seen_at >= now() - interval '7 days'
-                """);
+        UserCounts users = userCounts();
         long messagesToday = scalar(
                 "SELECT count(*) FROM messages"
                         + " WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')"
@@ -185,10 +177,33 @@ public class AdminOverviewService {
         long activeCalls = callRegistry == null ? 0 : callRegistry.activeCallSessions().size();
         long databaseBytes = scalar("SELECT pg_database_size(current_database())");
         long pendingAlerts = scalar("SELECT count(*) FROM message_alerts WHERE status = 'OPEN'");
-        return new Kpis(registrationsToday, dau, wau, messagesToday, activeCalls,
-                databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(), queueHealth(),
-                contentSafetyQueueHealth(), openSafetyReports(), openFeedReports(),
-                overdueReports(), activeContentSignals(), activeSafetySignals());
+        ReportCounts reports = reportCounts();
+        return new Kpis(users.registrationsToday(), users.dau(), users.wau(), messagesToday,
+                activeCalls, databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(),
+                queueHealth(), contentSafetyQueueHealth(), reports.openSafety(),
+                reports.openFeed(), reports.overdue(), activeContentSignals(),
+                activeSafetySignals());
+    }
+
+    private UserCounts userCounts() {
+        UserCounts counts = jdbcTemplate.queryForObject("""
+                SELECT
+                    count(*) FILTER (
+                        WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+                    ) AS registrations_today,
+                    count(*) FILTER (
+                        WHERE deleted_at IS NULL AND last_seen_at >= now() - interval '24 hours'
+                    ) AS dau,
+                    count(*) FILTER (
+                        WHERE deleted_at IS NULL AND last_seen_at >= now() - interval '7 days'
+                    ) AS wau
+                FROM users
+                WHERE account_kind = 'HUMAN'
+                """, (rs, rowNum) -> new UserCounts(
+                rs.getLong("registrations_today"),
+                rs.getLong("dau"),
+                rs.getLong("wau")));
+        return counts == null ? new UserCounts(0L, 0L, 0L) : counts;
     }
 
     /**
@@ -198,25 +213,25 @@ public class AdminOverviewService {
      * {@code content_safety_signals}; these counts make both visible without
      * exposing signal content or sender identity.
      */
-    private long openSafetyReports() {
-        return scalar("""
-                SELECT count(*) FROM reports
-                WHERE status = 'OPEN' AND target_type IN ('USER', 'MESSAGE', 'CONVERSATION')
-                """);
-    }
-
-    private long openFeedReports() {
-        return scalar("""
-                SELECT count(*) FROM reports
-                WHERE status = 'OPEN' AND target_type IN ('POST', 'COMMENT', 'NOTE')
-                """);
-    }
-
-    private long overdueReports() {
-        return scalar("""
-                SELECT count(*) FROM reports
-                WHERE status = 'OPEN' AND created_at < now() - interval '24 hours'
-                """);
+    private ReportCounts reportCounts() {
+        ReportCounts counts = jdbcTemplate.queryForObject("""
+                SELECT
+                    count(*) FILTER (
+                        WHERE target_type IN ('USER', 'MESSAGE', 'CONVERSATION')
+                    ) AS open_safety,
+                    count(*) FILTER (
+                        WHERE target_type IN ('POST', 'COMMENT', 'NOTE')
+                    ) AS open_feed,
+                    count(*) FILTER (
+                        WHERE created_at < now() - interval '24 hours'
+                    ) AS overdue
+                FROM reports
+                WHERE status = 'OPEN'
+                """, (rs, rowNum) -> new ReportCounts(
+                rs.getLong("open_safety"),
+                rs.getLong("open_feed"),
+                rs.getLong("overdue")));
+        return counts == null ? new ReportCounts(0L, 0L, 0L) : counts;
     }
 
     private long activeContentSignals() {
