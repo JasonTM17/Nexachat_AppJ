@@ -64,6 +64,9 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
                                 request.getSessionEpoch(),
                                 request.getConversationId()),
                         ADMISSION_TIMEOUT_SECONDS)) {
+                    // Session/membership is no longer current: clear any inline
+                    // reply spinner instead of leaving the notification stuck.
+                    entryPoint.messageNotifications().refreshAfterQuickReplyFailure(request);
                     return;
                 }
                 Single<Boolean> send = entryPoint.messageRepository()

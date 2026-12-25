@@ -678,12 +678,15 @@ public final class FcmMessageProcessorTest {
         appVisibility.onActivityStarted(mock(Activity.class));
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", RECIPIENT_ID,
                 "conversationId", "conversation-1",
                 "peerName", "An",
                 "count", "5"));
 
         verify(streakNotifications).show(RECIPIENT_ID, SESSION_EPOCH, "conversation-1", "An", 5);
+        verify(notificationAdmission).admitPush(RECIPIENT_ID, "conversation-1");
         verify(notificationWorkScheduler, never()).enqueue(any());
+        verify(notificationAdmission, never()).admitCurrentSession(anyString());
     }
 
     @Test
@@ -693,6 +696,7 @@ public final class FcmMessageProcessorTest {
 
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", RECIPIENT_ID,
                 "conversationId", "conversation-1",
                 "peerName", "An",
                 "count", "5"));
@@ -702,12 +706,43 @@ public final class FcmMessageProcessorTest {
     }
 
     @Test
-    public void streakReminderWithoutConversationFailsClosed() {
+    public void streakReminderWithOtherRecipientFailsClosed() {
+        when(notificationAdmission.admitPush("other-account", "conversation-1"))
+                .thenReturn(Maybe.empty());
+
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", "other-account",
+                "conversationId", "conversation-1",
                 "peerName", "An",
                 "count", "5"));
 
+        verify(streakNotifications, never()).show(
+                anyString(), anyLong(), anyString(), any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    public void streakReminderWithoutRecipientFailsClosed() {
+        processor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "conversationId", "conversation-1",
+                "peerName", "An",
+                "count", "5"));
+
+        verify(notificationAdmission, never()).admitPush(anyString(), anyString());
+        verify(streakNotifications, never()).show(
+                anyString(), anyLong(), anyString(), any(), org.mockito.ArgumentMatchers.anyInt());
+    }
+
+    @Test
+    public void streakReminderWithoutConversationFailsClosed() {
+        processor.processDataPayload(Map.of(
+                "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", RECIPIENT_ID,
+                "peerName", "An",
+                "count", "5"));
+
+        verify(notificationAdmission, never()).admitPush(anyString(), anyString());
         verify(notificationAdmission, never()).admitCurrentSession(any());
         verify(streakNotifications, never()).show(
                 anyString(), anyLong(), anyString(), any(), org.mockito.ArgumentMatchers.anyInt());
@@ -719,6 +754,7 @@ public final class FcmMessageProcessorTest {
 
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", RECIPIENT_ID,
                 "conversationId", "conversation-1",
                 "peerName", peerName,
                 "count", "12"));
@@ -730,11 +766,48 @@ public final class FcmMessageProcessorTest {
     public void streakReminderWithMalformedCountStillPosts() {
         processor.processDataPayload(Map.of(
                 "type", FcmMessageProcessor.TYPE_STREAK_REMINDER,
+                "recipientId", RECIPIENT_ID,
                 "conversationId", "conversation-1",
                 "peerName", "An",
                 "count", "many"));
 
         verify(streakNotifications).show(RECIPIENT_ID, SESSION_EPOCH, "conversation-1", "An", 0);
+    }
+
+    @Test
+    public void adminTestPushPostsOnlyAfterRecipientBoundAdmission() {
+        Map<String, String> payload = Map.of(
+                "type", FcmMessageProcessor.TYPE_ADMIN_TEST_PUSH,
+                "recipientId", RECIPIENT_ID,
+                "historyId", "history-1",
+                "title", "Test notification",
+                "body", "Hello from admin");
+        try (org.mockito.MockedStatic<AdminTestNotifications> admin =
+                     mockStatic(AdminTestNotifications.class)) {
+            processor.processDataPayload(payload);
+
+            verify(notificationAdmission).admitAudience(RECIPIENT_ID);
+            admin.verify(() -> AdminTestNotifications.show(
+                    org.mockito.ArgumentMatchers.eq(context),
+                    org.mockito.ArgumentMatchers.eq(payload)));
+        }
+    }
+
+    @Test
+    public void adminTestPushWithoutRecipientFailsClosed() {
+        try (org.mockito.MockedStatic<AdminTestNotifications> admin =
+                     mockStatic(AdminTestNotifications.class)) {
+            processor.processDataPayload(Map.of(
+                    "type", FcmMessageProcessor.TYPE_ADMIN_TEST_PUSH,
+                    "historyId", "history-1",
+                    "title", "Test notification",
+                    "body", "Hello from admin"));
+
+            verify(notificationAdmission, never()).admitAudience(anyString());
+            admin.verify(() -> AdminTestNotifications.show(
+                    org.mockito.ArgumentMatchers.any(Context.class),
+                    org.mockito.ArgumentMatchers.anyMap()), never());
+        }
     }
 
     @Test

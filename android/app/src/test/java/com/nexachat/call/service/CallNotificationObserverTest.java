@@ -52,6 +52,32 @@ public final class CallNotificationObserverTest {
     }
 
     @Test
+    public void rejectedCallNotificationNeverCrashesObserver() {
+        Context context = mock(Context.class);
+        when(context.getApplicationContext()).thenReturn(context);
+        CallManager manager = mock(CallManager.class);
+        CallSession pending = session(CallState.PENDING_INCOMING, null);
+        CallNotificationObserver observer = new CallNotificationObserver(
+                context, manager, () -> true);
+
+        try (MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
+            notifications.when(() -> CallNotifications.isIncomingRinging(pending)).thenReturn(true);
+            notifications.when(() -> CallNotifications.showIncoming(context, pending, null))
+                    .thenThrow(new IllegalArgumentException("CallStyle rejected"));
+            Intent intent = mock(Intent.class);
+            when(intent.addFlags(anyInt())).thenReturn(intent);
+            notifications.when(() -> CallNotifications.incomingActivityIntent(
+                            eq(context), eq(pending), anyString(), any()))
+                    .thenReturn(intent);
+
+            observer.onCallChanged(pending);
+
+            notifications.verify(() -> CallNotifications.showIncoming(context, pending, null));
+            verify(context).startActivity(intent);
+        }
+    }
+
+    @Test
     public void foregroundPendingIncomingStillOpensTheRingingScreen() {
         Context context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);

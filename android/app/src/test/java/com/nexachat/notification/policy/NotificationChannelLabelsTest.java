@@ -17,6 +17,7 @@ import com.nexachat.feature.chat.live.service.LiveLocationNotifications;
 import com.nexachat.feature.groupcall.service.GroupCallNotifications;
 import org.junit.Test;
 import org.mockito.MockedStatic;
+import com.nexachat.notification.service.AdminTestNotifications;
 import com.nexachat.notification.service.AppUpdateNotifications;
 import com.nexachat.notification.service.MessageNotifications;
 public final class NotificationChannelLabelsTest {
@@ -36,7 +37,8 @@ public final class NotificationChannelLabelsTest {
                 GroupCallNotifications.CHANNEL_ID,
                 GroupCallNotifications.INCOMING_CHANNEL_ID,
                 LiveLocationNotifications.CHANNEL_ID,
-                AppUpdateNotifications.CHANNEL_ID
+                AppUpdateNotifications.CHANNEL_ID,
+                AdminTestNotifications.CHANNEL_ID
         };
         for (String id : ids) {
             assertTrue("missing label mapping for " + id,

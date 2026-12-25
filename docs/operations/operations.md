@@ -629,16 +629,34 @@ Token registration is a silent sync wake-up, not a visible notification:
 1. `NexaFirebaseMessagingService.onNewToken` stores the token and enqueues
    `DeviceTokenSyncWorker` when a session exists; login and session restoration do the
    same through `DeviceTokenRegistrationManager.onSessionAvailable`.
-2. The worker reads the stored token, or calls `FirebaseMessaging.getToken()` once when
-   Firebase is configured, and registers it through `POST /api/v1/users/device-token`.
-   Fetch or registration failures return `Result.retry()`; WorkManager backs off
-   exponentially (initial 30 s, at most 4 retries).
-3. The token is stored encrypted in DataStore and never logged.
+2. The worker requires an active session snapshot, fails fast with
+   `PLAY_SERVICES_UNAVAILABLE` when Google Play Services is absent, refreshes the
+   current Firebase token on every pass (so a rotated token replaces the cached
+   value), and registers through `POST /api/v1/users/device-token`. Transient
+   network/HTTP 408/425/429/5xx failures retry with exponential backoff (initial
+   30 s, up to 7 retries); other 4xx failures stop retrying. A periodic 6-hour
+   reconciliation covers late recovery.
+3. The token and pending logout-unregister owner are stored encrypted in
+   DataStore and never logged. Logout waits briefly (bounded 5 s) for the server
+   DELETE while the bearer is still valid; offline/failed requests keep an
+   encrypted pending unregister and schedule WorkManager retry. Removing the
+   token of the account currently signed in on a shared device also clears older
+   logged-out account rows for that install; a pending unregister owned by a
+   different account is preserved and never sent with the new account's bearer.
 
-Message pushes only wake the sync engine, so no notification channel is created for
-them and no message notification is posted. `POST_NOTIFICATIONS` is declared in the
-manifest and requested by the call screens, which do post visible call
-notifications; it is not needed for the silent push path.
+Message pushes are not silent: the server sends data-only `NEW_MESSAGE`
+pointers (never message content), and Android posts per-conversation
+`MessagingStyle` notifications on the `messages_v2` HIGH channel with inline
+reply, bubbles, dynamic shortcuts, private lockscreen content and a generic
+public version. Alerts are suppressed only for the foreground conversation the
+user is actively viewing; other screens, background and killed/swiped states
+show heads-up notifications. The legacy `messages` channel is migrated once to
+`messages_v2` preserving user choices, and the Inbox/Profile health UI surfaces
+muted or too-quiet message/call channels plus the Android 13+
+`POST_NOTIFICATIONS` and Android 14+ full-screen-call-access prompts. On devices
+without Firebase configuration or Google Play Services, a best-effort local
+STOMP bridge feeds the same deferred worker while the process is alive and its
+socket is connected; killed/backgrounded delivery still requires FCM.
 
 Emulator verification (needs a Google Play system image):
 

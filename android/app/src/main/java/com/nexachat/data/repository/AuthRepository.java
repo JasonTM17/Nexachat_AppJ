@@ -480,10 +480,12 @@ public final class AuthRepository {
 
     @NonNull
     private Single<Result<Unit>> finalizeAccountDeletion() {
+        // The server already deleted the account and cascaded its device-token
+        // rows; a DELETE with the deleted account's bearer would only 401 and
+        // strand a new pending-unregister row for the next login to trip on.
         return clearPendingDeviceUnregisterResidue()
                 .andThen(Completable.fromAction(tokenRefresher::onLogout))
-                .andThen(clearAndFinishLogout(deviceTokenRegistrationManager.onLogout()
-                        .onErrorComplete(), true)
+                .andThen(clearAndFinishLogout(Completable.complete(), true)
                         .onErrorComplete())
                 .andThen(clearMediaCaches())
                 .andThen(clearTokensAfterRevocation().onErrorComplete())

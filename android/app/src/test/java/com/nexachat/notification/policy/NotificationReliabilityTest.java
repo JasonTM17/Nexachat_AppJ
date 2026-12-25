@@ -48,6 +48,11 @@ public final class NotificationReliabilityTest {
         when(manager.getNotificationChannel(CallNotifications.CHANNEL_ID))
                 .thenReturn(mutedCalls);
         assertFalse(NotificationReliability.channelsHealthy(context));
+        when(mutedCalls.getImportance()).thenReturn(NotificationManager.IMPORTANCE_DEFAULT);
+        assertFalse("default-importance calls channel cannot ring with heads-up",
+                NotificationReliability.channelsHealthy(context));
+        when(mutedCalls.getImportance()).thenReturn(NotificationManager.IMPORTANCE_HIGH);
+        assertTrue(NotificationReliability.channelsHealthy(context));
         when(manager.getNotificationChannel(CallNotifications.CHANNEL_ID)).thenReturn(null);
 
         NotificationChannel mutedGroupCalls = mock(NotificationChannel.class);
@@ -55,6 +60,18 @@ public final class NotificationReliabilityTest {
         when(manager.getNotificationChannel(GroupCallNotifications.INCOMING_CHANNEL_ID))
                 .thenReturn(mutedGroupCalls);
         assertFalse(NotificationReliability.channelsHealthy(context));
+        when(mutedGroupCalls.getImportance()).thenReturn(NotificationManager.IMPORTANCE_DEFAULT);
+        assertFalse(NotificationReliability.channelsHealthy(context));
+        when(manager.getNotificationChannel(GroupCallNotifications.INCOMING_CHANNEL_ID))
+                .thenReturn(null);
+
+        NotificationChannel mutedMissedCalls = mock(NotificationChannel.class);
+        when(mutedMissedCalls.getImportance()).thenReturn(NotificationManager.IMPORTANCE_NONE);
+        when(manager.getNotificationChannel(CallNotifications.MISSED_CHANNEL_ID))
+                .thenReturn(mutedMissedCalls);
+        assertFalse(NotificationReliability.channelsHealthy(context));
+        when(mutedMissedCalls.getImportance()).thenReturn(NotificationManager.IMPORTANCE_DEFAULT);
+        assertTrue(NotificationReliability.channelsHealthy(context));
     }
 
     @Test

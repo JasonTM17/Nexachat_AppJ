@@ -20,6 +20,7 @@ import com.nexachat.feature.groupcall.model.GroupCallWebViewWarmup;
 import com.nexachat.feature.streak.service.StreakCheckInCoordinator;
 import com.nexachat.notification.service.AppUpdateNotifications;
 import com.nexachat.notification.service.DeviceTokenWorkScheduler;
+import com.nexachat.notification.service.LocalMessageNotificationBridge;
 import com.nexachat.notification.policy.NotificationAppVisibility;
 import com.nexachat.notification.policy.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
@@ -74,6 +75,9 @@ public final class NexaChatApp extends Application implements Configuration.Prov
     @Inject
     DeviceTokenWorkScheduler deviceTokenSyncScheduler;
 
+    @Inject
+    Provider<LocalMessageNotificationBridge> localMessageNotificationBridge;
+
     private CallNotificationObserver notificationObserver;
 
     @Override
@@ -101,6 +105,13 @@ public final class NexaChatApp extends Application implements Configuration.Prov
             // a previous process left in cacheDir/attachments-open asynchronously.
             mediaCacheCleaner.clearTransientAttachmentCopies()
                     .subscribe(() -> { }, ignored -> { }, startupTasks);
+        });
+        Schedulers.io().scheduleDirect(() -> {
+            try {
+                localMessageNotificationBridge.get().start();
+            } catch (RuntimeException unavailable) {
+                // Best-effort fallback for no-FCM/no-GMS devices.
+            }
         });
         notificationObserver = new CallNotificationObserver(this, callManager).start();
         ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {

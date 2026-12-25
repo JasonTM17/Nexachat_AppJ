@@ -61,6 +61,12 @@ public final class SocialActivityNotifications {
             long sessionEpoch) {
         Context localized = localized();
         ensureChannel(localized, kind);
+        if (channelMuted(localized, SocialActivityAlertPolicy.channelIdFor(kind))) {
+            // The OS silently drops notify() for a muted channel, so return
+            // false before claiming the friend-request ledger; the STOMP
+            // in-app alert can then still announce the request.
+            return false;
+        }
         boolean notificationsEnabled =
                 NotificationManagerCompat.from(localized).areNotificationsEnabled();
         boolean permissionGranted = Build.VERSION.SDK_INT < 33
@@ -168,6 +174,13 @@ public final class SocialActivityNotifications {
         } catch (SecurityException ignored) {
             // Permission unavailable — no-op.
         }
+    }
+
+    private static boolean channelMuted(@NonNull Context context, @NonNull String channelId) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        NotificationChannel channel = manager.getNotificationChannel(channelId);
+        return channel != null && channel.getImportance() == NotificationManager.IMPORTANCE_NONE;
     }
 
     private void ensureChannel(@NonNull Context context, @Nullable String kind) {

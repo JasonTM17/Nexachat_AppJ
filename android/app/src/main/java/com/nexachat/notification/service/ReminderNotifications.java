@@ -47,7 +47,7 @@ public final class ReminderNotifications {
     public boolean show(@NonNull NotificationWorkRequest request) {
         if (!isEnabled()) return false;
         Context localized = localized();
-        int notificationId = MessageNotifications.stableId(request.occurrenceKey());
+        int notificationId = notificationIdFor(request);
         Intent intent = new Intent(localized, NotificationOpenActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         request.putInIntent(intent);
@@ -68,6 +68,11 @@ public final class ReminderNotifications {
         } catch (SecurityException permissionRevoked) {
             return false;
         }
+    }
+
+    /** Stable per-reminder tag so a later occurrence replaces its previous alert. */
+    static int notificationIdFor(@NonNull NotificationWorkRequest request) {
+        return MessageNotifications.stableId("reminder:" + request.getReminderId());
     }
 
     public void dismissForSessionEnd() {

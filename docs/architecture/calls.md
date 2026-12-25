@@ -252,18 +252,25 @@ negotiated by the Android client; signaling does not carry audio bytes.
   pushes (`ACCEPTED`, `MISSED`, `CANCELLED`, `REJECTED`, `COMPLETED`, `FAILED`;
   `BUSY` invitations never ring and are not pushed) so another device answering
   or a caller cancelling dismisses the ring and a timeout can still post the
-  missed-call alert. A push-woken answer parks `ACCEPT` briefly while its STOMP
-  reconnect completes. However, live push delivery still requires an external
-  Firebase project and credentials (`FCM_SERVICE_ACCOUNT_JSON` on the server and
-  `google-services.json` on Android, none bundled in the repository). Without
-  external Firebase credentials configured, an offline or backgrounded callee
-  receives no over-the-air ring notification; the ring expires as a missed call
-  after the 45-second timeout and leaves a history row plus a localized chat
-  line. Android force-stop (Settings > Force stop) prevents FCM wakeup until the
-  user opens the app again.
-- If Android notification permission is denied while NexaChat is backgrounded,
-  a direct activity launch may be blocked by Android; the incoming call may
-  expire as missed.
+  missed-call alert. On Android 14+ the incoming call uses the platform
+  `CallStyle` ring only when full-screen-intent access is granted; when access
+  is denied the app falls back to a plain high-priority `CATEGORY_CALL`
+  notification with Accept/Decline actions (never crashing or silently
+  dropping the alert). A push-woken answer parks `ACCEPT` briefly while its
+  STOMP reconnect completes. However, live push delivery still requires an
+  external Firebase project and credentials (`FCM_SERVICE_ACCOUNT_JSON` on the
+  server and `google-services.json` on Android, none bundled in the repository).
+  Without external Firebase credentials configured, an offline or backgrounded
+  callee receives no over-the-air ring notification; the ring expires as a
+  missed call after the 45-second timeout and leaves a history row plus a
+  localized chat line. Android force-stop (Settings > Force stop) prevents FCM
+  wakeup until the user opens the app again.
+- If Android notification permission is denied, an incoming call alert cannot
+  be posted while NexaChat is backgrounded; a direct activity launch may also
+  be blocked by Android, so the incoming call may expire as missed. When
+  full-screen-intent access is denied on Android 14+, the fallback notification
+  still alerts when notification permission and the Calls channel are enabled,
+  but cannot open the full-screen ringing UI from the background.
 - Presence privacy settings do not affect calling. A user who hides presence
   can still place and receive calls.
 - Web calls are not offered in E2EE conversations; a web session ignores an

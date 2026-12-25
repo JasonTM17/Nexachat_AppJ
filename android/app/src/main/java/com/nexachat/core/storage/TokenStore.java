@@ -722,7 +722,8 @@ public final class TokenStore {
                             if (ownerUserId == null || ownerUserId.isBlank()) {
                                 updated.remove(PENDING_DEVICE_UNREGISTER_USER_ID);
                             } else {
-                                updated.set(PENDING_DEVICE_UNREGISTER_USER_ID, ownerUserId);
+                                updated.set(PENDING_DEVICE_UNREGISTER_USER_ID,
+                                        encryptString(ownerUserId));
                             }
                             return (Preferences) updated;
                         }))
@@ -737,8 +738,23 @@ public final class TokenStore {
                     return token == null
                             ? null
                             : new PendingDeviceTokenUnregister(
-                                    token, preferences.get(PENDING_DEVICE_UNREGISTER_USER_ID));
+                                    token,
+                                    decryptPendingOwner(
+                                            preferences.get(PENDING_DEVICE_UNREGISTER_USER_ID)));
                 }));
+    }
+
+    /** Reads the owner id, accepting a legacy plaintext UUID saved by older builds. */
+    @Nullable
+    private String decryptPendingOwner(@Nullable String raw) {
+        if (raw == null) return null;
+        String decrypted = decryptString(raw);
+        if (decrypted != null) return decrypted;
+        try {
+            return java.util.UUID.fromString(raw).toString();
+        } catch (IllegalArgumentException notUuid) {
+            return null;
+        }
     }
 
     /** Clears only the request that completed, preserving a newer logout request. */
@@ -751,7 +767,8 @@ public final class TokenStore {
                             MutablePreferences updated = preferences.toMutablePreferences();
                             String currentToken = decryptString(
                                     updated.get(PENDING_DEVICE_UNREGISTER_TOKEN));
-                            String currentOwner = updated.get(PENDING_DEVICE_UNREGISTER_USER_ID);
+                            String currentOwner = decryptPendingOwner(
+                                    updated.get(PENDING_DEVICE_UNREGISTER_USER_ID));
                             if (expectedToken.equals(currentToken)
                                     && Objects.equals(expectedOwnerUserId, currentOwner)) {
                                 updated.remove(PENDING_DEVICE_UNREGISTER_TOKEN);

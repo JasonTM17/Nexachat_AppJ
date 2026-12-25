@@ -7,17 +7,21 @@ import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.support.TimeAndJwt;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
-import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import retrofit2.Call;
-import retrofit2.Callback;
 import retrofit2.Response;
 import com.nexachat.notification.policy.DeviceTokenDiagnostics;
 /** Persists FCM token changes and queues authenticated server synchronization. */
 @Singleton
 public final class DeviceTokenRegistrationManager {
+    /** Logout waits briefly for the unregister so it lands before bearer revocation. */
+    private static final long LOGOUT_UNREGISTER_TIMEOUT_SECONDS = 5L;
+
     private final TokenStore tokenStore;
     private final DeviceTokenApi deviceTokenApi;
     private final DeviceTokenWorkScheduler scheduler;
@@ -67,49 +71,56 @@ public final class DeviceTokenRegistrationManager {
         return Completable.fromAction(scheduler::enqueueSync);
     }
 
-    /** Persists a pending unregister before logout clears the active session. */
+    /**
+     * Persists a pending unregister before logout clears the active session,
+     * then awaits a bounded server DELETE while the session bearer is still
+     * valid. Offline/5xx/timeout failures keep the encrypted pending request
+     * and schedule WorkManager retry without failing the logout call.
+     */
     @NonNull
     public Completable onLogout() {
         return tokenStore.readTokens()
-                .flatMap(tokens -> tokenStore.readFcmDeviceToken()
-                        .map(token -> new PendingUnregister(
-                                token,
-                                TimeAndJwt.userIdFromJwt(tokens.getAccessToken(), moshi),
-                                tokens.getAccessToken())))
-                .flatMapCompletable(pending -> tokenStore.savePendingDeviceTokenUnregister(
-                                pending.token, pending.ownerUserId)
-                        .andThen(Completable.fromAction(() -> enqueueUnregister(
-                                pending.token, pending.ownerUserId, pending.accessToken))));
+                .flatMapCompletable(tokens -> tokenStore.readFcmDeviceToken()
+                        .flatMapCompletable(token -> {
+                            String ownerUserId = TimeAndJwt.userIdFromJwt(
+                                    tokens.getAccessToken(), moshi);
+                            return tokenStore.savePendingDeviceTokenUnregister(
+                                            token, ownerUserId)
+                                    .andThen(attemptUnregister(
+                                            token, ownerUserId, tokens.getAccessToken()));
+                        }))
+                .onErrorComplete();
     }
 
-    private void enqueueUnregister(
+    private Completable attemptUnregister(
             @NonNull String token,
             @Nullable String ownerUserId,
             @NonNull String accessToken) {
-        try {
-            Call<Void> call = deviceTokenApi.unregister(
-                    new DeviceTokenApi.UnregisterRequest(token), "Bearer " + accessToken);
-            call.enqueue(new Callback<>() {
-                @Override
-                public void onResponse(@NonNull Call<Void> completedCall,
-                        @NonNull Response<Void> response) {
-                    if (!response.isSuccessful()) {
+        return Completable.defer(() -> {
+            final Call<Void> call;
+            try {
+                call = deviceTokenApi.unregister(
+                        new DeviceTokenApi.UnregisterRequest(token), "Bearer " + accessToken);
+            } catch (RuntimeException unavailable) {
+                scheduleRetry();
+                return Completable.complete();
+            }
+            return Single.fromCallable(call::execute)
+                    .timeout(LOGOUT_UNREGISTER_TIMEOUT_SECONDS, TimeUnit.SECONDS,
+                            Schedulers.io())
+                    .flatMapCompletable(response -> {
+                        if (response.isSuccessful()) {
+                            return tokenStore.clearPendingDeviceTokenUnregister(
+                                    token, ownerUserId);
+                        }
                         scheduleRetry();
-                        return;
-                    }
-                    Disposable disposable = tokenStore
-                            .clearPendingDeviceTokenUnregister(token, ownerUserId)
-                            .subscribe(() -> { }, ignored -> scheduleRetry());
-                }
-
-                @Override
-                public void onFailure(@NonNull Call<Void> failedCall, @NonNull Throwable error) {
-                    scheduleRetry();
-                }
-            });
-        } catch (RuntimeException unavailable) {
-            scheduleRetry();
-        }
+                        return Completable.complete();
+                    })
+                    .onErrorResumeNext(error -> {
+                        scheduleRetry();
+                        return Completable.complete();
+                    });
+        });
     }
 
     private void scheduleRetry() {
@@ -117,18 +128,6 @@ public final class DeviceTokenRegistrationManager {
             scheduler.enqueueSync();
         } catch (RuntimeException ignored) {
             // The encrypted pending request remains for the next session-triggered sync.
-        }
-    }
-
-    private static final class PendingUnregister {
-        private final String token;
-        @Nullable private final String ownerUserId;
-        private final String accessToken;
-
-        private PendingUnregister(String token, @Nullable String ownerUserId, String accessToken) {
-            this.token = token;
-            this.ownerUserId = ownerUserId;
-            this.accessToken = accessToken;
         }
     }
 }
