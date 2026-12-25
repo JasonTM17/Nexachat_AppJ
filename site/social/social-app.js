@@ -3706,8 +3706,15 @@ export function initSocialApp(overrides = {}) {
     if (serviceWorker && typeof serviceWorker.addEventListener === 'function') {
       serviceWorker.addEventListener('message', (event) => {
         const data = event?.data;
-        if (data?.type !== 'nexachat-notification-click' || !data.convId || !account) return;
-        void requestChatView('chat', { initialConversationId: String(data.convId) });
+        if (data?.type !== 'nexachat-notification-click' || !data.convId) return;
+        const convId = String(data.convId);
+        if (!account) {
+          // The tab may still be signed out or restoring its session: keep the
+          // target and open it after sign-in, like a #chat/<id> deep link.
+          pendingHashChat = { open: true, conversationId: convId };
+          return;
+        }
+        void requestChatView('chat', { initialConversationId: convId });
       });
     }
   } catch {

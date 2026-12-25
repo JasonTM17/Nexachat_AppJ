@@ -216,6 +216,95 @@ test('W-L5: a deep link into a Vietnamese pane activates vi even when the stored
   }
 });
 
+test('SITE-1: first visit to a non-default-language section anchor reveals its pane and scrolls to the target', async () => {
+  const prev = {
+    document: globalThis.document,
+    window: globalThis.window,
+    location: globalThis.location,
+    history: globalThis.history,
+    localStorage: globalThis.localStorage,
+  };
+  const scrollCalls = [];
+  const load = async ({ hash, stored = {} }) => {
+    const listeners = new Map();
+    const store = new Map(Object.entries(stored));
+    const targets = {
+      'features-en': { id: 'features-en', scrollIntoView: () => scrollCalls.push('features-en') },
+      'features-vi': { id: 'features-vi', scrollIntoView: () => scrollCalls.push('features-vi') },
+      'custom-en': { id: 'custom-en', scrollIntoView: () => scrollCalls.push('custom-en') },
+    };
+    const panes = {
+      'lang-en': { contains: (node) => node === targets['features-en'] || node === targets['custom-en'] },
+      'lang-vi': { contains: (node) => node === targets['features-vi'] },
+    };
+    globalThis.location = { hash, href: 'https://nexachat.io.vn/' + hash };
+    globalThis.history = { replaceState: () => {} };
+    globalThis.localStorage = {
+      getItem: (key) => (store.has(key) ? store.get(key) : null),
+      setItem: (key, value) => store.set(key, String(value)),
+    };
+    globalThis.window = {
+      addEventListener: (type, fn) => listeners.set(type, fn),
+      requestAnimationFrame: (fn) => fn(),
+      setTimeout: (fn) => fn(),
+      scrollTo: () => scrollCalls.push('top'),
+    };
+    globalThis.document = {
+      documentElement: {
+        dataset: { titleVi: 'NexaChat', titleEn: 'NexaChat' },
+        lang: 'vi',
+        hasAttribute: (name) => name === 'data-landing',
+      },
+      getElementById: (id) => panes[id] || targets[id] || null,
+      querySelectorAll: () => [],
+      addEventListener: (type, fn) => listeners.set('document:' + type, fn),
+    };
+    await import(`../../site/lang.js?site1=${Date.now()}-${Math.random()}`);
+    return { listeners, store, targets };
+  };
+  try {
+    const first = await load({ hash: '#features-en' });
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'en',
+      'the section target pane wins over the default Vietnamese language');
+    assert.deepEqual(scrollCalls, ['features-en'],
+      'the revealed section scrolls into view on a first visit without a stored preference');
+    assert.equal(first.store.has('nexachat-lang'), false, 'a section anchor does not persist a language');
+
+    // A stored preference that disagrees with the target pane still scrolls the target.
+    scrollCalls.length = 0;
+    await load({ hash: '#features-en', stored: { 'nexachat-lang': 'vi' } });
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'en');
+    assert.deepEqual(scrollCalls, ['features-en']);
+
+    // A non-suffixed anchor inside the hidden pane resolves by containment and scrolls.
+    scrollCalls.length = 0;
+    await load({ hash: '#custom-en' });
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'en');
+    assert.deepEqual(scrollCalls, ['custom-en']);
+
+    // The existing hashchange path still scrolls when the active pane changes.
+    scrollCalls.length = 0;
+    const third = await load({ hash: '#features-en' });
+    scrollCalls.length = 0;
+    globalThis.location.hash = '#features-vi';
+    third.listeners.get('hashchange')?.();
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'vi');
+    assert.deepEqual(scrollCalls, ['features-vi']);
+
+    // Language hashes keep scrolling to the top and never jump to a section target.
+    scrollCalls.length = 0;
+    await load({ hash: '#lang-en' });
+    assert.ok(scrollCalls.length >= 1 && scrollCalls.every((call) => call === 'top'),
+      '#lang-en still resets scroll to top');
+  } finally {
+    globalThis.document = prev.document;
+    globalThis.window = prev.window;
+    globalThis.location = prev.location;
+    globalThis.history = prev.history;
+    globalThis.localStorage = prev.localStorage;
+  }
+});
+
 test('hashchange resets scroll to top only for #lang-vi/#lang-en and not deep-link anchors', async () => {
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;

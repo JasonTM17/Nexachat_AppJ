@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const read = (path) => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
 
-function createThemeContext({ storage = {}, isDark = () => false, landing = true, bridge = null } = {}) {
+function createThemeContext({ storage = {}, isDark = () => false, landing = true, bridge = null, hash = '' } = {}) {
   const listeners = {};
   const mediaListeners = [];
   const root = {
@@ -22,7 +22,7 @@ function createThemeContext({ storage = {}, isDark = () => false, landing = true
   const sources = [{ media: 'not all' }, { media: 'not all' }];
   const store = new Map(Object.entries(storage));
   const context = {
-    location: { hash: '' },
+    location: { hash },
     document: {
       documentElement: root,
       addEventListener: (event, callback) => { listeners[event] = callback; },
@@ -122,6 +122,21 @@ test('landing theme toggle labels follow the stored language and keep aria-press
   assert.equal(english.toggle['aria-label'], 'Switch to light theme');
   english.toggle.click();
   assert.equal(english.toggle['aria-label'], 'Switch to dark theme');
+});
+
+test('SITE-1: landing section anchors hint their pane language before first paint', () => {
+  const english = createThemeContext({ hash: '#features-en' });
+  assert.equal(english.root['data-lang'], 'en', 'an English section anchor reveals the EN pane pre-paint');
+  assert.equal(english.root.lang, 'en');
+
+  const vietnamese = createThemeContext({ hash: '#features-vi', storage: { 'nexachat-lang': 'en' } });
+  assert.equal(vietnamese.root['data-lang'], 'vi', 'a Vietnamese section anchor beats a stored EN preference');
+
+  const languageHash = createThemeContext({ hash: '#lang-en' });
+  assert.equal(languageHash.root['data-lang'], 'en');
+
+  const neutral = createThemeContext({ hash: '#main', storage: { 'nexachat-lang': 'en' } });
+  assert.equal(neutral.root['data-lang'], undefined, 'non-suffixed anchors keep resolving in lang.js');
 });
 
 test('legacy landing theme is migrated to social.theme.v2 and canonical choice wins', () => {

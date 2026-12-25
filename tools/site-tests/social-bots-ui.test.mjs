@@ -672,3 +672,126 @@ test('bot quota limit disables Create bot with a visible reason in both language
   assert.equal(create.getAttribute('aria-describedby'), null);
   assert.equal(belowView.root.querySelector('#bots-quota-helper'), null);
 });
+
+test('WEB-1: opening a bot while a list refresh is in flight leaves the list usable after Back', async () => {
+  const bot = makeBot();
+  const listCalls = [];
+  let holdSecondList = null;
+  const { client } = makeClient(bot, {
+    listMyBots() {
+      listCalls.push(Date.now());
+      if (listCalls.length === 1) return Promise.resolve({ items: [bot], nextCursor: null });
+      const d = deferred();
+      holdSecondList = d;
+      return d.promise;
+    },
+  });
+  const view = mount({ client });
+  const { api, root } = view;
+  api.openDialog(root, { initialView: 'list' });
+  await flush();
+  assert.ok(root.querySelector('.bots-item-card'), 'initial list loaded');
+  // Click Refresh -> second list request is in flight (holdSecondList pending).
+  const refreshBtn = root.querySelector('[data-focus-key="refresh-list"]');
+  refreshBtn.click();
+  await flush();
+  assert.ok(holdSecondList, 'refresh request started');
+  // While refresh is in flight, open a bot (supersedes the list request).
+  root.querySelector('.bots-item-card').click();
+  await flush();
+  // Resolve the stale list response.
+  holdSecondList.resolve({ items: [bot], nextCursor: null });
+  await flush();
+  // Back to list.
+  const back = root.querySelector('[data-focus-key="back"]');
+  assert.ok(back, 'manage view is open');
+  back.click();
+  await flush();
+  const createBtn = root.querySelector('[data-focus-key="create-open"]');
+  const refreshAfter = root.querySelector('[data-focus-key="refresh-list"]');
+  assert.equal(createBtn.disabled, false, 'Create bot should be enabled after returning to the list');
+  assert.equal(refreshAfter.disabled, false, 'Refresh should be enabled after returning to the list');
+  // The list lane must accept a fresh request instead of short-circuiting on a stuck flag.
+  refreshAfter.click();
+  await flush();
+  assert.equal(listCalls.length, 3, 'Refresh after Back starts a new list request');
+});
+
+test('WEB-1: switching bots while a delivery refresh is in flight leaves delivery usable for the next bot', async () => {
+  const botA = makeBot({ id: 'bot-a', username: 'bot_a', displayName: 'Bot A' });
+  const botB = makeBot({ id: 'bot-b', username: 'bot_b', displayName: 'Bot B', delivery: { mode: 'WEBHOOK', secretConfigured: true, url: 'https://b.example/hook', pendingUpdateCount: 0, inFlightCount: 0, generation: 2 } });
+  let holdDelivery = null;
+  let deliveryCalls = 0;
+  const { client } = makeClient(botA, {
+    async listMyBots() { return { items: [botA, botB], nextCursor: null }; },
+    async getMyBot(id) { return structuredClone(id === 'bot-a' ? botA : botB); },
+    getMyBotDelivery(id) {
+      deliveryCalls += 1;
+      if (id === 'bot-a') { const d = deferred(); holdDelivery = d; return d.promise; }
+      return Promise.resolve(structuredClone(botB.delivery));
+    },
+  });
+  const view = mount({ client });
+  const { api, root } = view;
+  api.openDialog(root, { initialView: 'list' });
+  await flush();
+  // Open bot A.
+  root.querySelectorAll('.bots-item-card')[0].click();
+  await flush();
+  // Go to the delivery tab -> starts the held refreshDelivery for bot A.
+  root.querySelector('[data-focus-key="tab-delivery"]').click();
+  await flush();
+  assert.ok(holdDelivery, 'delivery refresh for A started');
+  // Back to list and open bot B while A's refresh is still pending.
+  root.querySelector('[data-focus-key="back"]').click();
+  await flush();
+  root.querySelectorAll('.bots-item-card')[1].click();
+  await flush();
+  // Resolve the stale A delivery response.
+  holdDelivery.resolve(structuredClone(botA.delivery));
+  await flush();
+  root.querySelector('[data-focus-key="tab-delivery"]').click();
+  await flush();
+  const refreshBtn = root.querySelector('[data-focus-key="refresh-delivery"]');
+  assert.ok(refreshBtn, 'delivery refresh button exists');
+  assert.equal(refreshBtn.disabled, false, 'delivery Refresh should not stay disabled for bot B');
+  refreshBtn.click();
+  await flush();
+  assert.ok(deliveryCalls >= 3, 'clicking Refresh for bot B should call getMyBotDelivery');
+});
+
+test('WEB-1: closing and reopening the dialog drops a pending list load instead of sticking it', async () => {
+  const bot = makeBot();
+  let listCalls = 0;
+  const held = [];
+  const { client } = makeClient(bot, {
+    listMyBots() {
+      listCalls += 1;
+      if (listCalls === 1) return Promise.resolve({ items: [bot], nextCursor: null });
+      const d = deferred();
+      held.push(d);
+      return d.promise;
+    },
+  });
+  const view = mount({ client });
+  const { api, root } = view;
+  api.openDialog(root, { initialView: 'list' });
+  await flush();
+  assert.ok(root.querySelector('.bots-item-card'), 'initial list loaded');
+  root.querySelector('[data-focus-key="refresh-list"]').click();
+  await flush();
+  assert.equal(listCalls, 2, 'refresh request started');
+  api.closeDialog();
+  api.openDialog(root, { initialView: 'list' });
+  await flush();
+  assert.equal(listCalls, 3, 'reopening the dialog starts a fresh list request');
+  // Resolving the abandoned refresh must not clear the loading state of the new request.
+  held[0].resolve({ items: [], nextCursor: null });
+  await flush();
+  const refreshBtn = root.querySelector('[data-focus-key="refresh-list"]');
+  assert.equal(refreshBtn.disabled, true, 'stale refresh settling must not unlock the newer in-flight list');
+  held[1].resolve({ items: [bot], nextCursor: null });
+  await flush();
+  assert.equal(root.querySelector('[data-focus-key="refresh-list"]').disabled, false);
+  assert.ok(root.querySelector('.bots-item-card'), 'newest list response rendered');
+});
