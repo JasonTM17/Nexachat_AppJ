@@ -8,6 +8,7 @@
     <string name="auth_login_identifier_label">Email or phone number</string>
     <string name="auth_email_label">Email address</string>
     <string name="auth_email_placeholder" translatable="false">name@example.com</string>
+    <string name="auth_identifier_placeholder" translatable="false">name@example.com / 0901234567</string>
     <string name="signup_send_code">Send code</string>
     <string name="signup_change_email">Change email</string>
     <string name="cd_signup_code">Sign-up verification code</string>
@@ -1158,6 +1159,7 @@
         <item quantity="other">%d new activity notifications</item>
     </plurals>
     <string name="activity_empty">No recent social activity yet</string>
+    <string name="activity_empty_hint">Reactions, comments and friend requests will show up here.</string>
     <string name="activity_error">Could not load activity. Check your connection and try again.</string>
     <string name="activity_read_failed">Could not mark as read. Please try again.</string>
     <string name="activity_mark_all_read">Mark all read</string>

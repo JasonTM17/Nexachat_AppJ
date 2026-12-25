@@ -47,7 +47,7 @@
     <string name="inbox_empty">Chưa có cuộc trò chuyện nào</string>
     <string name="inbox_loading_conversations">Đang tải cuộc trò chuyện…</string>
     <string name="inbox_network_retry">Không tải được cuộc trò chuyện. Hãy thử lại khi có mạng.</string>
-    <string name="inbox_empty_hint">Nhấn Tin nhắn mới để tìm người trên NexaChat.</string>
+    <string name="inbox_empty_hint">Nhấn Cuộc trò chuyện mới để tìm người trên NexaChat.</string>
     <string name="inbox_empty_unread">Không có tin chưa đọc</string>
     <string name="inbox_empty_groups">Chưa có nhóm nào</string>
     <string name="inbox_search_hint">Tìm người hoặc tin nhắn</string>
@@ -85,7 +85,7 @@
     <string name="conversation_settings_title">Cài đặt trò chuyện</string>
     <string name="conversation_ai_opt_out_title">Không dùng tin nhắn của tôi cho AI</string>
     <string name="conversation_ai_opt_in_title">Cho phép AI trong cuộc trò chuyện này</string>
-    <string name="inbox_new_chat">Tin nhắn mới</string>
+    <string name="inbox_new_chat">Cuộc trò chuyện mới</string>
     <string name="inbox_more_options">Tùy chọn khác</string>
     <string name="archive_title">Nội dung đã chia sẻ</string>
     <string name="archive_tab_media">Ảnh/Video</string>
@@ -1131,6 +1131,7 @@
         <item quantity="other">%d thông báo hoạt động mới</item>
     </plurals>
     <string name="activity_empty">Chưa có hoạt động mạng xã hội nào</string>
+    <string name="activity_empty_hint">Cảm xúc, bình luận và lời mời kết bạn sẽ hiện ở đây.</string>
     <string name="activity_error">Không thể tải hoạt động. Vui lòng kiểm tra kết nối và thử lại.</string>
     <string name="activity_read_failed">Không thể đánh dấu đã đọc. Vui lòng thử lại.</string>
     <string name="activity_mark_all_read">Đánh dấu đã đọc hết</string>

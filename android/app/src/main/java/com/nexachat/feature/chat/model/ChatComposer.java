@@ -573,16 +573,15 @@ public final class ChatComposer {
         if (!tools && binding.stickerPanel.getVisibility() == View.VISIBLE) {
             hideStickerPanel();
         }
-        boolean panelOpen = binding.stickerPanel.getVisibility() == View.VISIBLE;
         int width = windowWidthDp.getAsInt();
         boolean compact = composing || width < 380
                 || fragment.getResources().getConfiguration().fontScale >= 1.3f;
         binding.composerBar.attachButton.setVisibility(tools ? View.VISIBLE : View.GONE);
-        // Give the text field at least 200dp on typical phones. Camera remains under Add.
+        // Camera remains under Add on compact widths/large text to protect input width.
         binding.composerBar.cameraButton.setVisibility(tools && !compact && width >= 432 ? View.VISIBLE : View.GONE);
-        // Keep the active toggle visible while the panel is open so it can close it.
-        binding.composerBar.stickerButton.setVisibility(
-                tools && (!compact || panelOpen) ? View.VISIBLE : View.GONE);
+        // UX-04: the emoji/sticker shortcut is a primary composer affordance, so it stays
+        // on the bar on 360dp phones and at >=1.3x text (and doubles as the panel toggle).
+        binding.composerBar.stickerButton.setVisibility(tools ? View.VISIBLE : View.GONE);
     }
 
     public void onPickSticker() {

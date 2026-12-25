@@ -413,10 +413,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         button.setIconResource(thumb ? thumbIcon : 0);
         button.setText(thumb || index < 0 ? label : context.getString(R.string.feed_reaction_action, emoji, label));
         button.setContentDescription(mine == null ? label : context.getString(R.string.feed_remove_reaction, label));
+        // UX-06: the liked state follows the theme primary like Comment/Send and the
+        // reaction pills (the old hardcoded blue clashed with dark mode and non-Plum accents).
         int textAttr = mine == null ? com.google.android.material.R.attr.colorOnSurfaceVariant
                 : androidx.appcompat.R.attr.colorPrimary;
-        int color = mine != null && thumb ? ContextCompat.getColor(context, R.color.accent_blue_primary)
-                : MaterialColors.getColor(button, textAttr);
+        int color = MaterialColors.getColor(button, textAttr);
         button.setIconTint(ColorStateList.valueOf(color));
         button.setTextColor(color);
         button.setOnClickListener(ignored -> listener.onReactionTap(post, emoji));

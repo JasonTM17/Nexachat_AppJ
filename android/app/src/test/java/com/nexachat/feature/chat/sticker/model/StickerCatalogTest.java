@@ -135,9 +135,11 @@ public final class StickerCatalogTest {
     @Test
     public void previewAndCopyNeverLeakTheWireToken() {
         SharedContent.Sticker sticker = new SharedContent.Sticker("gc-vit-vang", "wow");
-        assertEquals("[Sticker]", SharedContent.previewText(sticker));
-        assertEquals("[Sticker]", SharedContent.copyText(sticker));
+        assertEquals("Sticker", SharedContent.previewText(sticker));
+        assertEquals("Sticker", SharedContent.copyText(sticker));
         String wire = SharedContent.encode(sticker);
-        assertEquals("[Sticker]", SharedContent.copyText(wire));
+        assertEquals("Sticker", SharedContent.copyText(wire));
+        assertFalse("previews must not use bracketed placeholder text",
+                SharedContent.previewText(sticker).contains("["));
     }
 }
