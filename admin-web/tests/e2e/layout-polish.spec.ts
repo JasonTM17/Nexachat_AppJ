@@ -262,8 +262,12 @@ test('collapsible audit and safety-signal panels show a rotating chevron', async
   expect(closedSignals.width).toBe('7px');
   await signals.click();
   await expect(page.locator('.safety-signals-browser')).toHaveAttribute('open', '');
-  const openSignals = await signals.evaluate((el) => getComputedStyle(el, '::before').transform);
-  expect(openSignals).not.toBe(closedSignals.transform);
+  // The chevron rotates via a 150ms CSS transition; poll until it settles
+  // instead of reading the computed transform at the first frame.
+  await expect.poll(
+    () => signals.evaluate((el) => getComputedStyle(el, '::before').transform),
+    { timeout: 3_000 },
+  ).not.toBe(closedSignals.transform);
 
   await page.goto('/audit');
   const summaries = page.locator('details.audit-panel > summary');
