@@ -64,7 +64,26 @@ export function createThreadView({
     popup.style.visibility = 'visible';
     activeOptions = options;
   }
-  const reposition = () => { if (activeOptions) placeOptions(activeOptions); };
+  let repositionRaf = null;
+  const cancelReposition = () => {
+    if (repositionRaf !== null) {
+      doc?.defaultView?.cancelAnimationFrame?.(repositionRaf);
+      repositionRaf = null;
+    }
+  };
+  const reposition = () => {
+    if (!activeOptions) return;
+    const raf = doc?.defaultView?.requestAnimationFrame;
+    if (typeof raf !== 'function') {
+      placeOptions(activeOptions);
+      return;
+    }
+    if (repositionRaf !== null) return;
+    repositionRaf = raf(() => {
+      repositionRaf = null;
+      if (activeOptions) placeOptions(activeOptions);
+    });
+  };
   els.messagesScroll?.addEventListener('scroll', reposition, { passive: true });
   doc?.defaultView?.addEventListener('resize', reposition);
 
@@ -102,7 +121,10 @@ export function createThreadView({
 
   function closeMessageOptions(opt) {
     if (!opt) return;
-    if (opt === activeOptions) activeOptions = null;
+    if (opt === activeOptions) {
+      activeOptions = null;
+      cancelReposition();
+    }
     opt.open = false;
   }
 
