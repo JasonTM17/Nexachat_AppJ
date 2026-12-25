@@ -57,12 +57,12 @@ public final class BotTabsLayoutPolicyTest {
     }
 
     @Test
-    public void fragmentAppliesAdaptiveModeWithoutChangingDefaultXml() throws Exception {
+    public void fragmentUsesScrollableSafeDefaultAndWiresAdaptiveTabs() throws Exception {
         Document layout = parse("layout/fragment_bot_manage.xml");
         Element tabs = byId(layout, "botManageTabs");
-        assertEquals("default XML keeps fixed fill-width tabs", "fixed",
-                tabs.getAttributeNS(APP, "tabMode"));
-        assertEquals("fill", tabs.getAttributeNS(APP, "tabGravity"));
+        assertEquals("default XML starts scrollable so large type never ellipsizes before measurement",
+                "scrollable", tabs.getAttributeNS(APP, "tabMode"));
+        assertEquals("start", tabs.getAttributeNS(APP, "tabGravity"));
 
         String source = Files.readString(
                 locateSource("feature/bot/owner/ui/BotManageFragment.java"),

@@ -156,8 +156,11 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/cameraModePhoto"
                 style="@style/Widget.NexaChat.ShortVideo.Action"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="2"
                 android:minWidth="@dimen/min_touch_target"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/camera_mode_photo" />
@@ -166,7 +169,7 @@
                 android:id="@+id/cameraShutter"
                 android:layout_width="68dp"
                 android:layout_height="68dp"
-                android:layout_marginHorizontal="@dimen/space_lg"
+                android:layout_marginHorizontal="@dimen/space_md"
                 android:background="@drawable/bg_media_play_button"
                 android:contentDescription="@string/camera_shutter_photo_cd"
                 android:src="@drawable/ic_camera_alt"
@@ -175,8 +178,11 @@
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/cameraModeVideo"
                 style="@style/Widget.NexaChat.ShortVideo.Action"
-                android:layout_width="wrap_content"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:gravity="center"
+                android:maxLines="2"
                 android:minWidth="@dimen/min_touch_target"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/camera_mode_video" />

@@ -20,7 +20,7 @@
     </style>
 
     <style name="ThemeOverlay.NexaChat.Accent.Teal" parent="ThemeOverlay.NexaChat.Accent">
-        <item name="nexaAccentFill">#00796b</item>
+        <item name="nexaAccentFill">#00695c</item>
         <item name="nexaAccentPressed">#00574d</item>
         <item name="colorPrimary">@color/accent_teal_primary</item>
         <item name="colorPrimaryContainer">@color/accent_teal_container</item>
@@ -28,7 +28,7 @@
     </style>
 
     <style name="ThemeOverlay.NexaChat.Accent.Green" parent="ThemeOverlay.NexaChat.Accent">
-        <item name="nexaAccentFill">#2e7d32</item>
+        <item name="nexaAccentFill">#236b27</item>
         <item name="nexaAccentPressed">#1b5e20</item>
         <item name="colorPrimary">@color/accent_green_primary</item>
         <item name="colorPrimaryContainer">@color/accent_green_container</item>
@@ -52,7 +52,7 @@
     </style>
 
     <style name="ThemeOverlay.NexaChat.Accent.Slate" parent="ThemeOverlay.NexaChat.Accent">
-        <item name="nexaAccentFill">#546e7a</item>
+        <item name="nexaAccentFill">#455a64</item>
         <item name="nexaAccentPressed">#37474f</item>
         <item name="colorPrimary">@color/accent_slate_primary</item>
         <item name="colorPrimaryContainer">@color/accent_slate_container</item>
@@ -76,6 +76,9 @@
         <item name="colorSurfaceContainerHigh">@color/accent_high</item>
         <item name="colorSurfaceContainerHighest">@color/accent_highest</item>
         <item name="colorSurfaceDim">@color/accent_highest</item>
+        <item name="colorOnSurfaceVariant">@color/accent_on_surface_variant</item>
+        <item name="colorOutline">@color/accent_outline</item>
+        <item name="colorOutlineVariant">@color/accent_outline_variant</item>
         <item name="colorAccent">?attr/colorPrimary</item>
         <item name="colorControlActivated">?attr/colorPrimary</item>
     </style>

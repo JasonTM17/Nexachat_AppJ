@@ -1,5 +1,6 @@
 package com.nexachat.feature.summary.adapter;
 
+import android.content.res.ColorStateList;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -9,6 +10,7 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.Chip;
+import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 /**
  * Horizontal citation chips for the summary bottom sheet.
@@ -74,15 +76,25 @@ public final class SummaryCitationAdapter extends ListAdapter<SummaryCitationIte
             chip.setEnabled(item.isJumpable());
             chip.setClickable(item.isJumpable());
             int bg = item.isJumpable()
-                    ? R.color.brand_indigo_container
-                    : R.color.bubble_other;
+                    ? MaterialColors.getColor(
+                            itemView.getContext(),
+                            com.google.android.material.R.attr.colorPrimaryContainer,
+                            ContextCompat.getColor(itemView.getContext(), R.color.brand_indigo_container))
+                    : MaterialColors.getColor(
+                            itemView.getContext(),
+                            com.google.android.material.R.attr.colorSurfaceContainerHigh,
+                            ContextCompat.getColor(itemView.getContext(), R.color.bubble_other));
             int fg = item.isJumpable()
-                    ? R.color.brand_on_indigo_container
-                    : R.color.colorOnSurfaceVariant;
-            chip.setChipBackgroundColor(
-                    ContextCompat.getColorStateList(itemView.getContext(), bg)
-            );
-            chip.setTextColor(ContextCompat.getColor(itemView.getContext(), fg));
+                    ? MaterialColors.getColor(
+                            itemView.getContext(),
+                            com.google.android.material.R.attr.colorOnPrimaryContainer,
+                            ContextCompat.getColor(itemView.getContext(), R.color.brand_on_indigo_container))
+                    : MaterialColors.getColor(
+                            itemView.getContext(),
+                            com.google.android.material.R.attr.colorOnSurfaceVariant,
+                            ContextCompat.getColor(itemView.getContext(), R.color.colorOnSurfaceVariant));
+            chip.setChipBackgroundColor(ColorStateList.valueOf(bg));
+            chip.setTextColor(fg);
             chip.setOnClickListener(item.isJumpable()
                     ? v -> listener.onCitationClick(item.getMessageId())
                     : null);

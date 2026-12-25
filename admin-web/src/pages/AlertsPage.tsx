@@ -844,7 +844,7 @@ export default function AlertsPage() {
             <option value="">{t('feed.assignment.anyone')}</option>
             <option value="ME">{t('feed.assignment.mine')}</option>
             <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
-            {assignees.map((person) => (
+            {assignees.filter((person) => person.userId !== me?.userId).map((person) => (
               <option key={person.userId} value={person.userId}>
                 {person.displayName || person.userId}
               </option>

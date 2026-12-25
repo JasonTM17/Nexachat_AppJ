@@ -288,7 +288,11 @@ export default function SecurityPage() {
   const copyValue = async (kind: 'secret' | 'uri' | 'codes', value: string) => {
     const ok = await copyText(value);
     if (ok) markCopied(kind);
-    else setCopyFailed(true);
+    else {
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      setCopied(null);
+      setCopyFailed(true);
+    }
   };
 
   const startSetup = async () => {

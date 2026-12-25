@@ -14,6 +14,7 @@ import {
   type RescanTargetType,
 } from '../api';
 import { useSession } from '../auth';
+import { SlaHoursInput } from '../components/SlaHoursInput';
 import { canOperate } from '../lib/roles';
 import {
   ALERT_CATEGORY_KEYS,
@@ -64,6 +65,15 @@ const STATUS_KEY: Record<string, StringKey> = {
   REVIEWED: 'feed.status.reviewed',
   RESOLVED: 'alerts.status.resolved',
   DISMISSED: 'alerts.status.dismissed',
+};
+
+const KIND_KEY: Record<string, StringKey> = {
+  USER: 'moderation.kind.USER',
+  MESSAGE: 'moderation.kind.MESSAGE',
+  CONVERSATION: 'moderation.kind.CONVERSATION',
+  POST: 'moderation.kind.POST',
+  COMMENT: 'moderation.kind.COMMENT',
+  NOTE: 'moderation.kind.NOTE',
 };
 
 const STATUS_TONE: Record<string, string> = {
@@ -372,7 +382,7 @@ export default function ModerationPage() {
             <option value="">{t('feed.assignment.anyone')}</option>
             <option value="ME">{t('feed.assignment.mine')}</option>
             <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
-            {assignees.map((person) => (
+            {assignees.filter((person) => person.userId !== me?.userId).map((person) => (
               <option key={person.userId} value={person.userId}>
                 {person.displayName || person.userId}
               </option>
@@ -411,20 +421,10 @@ export default function ModerationPage() {
           />
           <span>{t('reports.filter.overdue')}</span>
         </label>
-        <label className="filter-field">
-          <span>{t('reports.filter.slaHours')}</span>
-          <input
-            className="input"
-            style={{ width: 96 }}
-            type="number"
-            min={1}
-            max={720}
-            placeholder="24"
-            aria-label={t('reports.filter.slaHours')}
-            value={slaHours}
-            onChange={(e) => updateUrl({ slaHours: e.target.value, page: '0' })}
-          />
-        </label>
+        <SlaHoursInput
+          value={slaHours}
+          onCommit={(next) => updateUrl({ slaHours: next, page: '0' })}
+        />
         {dateRangeInvalid && (
           <span className="form-error" id="moderation-date-range-error" role="alert">
             {t('alerts.filter.dateInvalid')}
@@ -507,7 +507,7 @@ export default function ModerationPage() {
                         <Chip>{t(SOURCE_KEY[item.source] ?? 'moderation.col.source')}</Chip>
                       </td>
                       <td data-label={t('moderation.col.kind')} className="col-lo col-opt">
-                        {item.kind}
+                        {KIND_KEY[item.kind] ? t(KIND_KEY[item.kind]) : item.kind}
                       </td>
                       <td data-label={t('moderation.col.category')} className="col-lo col-opt">
                         {(() => {
@@ -580,7 +580,9 @@ export default function ModerationPage() {
               onChange={(e) => setRescanType(e.target.value as RescanTargetType)}
             >
               {RESCAN_TYPES.map((type) => (
-                <option key={type} value={type}>{type}</option>
+                <option key={type} value={type}>
+                  {t(type === 'POST' ? 'feed.type.post' : type === 'COMMENT' ? 'feed.type.comment' : 'reports.type.message')}
+                </option>
               ))}
             </select>
           </label>

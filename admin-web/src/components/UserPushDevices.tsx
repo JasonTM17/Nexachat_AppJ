@@ -32,15 +32,18 @@ type Purpose = (typeof PURPOSES)[number];
 export default function UserPushDevices({
   userId,
   onChanged,
+  onToast,
 }: {
   userId: string;
   onChanged?: () => void;
+  onToast?: (message: string) => void;
 }) {
   const { t } = useI18n();
   const selectId = useId();
   const latest = useLatestRequest();
   const formatError = useApiErrorMessage();
-  const toast = useToast();
+  const localToast = useToast();
+  const showToast = onToast ?? localToast.show;
   const [purpose, setPurpose] = useState<Purpose | ''>('');
   const [devices, setDevices] = useState<AdminUserDevice[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -100,7 +103,7 @@ export default function UserPushDevices({
       });
       setTarget(null);
       setActionError(null);
-      toast.show(t('pushDevices.revoked'));
+      showToast(t('pushDevices.revoked'));
       load(false);
       onChanged?.();
     } catch (err) {
@@ -252,7 +255,7 @@ export default function UserPushDevices({
           )}
         </ConfirmDialog>
       )}
-      <Toast message={toast.message} />
+      {!onToast && <Toast message={localToast.message} />}
     </section>
   );
 }

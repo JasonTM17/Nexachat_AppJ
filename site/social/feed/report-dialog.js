@@ -3,6 +3,7 @@ import { SocialSessionError } from '../social-client.js';
 export function createReportDialog({ document, client, els, session, setStatus, refreshNotes }) {
   let reportTarget = null;
   let reportReturnFocus = null;
+  let submittingReport = false;
 
   function updateReportDetailsCounter() {
     if (els.reportDetailsCounter && els.reportDetails) {
@@ -56,7 +57,9 @@ export function createReportDialog({ document, client, els, session, setStatus, 
     }
     const target = reportTarget;
     const epoch = session.epoch();
+    submittingReport = true;
     els.reportSubmit.disabled = true;
+    els.reportCancel.disabled = true;
     setStatus(els.reportStatus, 'reporting', true);
     const detailsText = els.reportDetails ? els.reportDetails.value.trim() : '';
     const body = {
@@ -85,6 +88,7 @@ export function createReportDialog({ document, client, els, session, setStatus, 
         return;
       }
       els.reportSubmit.disabled = false;
+      els.reportCancel.disabled = false;
       if (error instanceof SocialSessionError) {
         closeReport();
         session.expire();
@@ -95,15 +99,25 @@ export function createReportDialog({ document, client, els, session, setStatus, 
       } else {
         setStatus(els.reportStatus, 'reportFailed');
       }
+    } finally {
+      submittingReport = false;
+      els.reportCancel.disabled = false;
     }
   }
 
   if (els.reportDetails) {
     els.reportDetails.addEventListener('input', updateReportDetailsCounter);
   }
-  els.reportCancel.addEventListener('click', closeReport);
+  els.reportCancel.addEventListener('click', () => {
+    if (submittingReport) return;
+    closeReport();
+  });
   els.reportSubmit.addEventListener('click', () => void submitReport());
-  els.reportDialog.addEventListener('cancel', () => {
+  els.reportDialog.addEventListener('cancel', (event) => {
+    if (submittingReport) {
+      event.preventDefault();
+      return;
+    }
     reportTarget = null;
   });
   els.reportDialog.addEventListener('close', () => {
@@ -115,6 +129,7 @@ export function createReportDialog({ document, client, els, session, setStatus, 
   els.reportDialog.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && typeof els.reportDialog.showModal !== 'function') {
       event.preventDefault();
+      if (submittingReport) return;
       closeReport();
     }
   });

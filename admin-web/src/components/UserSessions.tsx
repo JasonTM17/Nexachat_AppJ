@@ -19,15 +19,18 @@ const PURPOSES = ['FRAUD', 'IMPERSONATION', 'HARASSMENT', 'SECURITY'] as const;
 export default function UserSessions({
   userId,
   onChanged,
+  onToast,
 }: {
   userId: string;
   onChanged?: () => void;
+  onToast?: (message: string) => void;
 }) {
   const { t } = useI18n();
   const selectId = useId();
   const latest = useLatestRequest();
   const formatError = useApiErrorMessage();
-  const toast = useToast();
+  const localToast = useToast();
+  const showToast = onToast ?? localToast.show;
   const [purpose, setPurpose] = useState('');
   const [sessions, setSessions] = useState<ActiveSession[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -76,7 +79,7 @@ export default function UserSessions({
         { method: 'POST', body: { purpose, reason } },
       );
       setTarget(null);
-      toast.show(t('sessions.revoked'));
+      showToast(t('sessions.revoked'));
       load(false);
       onChanged?.();
     } catch (err) {
@@ -178,7 +181,7 @@ export default function UserSessions({
           </p>
         </ConfirmDialog>
       )}
-      <Toast message={toast.message} />
+      {!onToast && <Toast message={localToast.message} />}
     </section>
   );
 }

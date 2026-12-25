@@ -123,9 +123,12 @@ export function showSchedules({ win, confirm, id, run, request, body, button, bl
   input.setAttribute('aria-label', t('body'));
   input.maxLength = 10000;
   const time = el('input', 'text-input');
+  time.id = 'gi-schedule-time';
   time.type = 'datetime-local';
-  time.setAttribute('aria-label', t('sendAt'));
-  const reset = button(t('back'), () => edit(null));
+  const timeLabel = el('label', '', t('sendAt'));
+  timeLabel.htmlFor = time.id;
+  timeLabel.style.fontWeight = '600';
+  const reset = button(t('cancelEdit'), () => edit(null));
   const submit = button('', save, 'gi-btn gi-primary');
   let editing, key;
   function edit(item) {
@@ -139,7 +142,11 @@ export function showSchedules({ win, confirm, id, run, request, body, button, bl
   }
   function save() {
     const text = input.value.trim();
-    if (!text) { input.focus(); return; }
+    if (!text) {
+      status.textContent = t('bodyRequired');
+      input.focus();
+      return;
+    }
     const date = new Date(time.value);
     const wait = date.getTime() - Date.now();
     if (!(wait >= 60000 && wait <= 365 * 86400000)) {
@@ -170,10 +177,10 @@ export function showSchedules({ win, confirm, id, run, request, body, button, bl
           }, 'gi-inline gi-danger'));
         results.append(card);
       }
-      if (!results.children.length) results.append(el('p', 'gi-help', t('emptyMedia')));
+      if (!results.children.length) results.append(el('p', 'gi-help', t('emptyScheduled')));
     });
   }
-  body.append(input, el('strong', '', t('sendAt')), time, el('p', 'gi-help', t('scheduleHelp')), submit, reset, results);
+  body.append(input, timeLabel, time, el('p', 'gi-help', t('scheduleHelp')), submit, reset, results);
   edit(null);
   load();
 }

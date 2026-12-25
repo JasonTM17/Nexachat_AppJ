@@ -16,17 +16,17 @@
   --pale: #d9eaff;
   --deep: #183e6c;
 }
-[data-swatch="teal"] { --swatch: #00796b; }
+[data-swatch="teal"] { --swatch: #00695c; }
 :root[data-app-color="teal"] {
-  --fill: #00796b;
+  --fill: #00695c;
   --pressed: #00574d;
   --bright: #87e0d2;
   --pale: #c0f2e8;
   --deep: #104f49;
 }
-[data-swatch="green"] { --swatch: #2e7d32; }
+[data-swatch="green"] { --swatch: #236b27; }
 :root[data-app-color="green"] {
-  --fill: #2e7d32;
+  --fill: #236b27;
   --pressed: #1b5e20;
   --bright: #9bd899;
   --pale: #d4f3ce;
@@ -48,9 +48,9 @@
   --pale: #ffdae5;
   --deep: #752343;
 }
-[data-swatch="slate"] { --swatch: #546e7a; }
+[data-swatch="slate"] { --swatch: #455a64; }
 :root[data-app-color="slate"] {
-  --fill: #546e7a;
+  --fill: #455a64;
   --pressed: #37474f;
   --bright: #bfd1df;
   --pale: #ddeaf2;

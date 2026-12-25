@@ -487,7 +487,11 @@ test('offline page ships in-page language and theme controls under the same stri
   const html = readFileSync(new URL('../offline.html', import.meta.url), 'utf8');
   assert.match(html, /<div class="tools">[\s\S]*id="offline-lang-vi"[^>]*aria-pressed="true">Tiếng Việt<\/button>[\s\S]*id="offline-lang-en"[^>]*aria-pressed="false">English<\/button>/);
   assert.match(html, /id="offline-theme"[^>]*aria-pressed="false"[^>]*aria-label="Chuyển sang giao diện sáng"[^>]*title="Chuyển sang giao diện sáng"/);
-  assert.equal((html.match(/<script\b/g) || []).length, 1, 'no inline script is added');
+  const scriptTags = html.match(/<script\b[^>]*>/g) || [];
+  assert.equal(scriptTags.length, 2, 'only offline-init.js and offline.js are loaded');
+  for (const tag of scriptTags) {
+    assert.match(tag, /\bsrc="(?:offline-init|offline)\.js"/, 'no inline script is added');
+  }
   assert.equal(html.includes('style='), false, 'no inline style is added');
 
   const css = readFileSync(new URL('../offline.css', import.meta.url), 'utf8');

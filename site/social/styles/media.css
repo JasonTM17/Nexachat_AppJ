@@ -729,6 +729,13 @@
   color: rgb(245 239 243 / 0.88);
 }
 
+@media (pointer: coarse) {
+  .media-lightbox-close {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
 .media-lightbox-close {
   min-width: 40px;
   min-height: 40px;

@@ -2469,9 +2469,11 @@ public final class MessageBubbleBinder {
                             ? androidx.appcompat.R.attr.colorPrimary
                             : com.google.android.material.R.attr.colorOutlineVariant)));
             view.setElevation(root.getResources().getDisplayMetrics().density * 2.0f);
-            view.setChipBackgroundColorResource(
-                    mineReaction ? R.color.colorSecondaryContainer : R.color.colorSurfaceContainerLowest
-            );
+            view.setChipBackgroundColor(renderCache.colorStateList(resolveThemeColor(
+                    root.getContext(),
+                    mineReaction
+                            ? com.google.android.material.R.attr.colorSecondaryContainer
+                            : com.google.android.material.R.attr.colorSurfaceContainerLowest)));
             view.setOnClickListener(v -> {
                 if (actionListener != null) {
                     actionListener.onReactionTap(message.getId(), chip.getEmoji());

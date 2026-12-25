@@ -160,7 +160,18 @@ export function createConversationSettings({
     close();
     onBots?.(open);
   });
-  dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
+  dialog.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    if (typeof dialog.getBoundingClientRect === 'function' && typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+      const rect = dialog.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0
+          && event.clientX >= rect.left && event.clientX <= rect.right
+          && event.clientY >= rect.top && event.clientY <= rect.bottom) {
+        return;
+      }
+    }
+    close();
+  });
   remove.addEventListener('click', () => { askRemoval(true); cancel.focus(); });
   cancel.addEventListener('click', () => { askRemoval(false); remove.focus(); });
   accept.addEventListener('click', () => {

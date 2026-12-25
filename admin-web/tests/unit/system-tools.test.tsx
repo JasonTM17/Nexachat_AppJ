@@ -236,7 +236,7 @@ describe('SystemPage admin tools', () => {
       body: 'Test push body',
       reason: 'smoke test',
     });
-    expect(await screen.findByText('SENT · 2/2 devices accepted')).toBeInTheDocument();
+    expect(await screen.findByText('Sent · 2/2 devices accepted')).toBeInTheDocument();
     await waitFor(() =>
       expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/notifications/history'),
     );

@@ -12,12 +12,20 @@ export function createInboxActions({
   let holdTimer;
   const cancelHold = () => { clearTimeout(holdTimer); holdTimer = null; };
   const pending = new Set();
+  let returnFocus = null;
+  let suppressFocusReturn = false;
 
-  function close() {
+  function close({ restoreFocus = true } = {}) {
     cancelHold();
     generation++;
     if (dialog?.open) dialog.close();
     dialog?.replaceChildren();
+    const target = returnFocus;
+    returnFocus = null;
+    if (restoreFocus && !suppressFocusReturn && target?.isConnected) {
+      target.focus?.();
+    }
+    suppressFocusReturn = false;
   }
 
   function open(id, trigger) {
@@ -27,6 +35,8 @@ export function createInboxActions({
     const conv = state.conversations.find(item => item.id === id);
     if (typeof id !== 'string' || !/^[\w-]+$/.test(id)) return;
     if (!active() || !conv || !dialog?.showModal || pending.has(id)) return;
+    returnFocus = trigger || doc.activeElement || null;
+    suppressFocusReturn = false;
     const token = ++generation;
     const title = el('h2');
     title.id = 'inbox-actions-title';
@@ -196,7 +206,18 @@ export function createInboxActions({
     });
   }
 
-  dialog?.addEventListener('cancel', close);
-  dialog?.addEventListener('click', event => { if (event.target === dialog) close(); });
+  dialog?.addEventListener('cancel', (event) => { event.preventDefault(); close(); });
+  dialog?.addEventListener('click', event => {
+    if (event.target !== dialog) return;
+    if (typeof dialog.getBoundingClientRect === 'function' && typeof event.clientX === 'number' && typeof event.clientY === 'number') {
+      const rect = dialog.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0
+          && event.clientX >= rect.left && event.clientX <= rect.right
+          && event.clientY >= rect.top && event.clientY <= rect.bottom) {
+        return;
+      }
+    }
+    close();
+  });
   return { bind, close };
 }

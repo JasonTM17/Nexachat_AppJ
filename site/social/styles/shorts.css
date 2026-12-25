@@ -652,6 +652,14 @@
 }
 
 .shorts-actions .button,
+@media (pointer: coarse) {
+  .shorts-actions .button,
+  .shorts-toolbar .button,
+  .shorts-feedback .button {
+    min-block-size: 44px;
+  }
+}
+
 .shorts-toolbar .button,
 .shorts-feedback .button {
   margin: 0;

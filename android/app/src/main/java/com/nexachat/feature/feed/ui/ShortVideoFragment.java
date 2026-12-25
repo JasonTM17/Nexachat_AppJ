@@ -778,7 +778,8 @@ public final class ShortVideoFragment extends Fragment {
         int edge = getResources().getDimensionPixelSize(R.dimen.space_md);
         int match = ViewGroup.LayoutParams.MATCH_PARENT;
         int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
-        binding.clipChrome.removeView(binding.clipActions);
+        ViewParent actionsParent = binding.clipActions.getParent();
+        if (actionsParent instanceof ViewGroup actionsGroup) actionsGroup.removeView(binding.clipActions);
         binding.clipSide.removeView(binding.clipChrome);
         LinearLayout row = new LinearLayout(requireContext());
         row.setGravity(Gravity.BOTTOM);

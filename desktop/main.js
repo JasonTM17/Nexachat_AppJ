@@ -194,6 +194,12 @@ function activeLocale() {
 
 function loadOfflinePage(query, targetWin = mainWindow) {
   if (!targetWin || mainWindow !== targetWin || targetWin.isDestroyed()) return;
+  if (unresponsivePromptWindow === targetWin) {
+    unresponsivePromptAbort?.();
+    unresponsivePromptOpen = false;
+    unresponsivePromptWindow = null;
+    unresponsivePromptAbort = null;
+  }
   const fullQuery = {
     ...(preferences.language ? { lang: preferences.language } : {}),
     ...(preferences.theme && preferences.theme !== 'system' ? { theme: preferences.theme } : {}),
@@ -452,7 +458,9 @@ function createApplicationMenu() {
                 }
               },
             }]),
-        ...(isMac ? [{ type: 'separator' }, { role: 'front', label: labels.front }] : [{ role: 'close', label: labels.close }]),
+        ...(isMac
+          ? [{ role: 'close', label: labels.close }, { type: 'separator' }, { role: 'front', label: labels.front }]
+          : [{ role: 'close', label: labels.close }]),
       ],
     },
   ];
@@ -506,6 +514,10 @@ function attachNavigationGuards(contents) {
   contents.on('will-navigate', (event, targetUrl) => {
     const allowed = isAllowedOrigin(targetUrl, process.env, securityOptions());
     if (allowed && isAppShellUrl(targetUrl, process.env, securityOptions())) {
+      if (isOfflinePageUrl(contents.getURL()) && mainWindow && !mainWindow.isDestroyed()) {
+        event.preventDefault();
+        retryMainWindow(mainWindow);
+      }
       return;
     }
     // Official auxiliary pages (download, legal, account deletion) belong in
@@ -572,6 +584,7 @@ function createMainWindow() {
     ...initialBounds,
     minWidth: MIN_WIDTH,
     minHeight: MIN_HEIGHT,
+    show: false,
     title: 'NexaChat',
     icon: ICON_PATH,
     backgroundColor: windowBackgroundColor(),
@@ -589,9 +602,18 @@ function createMainWindow() {
     },
   });
   mainWindow = win;
-  if (restored.maximized && typeof win.maximize === 'function') {
-    win.maximize();
-  }
+  let revealTimer = null;
+  const revealWindow = () => {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
+    if (mainWindow === win && !win.isDestroyed() && !win.isVisible?.()) {
+      win.show?.();
+    }
+  };
+  win.once?.('ready-to-show', revealWindow);
+  revealTimer = setTimeout(revealWindow, 1200);
   for (const eventName of ['resize', 'move', 'maximize', 'unmaximize']) {
     win.on(eventName, () => {
       scheduleWindowStateSave(win);
@@ -603,6 +625,12 @@ function createMainWindow() {
         createApplicationMenu();
       }
     });
+  }
+  if (restored.maximized && typeof win.maximize === 'function') {
+    win.maximize();
+    if (process.platform !== 'darwin') {
+      createApplicationMenu();
+    }
   }
 
   const ses = win.webContents.session;
@@ -734,11 +762,24 @@ function createMainWindow() {
     persistWindowState(win);
     if (process.platform === 'darwin' && !isQuitting) {
       event.preventDefault();
+      if (win.isFullScreen?.()) {
+        win.once?.('leave-full-screen', () => {
+          if (!isQuitting && !win.isDestroyed?.()) {
+            win.hide();
+          }
+        });
+        win.setFullScreen?.(false);
+        return;
+      }
       win.hide();
     }
   });
 
   win.on('closed', () => {
+    if (revealTimer) {
+      clearTimeout(revealTimer);
+      revealTimer = null;
+    }
     cancelWindowStateSave();
     if (offlineLoadToken?.win === win) {
       offlineLoadToken = null;

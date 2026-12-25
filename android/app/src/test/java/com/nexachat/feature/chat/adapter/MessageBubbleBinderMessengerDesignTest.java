@@ -86,6 +86,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
     private static final int COLOR_OUTLINE = 0xFF79747E;
     private static final int COLOR_MENTION = 0xFFE8DEF8;
     private static final int COLOR_ON_MENTION = 0xFF1D192B;
+    private static final int COLOR_SURFACE_LOWEST = 0xFFF7F2FA;
     private static final int COLOR_PRIMARY = 0xFF6750A4;
     private static final int COLOR_ON_SURFACE = 0xFF29232B;
     private static final int COLOR_ON_SURFACE_VARIANT = 0xFF49454F;
@@ -266,6 +267,8 @@ public final class MessageBubbleBinderMessengerDesignTest {
             stubThemeColor(theme, com.google.android.material.R.attr.colorSurfaceVariant, COLOR_SYSTEM);
             stubThemeColor(theme, com.google.android.material.R.attr.colorSurfaceContainerLow,
                     COLOR_TOMBSTONE);
+            stubThemeColor(theme, com.google.android.material.R.attr.colorSurfaceContainerLowest,
+                    COLOR_SURFACE_LOWEST);
             stubThemeColor(theme, com.google.android.material.R.attr.colorOutlineVariant, COLOR_OUTLINE);
             stubThemeColor(theme, com.google.android.material.R.attr.colorSecondaryContainer,
                     COLOR_MENTION);
@@ -711,7 +714,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
             verify(mine).setCheckable(false);
             verify(mine).setClickable(true);
             verify(mine).setChipCornerRadius(999f);
-            verify(mine).setChipBackgroundColorResource(R.color.colorSecondaryContainer);
+            verify(mine).setChipBackgroundColor(env.listFor(COLOR_MENTION));
             verify(mine).setTextColor(COLOR_ON_MENTION);
             verify(mine).setChipStrokeWidth(DENSITY);
             verify(mine).setChipStrokeColor(env.listFor(COLOR_PRIMARY));
@@ -723,7 +726,7 @@ public final class MessageBubbleBinderMessengerDesignTest {
             Chip other = chips.get(1);
             verify(other).setText("s" + R.string.a11y_reaction_chip);
             verify(other, never()).setContentDescription(any());
-            verify(other).setChipBackgroundColorResource(R.color.colorSurfaceContainerLowest);
+            verify(other).setChipBackgroundColor(env.listFor(COLOR_SURFACE_LOWEST));
             verify(other).setTextColor(COLOR_ON_SURFACE_VARIANT);
             verify(other).setChipStrokeWidth(DENSITY);
             verify(other).setChipStrokeColor(env.listFor(COLOR_OUTLINE));

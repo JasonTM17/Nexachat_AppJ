@@ -83,6 +83,7 @@ export function initFriends({
   let generation = 0;
   let active = false;
   let landing = false;
+  let activeAliasForm = null;
 
   function status(message = '', error = false) {
     const node = get('status');
@@ -101,6 +102,7 @@ export function initFriends({
   function close() {
     if (!active) return;
     active = busy = landing = false;
+    activeAliasForm = null;
     if (search) search.value = '';
     generation++;
     data = null;
@@ -231,6 +233,26 @@ export function initFriends({
     form.append(input, saveBtn, cancelBtn, hint, formStatus);
     row.append(form);
     input.focus?.();
+    activeAliasForm = {
+      input, saveBtn, cancelBtn, hint, formStatus, displayLabel,
+      isSaving: () => saving,
+      dismiss: () => {
+        if (saving) return;
+        form.remove();
+        activeAliasForm = null;
+        trigger?.focus?.();
+      },
+    };
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        void submitAlias();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        activeAliasForm?.dismiss();
+      }
+    });
 
     let saving = false;
     async function submitAlias() {
@@ -251,6 +273,7 @@ export function initFriends({
           person.displayName = saved.displayName.trim();
         }
         render();
+        activeAliasForm = null;
         status(copy.aliasSaved);
         for (const candidate of list.querySelectorAll('.friend-row')) {
           if (candidate.dataset.userId === person.userId) {
@@ -356,7 +379,14 @@ export function initFriends({
 
   get('btn')?.addEventListener('click', () => open());
   get('close')?.addEventListener('click', close);
-  dialog?.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  dialog?.addEventListener('cancel', event => {
+    event.preventDefault();
+    if (activeAliasForm && list.querySelector('.friend-alias-form')) {
+      activeAliasForm.dismiss();
+      return;
+    }
+    close();
+  });
   return {
     open, close, contactsChanged,
     setLanguage(lang) {
@@ -368,6 +398,13 @@ export function initFriends({
         if (search) {
           search.placeholder = copy.search;
           search.setAttribute('aria-label', copy.search);
+        }
+        if (activeAliasForm) {
+          activeAliasForm.input.placeholder = copy.alias;
+          activeAliasForm.input.setAttribute('aria-label', copy.aliasFor.replace('{name}', () => activeAliasForm.displayLabel));
+          activeAliasForm.saveBtn.textContent = activeAliasForm.isSaving() ? copy.aliasSaving : copy.aliasSave;
+          activeAliasForm.cancelBtn.textContent = copy.aliasCancel;
+          activeAliasForm.hint.textContent = copy.aliasHint;
         }
         return;
       }

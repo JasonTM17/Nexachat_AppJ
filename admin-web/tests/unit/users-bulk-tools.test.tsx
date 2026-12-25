@@ -225,7 +225,7 @@ describe('UsersPage bulk moderation', () => {
     const result = await screen.findByRole('region', { name: 'Bulk action results' });
     expect(within(result).getByText('1 succeeded, 1 failed of 2')).toBeInTheDocument();
     expect(within(result).getByText(/You cannot perform this action on yourself/)).toBeInTheDocument();
-    expect(within(result).getByText(/FORBIDDEN/)).toBeInTheDocument();
+    expect(within(result).getByText(/Not permitted/)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('2 selected')).toBeNull());
   });
 

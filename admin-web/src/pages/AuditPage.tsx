@@ -789,9 +789,8 @@ export default function AuditPage() {
                             {e.ip ?? '-'}
                           </td>
                           <td
-                            className="muted mono micro-copy col-lo"
+                            className="muted mono micro-copy col-lo audit-detail-col"
                             data-label={t('audit.col.detail')}
-                            style={{ maxWidth: 240 }}
                             title={e.detail ? JSON.stringify(e.detail) : undefined}
                           >
                             {e.detail ? (

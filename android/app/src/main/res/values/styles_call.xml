@@ -16,10 +16,10 @@
         <item name="colorSurfaceContainerHighest">@color/nexa_call_surface_end</item>
         <item name="colorOnSurface">@color/call_text_primary</item>
         <item name="colorOnSurfaceVariant">@color/call_text_secondary</item>
-        <item name="colorPrimary">@color/call_avatar_background</item>
-        <item name="colorOnPrimary">@color/call_avatar_foreground</item>
-        <item name="colorError">@color/call_end_background</item>
-        <item name="colorOnError">@color/call_text_primary</item>
+        <item name="colorPrimary">@color/call_dialog_action</item>
+        <item name="colorOnPrimary">@color/nexa_call_surface</item>
+        <item name="colorError">@color/call_action_decline_text</item>
+        <item name="colorOnError">@color/nexa_call_surface</item>
         <item name="materialButtonStyle">@style/Widget.NexaChat.Button</item>
         <item name="materialButtonOutlinedStyle">@style/Widget.NexaChat.Button.Outlined</item>
         <item name="borderlessButtonStyle">@style/Widget.NexaChat.Button.Text</item>

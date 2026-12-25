@@ -204,7 +204,7 @@ export function AuditExportsPanel({
                 <th scope="col">{t('audit.exports.col.status')}</th>
                 <th scope="col">{t('audit.exports.col.progress')}</th>
                 <th scope="col">{t('audit.exports.col.expires')}</th>
-                <th scope="col">{t('common.actions')}</th>
+                <th scope="col" className="col-actions">{t('common.actions')}</th>
               </tr>
             </thead>
             <tbody>

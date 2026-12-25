@@ -662,7 +662,21 @@ export default function UsersPage() {
                   {!item.success && (
                     <span className="muted">
                       {' '}
-                      {[item.code, item.message].filter(Boolean).join(' · ')}
+                      {(() => {
+                        const codeKey: Record<string, StringKey> = {
+                          NOT_FOUND: 'bulk.error.NOT_FOUND',
+                          USER_NOT_FOUND: 'bulk.error.USER_NOT_FOUND',
+                          VALIDATION_FAILED: 'bulk.error.VALIDATION_FAILED',
+                          CONFLICT: 'bulk.error.CONFLICT',
+                          FORBIDDEN: 'bulk.error.FORBIDDEN',
+                          NOT_ADMIN: 'bulk.error.NOT_ADMIN',
+                          LAST_ADMIN: 'bulk.error.LAST_ADMIN',
+                        };
+                        const label = item.code
+                          ? (codeKey[item.code] ? t(codeKey[item.code]) : item.code)
+                          : null;
+                        return [label, item.message].filter(Boolean).join(' · ');
+                      })()}
                     </span>
                   )}
                 </li>
@@ -938,6 +952,7 @@ export default function UsersPage() {
                     key={'sessions-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                   <MessageMonitor key={'messages-' + selected.user.id} userId={selected.user.id} />
                 </>
@@ -949,11 +964,13 @@ export default function UsersPage() {
                     key={'e2ee-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                   <UserPushDevices
                     key={'push-devices-' + selected.user.id}
                     userId={selected.user.id}
                     onChanged={() => openDetail(selected.user.id, { silent: true })}
+                    onToast={toast.show}
                   />
                 </>
               )}

@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'">
   <title>NexaChat Desktop</title>
   <link rel="stylesheet" href="offline.css">
+  <script src="offline-init.js"></script>
   <script defer src="offline.js"></script>
 </head>
 <body>
@@ -25,7 +26,7 @@
     <p id="offline-instruction">Kiểm tra kết nối mạng rồi chọn Thử lại.</p>
     <p id="offline-status" class="status" role="status" aria-live="polite"></p>
     <button id="retry-btn" type="button">Thử lại</button>
-    <nav class="alternatives" aria-label="Tùy chọn khác / Other options">
+    <nav class="alternatives" id="offline-alternatives" aria-label="Tùy chọn khác">
       <a id="offline-web-link" href="https://nexachat.io.vn/social/">Mở NexaChat trên web</a>
       <a id="offline-download-link" href="https://nexachat.io.vn/download.html">Tải ứng dụng cho máy tính</a>
     </nav>

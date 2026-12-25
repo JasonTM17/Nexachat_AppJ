@@ -14,6 +14,7 @@ import {
   type SafetyReportTargetType,
 } from '../api';
 import { useSession } from '../auth';
+import { SlaHoursInput } from '../components/SlaHoursInput';
 import { canOperate } from '../lib/roles';
 import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
@@ -530,22 +531,10 @@ export default function ReportsPage() {
           />
           <span>{t('reports.filter.overdue')}</span>
         </label>
-        <label className="filter-field">
-          <span>{t('reports.filter.slaHours')}</span>
-          <input
-            className="input"
-            style={{ width: 96 }}
-            type="number"
-            min={1}
-            max={720}
-            placeholder="24"
-            aria-label={t('reports.filter.slaHours')}
-            value={slaHours}
-            onChange={(e) => {
-              updateUrl({ slaHours: e.target.value, page: '0', report: '' });
-            }}
-          />
-        </label>
+        <SlaHoursInput
+          value={slaHours}
+          onCommit={(next) => updateUrl({ slaHours: next, page: '0', report: '' })}
+        />
         {isAdmin && assigneesFailed && (
           <span className="form-error dialog-inline-error" role="alert">
             <span>{assigneesError !== null ? formatError(assigneesError) : t('common.error')}</span>

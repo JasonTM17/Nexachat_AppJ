@@ -49,7 +49,6 @@
         app:boxCornerRadiusTopEnd="@dimen/corner_lg"
         app:boxCornerRadiusTopStart="@dimen/corner_lg"
         app:boxStrokeWidth="0dp"
-        app:boxStrokeWidthFocused="0dp"
         app:startIconDrawable="@drawable/ic_search"
         app:startIconTint="?attr/colorOnSurfaceVariant">
 

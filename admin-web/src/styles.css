@@ -479,6 +479,7 @@ th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12p
 
 .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: flex-start; }
 .filters .input { max-width: 260px; }
+.filters .input.mono { max-width: min(100%, 340px); }
 .filters .select { max-width: 220px; width: auto; }
 .filters > .btn { align-self: flex-end; }
 .filters .btn[aria-pressed='true'] { background: var(--container); color: var(--on-container); border-color: var(--primary); }
@@ -1239,6 +1240,11 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
     gap: 6px;
     padding: 4px;
     scroll-padding-inline: 4px;
+    background:
+      linear-gradient(to right, var(--surface) 30%, transparent) left / 28px 100% no-repeat local,
+      linear-gradient(to left, var(--surface) 30%, transparent) right / 28px 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, var(--edge-shadow), transparent) left / 12px 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, var(--edge-shadow), transparent) right / 12px 100% no-repeat scroll;
   }
   .navlink { flex-shrink: 0; justify-content: flex-start; padding: 8px 12px; width: auto; min-width: 44px; }
   .main { padding: 16px; }
@@ -1258,6 +1264,57 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 
   th, td { padding: 10px; }
 }
+
+.audit-detail-col { max-width: 240px; }
+
+.drawer .table-wrap.responsive-cards {
+  overflow: visible;
+  border: none;
+  background: none;
+  border-radius: 0;
+}
+.drawer .responsive-cards table,
+.drawer .responsive-cards tbody,
+.drawer .responsive-cards tr,
+.drawer .responsive-cards td {
+  display: block;
+  width: 100%;
+}
+.drawer .responsive-cards thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.drawer .responsive-cards tbody tr {
+  margin-bottom: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.drawer .responsive-cards td {
+  display: grid;
+  grid-template-columns: minmax(5rem, 34%) minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+  padding: 8px 12px;
+}
+.drawer .responsive-cards td::before {
+  content: attr(data-label);
+  grid-column: 1;
+  grid-row: 1;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+.drawer .responsive-cards td > * { grid-column: 2; min-width: 0; max-width: 100%; }
 
 /* Reflow data tables before the tablet sidebar squeezes out status or actions.
    Keep the native header checkbox reachable in the alerts queue. */
@@ -1346,6 +1403,15 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   .responsive-cards .case-row > td > * {
     grid-column: 1;
   }
+  .responsive-cards td.alert-select {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .responsive-cards td.alert-select::before {
+    display: none;
+  }
+  .responsive-cards td.alert-select > * {
+    grid-column: 1;
+  }
   .responsive-cards td.col-time { white-space: normal; overflow-wrap: anywhere; }
   .responsive-cards td.col-actions {
     position: static;
@@ -1356,6 +1422,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   .responsive-cards td.col-actions:has(> .action-row:empty) {
     display: none;
   }
+  .responsive-cards td.audit-detail-col { max-width: none; }
   .responsive-cards td.truncate {
     max-width: none;
     overflow: visible;
@@ -2042,12 +2109,9 @@ tr.row-highlight > td { background: var(--info-container); }
 /* ---------- Bot governance ---------- */
 .bot-kpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
   gap: 10px;
   margin: 0 0 16px;
-}
-@media (max-width: 960px) {
-  .bot-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 }
 .bot-kpi {
   border: 1px solid var(--panel-border);

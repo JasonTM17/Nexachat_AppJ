@@ -12,6 +12,7 @@ const copy = {
     downloadLink: 'Tải ứng dụng cho máy tính',
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
+    alternativesLabel: 'Tùy chọn khác',
   },
   en: {
     heading: 'Can’t connect to NexaChat',
@@ -26,6 +27,7 @@ const copy = {
     downloadLink: 'Download for desktop',
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
+    alternativesLabel: 'Other options',
   },
 };
 
@@ -103,6 +105,7 @@ const languageButtons = [
   ['vi', document.getElementById('offline-lang-vi')],
   ['en', document.getElementById('offline-lang-en')],
 ];
+const alternativesNav = document.getElementById('offline-alternatives');
 let retryTimer = null;
 let onlineRetryTimer = null;
 let retryPending = false;
@@ -147,6 +150,7 @@ function render() {
   if (retryButton) retryButton.textContent = strings.action;
   if (webLink) webLink.textContent = strings.webLink;
   if (downloadLink) downloadLink.textContent = strings.downloadLink;
+  if (alternativesNav) alternativesNav.setAttribute('aria-label', strings.alternativesLabel);
   for (const [code, button] of languageButtons) {
     if (button && typeof button.setAttribute === 'function') {
       button.setAttribute('aria-pressed', String(code === language));

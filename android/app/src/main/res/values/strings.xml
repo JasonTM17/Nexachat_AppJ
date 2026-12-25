@@ -105,7 +105,7 @@
     <string name="archive_clear_filters">Clear</string>
     <string name="archive_empty">Nothing here yet</string>
     <string name="archive_empty_hint">Photos, files, and links from this chat will show up here.</string>
-    <string name="archive_loading">Loading shared items</string>
+    <string name="archive_loading">Loading shared items…</string>
     <string name="archive_error">Couldn’t load shared items</string>
     <string name="archive_offline">You’re offline. Check your connection and try again.</string>
     <string name="archive_forbidden">You no longer have access to this conversation.</string>
@@ -489,7 +489,7 @@
     <string name="voice_pause">Pause voice message</string>
     <string name="voice_playback_speed">Voice message playback speed</string>
     <string name="voice_speed_default" translatable="false">1x</string>
-    <string name="voice_loading">Loading voice message</string>
+    <string name="voice_loading">Loading voice message…</string>
     <string name="voice_status_playing">playing</string>
     <string name="voice_status_paused">paused</string>
     <string name="voice_status_ready">ready</string>
@@ -619,7 +619,7 @@
     <string name="reminder_add">New reminder</string>
     <string name="reminder_empty">No upcoming reminders</string>
     <string name="reminder_empty_hint">Reminders you set in this chat will show up here.</string>
-    <string name="reminder_loading">Loading reminders</string>
+    <string name="reminder_loading">Loading reminders…</string>
     <string name="reminder_error">Couldn’t load reminders</string>
     <string name="reminder_error_title_required">Enter a title</string>
     <string name="reminder_error_title_too_long">Title is too long</string>
@@ -699,7 +699,7 @@
     <string name="poll_add">New poll</string>
     <string name="poll_empty">No polls yet</string>
     <string name="poll_empty_hint">Create a poll so everyone can vote.</string>
-    <string name="poll_loading">Loading polls</string>
+    <string name="poll_loading">Loading polls…</string>
     <string name="poll_error">Couldn’t load polls</string>
     <string name="poll_not_group">Polls are only available in group chats.</string>
     <string name="poll_not_member">You no longer have access to this conversation.</string>

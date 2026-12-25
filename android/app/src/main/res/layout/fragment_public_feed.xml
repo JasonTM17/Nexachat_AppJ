@@ -183,22 +183,37 @@
             android:paddingTop="@dimen/space_lg"
             android:visibility="gone" />
 
-        <com.nexachat.core.ui.components.EmptyStateView
-            android:id="@+id/feedEmpty"
+        <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
-            android:paddingTop="@dimen/space_lg"
-            android:paddingBottom="@dimen/fab_clearance"
-            android:visibility="gone" />
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
 
-        <com.nexachat.core.ui.components.ErrorStateView
-            android:id="@+id/feedError"
+            <com.nexachat.core.ui.components.EmptyStateView
+                android:id="@+id/feedEmpty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:paddingTop="@dimen/space_lg"
+                android:paddingBottom="@dimen/fab_clearance"
+                android:visibility="gone" />
+        </androidx.core.widget.NestedScrollView>
+
+        <androidx.core.widget.NestedScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|center_horizontal"
-            android:paddingTop="@dimen/space_lg"
-            android:visibility="gone" />
+            android:layout_height="match_parent"
+            android:fillViewport="true"
+            android:visibility="gone">
+
+            <com.nexachat.core.ui.components.ErrorStateView
+                android:id="@+id/feedError"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|center_horizontal"
+                android:paddingTop="@dimen/space_lg"
+                android:paddingBottom="@dimen/fab_clearance"
+                android:visibility="gone" />
+        </androidx.core.widget.NestedScrollView>
 
         <com.google.android.material.progressindicator.CircularProgressIndicator
             android:id="@+id/feedLoadMoreProgress"

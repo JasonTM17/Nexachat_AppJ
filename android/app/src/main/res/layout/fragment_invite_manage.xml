@@ -186,7 +186,8 @@
                             android:layout_height="wrap_content"
                             android:maxLines="2"
                             android:minHeight="@dimen/min_touch_target"
-                            android:text="@string/invite_copy" />
+                            android:text="@string/invite_copy"
+                            app:layout_constrainedWidth="true" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/shareButton"
@@ -195,7 +196,8 @@
                             android:layout_height="wrap_content"
                             android:maxLines="2"
                             android:minHeight="@dimen/min_touch_target"
-                            android:text="@string/invite_share" />
+                            android:text="@string/invite_share"
+                            app:layout_constrainedWidth="true" />
 
                         <androidx.constraintlayout.helper.widget.Flow
                             android:layout_width="0dp"

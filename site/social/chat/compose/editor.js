@@ -911,6 +911,7 @@ export function createEditor({
     if (e?.relatedTarget && e.relatedTarget === shortcutBar?.chip) return;
     flushScheduledDraft();
     hideShortcutSuggestion();
+    hideSlashSuggestions();
   });
   doc?.addEventListener?.('visibilitychange', () => {
     if (doc.visibilityState === 'hidden') flushScheduledDraft();
@@ -1038,6 +1039,7 @@ export function createEditor({
     pendingBeforeInput = null;
     pendingCompositionEdit = null;
     hideShortcutSuggestion({ resetDismissed: true });
+    hideSlashSuggestions({ resetDismissed: true });
     updateSafety();
     renderContextBar();
     renderAttachmentPreview();

@@ -645,7 +645,7 @@ test('desktop bridge receives language and theme preferences on boot and when ch
   const h = makeHarness({ desktop });
   await h.ready;
   assert.ok(calls.some(([kind, value]) => kind === 'language' && value === 'vi'));
-  assert.ok(calls.some(([kind, value]) => kind === 'theme' && value === 'light'));
+  assert.ok(calls.some(([kind, value]) => kind === 'theme' && value === 'system'));
   h.doc.getElementById('lang-en-button').click();
   assert.deepEqual(calls.at(-1), ['language', 'en']);
   h.doc.getElementById('theme-toggle').click();

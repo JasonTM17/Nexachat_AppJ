@@ -445,11 +445,17 @@
                         android:visibility="gone" />
                 </LinearLayout>
 
-                <LinearLayout
-                    android:id="@+id/clipActions"
+                <HorizontalScrollView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
+                    android:fillViewport="true"
+                    android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/clipActions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:baselineAligned="false"
                     android:gravity="start|center_vertical"
                     android:orientation="horizontal">
@@ -537,6 +543,7 @@
                     </LinearLayout>
 
                 </LinearLayout>
+                </HorizontalScrollView>
             </LinearLayout>
         </LinearLayout>
     </LinearLayout>

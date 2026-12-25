@@ -26,7 +26,7 @@
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NexaChat Social">
-  <meta name="twitter:description" content="Public feed and unified account experience for NexaChat.">
+  <meta name="twitter:description" content="Bảng tin công khai và tài khoản thống nhất cho NexaChat.">
   <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -376,6 +376,7 @@
                 <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
                 <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" aria-describedby="reg-phone-number-hint" required>
                 <p class="muted field-hint" id="reg-phone-number-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
+                <p class="muted field-hint" id="reg-phone-no-sms-hint" data-auth-i18n="phoneNoSmsHint" role="note">NexaChat chưa hỗ trợ gửi mã SMS. Sau khi tạo tài khoản bằng số điện thoại, hãy thêm và xác minh email trong Tài khoản để có thể khôi phục mật khẩu hoặc xóa tài khoản trên web khi mất thiết bị.</p>
 
                 <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
                 <div class="password-field-wrap">
@@ -417,7 +418,8 @@
             <form id="reset-form" method="post" novalidate>
               <div id="reset-step1">
                 <label class="field-label" for="reset-identifier" data-auth-i18n="resetIdentifierLabel">Email đã xác minh hoặc số điện thoại</label>
-                <input class="text-input" id="reset-identifier" type="text" autocomplete="username" required>
+                <input class="text-input" id="reset-identifier" type="text" autocomplete="username" aria-describedby="reset-identifier-hint" required>
+                <p class="muted field-hint" id="reset-identifier-hint" data-auth-i18n="resetNoSmsHint">Mã khôi phục 6 số chỉ được gửi tới email đã xác minh (chưa hỗ trợ gửi SMS).</p>
                 <button class="button button-primary" id="reset-send" type="button" data-auth-i18n="sendResetCode">Gửi mã khôi phục</button>
                 <p class="status-message" id="reset-step1-status" role="alert"></p>
               </div>

@@ -8,10 +8,31 @@ import {
   type ReportBulkResult,
   type ReportFamily,
 } from '../api';
-import { useI18n } from '../i18n';
+import { useI18n, type StringKey } from '../i18n';
 import { ConfirmDialog, useApiErrorMessage } from './ui';
 
 const MAX_REASON = 500;
+
+const BULK_OUTCOME_KEYS: Record<string, StringKey> = {
+  RESOLVED: 'reports.bulk.outcome.RESOLVED',
+  UNCHANGED: 'reports.bulk.outcome.UNCHANGED',
+  ASSIGNED: 'reports.bulk.outcome.ASSIGNED',
+  RELEASED: 'reports.bulk.outcome.RELEASED',
+  NOT_FOUND: 'reports.bulk.outcome.NOT_FOUND',
+  VALIDATION_FAILED: 'reports.bulk.outcome.VALIDATION_FAILED',
+  CONFLICT: 'reports.bulk.outcome.CONFLICT',
+  FORBIDDEN: 'reports.bulk.outcome.FORBIDDEN',
+};
+
+const BULK_ERROR_KEYS: Record<string, StringKey> = {
+  NOT_FOUND: 'bulk.error.NOT_FOUND',
+  USER_NOT_FOUND: 'bulk.error.USER_NOT_FOUND',
+  VALIDATION_FAILED: 'bulk.error.VALIDATION_FAILED',
+  CONFLICT: 'bulk.error.CONFLICT',
+  FORBIDDEN: 'bulk.error.FORBIDDEN',
+  NOT_ADMIN: 'bulk.error.NOT_ADMIN',
+  LAST_ADMIN: 'bulk.error.LAST_ADMIN',
+};
 
 type BulkDialog = 'resolve' | null;
 
@@ -177,11 +198,16 @@ export function ReportBulkActions({
                   <span className={item.success ? 'chip success' : 'chip high'}>
                     {t(item.success ? 'reports.bulk.itemOk' : 'reports.bulk.itemFailed')}
                   </span>{' '}
-                  <span>{item.outcome}</span>
+                  <span>{BULK_OUTCOME_KEYS[item.outcome] ? t(BULK_OUTCOME_KEYS[item.outcome]) : item.outcome}</span>
                   {!item.success && (
                     <span className="muted">
                       {' '}
-                      {[item.errorCode, item.message].filter(Boolean).join(' · ')}
+                      {[
+                        item.errorCode
+                          ? (BULK_ERROR_KEYS[item.errorCode] ? t(BULK_ERROR_KEYS[item.errorCode]) : item.errorCode)
+                          : null,
+                        item.message,
+                      ].filter(Boolean).join(' · ')}
                     </span>
                   )}
                 </li>

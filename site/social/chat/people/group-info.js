@@ -119,7 +119,7 @@ export function createGroupInfo({
     return btn;
   }
 
-  function page(key, back = home) {
+  function page(key, back = home, rerender = null) {
     stopCallPoll?.();
     stopCallPoll = null;
     const token = ++generation;
@@ -142,7 +142,7 @@ export function createGroupInfo({
     status.setAttribute('role', 'status');
     dialog.replaceChildren(header, status, body);
     dialog.scrollTop = 0;
-    currentPage = { key, heading, backBtn };
+    currentPage = { key, heading, backBtn, rerender };
     heading.focus?.();
     const base = '/chat/conversations/' + segment(id);
     const request = (path, method = 'GET', data) => {
@@ -254,7 +254,7 @@ export function createGroupInfo({
     const call = video => startCall(video);
     const shortcuts = [
       ['audio', () => call(false)], ['video', () => call(true)],
-      [mayEdit ? 'add' : 'members', mayEdit ? showAdd : showMembers], ['search', () => showGroupMessages(page('search'))],
+      [mayEdit ? 'add' : 'members', mayEdit ? showAdd : showMembers], ['search', showSearch],
     ];
     for (const [key, action] of shortcuts) {
       const btn = button('', action, 'gi-tile');
@@ -313,10 +313,10 @@ export function createGroupInfo({
       const timer = durations.find(([seconds]) => seconds === conv.disappearingSeconds)?.[1] || 'off';
       const pinned = pins.previews(conv.id);
       content.append(block(
-        row('media', countLabel(data.mediaCount), () => showGroupArchive(page('media'))),
-        row('starred', countLabel(data.starredCount), () => showGroupMessages(page('starred'), true)),
+        row('media', countLabel(data.mediaCount), showMedia),
+        row('starred', countLabel(data.starredCount), showStarred),
         ...(pinned.length ? [row('pins', pinned.length, showPins)] : []),
-        row('scheduled', countLabel(data.scheduledCount), () => showSchedules(page('scheduled'))),
+        row('scheduled', countLabel(data.scheduledCount), showScheduledPage),
       ), block(
         row('notifications', t(conv.muted ? 'muted' : 'all'), showMute),
         row('theme', '', () => { close(); wallpaper.open(); }),
@@ -466,6 +466,11 @@ export function createGroupInfo({
     if (!dialog.open) dialog.showModal();
   }
 
+  function showSearch() { showGroupMessages(page('search', home, showSearch)); }
+  function showMedia() { showGroupArchive(page('media', home, showMedia)); }
+  function showStarred() { showGroupMessages(page('starred', home, showStarred), true); }
+  function showScheduledPage() { showSchedules(page('scheduled', home, showScheduledPage)); }
+
   function showEdit() {
     if (!admin()) return home();
     const { body, run, request, patchConv, alive } = page('edit');
@@ -517,7 +522,7 @@ export function createGroupInfo({
   }
 
   function showMute() {
-    const { body, run, request, patchConv } = page('notifications');
+    const { body, run, request, patchConv } = page('notifications', home, showMute);
     const conv = group();
     for (const [seconds, key] of [[0, 'all'], [3600, 'hour'], [86400, 'day'], [604800, 'week'], [-1, 'forever']]) {
       const label = seconds > 0 ? t('muteFor') + ' ' + t(key) : t(key);
@@ -535,7 +540,7 @@ export function createGroupInfo({
   }
 
   function showTimer() {
-    const { body, run, request, patchConv } = page('timer');
+    const { body, run, request, patchConv } = page('timer', home, showTimer);
     const canChange = admin();
     body.append(el('p', 'gi-help', t(canChange ? 'timerNote' : 'adminOnly')));
     for (const [seconds, key] of durations) {
@@ -550,7 +555,7 @@ export function createGroupInfo({
   }
 
   function showPhotos() {
-    const { id, body, run, request } = page('photos');
+    const { id, body, run, request } = page('photos', home, showPhotos);
     const supported = Boolean(win?.showDirectoryPicker);
     body.append(el('p', 'gi-help', t(supported ? 'photosNote' : 'unsupported')));
     for (const mode of ['DEFAULT', 'ALWAYS', 'NEVER']) {
@@ -565,7 +570,7 @@ export function createGroupInfo({
   }
 
   function showPins() {
-    const { body, jump, id } = page('pins');
+    const { body, jump, id } = page('pins', home, showPins);
     const messages = pins.previews(id);
     if (!messages.length) body.append(el('p', 'gi-help', t('emptyMedia')));
     for (const pin of messages) {
@@ -574,7 +579,7 @@ export function createGroupInfo({
   }
 
   function showMembers() {
-    const { body, run, request, patchConv } = page('members');
+    const { body, run, request, patchConv } = page('members', home, showMembers);
     if (admin()) body.append(button(t('addMember'), showAdd, 'gi-btn gi-primary'));
     const input = el('input', 'text-input');
     input.type = 'search';
@@ -622,7 +627,7 @@ export function createGroupInfo({
 
   function showAdd() {
     if (!admin()) return home();
-    const { body, run, request, patchConv } = page('addMember');
+    const { body, run, request, patchConv } = page('addMember', home, showAdd);
     const input = el('input', 'text-input');
     input.placeholder = t('people');
     input.setAttribute('aria-label', t('people'));
@@ -706,6 +711,10 @@ export function createGroupInfo({
     if (!dialog?.open || !current) return;
     if (currentPage?.key === 'title') {
       home();
+      return;
+    }
+    if (typeof currentPage?.rerender === 'function' && !busy) {
+      currentPage.rerender();
       return;
     }
     if (currentPage?.heading) currentPage.heading.textContent = t(currentPage.key);

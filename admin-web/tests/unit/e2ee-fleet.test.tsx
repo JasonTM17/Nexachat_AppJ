@@ -526,7 +526,7 @@ describe('E2EE fleet: conversation detail drawer', () => {
     ));
     const drawer = await screen.findByRole('dialog', { name: 'Conversation E2EE detail' });
     await waitFor(() => expect(screen.getByTestId('location').textContent).toContain(`convDetail=${CONV_ID}`));
-    expect(within(drawer).getByText('DIRECT')).toBeInTheDocument();
+    expect(within(drawer).getByText('Direct')).toBeInTheDocument();
     expect(within(drawer).getByText('An & Binh')).toBeInTheDocument();
     expect(within(drawer).getByText('Active 3 · Revoked 1 · v2 active 2')).toBeInTheDocument();
     expect(within(drawer).getByText('Revoked 1 · Active 3 · Members with revoked devices 1')).toBeInTheDocument();

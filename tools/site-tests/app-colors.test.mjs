@@ -181,7 +181,7 @@ test('desktop bridge receives the resolved theme on boot and when toggled', () =
     bridge: { setTheme: (theme) => reported.push(theme) },
   });
   page.listeners.DOMContentLoaded();
-  assert.equal(reported.at(-1), 'dark');
+  assert.equal(reported.at(-1), 'system');
   page.toggle.click();
   assert.equal(reported.at(-1), 'light');
 });

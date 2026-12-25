@@ -457,10 +457,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding.feedEmpty.setTitle(getString(R.string.feed_empty));
             binding.feedEmpty.setMessage(getString(R.string.feed_empty_hint));
         }
-        binding.feedEmpty.setVisibility(
-                !state.isLoading() && !state.isError() && empty && state.getQuery().isEmpty()
-                        ? View.VISIBLE : View.GONE);
-        binding.feedError.setVisibility(state.isError() ? View.VISIBLE : View.GONE);
+        setStateVisibility(
+                binding.feedEmpty,
+                !state.isLoading() && !state.isError() && empty && state.getQuery().isEmpty());
+        setStateVisibility(binding.feedError, state.isError());
         // Pull-to-refresh spinner reflects only active refresh; paging uses the bottom indicator.
         binding.feedRefresh.setRefreshing(state.isRefreshing());
         binding.feedLoadMoreProgress.setVisibility(
@@ -866,6 +866,15 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         if (wallpaperEditor != null && wallpaperEditor.pendingPickRevision() != null) {
             outState.putLong(STATE_WALLPAPER_PICK_EPOCH, wallpaperEditor.pendingPickEpoch());
             outState.putString(STATE_WALLPAPER_PICK_REVISION, wallpaperEditor.pendingPickRevision());
+        }
+    }
+
+    @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
+    private static void setStateVisibility(@NonNull View stateView, boolean visible) {
+        int visibility = visible ? View.VISIBLE : View.GONE;
+        stateView.setVisibility(visibility);
+        if (stateView.getParent() instanceof androidx.core.widget.NestedScrollView scroll) {
+            scroll.setVisibility(visibility);
         }
     }
 
