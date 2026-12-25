@@ -1032,7 +1032,7 @@ export default function E2eePage() {
             />
           ) : (
             <>
-              <div className="table-wrap responsive-cards" aria-busy={convLoading || undefined}>
+              <div className="table-wrap responsive-cards e2ee-table" aria-busy={convLoading || undefined}>
                 <table>
                   <thead>
                     <tr>
@@ -1041,8 +1041,8 @@ export default function E2eePage() {
                       <th scope="col">{t('e2ee.conversations.col.status')}</th>
                       <th scope="col">{t('e2ee.conversations.col.protocol')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.conversations.col.messages')}</th>
-                      <th scope="col" className="col-lo">{t('e2ee.conversations.col.createdAt')}</th>
-                      <th scope="col" className="col-lo">{t('e2ee.conversations.col.lastMessage')}</th>
+                      <th scope="col" className="col-lo col-opt">{t('e2ee.conversations.col.createdAt')}</th>
+                      <th scope="col" className="col-lo col-opt">{t('e2ee.conversations.col.lastMessage')}</th>
                       <th scope="col" className="col-actions">{t('common.actions')}</th>
                     </tr>
                   </thead>
@@ -1068,10 +1068,10 @@ export default function E2eePage() {
                         <td data-label={t('e2ee.conversations.col.messages')} className="col-lo">
                           {fmtNum(conv.encryptedMessageCount)}
                         </td>
-                        <td data-label={t('e2ee.conversations.col.createdAt')} className="col-time col-lo">
+                        <td data-label={t('e2ee.conversations.col.createdAt')} className="col-time col-lo col-opt">
                           {fmtTime(conv.createdAt)}
                         </td>
-                        <td data-label={t('e2ee.conversations.col.lastMessage')} className="col-time col-lo">
+                        <td data-label={t('e2ee.conversations.col.lastMessage')} className="col-time col-lo col-opt">
                           {fmtTime(conv.lastMessageAt ?? conv.createdAt)}
                         </td>
                         <td data-label={t('common.actions')} className="col-actions">
@@ -1225,7 +1225,7 @@ export default function E2eePage() {
             <Empty title={t('e2ee.roster.empty')} />
           ) : (
             <>
-              <div className="table-wrap responsive-cards" aria-busy={deviceLoading || undefined}>
+              <div className="table-wrap responsive-cards e2ee-table e2ee-roster-table" aria-busy={deviceLoading || undefined}>
                 <table>
                   <thead>
                     <tr>
@@ -1235,9 +1235,9 @@ export default function E2eePage() {
                       <th scope="col">{t('e2ee.roster.col.protocol')}</th>
                       <th scope="col">{t('e2ee.roster.col.status')}</th>
                       <th scope="col" className="col-lo">{t('e2ee.roster.col.createdAt')}</th>
-                      <th scope="col" className="col-lo">{t('e2ee.roster.col.revokedAt')}</th>
-                      <th scope="col" className="col-lo">{t('e2ee.roster.col.revokedBy')}</th>
-                      <th scope="col" className="col-lo">{t('e2ee.roster.col.revokeReason')}</th>
+                      <th scope="col" className="col-lo col-opt">{t('e2ee.roster.col.revokedAt')}</th>
+                      <th scope="col" className="col-lo col-opt">{t('e2ee.roster.col.revokedBy')}</th>
+                      <th scope="col" className="col-lo col-opt">{t('e2ee.roster.col.revokeReason')}</th>
                       <th scope="col" className="col-actions">{t('e2ee.roster.col.actions')}</th>
                     </tr>
                   </thead>
@@ -1248,7 +1248,7 @@ export default function E2eePage() {
                           {device.id}
                         </td>
                         <td data-label={t('e2ee.roster.col.user')}>
-                          <Link to={`/users?userId=${encodeURIComponent(device.userId)}`}>
+                          <Link className="row-link" to={`/users?userId=${encodeURIComponent(device.userId)}`}>
                             {device.userName || device.userId.slice(0, 8)}
                           </Link>
                           <div className="mono micro-copy muted">{device.userId}</div>
@@ -1272,15 +1272,15 @@ export default function E2eePage() {
                         <td data-label={t('e2ee.roster.col.createdAt')} className="col-time col-lo">
                           {fmtTime(device.createdAt)}
                         </td>
-                        <td data-label={t('e2ee.roster.col.revokedAt')} className="col-time col-lo">
+                        <td data-label={t('e2ee.roster.col.revokedAt')} className="col-time col-lo col-opt">
                           {device.revokedAt ? fmtTime(device.revokedAt) : '—'}
                         </td>
-                        <td data-label={t('e2ee.roster.col.revokedBy')} className="mono micro-copy col-lo">
+                        <td data-label={t('e2ee.roster.col.revokedBy')} className="mono micro-copy col-lo col-opt">
                           {device.revokedAt
                             ? (device.revokedBy || t('e2ee.roster.revokedBySelf'))
                             : '—'}
                         </td>
-                        <td data-label={t('e2ee.roster.col.revokeReason')} className="col-lo">
+                        <td data-label={t('e2ee.roster.col.revokeReason')} className="col-lo col-opt">
                           {device.revokeReason || '—'}
                         </td>
                         <td data-label={t('e2ee.roster.col.actions')} className="col-actions">
@@ -1365,7 +1365,7 @@ export default function E2eePage() {
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <div>
-                        <Link to={`/users?userId=${encodeURIComponent(user.userId)}`}>
+                        <Link className="row-link" to={`/users?userId=${encodeURIComponent(user.userId)}`}>
                           {user.userName || user.userId.slice(0, 8)}
                         </Link>
                         <div className="mono micro-copy muted">{user.userId}</div>
@@ -1459,7 +1459,7 @@ export default function E2eePage() {
             <Empty title={t('e2ee.history.empty')} />
           ) : (
             <>
-              <div className="table-wrap responsive-cards" aria-busy={historyLoading || undefined}>
+              <div className="table-wrap responsive-cards e2ee-table" aria-busy={historyLoading || undefined}>
                 <table>
                   <thead>
                     <tr>

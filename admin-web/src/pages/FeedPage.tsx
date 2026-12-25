@@ -614,12 +614,12 @@ export default function FeedPage() {
                       />
                     </th>
                   )}
-                  <th scope="col" className="col-lo">{t('feed.col.type')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('feed.col.type')}</th>
                   <th scope="col">{t('feed.col.content')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reason')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.author')}</th>
-                  <th scope="col" className="col-lo">{t('feed.col.reporter')}</th>
-                  <th scope="col" className="col-lo">{t('feed.col.target')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('feed.col.reporter')}</th>
+                  <th scope="col" className="col-lo col-opt">{t('feed.col.target')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.state')}</th>
                   <th scope="col" className="col-lo">{t('feed.col.reported')}</th>
                   <th scope="col" className="col-actions">{t('feed.col.actions')}</th>
@@ -671,7 +671,7 @@ export default function FeedPage() {
                             </label>
                           </td>
                         )}
-                        <td data-label={t('feed.col.type')} className="col-lo">
+                        <td data-label={t('feed.col.type')} className="col-lo col-opt">
                           {typeLabel}
                         </td>
                         <td data-label={t('feed.col.content')}>
@@ -712,19 +712,19 @@ export default function FeedPage() {
                         </td>
                         <td data-label={t('feed.col.author')} className="col-lo">
                           {r.authorId ? (
-                            <Link to={`/users?userId=${encodeURIComponent(r.authorId)}`}>
+                            <Link className="row-link" to={`/users?userId=${encodeURIComponent(r.authorId)}`}>
                               {r.authorName ?? r.authorId}
                             </Link>
                           ) : (
                             r.authorName ?? r.authorId ?? '—'
                           )}
                         </td>
-                        <td data-label={t('feed.col.reporter')} className="col-lo">
-                          <Link to={`/users?userId=${encodeURIComponent(r.reporterId)}`}>
+                        <td data-label={t('feed.col.reporter')} className="col-lo col-opt">
+                          <Link className="row-link" to={`/users?userId=${encodeURIComponent(r.reporterId)}`}>
                             {r.reporterName || r.reporterId}
                           </Link>
                         </td>
-                        <td data-label={t('feed.col.target')} className="col-lo">
+                        <td data-label={t('feed.col.target')} className="col-lo col-opt">
                           <div className="feed-target-id">
                             <span className="mono">{r.targetId}</span>
                             <button

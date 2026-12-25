@@ -87,6 +87,15 @@ describe('i18n', () => {
     expect(result.current.t('feed.col.target')).toBe('ID đối tượng');
   });
 
+  it('has the filter disclosure labels in both locales', () => {
+    const { result } = renderHook(() => useI18n(), { wrapper });
+    expect(result.current.t('filters.toggle')).toBe('Filters');
+    expect(result.current.t('filters.toggleCount', { n: 2 })).toBe('Filters (2)');
+    act(() => result.current.setLang('vi'));
+    expect(result.current.t('filters.toggle')).toBe('Bộ lọc');
+    expect(result.current.t('filters.toggleCount', { n: 2 })).toBe('Bộ lọc (2)');
+  });
+
   it('falls back to the key for missing strings', () => {
     const { result } = renderHook(() => useI18n(), { wrapper });
     expect(result.current.t('nonexistent.key' as never)).toBe('nonexistent.key');
