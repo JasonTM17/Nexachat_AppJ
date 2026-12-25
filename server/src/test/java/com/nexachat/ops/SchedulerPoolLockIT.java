@@ -27,20 +27,21 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Deterministic proof that the advisory-lock schedulers run all of their
  * database work on the connection that owns the session advisory lock.
  *
- * <p>The pool has two connections. The test pins one of them inside an open
- * transaction, leaving exactly one free connection. A scheduler that pins the
+ * <p>The pool has three connections. The test pins two of them inside open
+ * transactions, leaving exactly one free connection. A scheduler that pins the
  * advisory-lock connection idle while its jobs check out a second connection
  * then times out waiting for a connection (the old
  * {@code withLock(Supplier)} implementation); the fixed connection-aware code
  * completes every statement and per-job transaction on the lock-owning
- * connection.</p>
+ * connection. The third connection gives unrelated background pollers room to
+ * finish between test steps, so the test is not flaky under CI scheduling.</p>
  */
 @SpringBootTest
 @ActiveProfiles("it")
 @TestPropertySource(properties = {
-        "spring.datasource.hikari.maximum-pool-size=2",
+        "spring.datasource.hikari.maximum-pool-size=3",
         "spring.datasource.hikari.minimum-idle=0",
-        "spring.datasource.hikari.connection-timeout=1500",
+        "spring.datasource.hikari.connection-timeout=6000",
         "nexachat.storage.root=${java.io.tmpdir}/nexachat-scheduler-pool-lock-it",
         "nexachat.admin.audit.export-enabled=true",
         "nexachat.admin.audit.export-poll-interval-ms=3600000"
@@ -115,15 +116,16 @@ public class SchedulerPoolLockIT {
         retentionProperties.getJobs().getMessageTombstones().setEnabled(true);
         retentionProperties.getJobs().getPresignedUploads().setEnabled(true);
 
-        CountDownLatch pinned = new CountDownLatch(1);
+        CountDownLatch pinned = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
-        ExecutorService holder = pinOnePoolConnection(pinned, release);
+        ExecutorService holders = pinPoolConnections(2, pinned, release);
         try {
             assertThat(pinned.await(10, TimeUnit.SECONDS)).isTrue();
             retentionJobRunner.scheduledSweep();
         } finally {
             release.countDown();
-            holder.shutdownNow();
+            holders.shutdownNow();
+            assertThat(holders.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
 
         assertThat(jdbcTemplate.queryForObject(
@@ -146,15 +148,16 @@ public class SchedulerPoolLockIT {
                 RETURNING id
                 """, UUID.class, UUID.randomUUID());
 
-        CountDownLatch pinned = new CountDownLatch(1);
+        CountDownLatch pinned = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
-        ExecutorService holder = pinOnePoolConnection(pinned, release);
+        ExecutorService holders = pinPoolConnections(2, pinned, release);
         try {
             assertThat(pinned.await(10, TimeUnit.SECONDS)).isTrue();
             exportJob.scheduledPoll();
         } finally {
             release.countDown();
-            holder.shutdownNow();
+            holders.shutdownNow();
+            assertThat(holders.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }
 
         assertThat(jdbcTemplate.queryForObject(
@@ -163,18 +166,20 @@ public class SchedulerPoolLockIT {
                 .isEqualTo("READY");
     }
 
-    /** Holds one of the two pooled connections inside an open transaction until released. */
-    private ExecutorService pinOnePoolConnection(CountDownLatch pinned, CountDownLatch release) {
-        ExecutorService holder = Executors.newSingleThreadExecutor();
-        holder.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
-            jdbcTemplate.queryForObject("SELECT 1", Integer.class);
-            pinned.countDown();
-            try {
-                release.await(30, TimeUnit.SECONDS);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
-        }));
-        return holder;
+    /** Holds {@code count} of the three pooled connections inside open transactions until released. */
+    private ExecutorService pinPoolConnections(int count, CountDownLatch pinned, CountDownLatch release) {
+        ExecutorService holders = Executors.newFixedThreadPool(count);
+        for (int i = 0; i < count; i++) {
+            holders.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+                pinned.countDown();
+                try {
+                    release.await(30, TimeUnit.SECONDS);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+            }));
+        }
+        return holders;
     }
 }
