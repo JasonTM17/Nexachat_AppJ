@@ -73,10 +73,14 @@ public final class ChatMenuPresentation {
     public record Plan(@NonNull List<Quick> quick, @NonNull List<Group> groups) {
     }
 
-    /** Quick-action priority; the first four present actions become quick actions. */
+    /**
+     * Quick-action priority; the first four present actions become quick actions.
+     * Video call only exists in the policy list when the toolbar title budget moved it
+     * off the bar, so it ranks above Pin and Ask to stay visible without scrolling.
+     */
     private static final Action[] QUICK_PRIORITY = {
-            Action.SEARCH, Action.MUTE, Action.PIN, Action.ASK,
-            Action.SCHEDULED, Action.SETTINGS
+            Action.SEARCH, Action.MUTE, Action.VIDEO_CALL, Action.ASK,
+            Action.PIN, Action.SCHEDULED, Action.SETTINGS
     };
 
     private static final List<Action> CONVERSATION_ORDER = List.of(
@@ -174,6 +178,7 @@ public final class ChatMenuPresentation {
                     ? R.string.chat_menu_quick_unpin
                     : R.string.chat_menu_quick_pin;
             case ASK -> R.string.chat_menu_quick_ask;
+            case VIDEO_CALL -> R.string.chat_menu_quick_video_call;
             case SCHEDULED -> R.string.chat_menu_quick_scheduled;
             case SETTINGS -> R.string.chat_menu_quick_settings;
             default -> throw new IllegalArgumentException("Not a quick action: " + action);
@@ -188,6 +193,7 @@ public final class ChatMenuPresentation {
             case MUTE -> flags.muted ? R.drawable.ic_notifications : R.drawable.ic_notifications_off;
             case PIN -> R.drawable.ic_push_pin;
             case ASK -> R.drawable.ic_ask;
+            case VIDEO_CALL -> R.drawable.ic_videocam;
             case SCHEDULED -> R.drawable.ic_ask_time;
             case SETTINGS -> R.drawable.ic_tune_filter;
             default -> throw new IllegalArgumentException("Not a quick action: " + action);

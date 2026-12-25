@@ -4,6 +4,7 @@ import android.content.Context;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
+import androidx.annotation.ColorRes;
 import androidx.annotation.StringRes;
 import com.nexachat.R;
 import com.nexachat.data.model.ChatColor;
@@ -37,6 +38,36 @@ public final class AppPalette {
             case ROSE -> R.string.chat_color_rose;
             case SLATE -> R.string.chat_color_slate;
         };
+    }
+
+    /**
+     * Day/night accent fill for the app-color swatch grid. Resolves to the same
+     * palette the selected overlay applies to {@code colorPrimary}: deep accents in
+     * light, pastel variants in dark (values-night/colors_app_accent.xml and
+     * values-night/colors_nexachat.xml for Plum).
+     */
+    @ColorRes
+    public static int swatchColorRes(ChatColor color) {
+        return switch (color) {
+            case PLUM -> R.color.brand_indigo;
+            case INDIGO -> R.color.accent_indigo_primary;
+            case BLUE -> R.color.accent_blue_primary;
+            case TEAL -> R.color.accent_teal_primary;
+            case GREEN -> R.color.accent_green_primary;
+            case AMBER -> R.color.accent_amber_primary;
+            case ROSE -> R.color.accent_rose_primary;
+            case SLATE -> R.color.accent_slate_primary;
+        };
+    }
+
+    /**
+     * Ink paired with {@link #swatchColorRes} for the selected check mark: white on
+     * the deep day accents, dark ink (#11151b) on the pastel night accents so the
+     * glyph keeps at least 4.5:1 contrast in both schemes.
+     */
+    @ColorRes
+    public static int swatchOnColorRes() {
+        return R.color.accent_on_primary;
     }
 
     public static CharSequence preview(ChatColor color, String label, boolean night) {

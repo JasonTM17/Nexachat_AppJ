@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
@@ -62,7 +61,9 @@ public final class MyBotsFragment extends Fragment {
         A11yContainerRules.suppressFocusTarget(binding.myBotsList);
         adapter = new BotOwnerListAdapter(this::openBot);
         binding.myBotsList.setAdapter(adapter);
-        ViewCompat.setAccessibilityHeading(binding.myBotsEmptyHeading, true);
+        binding.myBotsEmptyState.setIcon(R.drawable.ic_smart_toy);
+        binding.myBotsEmptyState.setTitle(getString(R.string.bot_owner_empty_heading));
+        binding.myBotsEmptyState.setMessage(getString(R.string.bot_owner_empty_body));
         binding.myBotsRetryButton.setOnClickListener(v -> retryList());
         binding.myBotsLoadMoreButton.setOnClickListener(v -> {
             if (viewModel != null) viewModel.loadMore();

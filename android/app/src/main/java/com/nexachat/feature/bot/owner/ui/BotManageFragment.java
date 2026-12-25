@@ -3,6 +3,7 @@ package com.nexachat.feature.bot.owner.ui;
 
 import com.nexachat.feature.bot.owner.adapter.BotCommandEditorAdapter;
 import com.nexachat.feature.bot.owner.model.BotCommandsEditorRules;
+import com.nexachat.feature.bot.owner.model.BotTabsLayoutPolicy;
 import com.nexachat.feature.bot.owner.support.BotTokenReceipt;
 import com.nexachat.feature.bot.owner.model.FreshTokenEvent;
 import com.nexachat.feature.bot.owner.repository.MyBotsRepository;
@@ -1219,8 +1220,34 @@ public final class BotManageFragment extends Fragment {
         super.onDestroyView();
     }
 
+    @Override public void onConfigurationChanged(@NonNull android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        TabLayout tabs = root == null ? null : root.findViewById(R.id.botManageTabs);
+        if (tabs != null) applyAdaptiveTabMode(tabs, tabs.getWidth());
+    }
+
+    /**
+     * Fixed fill-width tabs keep the default look; large type on a narrow window
+     * would ellipsize "Commands"/"Delivery", so those layouts scroll instead.
+     */
+    private static void applyAdaptiveTabMode(@NonNull TabLayout tabs, int widthPx) {
+        float density = tabs.getResources().getDisplayMetrics().density;
+        int widthDp = widthPx > 0 && density > 0f
+                ? Math.round(widthPx / density)
+                : tabs.getResources().getConfiguration().screenWidthDp;
+        boolean scrollable = BotTabsLayoutPolicy.scrollable(
+                widthDp, tabs.getResources().getConfiguration().fontScale);
+        int mode = scrollable ? TabLayout.MODE_SCROLLABLE : TabLayout.MODE_FIXED;
+        int gravity = scrollable ? TabLayout.GRAVITY_START : TabLayout.GRAVITY_FILL;
+        if (tabs.getTabMode() != mode) tabs.setTabMode(mode);
+        if (tabs.getTabGravity() != gravity) tabs.setTabGravity(gravity);
+    }
+
     private void setupTabs(@NonNull View view) {
         TabLayout tabs = view.findViewById(R.id.botManageTabs);
+        tabs.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            if (right - left != oldRight - oldLeft) applyAdaptiveTabMode(tabs, right - left);
+        });
         tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(TabLayout.Tab tab) {
                 if (renderingTabs || controller == null) return;

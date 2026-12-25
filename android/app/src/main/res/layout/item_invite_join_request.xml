@@ -51,18 +51,19 @@
             </LinearLayout>
         </LinearLayout>
 
-        <LinearLayout
+        <!-- Packed end-aligned Flow: both actions share one row normally and
+             wrap onto a second right-aligned row at 200% font instead of
+             pushing Approve off the card. -->
+        <androidx.constraintlayout.widget.ConstraintLayout
+            android:id="@+id/requestActions"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/space_sm"
-            android:gravity="end"
-            android:orientation="horizontal">
+            android:layout_marginTop="@dimen/space_sm">
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/approveButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/space_xs"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/invite_approve" />
 
@@ -73,6 +74,19 @@
                 android:layout_height="wrap_content"
                 android:minHeight="@dimen/min_touch_target"
                 android:text="@string/invite_reject" />
-        </LinearLayout>
+
+            <androidx.constraintlayout.helper.widget.Flow
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                app:constraint_referenced_ids="approveButton,rejectButton"
+                app:flow_horizontalAlign="end"
+                app:flow_horizontalGap="@dimen/space_xs"
+                app:flow_horizontalStyle="packed"
+                app:flow_verticalGap="@dimen/space_xs"
+                app:flow_wrapMode="chain"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

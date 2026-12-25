@@ -13,6 +13,7 @@
     <string name="chat_menu_quick_pin">Pin</string>
     <string name="chat_menu_quick_unpin">Unpin</string>
     <string name="chat_menu_quick_ask">Ask AI</string>
+    <string name="chat_menu_quick_video_call">Video call</string>
     <string name="chat_menu_quick_scheduled">Scheduled</string>
     <string name="chat_menu_quick_settings">Settings</string>
 

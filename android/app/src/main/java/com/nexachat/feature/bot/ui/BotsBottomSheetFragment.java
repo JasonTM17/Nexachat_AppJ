@@ -94,6 +94,7 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         binding.botsList.setAdapter(adapter);
         binding.botsList.setFocusable(false);
         binding.botsSheetClose.setOnClickListener(v -> dismiss());
+        binding.botsEmpty.setIcon(R.drawable.ic_smart_toy);
         binding.botsRetry.setOnClickListener(v -> retryCurrent());
         binding.botsLoadMore.setOnClickListener(v -> loadMoreCurrent());
         binding.botsSearchInput.setOnEditorActionListener((v, actionId, event) -> {
@@ -261,8 +262,21 @@ public final class BotsBottomSheetFragment extends NexaBottomSheetFragment {
         }
         binding.botsRetry.setVisibility(showRetry && current ? View.VISIBLE : View.GONE);
         binding.botsRetry.setEnabled(current && !pending);
-        binding.botsEmpty.setVisibility(emptyRes == 0 ? View.GONE : View.VISIBLE);
-        if (emptyRes != 0) binding.botsEmpty.setText(emptyRes);
+        boolean showEmpty = emptyRes != 0;
+        if (!showEmpty) {
+            binding.botsEmpty.setVisibility(View.GONE);
+        } else {
+            binding.botsEmpty.setVisibility(View.VISIBLE);
+            binding.botsEmpty.setTitle(getString(emptyRes));
+            binding.botsEmpty.setMessage(null);
+            if (selectedTab == TAB_INSTALLED) {
+                binding.botsEmpty.setAction(R.string.bot_discovery_tab_discover, () -> {
+                    if (binding != null) binding.botsTabs.selectTab(binding.botsTabs.getTabAt(TAB_DISCOVER));
+                });
+            } else {
+                binding.botsEmpty.clearAction();
+            }
+        }
         adapter.submit(rows);
         binding.botsList.setVisibility(rows.isEmpty() ? View.GONE : View.VISIBLE);
         binding.botsLoadMore.setVisibility(showLoadMore && current ? View.VISIBLE : View.GONE);

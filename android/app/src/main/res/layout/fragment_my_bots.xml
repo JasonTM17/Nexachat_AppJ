@@ -92,34 +92,11 @@
             android:paddingTop="@dimen/space_xs"
             android:paddingBottom="@dimen/space_lg" />
 
-        <LinearLayout
+        <com.nexachat.core.ui.components.EmptyStateView
             android:id="@+id/myBotsEmptyState"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:gravity="center"
-            android:orientation="vertical"
-            android:padding="@dimen/space_xl"
-            android:visibility="gone">
-
-            <TextView
-                android:id="@+id/myBotsEmptyHeading"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center"
-                android:text="@string/bot_owner_empty_heading"
-                android:textAppearance="@style/TextAppearance.NexaChat.HeadlineSmall"
-                android:textColor="?attr/colorOnSurface" />
-
-            <TextView
-                android:id="@+id/myBotsEmptyBody"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_sm"
-                android:gravity="center"
-                android:text="@string/bot_owner_empty_body"
-                android:textAppearance="@style/TextAppearance.NexaChat.BodyLarge"
-                android:textColor="?attr/colorOnSurfaceVariant" />
-        </LinearLayout>
+            android:visibility="gone" />
     </FrameLayout>
 
     <com.google.android.material.button.MaterialButton

@@ -155,8 +155,6 @@
                         android:layout_height="wrap_content"
                         android:layout_marginStart="@dimen/space_inset"
                         android:layout_weight="1"
-                        android:ellipsize="end"
-                        android:maxLines="1"
                         android:text="@string/inbox_search_hint"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="?attr/colorOnSurfaceVariant" />
