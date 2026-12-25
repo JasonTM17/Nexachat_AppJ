@@ -20,6 +20,16 @@ public final class QuickReplyReceiverTest {
     }
 
     @Test
+    public void admissionCheckRejectsFalseErrorAndTimeout() {
+        assertTrue(QuickReplyReceiver.awaitAdmission(Single.just(true), 1));
+        assertFalse(QuickReplyReceiver.awaitAdmission(Single.just(false), 1));
+        assertFalse(QuickReplyReceiver.awaitAdmission(Single.error(new IllegalStateException()), 1));
+        assertFalse(QuickReplyReceiver.awaitAdmission(Single.never(), 0));
+        assertEquals(2L, QuickReplyReceiver.ADMISSION_TIMEOUT_SECONDS);
+        assertEquals(5L, QuickReplyReceiver.REPLY_TIMEOUT_SECONDS);
+    }
+
+    @Test
     public void extractReplyTextTrimsAndRejectsBlankOrMissingInput() {
         assertNull(QuickReplyReceiver.extractReplyText(null));
 

@@ -157,6 +157,34 @@ public final class LabelDialogFragmentObserverTest {
   }
 
   @Test
+  public void saveAndRestoreDialogStatePreservesManageModeAndRenderedErrorVersion()
+      throws Exception {
+    LabelDialogFragment fragment = new LabelDialogFragment();
+    setField(fragment, "conversationId", "conv-1");
+    setField(fragment, "manageMode", true);
+    setField(fragment, "renderedErrorVersion", 7L);
+
+    android.os.Bundle out = mock(android.os.Bundle.class);
+    fragment.onSaveInstanceState(out);
+    verify(out).putBoolean("state_manage_mode", true);
+    verify(out).putLong("state_rendered_error_version", 7L);
+
+    LabelDialogFragment restored = new LabelDialogFragment();
+    setField(restored, "conversationId", "conv-1");
+    android.os.Bundle saved = mock(android.os.Bundle.class);
+    when(saved.getBoolean("state_manage_mode", false)).thenReturn(true);
+    when(saved.getLong("state_rendered_error_version", -1L)).thenReturn(7L);
+    restored.restoreDialogState(saved);
+
+    Field manageField = LabelDialogFragment.class.getDeclaredField("manageMode");
+    manageField.setAccessible(true);
+    Field errorVersionField = LabelDialogFragment.class.getDeclaredField("renderedErrorVersion");
+    errorVersionField.setAccessible(true);
+    assertEquals(true, manageField.getBoolean(restored));
+    assertEquals(7L, errorVersionField.getLong(restored));
+  }
+
+  @Test
   public void assignmentRowsKeepInstancesAndFocusAcrossSavingPublishes() throws Exception {
     LinearLayout rows = mock(LinearLayout.class);
     List<View> containerKids = new ArrayList<>();

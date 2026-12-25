@@ -453,7 +453,7 @@ public final class ShortVideoCommentsSheet extends NexaBottomSheetFragment
 
     private void showCommentMenu(
             @NonNull FeedRepository.Comment comment, @NonNull View anchor) {
-        PopupMenu menu = new PopupMenu(anchor.getContext(), anchor);
+        PopupMenu menu = dialogTracker.track(new PopupMenu(anchor.getContext(), anchor));
         int order = 0;
         if (comment.mine()) {
             menu.getMenu().add(Menu.NONE, MENU_EDIT, order++, R.string.action_edit);

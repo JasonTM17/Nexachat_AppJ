@@ -1203,6 +1203,10 @@ public final class BotManageFragment extends Fragment {
                 rendering = false;
             }
         }
+        if (root != null) {
+            RecyclerView list = root.findViewById(R.id.botCommandsList);
+            if (list != null) list.setAdapter(null);
+        }
         if (commandAdapter != null) {
             commandAdapter.submitRows(List.of());
             commandAdapter = null;

@@ -119,6 +119,7 @@
     <string name="archive_media_description">%1$s, from %2$s, %3$s</string>
     <string name="archive_link_unsafe">Only secure HTTPS links can be opened</string>
     <string name="archive_open_failed">Couldn’t open this item</string>
+    <string name="archive_downloading">Downloading file…</string>
     <string name="inbox_preview_photo">Photo</string>
     <string name="inbox_preview_voice">Voice message</string>
     <string name="inbox_preview_file">File</string>

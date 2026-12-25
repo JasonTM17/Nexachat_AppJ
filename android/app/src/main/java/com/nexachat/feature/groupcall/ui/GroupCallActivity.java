@@ -137,6 +137,9 @@ public final class GroupCallActivity extends AppCompatActivity {
         maybeOpenRoom();
     };
     private final Runnable openRoomRunnable = this::openRoomNow;
+    private final Runnable startupTimeoutRunnable = () -> {
+        if (screen != null && !ready) fail(R.string.group_call_failed);
+    };
     private final ActivityResultLauncher<String[]> permissions = registerForActivityResult(
             new ActivityResultContracts.RequestMultiplePermissions(),
             ignored -> onPermissionResult());
@@ -401,7 +404,7 @@ public final class GroupCallActivity extends AppCompatActivity {
         roomFocusFallbackScheduled = false;
         mainHandler.removeCallbacks(roomFocusFallback);
         GroupCallLog.d("room open posted");
-        getWindow().getDecorView().post(openRoomRunnable);
+        mainHandler.post(openRoomRunnable);
     }
 
     // Script execution is confined to two signed APK assets. All navigation,
@@ -439,7 +442,7 @@ public final class GroupCallActivity extends AppCompatActivity {
             @Override public void onPermissionRequest(PermissionRequest request) {
                 String[] resources = request.getResources();
                 Uri origin = request.getOrigin();
-                if (screen == null || isFinishing() || !INDEX.equals(screen.getUrl())
+                if (screen == null || isFinishing() || origin == null || !INDEX.equals(screen.getUrl())
                         || !"https".equals(origin.getScheme())
                         || !"appassets.androidplatform.net".equals(origin.getAuthority())) {
                     request.deny();
@@ -487,9 +490,8 @@ public final class GroupCallActivity extends AppCompatActivity {
         // Permissions are verified before the room opens, so the microphone service can start.
         GroupCallForegroundService.start(this, conversation.toString(), video);
         screen.loadUrl(INDEX);
-        screen.postDelayed(() -> {
-            if (screen != null && !ready) fail(R.string.group_call_failed);
-        }, 12_000);
+        mainHandler.removeCallbacks(startupTimeoutRunnable);
+        mainHandler.postDelayed(startupTimeoutRunnable, 12_000);
     }
 
     /**
@@ -568,6 +570,8 @@ public final class GroupCallActivity extends AppCompatActivity {
     }
 
     private void disposeRoom() {
+        mainHandler.removeCallbacks(openRoomRunnable);
+        mainHandler.removeCallbacks(startupTimeoutRunnable);
         if (!roomOpened && channel == null && screen == null) return;
         GroupCallLog.d("room dispose");
         boolean wasOpened = roomOpened;
@@ -611,6 +615,7 @@ public final class GroupCallActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         mainHandler.removeCallbacks(roomFocusFallback);
         mainHandler.removeCallbacks(openRoomRunnable);
+        mainHandler.removeCallbacks(startupTimeoutRunnable);
         dismissPermissionDialog();
         if (leaveConfirmDialog != null) {
             leaveConfirmDialog.setOnDismissListener(null);

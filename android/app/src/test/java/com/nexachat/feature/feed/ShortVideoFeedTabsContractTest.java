@@ -229,8 +229,17 @@ public final class ShortVideoFeedTabsContractTest {
         assertTrue(fragment.contains("final FeedMode mode = history.mode;"));
         int guards = occurrences(fragment,
                 "if (!feedEpoch.isCurrent(epoch) || mode != history.mode || binding == null) return;");
-        assertTrue("load, page and last-clip callbacks must all guard epoch+mode; found " + guards,
-                guards >= 5);
+        assertTrue("load and page callbacks must all guard epoch+mode; found " + guards,
+                guards >= 3);
+        String confirmLast = methodBody(fragment, "private void confirmLastClip()");
+        assertTrue("confirmLastClip must guard generation, epoch, mode, binding, and selected clip",
+                occurrences(confirmLast, "if (!isCurrentConfirmLast(generation, epoch, mode, clipId)) return;") == 2);
+        String confirmGuard = methodBody(fragment, "private boolean isCurrentConfirmLast(");
+        assertTrue(confirmGuard.contains("generation == confirmLastGeneration"));
+        assertTrue(confirmGuard.contains("feedEpoch.isCurrent(epoch)"));
+        assertTrue(confirmGuard.contains("mode == history.mode"));
+        assertTrue(confirmGuard.contains("binding != null"));
+        assertTrue(confirmGuard.contains("clipId.equals(selected)"));
         String validate = methodBody(fragment, "private void validateSelected()");
         assertTrue(validate.contains("!isCurrentSelection(generation, id) || !feedEpoch.isCurrent(epoch)"));
         assertTrue(validate.contains("|| mode != history.mode) return;"));
@@ -246,7 +255,7 @@ public final class ShortVideoFeedTabsContractTest {
         assertTrue(page.contains("if (appended) confirmedLastId = null;"));
         assertTrue("the last clip confirms once and then keeps the end status",
                 page.contains("if (!visible.id().equals(confirmedLastId)) confirmLastClip();"));
-        assertTrue(fragment.contains("confirmedLastId = playing.id();"));
+        assertTrue(confirmLast.contains("confirmedLastId = clipId;"));
     }
 
     @Test

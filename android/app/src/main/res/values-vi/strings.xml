@@ -114,6 +114,7 @@
     <string name="archive_media_description">%1$s, từ %2$s, %3$s</string>
     <string name="archive_link_unsafe">Chỉ mở được liên kết HTTPS an toàn</string>
     <string name="archive_open_failed">Không mở được nội dung này</string>
+    <string name="archive_downloading">Đang tải tệp…</string>
     <string name="inbox_preview_photo">Ảnh</string>
     <string name="inbox_preview_voice">Tin nhắn thoại</string>
     <string name="inbox_preview_file">Tệp</string>

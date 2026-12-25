@@ -35,6 +35,8 @@ import com.nexachat.feature.label.viewmodel.LabelViewModel;
 /** Label manager and conversation assignment dialog. */
 public final class LabelDialogFragment extends DialogFragment {
     private static final String ARG_CONVERSATION_ID = "conversationId";
+    private static final String STATE_MANAGE_MODE = "state_manage_mode";
+    private static final String STATE_RENDERED_ERROR_VERSION = "state_rendered_error_version";
 
     private LabelViewModel viewModel;
     @Nullable private String conversationId;
@@ -91,6 +93,24 @@ public final class LabelDialogFragment extends DialogFragment {
         create(conversationId).show(fm, "conversation-labels");
     }
 
+    @VisibleForTesting
+    public void restoreDialogState(@Nullable Bundle savedInstanceState) {
+        if (savedInstanceState != null) {
+            manageMode = savedInstanceState.getBoolean(STATE_MANAGE_MODE, conversationId == null);
+            renderedErrorVersion = savedInstanceState.getLong(STATE_RENDERED_ERROR_VERSION, -1L);
+        } else {
+            manageMode = conversationId == null;
+            renderedErrorVersion = -1L;
+        }
+    }
+
+    @Override
+    public void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_MANAGE_MODE, manageMode);
+        outState.putLong(STATE_RENDERED_ERROR_VERSION, renderedErrorVersion);
+    }
+
     @NonNull
     @Override
     public android.app.Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
@@ -98,7 +118,7 @@ public final class LabelDialogFragment extends DialogFragment {
         discardDialogContent();
         conversationId = getArguments() == null
                 ? null : getArguments().getString(ARG_CONVERSATION_ID);
-        manageMode = conversationId == null;
+        restoreDialogState(savedInstanceState);
         viewModel = new ViewModelProvider(requireActivity()).get(LabelViewModel.class);
         viewModel.load();
         // The ViewModel is activity-scoped: labels loaded once stay stale for

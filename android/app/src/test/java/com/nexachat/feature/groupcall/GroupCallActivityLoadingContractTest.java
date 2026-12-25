@@ -79,11 +79,15 @@ public final class GroupCallActivityLoadingContractTest {
         assertTrue(source.contains("case OPEN_ROOM -> requestOpenRoom();"));
         assertFalse("no caller may still open the room synchronously",
                 Pattern.compile("(?<![A-Za-z])openRoom\\(\\)").matcher(source).find());
-        assertTrue(source.contains("getWindow().getDecorView().post(openRoomRunnable);"));
+        assertTrue(source.contains("mainHandler.post(openRoomRunnable);"));
+        assertTrue(source.contains("mainHandler.removeCallbacks(startupTimeoutRunnable);")
+                && source.contains("mainHandler.postDelayed(startupTimeoutRunnable, 12_000);"));
+        assertTrue(source.contains("origin == null || !INDEX.equals(screen.getUrl())"));
         assertTrue(source.contains("private void openRoomNow()"));
         assertTrue("destroy must cancel pending open/fallback callbacks",
                 source.contains("mainHandler.removeCallbacks(roomFocusFallback);")
-                        && source.contains("mainHandler.removeCallbacks(openRoomRunnable);"));
+                        && source.contains("mainHandler.removeCallbacks(openRoomRunnable);")
+                        && source.contains("mainHandler.removeCallbacks(startupTimeoutRunnable);"));
 
         int debug = source.indexOf("diagnostics.enableWebViewDebugging();");
         int warmCancel = source.indexOf("GroupCallWebViewWarmup.cancelPendingForRoom();");

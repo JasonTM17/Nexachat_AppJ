@@ -31,6 +31,8 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
     public static final String ACTION_QUICK_REPLY = "com.nexachat.action.QUICK_REPLY";
     public static final String KEY_TEXT_REPLY = "key_quick_reply";
     public static final int MAX_REPLY_LENGTH = 4000;
+    static final long ADMISSION_TIMEOUT_SECONDS = 2L;
+    static final long REPLY_TIMEOUT_SECONDS = 5L;
 
     @EntryPoint
     @InstallIn(SingletonComponent.class)
@@ -56,18 +58,17 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
             try {
                 QuickReplyEntryPoint entryPoint = EntryPointAccessors.fromApplication(
                         appContext, QuickReplyEntryPoint.class);
-                Boolean allowed = entryPoint.notificationAdmission()
-                        .isCurrent(
+                if (!awaitAdmission(
+                        entryPoint.notificationAdmission().isCurrent(
                                 request.getRecipientId(),
                                 request.getSessionEpoch(),
-                                request.getConversationId())
-                        .blockingGet();
-                if (!Boolean.TRUE.equals(allowed)) {
+                                request.getConversationId()),
+                        ADMISSION_TIMEOUT_SECONDS)) {
                     return;
                 }
                 Single<Boolean> send = entryPoint.messageRepository()
                         .sendNotificationReply(request.getConversationId(), replyText);
-                if (awaitReply(send, 10)) {
+                if (awaitReply(send, REPLY_TIMEOUT_SECONDS)) {
                     entryPoint.messageNotifications().updateAfterQuickReply(request, replyText);
                 } else {
                     entryPoint.messageNotifications().refreshAfterQuickReplyFailure(request);
@@ -78,6 +79,15 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
                 pendingResult.finish();
             }
         });
+    }
+
+    /** Bounds admission checks so a stalled store lookup cannot exceed the broadcast window. */
+    static boolean awaitAdmission(Single<Boolean> admission, long timeoutSeconds) {
+        Boolean allowed = admission
+                .timeout(Math.max(0L, timeoutSeconds), TimeUnit.SECONDS)
+                .onErrorReturnItem(false)
+                .blockingGet();
+        return Boolean.TRUE.equals(allowed);
     }
 
     /** A timeout or terminal rejection leaves the reply unsent; never append it as sent. */
