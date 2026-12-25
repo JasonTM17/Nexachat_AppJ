@@ -383,3 +383,122 @@ test('callback handoff reports non-cancel Google errors as failures rather than 
   await failed;
   assert.equal(manager.hasActive(), false);
 });
+
+test('cancelActive returns false when idle and true when cancelling an active flow (M4)', async () => {
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async () => {},
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    timeoutMs: 5000,
+  });
+  assert.equal(manager.cancelActive('GOOGLE_CANCELLED'), false);
+
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'i'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  const cancelled = assert.rejects(flow, /GOOGLE_CANCELLED/);
+  assert.equal(manager.cancelActive('GOOGLE_CANCELLED'), true);
+  assert.equal(manager.cancelActive('GOOGLE_CANCELLED'), false);
+  await cancelled;
+});
+
+test('loopback /oauth/complete rejects non-string error with 400, non-object JSON with 400, and ignores non-string idToken (L6)', async () => {
+  let openedUrl = '';
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'j'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  const failed = assert.rejects(flow, /GOOGLE_FAILED/);
+  for (let i = 0; i < 40 && !openedUrl; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const state = openedGoogleAuthUrl(openedUrl).searchParams.get('state');
+  const port = Number(STATE_PATTERN.exec(state)[1]);
+  const origin = `http://127.0.0.1:${port}`;
+
+  const arrayRes = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify([state]),
+  });
+  assert.equal(arrayRes.status, 400);
+
+  const badErrorRes = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ state, idToken: 'ignored', error: 123 }),
+  });
+  assert.equal(badErrorRes.status, 400);
+  assert.equal(manager.hasActive(), true, 'malformed error payload must not settle the active flow');
+
+  const nonStringTokenRes = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ state, idToken: ['forged-token'], error: '' }),
+  });
+  assert.equal(nonStringTokenRes.status, 200);
+  assert.deepEqual(JSON.parse(nonStringTokenRes.body), { ok: true, accepted: false, error: 'failed' });
+  await failed;
+  assert.equal(manager.hasActive(), false);
+});
+
+test('loopback HTTP handler short-circuits with 410 when session is already settled (L6)', async () => {
+  const originalCreateServer = http.createServer;
+  let capturedListener = null;
+  http.createServer = (listener) => {
+    capturedListener = listener;
+    return originalCreateServer(listener);
+  };
+  try {
+    let openedUrl = '';
+    const manager = createDesktopGoogleOAuthManager({
+      openExternal: async (url) => {
+        openedUrl = url;
+      },
+      isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+      timeoutMs: 5000,
+    });
+    const flow = manager.acquireGoogleOidcToken({
+      clientId: '12345.apps.googleusercontent.com',
+      nonce: 'k'.repeat(64),
+      redirectUri: 'https://nexachat.io.vn/social/',
+    });
+    for (let i = 0; i < 40 && !openedUrl; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    assert.equal(typeof capturedListener, 'function');
+    assert.equal(manager.cancelActive('GOOGLE_CANCELLED'), true);
+    await assert.rejects(flow, /GOOGLE_CANCELLED/);
+
+    let status = null;
+    let headers = null;
+    let body = '';
+    capturedListener(
+      { method: 'POST', url: '/oauth/complete', headers: {} },
+      {
+        writeHead(code, hdrs) {
+          status = code;
+          headers = hdrs;
+        },
+        end(chunk) {
+          body = String(chunk || '');
+        },
+      },
+    );
+    assert.equal(status, 410);
+    assert.equal(headers.Connection, 'close');
+    assert.deepEqual(JSON.parse(body), { ok: false });
+  } finally {
+    http.createServer = originalCreateServer;
+  }
+});

@@ -13,14 +13,15 @@ function normalizeLanguage(value) {
 
 function normalizeTheme(value) {
   const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return raw === 'dark' || raw === 'light' ? raw : null;
+  return raw === 'dark' || raw === 'light' || raw === 'system' ? raw : null;
 }
 
 function sanitizePreferences(value) {
   const source = value && typeof value === 'object' ? value : {};
+  const normalizedTheme = normalizeTheme(source.theme);
   return {
     language: normalizeLanguage(source.language),
-    theme: normalizeTheme(source.theme),
+    theme: normalizedTheme === 'system' ? null : normalizedTheme,
   };
 }
 
@@ -62,6 +63,16 @@ function savePreferences(input = {}) {
   });
   try {
     if (typeof fs.mkdirSync === 'function') fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (typeof fs.renameSync === 'function') {
+      const temporary = `${file}.tmp`;
+      try {
+        fs.writeFileSync(temporary, payload, 'utf8');
+        fs.renameSync(temporary, file);
+        return true;
+      } catch {
+        try { fs.unlinkSync?.(temporary); } catch { /* Best-effort cleanup. */ }
+      }
+    }
     fs.writeFileSync(file, payload, 'utf8');
     return true;
   } catch {
