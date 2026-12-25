@@ -5,6 +5,7 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 import org.w3c.dom.Document;
@@ -117,6 +118,73 @@ public final class InboxThemeContrastTest {
                 assertPair(palette, "accent_on_container", "accent_" + accent + "_container", 4.5);
             }
             assertPair(palette, "accent_on_container", pressedFillName, 4.5);
+        }
+    }
+
+    /**
+     * ThemeOverlay.NexaChat.Accent applies to every non-default accent in both
+     * schemes, so its secondary text and outline roles must resolve through
+     * night-aware color resources; falling back to the day #475569 on dark
+     * accent surfaces drops secondary text to 1.76–2.44:1 and flips dividers bright.
+     */
+    @Test
+    public void accentOverlayResolvesReadableSecondaryTextAndOutlinesInBothThemes() throws Exception {
+        Document styles = DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(new File(resDir, "values/themes_app_accent.xml"));
+        Element overlay = null;
+        NodeList styleNodes = styles.getElementsByTagName("style");
+        for (int i = 0; i < styleNodes.getLength(); i++) {
+            Element style = (Element) styleNodes.item(i);
+            if ("ThemeOverlay.NexaChat.Accent".equals(style.getAttribute("name"))) {
+                overlay = style;
+                break;
+            }
+        }
+        assertNotNull("ThemeOverlay.NexaChat.Accent", overlay);
+        List<String> overlayRoles = List.of(
+                "colorOnSurfaceVariant", "colorOutline", "colorOutlineVariant");
+        Map<String, String> overlayTokens = new HashMap<>();
+        NodeList items = overlay.getElementsByTagName("item");
+        for (int i = 0; i < items.getLength(); i++) {
+            Element item = (Element) items.item(i);
+            String name = item.getAttribute("name");
+            if (!overlayRoles.contains(name)) continue;
+            String value = item.getTextContent().trim();
+            assertTrue(name + " must resolve through an accent color token, was " + value,
+                    value.startsWith("@color/"));
+            overlayTokens.put(name, value.substring("@color/".length()));
+        }
+        assertEquals(Set.copyOf(overlayRoles), overlayTokens.keySet());
+
+        Map<String, String> accentDay = loadColors(new File(resDir, "values/colors_app_accent.xml"));
+        Map<String, String> accentNight = loadColors(new File(resDir, "values-night/colors_app_accent.xml"));
+        for (boolean night : List.of(false, true)) {
+            Map<String, String> palette = new HashMap<>(loadThemeColors(night));
+            palette.putAll(accentDay);
+            if (night) {
+                palette.putAll(accentNight);
+                for (String token : overlayTokens.values()) {
+                    assertNotNull("night accent token " + token
+                            + " must be defined explicitly in values-night", accentNight.get(token));
+                }
+            }
+            String secondary = overlayTokens.get("colorOnSurfaceVariant");
+            String outline = overlayTokens.get("colorOutline");
+            String outlineVariant = overlayTokens.get("colorOutlineVariant");
+            for (String surface : List.of("accent_background", "accent_low", "accent_container",
+                    "accent_high", "accent_highest")) {
+                assertPair(palette, secondary, surface, 4.5);
+            }
+            for (String surface : List.of("accent_background", "accent_low", "accent_container")) {
+                assertPair(palette, outline, surface, 3.0);
+                double divider = ContrastUnitTest.computeContrastRatio(
+                        palette.get(outlineVariant), palette.get(surface));
+                assertTrue(outlineVariant + " on " + surface
+                                + " must stay a subtle divider (expected 1.15..3.0:1) but was "
+                                + divider,
+                        divider >= 1.15 && divider <= 3.0);
+            }
         }
     }
 

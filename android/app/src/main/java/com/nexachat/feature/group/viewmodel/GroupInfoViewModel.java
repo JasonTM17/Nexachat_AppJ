@@ -26,6 +26,7 @@ import io.reactivex.rxjava3.core.Observable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import javax.inject.Inject;
 import com.nexachat.feature.group.dto.GroupInfoDto;
@@ -60,6 +61,9 @@ public final class GroupInfoViewModel extends ViewModel {
     private boolean pollInFlight;
     private long tickerIntervalMs = GroupCallDiscoveryPolicy.POLL_INTERVAL_MS;
     @Nullable private Disposable pollTicker;
+    // One poll in flight at a time: each tick replaces the previous settled request
+    // instead of retaining every poll in the long-lived realtime subscription bag.
+    @Nullable private SerialDisposable activeCallRequest;
 
     @Inject
     public GroupInfoViewModel(SavedStateHandle state, GroupInfoRepository groups,
@@ -136,6 +140,7 @@ public final class GroupInfoViewModel extends ViewModel {
         if (id == null || id.isBlank() || pollingCalls) return;
         pollingCalls = true;
         pollInFlight = false;
+        activeCallRequest = new SerialDisposable();
         realtimeCadence.reset();
         tickerIntervalMs = realtimeCadence.currentIntervalMs();
         scheduleTicker(tickerIntervalMs);
@@ -152,6 +157,10 @@ public final class GroupInfoViewModel extends ViewModel {
         if (pollTicker != null) {
             pollTicker.dispose();
             pollTicker = null;
+        }
+        if (activeCallRequest != null) {
+            activeCallRequest.dispose();
+            activeCallRequest = null;
         }
         polling.clear();
     }
@@ -212,14 +221,21 @@ public final class GroupInfoViewModel extends ViewModel {
 
     private void pollActiveCall() {
         if (!pollingCalls || pollInFlight || id == null || id.isBlank()) return;
+        SerialDisposable lane = activeCallRequest;
+        if (lane == null) return;
         pollInFlight = true;
-        Disposable request = groups.activeCall(id)
+        lane.set(groups.activeCall(id)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(status -> {
                     pollInFlight = false;
                     if (pollingCalls) activeCall.setValue(status);
-                }, error -> pollInFlight = false);
-        polling.add(request);
+                }, error -> pollInFlight = false));
+    }
+
+    /** Number of long-lived realtime subscriptions held in the polling bag. */
+    @VisibleForTesting
+    int pollingDisposableCount() {
+        return polling.size();
     }
 
     public void saveDescription(String value) {
@@ -290,6 +306,10 @@ public final class GroupInfoViewModel extends ViewModel {
         if (pollTicker != null) {
             pollTicker.dispose();
             pollTicker = null;
+        }
+        if (activeCallRequest != null) {
+            activeCallRequest.dispose();
+            activeCallRequest = null;
         }
         work.dispose();
         polling.dispose();
