@@ -25,6 +25,9 @@ public class ObservabilityMetrics {
     public static final String OUTBOX_REPLAYS = "nexachat.outbox.replays";
     public static final String IDEMPOTENCY_REPLAYS = "nexachat.idempotency.replays";
     public static final String STOMP_EVENTS = "nexachat.stomp.events";
+    public static final String STOMP_SESSIONS_ACTIVE = "nexachat.ws.sessions.active";
+    public static final String STOMP_SESSIONS_MAX = "nexachat.ws.sessions.max";
+    public static final String STOMP_SESSIONS_REJECTED = "nexachat.ws.sessions.rejected";
     public static final String DELTA_SYNC_DURATION = "nexachat.delta_sync.duration";
     public static final String DELTA_SYNC_BYTES = "nexachat.delta_sync.response_bytes";
     public static final String PUSH_SENDS = "nexachat.push.sends";
@@ -88,6 +91,10 @@ public class ObservabilityMetrics {
         Counter.builder(STOMP_EVENTS)
                 .description("STOMP connection, subscription and disconnection events")
                 .tags("event", UNRECORDED)
+                .register(registry);
+        Counter.builder(STOMP_SESSIONS_REJECTED)
+                .description("STOMP WebSocket session admission rejections by limit reason")
+                .tags("reason", UNRECORDED)
                 .register(registry);
         Timer.builder(DELTA_SYNC_DURATION)
                 .description("Delta-sync request duration")
@@ -195,6 +202,20 @@ public class ObservabilityMetrics {
 
     public void recordStompEvent(String event) {
         registry.counter(STOMP_EVENTS, "event", safe(event, "UNKNOWN")).increment();
+    }
+
+    public void recordStompSessionRejected(String reason) {
+        registry.counter(STOMP_SESSIONS_REJECTED, "reason", safe(reason, "UNKNOWN")).increment();
+    }
+
+    public void registerStompSessionGauges(java.util.function.Supplier<Number> activeSessions,
+                                           java.util.function.Supplier<Number> maxSessions) {
+        io.micrometer.core.instrument.Gauge.builder(STOMP_SESSIONS_ACTIVE, activeSessions)
+                .description("Currently bound authenticated STOMP WebSocket sessions")
+                .register(registry);
+        io.micrometer.core.instrument.Gauge.builder(STOMP_SESSIONS_MAX, maxSessions)
+                .description("Configured maximum authenticated STOMP WebSocket sessions on this node")
+                .register(registry);
     }
 
     public void recordDeltaSync(long durationMillis, long responseBytes, boolean success) {

@@ -1,6 +1,8 @@
 package com.nexachat.ws;
 
+import com.nexachat.observability.metrics.ObservabilityMetrics;
 import com.nexachat.user.repository.UserRepository;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.simp.stomp.StompCommand;
@@ -50,6 +52,41 @@ public class StompSessionRegistryCapacityTest {
         UUID userC = UUID.randomUUID();
         assertThat(registry.canOpenSession(userC)).isFalse();
         registry.shutdown();
+    }
+
+    @Test
+    public void recordsSessionCapacityGaugesAndRejectionReasons() throws Exception {
+        UserRepository users = mock(UserRepository.class);
+        when(users.findAuthValidityById(any()))
+                .thenAnswer(inv -> Optional.of(new UserAuthValidityFixture(inv.getArgument(0)).validity()));
+        SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
+        ObservabilityMetrics metrics = new ObservabilityMetrics(meterRegistry);
+        StompSessionRegistry registry = new StompSessionRegistry(users, 3, 2, 128 * 1024, metrics);
+        WebSocketHandlerDecorator decorator = (WebSocketHandlerDecorator)
+                registry.decorate(mock(WebSocketHandler.class));
+
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_MAX).gauge().value()).isEqualTo(3.0);
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_ACTIVE).gauge().value()).isEqualTo(0.0);
+
+        UUID userA = UUID.randomUUID();
+        bindSession(registry, decorator, userA, "cap-a-0");
+        bindSession(registry, decorator, userA, "cap-a-1");
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_ACTIVE).gauge().value()).isEqualTo(2.0);
+        assertThat(registry.canOpenSession(userA)).isFalse();
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_REJECTED)
+                .tag("reason", "per_user_limit").counter().count()).isEqualTo(1.0);
+
+        UUID userB = UUID.randomUUID();
+        bindSession(registry, decorator, userB, "cap-b-0");
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_ACTIVE).gauge().value()).isEqualTo(3.0);
+
+        UUID userC = UUID.randomUUID();
+        assertThat(registry.canOpenSession(userC)).isFalse();
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_REJECTED)
+                .tag("reason", "total_limit").counter().count()).isEqualTo(1.0);
+
+        registry.shutdown();
+        assertThat(meterRegistry.get(ObservabilityMetrics.STOMP_SESSIONS_ACTIVE).gauge().value()).isEqualTo(0.0);
     }
 
     private static void bindSession(StompSessionRegistry registry,
