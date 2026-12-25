@@ -37,6 +37,7 @@ import java.util.stream.Stream;
 public class AdminOverviewService {
 
     private static final long CACHE_TTL_SECONDS = 30;
+    private static final long STORAGE_CACHE_TTL_SECONDS = 300;
     private static final List<Integer> ALLOWED_DAYS = List.of(7, 30, 90);
 
     public record Kpis(long registrationsToday, long dau, long wau, long messagesToday,
@@ -65,6 +66,9 @@ public class AdminOverviewService {
     private record Cached(Instant at, Overview overview) {
     }
 
+    private record CachedStorage(Instant at, long databaseBytes, long uploadsBytes) {
+    }
+
     private final JdbcTemplate jdbcTemplate;
     private final CallRegistry callRegistry;
     private final MeterRegistry meterRegistry;
@@ -75,6 +79,7 @@ public class AdminOverviewService {
     private final String storageProvider;
     private final AdminOpsSettingsService opsSettingsService;
     private final Map<Integer, Cached> cache = new ConcurrentHashMap<>();
+    private volatile CachedStorage storageCache;
 
     public AdminOverviewService(JdbcTemplate jdbcTemplate,
                                 CallRegistry callRegistry,
@@ -175,14 +180,28 @@ public class AdminOverviewService {
                         + " WHERE created_at >= date_trunc('day', now() AT TIME ZONE 'UTC')"
                         + " AT TIME ZONE 'UTC'");
         long activeCalls = callRegistry == null ? 0 : callRegistry.activeCallSessions().size();
-        long databaseBytes = scalar("SELECT pg_database_size(current_database())");
+        CachedStorage storage = storageTotals();
         long pendingAlerts = scalar("SELECT count(*) FROM message_alerts WHERE status = 'OPEN'");
         ReportCounts reports = reportCounts();
         return new Kpis(users.registrationsToday(), users.dau(), users.wau(), messagesToday,
-                activeCalls, databaseBytes, uploadsBytes(), pendingAlerts, httpErrorRate(),
-                queueHealth(), contentSafetyQueueHealth(), reports.openSafety(),
+                activeCalls, storage.databaseBytes(), storage.uploadsBytes(), pendingAlerts,
+                httpErrorRate(), queueHealth(), contentSafetyQueueHealth(), reports.openSafety(),
                 reports.openFeed(), reports.overdue(), activeContentSignals(),
                 activeSafetySignals());
+    }
+
+    private CachedStorage storageTotals() {
+        Instant now = Instant.now();
+        CachedStorage cached = storageCache;
+        if (cached != null && cached.at().plusSeconds(STORAGE_CACHE_TTL_SECONDS).isAfter(now)) {
+            return cached;
+        }
+        CachedStorage fresh = new CachedStorage(
+                now,
+                scalar("SELECT pg_database_size(current_database())"),
+                uploadsBytes());
+        storageCache = fresh;
+        return fresh;
     }
 
     private UserCounts userCounts() {
