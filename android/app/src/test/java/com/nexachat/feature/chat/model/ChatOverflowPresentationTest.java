@@ -26,8 +26,8 @@ public final class ChatOverflowPresentationTest {
 
     private static final long NOW = 1_700_000_000_000L;
     private static final List<Action> QUICK_PRIORITY = List.of(
-            Action.SEARCH, Action.MUTE, Action.PIN, Action.ASK,
-            Action.SCHEDULED, Action.SETTINGS);
+            Action.SEARCH, Action.MUTE, Action.VIDEO_CALL, Action.ASK,
+            Action.PIN, Action.SCHEDULED, Action.SETTINGS);
 
     @Test
     public void everyActionHasPresentationMetadata() {
@@ -62,7 +62,7 @@ public final class ChatOverflowPresentationTest {
 
         Plan plan = ChatMenuPresentation.plan(items, flags);
         assertEquals(4, plan.quick().size());
-        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.PIN, Action.ASK),
+        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.VIDEO_CALL, Action.ASK),
                 quickActions(plan));
         for (Quick quick : plan.quick()) {
             assertEquals(items.get(quick.itemIndex()).action(), quick.action());
@@ -71,8 +71,41 @@ public final class ChatOverflowPresentationTest {
         }
         assertTrue("SEARCH is a quick action, not a row", !listedActions(plan).contains(Action.SEARCH));
         assertTrue("MUTE is a quick action, not a row", !listedActions(plan).contains(Action.MUTE));
-        assertTrue("PIN is a quick action, not a row", !listedActions(plan).contains(Action.PIN));
+        assertTrue("VIDEO_CALL is a quick action, not a row",
+                !listedActions(plan).contains(Action.VIDEO_CALL));
         assertTrue("ASK is a quick action, not a row", !listedActions(plan).contains(Action.ASK));
+        assertTrue("PIN yields its quick slot to video call and stays in the grouped list",
+                listedActions(plan).contains(Action.PIN));
+    }
+
+    @Test
+    public void videoCallInOverflowJoinsQuickRowWhileAskAiStaysVisible() {
+        ConversationSummary direct = conversation("DIRECT", false, false, false, false, null);
+        ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(direct, false, false, false, NOW);
+        List<Item> items = ChatMenuPolicy.items(flags,
+                new Controls(false, true, "peer", false),
+                true, true, LocalInbox.VISIBLE);
+        assertEquals("precondition: video call is in the overflow policy list",
+                R.string.cd_video_call, items.get(0).label());
+        assertEquals(Action.VIDEO_CALL, items.get(0).action());
+
+        Plan plan = ChatMenuPresentation.plan(items, flags);
+        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.VIDEO_CALL, Action.ASK),
+                quickActions(plan));
+        Quick video = plan.quick().get(2);
+        assertEquals(R.string.chat_menu_quick_video_call, video.labelRes());
+        assertEquals(R.drawable.ic_videocam, video.icon());
+        assertEquals(items.get(video.itemIndex()).action(), Action.VIDEO_CALL);
+        assertEquals(4, plan.quick().size());
+
+        // When video call fits on the toolbar the overflow has no VIDEO_CALL item, so
+        // Pin moves back into the quick row beside Search / Mute / Ask AI.
+        List<Item> withoutVideo = ChatMenuPolicy.items(flags,
+                new Controls(false, true, "peer", false),
+                false, true, LocalInbox.VISIBLE);
+        Plan toolbarVideo = ChatMenuPresentation.plan(withoutVideo, flags);
+        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.ASK, Action.PIN),
+                quickActions(toolbarVideo));
     }
 
     @Test
@@ -91,7 +124,7 @@ public final class ChatOverflowPresentationTest {
                 quickActions(plan));
         assertEquals(List.of(Action.SCHEDULE_DRAFT, Action.ARCHIVE), listedActions(plan));
 
-        // All six quick candidates present: only the first four become quick actions.
+        // All six quick candidates present (no video call): only the first four become quick actions.
         List<Item> crowded = List.of(
                 item(R.string.conversation_settings_title, Action.SETTINGS),
                 item(R.string.scheduled_menu_title, Action.SCHEDULED),
@@ -100,7 +133,7 @@ public final class ChatOverflowPresentationTest {
                 item(R.string.mute_menu_title, Action.MUTE),
                 item(R.string.cd_search_in_chat, Action.SEARCH));
         Plan crowdedPlan = ChatMenuPresentation.plan(crowded, flags);
-        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.PIN, Action.ASK),
+        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.ASK, Action.PIN),
                 quickActions(crowdedPlan));
         assertEquals(List.of(Action.SCHEDULED, Action.SETTINGS), listedActions(crowdedPlan));
         assertEquals("four is the quick-row cap", 4, crowdedPlan.quick().size());
@@ -126,8 +159,10 @@ public final class ChatOverflowPresentationTest {
         ChatMenuPolicy.Flags flags = ChatMenuPolicy.resolve(encrypted, false, false, true, NOW);
         Plan plan = ChatMenuPresentation.plan(items, flags);
 
-        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.PIN, Action.SETTINGS),
+        assertEquals(List.of(Action.SEARCH, Action.MUTE, Action.VIDEO_CALL, Action.PIN),
                 quickActions(plan));
+        assertTrue("E2EE peers still keep video call one tap away",
+                quickActions(plan).contains(Action.VIDEO_CALL));
         assertFalse(listedActions(plan).contains(Action.ASK));
         assertFalse(listedActions(plan).contains(Action.SUMMARY));
         assertFalse(listedActions(plan).contains(Action.SCHEDULED));

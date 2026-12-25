@@ -56,7 +56,7 @@
                 android:layout_weight="1"
                 android:background="@android:color/transparent"
                 android:ellipsize="end"
-                android:hint="@string/inbox_search_hint"
+                android:hint="@string/search_input_hint"
                 android:imeOptions="actionSearch|flagNoExtractUi"
                 android:inputType="text"
                 android:maxLines="1"

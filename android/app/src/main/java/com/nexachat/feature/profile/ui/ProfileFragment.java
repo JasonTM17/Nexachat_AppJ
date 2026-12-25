@@ -909,6 +909,7 @@ public final class ProfileFragment extends Fragment {
 
     private void bindAppColorSwatches(@NonNull View view) {
         ChatColor[] colors = ChatColor.values();
+        int checkTint = ContextCompat.getColor(requireContext(), AppPalette.swatchOnColorRes());
         for (int i = 0; i < APP_COLOR_CELLS.length; i++) {
             View cell = view.findViewById(APP_COLOR_CELLS[i]);
             if (cell == null) {
@@ -918,7 +919,13 @@ public final class ProfileFragment extends Fragment {
             View circleBox = cell instanceof ViewGroup ? ((ViewGroup) cell).getChildAt(0) : null;
             View swatch = circleBox instanceof ViewGroup ? ((ViewGroup) circleBox).getChildAt(0) : null;
             if (swatch != null) {
-                swatch.setBackgroundTintList(ColorStateList.valueOf(color.getDayArgb()));
+                // Day accents in light, pastel night accents in dark, matching the live overlay.
+                swatch.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(
+                        requireContext(), AppPalette.swatchColorRes(color))));
+            }
+            View mark = circleBox instanceof ViewGroup ? ((ViewGroup) circleBox).getChildAt(1) : null;
+            if (mark instanceof android.widget.ImageView check) {
+                check.setImageTintList(ColorStateList.valueOf(checkTint));
             }
             cell.setOnClickListener(v -> {
                 ChatColor current = settingsViewModel.getAppColor().getValue();

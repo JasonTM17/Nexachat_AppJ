@@ -51,6 +51,7 @@
     <string name="inbox_empty_unread">Không có tin chưa đọc</string>
     <string name="inbox_empty_groups">Chưa có nhóm nào</string>
     <string name="inbox_search_hint">Tìm người hoặc tin nhắn</string>
+    <string name="search_input_hint">Tên, tin nhắn</string>
     <string name="inbox_active_now_header">ĐANG HOẠT ĐỘNG</string>
     <string name="inbox_view_all">Xem tất cả</string>
     <string name="inbox_filter_all">Tất cả</string>

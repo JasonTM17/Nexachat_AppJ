@@ -145,15 +145,11 @@
         android:clipToPadding="false"
         android:scrollbars="vertical" />
 
-    <TextView
+    <com.nexachat.core.ui.components.EmptyStateView
         android:id="@+id/botsEmpty"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:gravity="center"
-        android:padding="@dimen/space_xl"
-        android:textAppearance="@style/TextAppearance.NexaChat.BodyLarge"
-        android:textColor="?attr/colorOnSurfaceVariant"
         android:visibility="gone" />
 
     <com.google.android.material.button.MaterialButton
