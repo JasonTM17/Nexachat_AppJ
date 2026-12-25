@@ -745,7 +745,9 @@ export default function RulesPage() {
                 <th scope="col" className="col-lo">{t('rules.col.type')}</th>
                 <th scope="col" className="col-lo">{t('rules.col.pattern')}</th>
                 <th scope="col">{t('rules.col.enabled')}</th>
-                <th scope="col" className="col-actions" aria-label={t('common.actions')} />
+                <th scope="col" className="col-actions">
+                  <span className="sr-only">{t('common.actions')}</span>
+                </th>
               </tr>
             </thead>
             <tbody>

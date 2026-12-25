@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import OverviewPage from '../../src/pages/OverviewPage';
@@ -105,6 +105,12 @@ describe('OverviewPage', () => {
     expect(tile('Overdue reports (>24h)')).toHaveAttribute('href', '/reports?overdue=true');
     expect(tile('Active content signals (7d)')).toHaveTextContent('5');
     expect(tile('Active safety signals (7d)')).toHaveTextContent('4');
+    // Linked KPI arrows stay glued to the label's last word on narrow tiles
+    // (no-break space) so "→" never wraps onto a line by itself, and remain
+    // decorative for assistive tech.
+    const arrow = within(tile('Open safety reports')).getByText('→', { exact: false });
+    expect(arrow).toHaveAttribute('aria-hidden', 'true');
+    expect(arrow.textContent).toBe('\u00A0→');
     // i18n keys are resolved, not leaked raw
     expect(container.textContent).not.toMatch(/\b(kpi|chart|common)\.[a-z]/);
   });

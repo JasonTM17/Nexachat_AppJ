@@ -246,6 +246,16 @@ button, input, select, textarea {
 .navlink.active { background: var(--container); color: var(--on-container); font-weight: 700; }
 .navlink.active .nav-ico { stroke-width: 2.25; }
 
+/* Short laptop viewports (1366x768): tighten the rail just enough that all 14
+   destinations plus Sign out stay on screen without scrolling. Scoped above
+   the tablet breakpoint so touch targets keep their 44px height. */
+@media (min-width: 1025px) and (max-height: 840px) {
+  .sidebar { padding-block: 12px; }
+  .sidebar .brand { padding-bottom: 12px; }
+  .sidebar nav { gap: 2px; }
+  .sidebar .navlink { min-height: 2.25rem; padding-block: 5px; }
+}
+
 .main { flex: 1; min-width: 0; padding: 24px 24px 48px; overflow-wrap: anywhere; }
 
 .topbar {
@@ -288,7 +298,10 @@ button, input, select, textarea {
   color: var(--text);
   transition: background 0.15s;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  /* break-word (not anywhere) so a button label never breaks inside a short
+     word ("Ope n") in a squeezed table column; it still wraps when a single
+     word is wider than the button itself (320 px viewports, 200% text). */
+  overflow-wrap: break-word;
 }
 
 .btn:hover:not(:disabled) { background: var(--container); color: var(--on-container); }
@@ -325,15 +338,21 @@ button, input, select, textarea {
 }
 
 .chip {
-  display: inline-flex;
-  align-items: center;
+  /* inline-block (not inline-flex): a single-line label does not need flex
+     centring, and break-word can only wrap text inside a block container.
+     As a flex container, a long token (a drift code at 200% text) overflows
+     the chip instead of wrapping. */
+  display: inline-block;
   padding: 2px 8px;
   border-radius: var(--radius-label);
   font-size: 0.75rem;
   font-weight: 600;
+  line-height: 1.45;
   width: fit-content;
   max-width: 100%;
-  overflow-wrap: anywhere;
+  /* Keep short status/severity/action chips intact in table cells; a chip
+     wider than its container still breaks instead of overflowing. */
+  overflow-wrap: break-word;
   background: var(--surface-2);
   color: var(--text-2);
   border: 1px solid var(--border);
@@ -429,7 +448,11 @@ th {
   white-space: nowrap;
 }
 
-td { padding: 12px 14px; border-bottom: 1px solid var(--panel-border); vertical-align: middle; }
+/* Labels wrap at word boundaries first (break-word does not shrink a cell's
+   min-content width the way inherited `anywhere` does), so table columns size
+   to fit words like "Open" or "HARASSMENT" instead of snapping them mid-word.
+   Identifiers below opt back into anywhere-breaking. */
+td { padding: 12px 14px; border-bottom: 1px solid var(--panel-border); vertical-align: middle; overflow-wrap: break-word; }
 tbody tr:last-child td { border-bottom: none; }
 tbody tr { cursor: pointer; transition: background 0.12s; }
 tbody tr:hover { background: var(--surface-2); }
@@ -487,6 +510,21 @@ th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12p
 /* Keep all ten metrics in two balanced rows on wide monitors. */
 .overview-metrics {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, max(10rem, (100% - 64px) / 5)), 1fr));
+}
+/* With the five optional operational KPIs present the overview renders 16
+   tiles; at laptop widths the 5-column auto-fit leaves the 16th tile alone
+   on its own row. Four even columns balance it (4x4) instead. Browsers without
+   :has() simply keep the auto-fit grid above. */
+@media (min-width: 1025px) and (max-width: 1699px) {
+  .overview-metrics:has(> :nth-child(16):last-child) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* Wide monitors fit all 16 tiles as two even rows of eight. */
+@media (min-width: 1700px) {
+  .overview-metrics:has(> :nth-child(16):last-child) {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
 }
 .kpi { padding: 16px; }
 .kpi .label { font-size: 0.8125rem; color: var(--text-2); font-weight: 600; }
@@ -823,6 +861,8 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 
 .muted { color: var(--text-2); }
 .mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.75rem; }
+/* Identifiers, hashes, IPs and JSON stay breakable inside table cells. */
+.mono, td code { overflow-wrap: anywhere; }
 .micro-copy { font-size: 0.6875rem; }
 .col-time { white-space: nowrap; }
 .truncate { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1091,7 +1131,7 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
 .rag-panel-head > div { flex: 1 1 12rem; }
 .rag-panel-head h2, .rag-panel-head h3 { margin: 0; font-size: 1rem; }
 .rag-panel-head .sub { margin-top: 2px; }
-.rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+.rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: start; }
 .rag-grid section { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); }
 .rag-grid h3, .rag-grid h4 { margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
 .rag-grid dl { margin: 0; }
@@ -1321,6 +1361,12 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   .who { flex-direction: row; align-items: center; gap: 5px; min-width: 0; }
   .who-name { max-width: 6.5rem; font-size: 0.75rem; }
   .who .chip { white-space: nowrap; padding: 2px 6px; font-size: 0.6875rem; }
+}
+/* Below ~360px the preference controls wrap to a second line; left-align the
+   first line so the search button and operator name do not sit at opposite
+   edges while the second line starts at the left. */
+@media (max-width: 360px) {
+  .topbar-actions { justify-content: flex-start; gap: 8px 12px; }
 }
 
 .btn.icon-btn { width: 2.75rem; min-height: 2.75rem; padding: 0; }
@@ -1751,6 +1797,10 @@ a.kpi-link:hover { border-color: var(--primary); background: var(--surface-2); }
   padding: 8px 10px;
   border-radius: var(--radius-control);
   cursor: pointer;
+  /* The list is a height-capped column flex scroller. Without this, wrapped
+     two-line options on narrow screens shrink to 44px and their hint text
+     overlaps the next option instead of scrolling. */
+  flex-shrink: 0;
 }
 .palette-option[aria-selected='true'] {
   background: var(--container);
@@ -1875,17 +1925,46 @@ tr.row-highlight > td { background: var(--info-container); }
 /* ---------- Audit compliance panels ---------- */
 .audit-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: 18px; }
 .audit-panel { padding: 14px 16px; min-width: 0; }
-.audit-panel > summary { cursor: pointer; font-weight: 600; font-size: 0.9375rem; min-height: 32px; display: flex; align-items: center; }
+.audit-panel > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 0.9375rem;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 6px;
+  list-style: none;
+}
+/* display:flex suppresses the native disclosure marker, so draw the chevron
+   explicitly; without it the collapsed card reads as an empty panel. */
+.audit-panel > summary::-webkit-details-marker { display: none; }
+.audit-panel > summary::before {
+  content: '';
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px 3px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+}
+.audit-panel[open] > summary::before { transform: rotate(45deg); }
+.audit-panel > summary:hover { color: var(--primary); }
 .audit-panel[open] > summary { margin-bottom: 10px; }
 .audit-panel-actions { margin-top: 8px; align-items: flex-end; }
 .audit-gov-section { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); display: grid; gap: 8px; }
 .audit-gov-section h3 { margin: 0; font-size: 0.9375rem; }
 
 /* ---------- Ops dashboard ---------- */
-.ops-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; }
+.ops-grid { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 14px; align-items: start; }
 .ops-grid .card h2 { margin-top: 0; font-size: 1rem; }
 .ops-grid .card h3 { font-size: 0.875rem; margin: 12px 0 0; }
 .ops-drift-list { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+/* Drift codes are long unbroken tokens; let the flex item shrink so the chip
+   can break inside the word at 200% text instead of overflowing the page. */
+.ops-drift-list li { min-width: 0; max-width: 100%; }
 
 /* ---------- Bot governance ---------- */
 .bot-kpis {
